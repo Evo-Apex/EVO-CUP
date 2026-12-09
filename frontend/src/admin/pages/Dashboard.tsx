@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+﻿import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -49,8 +49,8 @@ interface QuickLink {
 }
 
 const QUICK_LINKS: QuickLink[] = [
-  { title: "新建资讯", hint: "写草稿、发布到前台", icon: FileText, to: "/news", external: false },
-  { title: "赛事管理", hint: "建赛、推进状态、录分", icon: Trophy, to: "/tournaments", external: false },
+  { title: "新建资讯", hint: "写草稿、发布到前台", icon: FileText, to: "/admin/news", external: false },
+  { title: "赛事管理", hint: "建赛、推进状态、录分", icon: Trophy, to: "/admin/tournaments", external: false },
   { title: "查看前台", hint: "新标签打开站点首页", icon: ArrowUpRight, to: "/", external: true },
   { title: "健康检查", hint: "GET /api/health", icon: HeartPulse, to: "/api/health", external: true },
 ];
@@ -216,7 +216,7 @@ export default function Dashboard() {
               最近报名
             </CardTitle>
             <Link
-              to="/tournaments"
+              to="/admin/tournaments"
               className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember"
             >
               全部赛事 →
