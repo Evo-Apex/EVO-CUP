@@ -148,6 +148,10 @@ cd frontend && npm run build   # tsc --noEmit + vite build
 
 ![EVO 三平面](docs/screenshots/theme-evo.png)
 
+开场幕布（可在「外观与语言」中关闭）：
+
+![欢迎幕布](docs/screenshots/curtain.png)
+
 ![赛事详情](docs/screenshots/detail.png)
 
 ## 管理后台
