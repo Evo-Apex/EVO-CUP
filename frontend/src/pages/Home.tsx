@@ -1,6 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -29,6 +30,7 @@ import { Particles } from "@/components/fx/Particles";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
 import { LiveDot, SectionTitle, TeamLogo, EmptyState } from "@/components/hud";
+import { Seo } from "@/components/Seo";
 import { TournamentCard } from "@/components/TournamentCard";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -153,6 +155,7 @@ function statusWeight(tournament: TournamentView): number {
 }
 
 export default function Home() {
+  const { t } = useTranslation();
   const { data: listData, isLoading } = useQuery({
     queryKey: qk.tournaments(),
     queryFn: () => api.get<{ items: TournamentView[] }>("/tournaments"),
@@ -211,13 +214,29 @@ export default function Home() {
 
   return (
     <div className="space-y-14 pb-6 lg:space-y-20">
+      <Seo
+        title="ApexNexus · 20 队社区赛指挥中枢"
+        description="三人小队集结、20 队原子名额、自动签到递补、ALGS 实时计分与赛点夺冠判定——ApexNexus 把社区赛最脏最累的活交给系统。"
+        canonicalPath="/"
+        jsonLd={{
+          "@context": "https://schema.org",
+          "@type": "WebSite",
+          name: "ApexNexus",
+          description: "Apex 英雄社区赛报名、战队管理与 ALGS 实时积分平台",
+          inLanguage: "zh-CN",
+        }}
+      />
       {/* 01 · HERO */}
-      <section className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
+      <section className="hero-dark relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <div className="absolute inset-0">
+          <div className="ribbon-field" />
           <img
             src="/assets/hero-arena.jpg"
             alt="三名传奇俯瞰峡谷竞技场"
-            className="h-full w-full object-cover opacity-55"
+            className="h-full w-full object-cover opacity-60"
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
             onError={(event) => {
               event.currentTarget.style.display = "none";
             }}
@@ -236,47 +255,46 @@ export default function Home() {
           <div className="grid grid-cols-12 items-center gap-8 xl:gap-10">
             <div className="col-span-12 lg:col-span-7">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="ember">APEX LEGENDS · COMMUNITY OPS</Badge>
+                <Badge tone="ember">{t("home.eyebrow")}</Badge>
                 <Badge tone="ion">SSE 实时跳分</Badge>
-                <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-white/40">
+                <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
                   SEASON LIVE / 20 队制
                 </span>
               </div>
 
-              <h1 className="mt-5 font-display text-[2.6rem] font-bold uppercase leading-[0.94] tracking-[0.01em] text-white sm:text-6xl xl:text-7xl">
-                20 支队伍
+              <h1 className="mt-5 font-display text-[2.6rem] font-bold uppercase leading-[0.94] tracking-[0.01em] text-ink sm:text-6xl xl:text-7xl">
+                {t("home.title1")}
                 <br />
-                一个 <GradientText className="[filter:drop-shadow(0_0_30px_rgba(255,46,67,0.35))]">指挥中枢</GradientText>
+                <GradientText className="[filter:drop-shadow(0_0_24px_var(--glow-1))]">{t("home.title2")}</GradientText>
               </h1>
 
               <p className="mt-5 max-w-2xl text-sm leading-relaxed text-muted sm:text-[15px]">
-                从三人小队集结、原子名额抢占、候补自动递补，到 ALGS 计分与赛点夺冠判定——
-                ApexNexus 把社区赛里最脏最累的活，全部交给系统。你只管跳伞。
+                {t("home.description")}
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link to="/tournaments">
                   <Button size="lg">
-                    进入赛事矩阵
+                    {t("home.ctaTournaments")}
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </Link>
                 <Link to="/teams">
                   <Button size="lg" variant="outline">
-                    建立三人小队
+                    {t("home.ctaTeams")}
                   </Button>
                 </Link>
                 <Link
                   to="/calendar"
                   className="inline-flex items-center gap-1.5 px-2 font-mono text-[10px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
                 >
-                  查看作战日历 <ChevronRight className="h-3 w-3" />
+                  {t("home.openCalendar")} <ChevronRight className="h-3 w-3" />
                 </Link>
               </div>
 
               <div className="mt-9 grid max-w-2xl grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4">
                 <div className="bg-void/85 px-4 py-3.5 backdrop-blur-sm">
-                  <CountUp to={20} suffix="队" className="font-display text-3xl font-bold leading-none text-white" />
+                  <CountUp to={20} suffix="队" className="font-display text-3xl font-bold leading-none text-ink" />
                   <div className="mt-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
                     单场队伍上限
                   </div>
@@ -297,7 +315,7 @@ export default function Home() {
                   </div>
                 </div>
                 <div className="bg-void/85 px-4 py-3.5 backdrop-blur-sm">
-                  <CountUp to={0} suffix="次" className="font-display text-3xl font-bold leading-none text-white" />
+                  <CountUp to={0} suffix="次" className="font-display text-3xl font-bold leading-none text-ink" />
                   <div className="mt-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
                     房间码外泄
                   </div>
@@ -308,7 +326,7 @@ export default function Home() {
             <div className="col-span-12 lg:col-span-5">
               <div className="fx-float">
                 <TiltCard max={6}>
-                <div className="hud-frame clip-notch relative overflow-hidden border border-line/80 bg-panel/85 p-5 shadow-[0_50px_140px_-70px_rgba(255,46,67,0.9)] backdrop-blur-xl">
+                <div className="hud-frame clip-notch relative overflow-hidden border border-line/80 bg-panel/85 p-5 shadow-[0_50px_140px_-70px_var(--accent)] backdrop-blur-xl">
                   <div className="flex items-center justify-between gap-3">
                     <LiveDot
                       label={
@@ -326,6 +344,7 @@ export default function Home() {
                       alt=""
                       className="h-full w-full object-cover opacity-80"
                       loading="lazy"
+                      decoding="async"
                       onError={(event) => {
                         event.currentTarget.style.display = "none";
                       }}
@@ -333,10 +352,10 @@ export default function Home() {
                     <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/30 to-transparent" />
                     <div className="scanline absolute inset-0" />
                     <div className="absolute inset-x-0 bottom-0 p-3">
-                      <div className="line-clamp-1 font-display text-lg font-bold text-white">
+                      <div className="line-clamp-1 font-display text-lg font-bold text-ink">
                         {ongoing?.title ?? open?.title ?? "等待下一场赛事"}
                       </div>
-                      <div className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-white/55">
+                      <div className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
                         {ongoing
                           ? formatDateTime(ongoing.startsAt)
                           : open
@@ -353,7 +372,7 @@ export default function Home() {
                     </span>
                   </div>
 
-                  <div className="mt-2 divide-y divide-line/60 border border-line/60 bg-black/25">
+                  <div className="mt-2 divide-y divide-line/60 border border-line/60 bg-void/50">
                     {topRows.slice(0, 3).map((row) => (
                       <div key={row.teamId} className="flex items-center gap-3 px-3 py-2.5">
                         <span
@@ -370,7 +389,7 @@ export default function Home() {
                         </span>
                         <TeamLogo src={row.logoUrl} name={row.name} size="xs" />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate font-display text-sm font-semibold text-white">
+                          <div className="truncate font-display text-sm font-semibold text-ink">
                             {row.name}
                           </div>
                           <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
@@ -427,7 +446,7 @@ export default function Home() {
             <div className="flex items-center gap-3 bg-void/55 px-4 py-3 backdrop-blur-sm">
               <Radio className="h-4 w-4 shrink-0 text-ember" />
               <div className="min-w-0">
-                <div className="font-display text-lg font-bold leading-none text-white tabular-nums">
+                <div className="font-display text-lg font-bold leading-none text-ink tabular-nums">
                   {playingCount}
                 </div>
                 <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
@@ -438,7 +457,7 @@ export default function Home() {
             <div className="flex items-center gap-3 bg-void/55 px-4 py-3 backdrop-blur-sm">
               <Trophy className="h-4 w-4 shrink-0 text-flare" />
               <div className="min-w-0">
-                <div className="font-display text-lg font-bold leading-none text-white tabular-nums">
+                <div className="font-display text-lg font-bold leading-none text-ink tabular-nums">
                   {registeringCount}
                 </div>
                 <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
@@ -449,7 +468,7 @@ export default function Home() {
             <div className="flex items-center gap-3 bg-void/55 px-4 py-3 backdrop-blur-sm">
               <CalendarDays className="h-4 w-4 shrink-0 text-ion" />
               <div className="min-w-0">
-                <div className="font-display text-lg font-bold leading-none text-white tabular-nums">
+                <div className="font-display text-lg font-bold leading-none text-ink tabular-nums">
                   {calendar?.items.length ?? 0}
                 </div>
                 <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
@@ -458,11 +477,11 @@ export default function Home() {
               </div>
             </div>
             <div className="flex items-center gap-3 bg-void/55 px-4 py-3 backdrop-blur-sm">
-              <Clock3 className="h-4 w-4 shrink-0 text-white/70" />
+              <Clock3 className="h-4 w-4 shrink-0 text-muted" />
               <div className="min-w-0">
                 <LiveCountdown
                   iso={nextEventAt}
-                  className="block font-display text-lg font-bold leading-none text-white"
+                  className="block font-display text-lg font-bold leading-none text-ink"
                 />
                 <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
                   距下一场开赛
@@ -474,10 +493,10 @@ export default function Home() {
       </section>
 
       {/* 02 · LIVE OPS */}
-      <section>
+      <section className="cv-auto">
         <SectionTitle
           index="02 / LIVE OPS"
-          title="战场态势"
+          title={t("home.liveOps")}
           hint="进行中的赛事、实时积分榜与最近一局跳分，都在同一屏里。"
           action={
             <Link
@@ -502,6 +521,8 @@ export default function Home() {
                   src={ongoing.coverUrl || "/assets/covers/community-cup.jpg"}
                   alt=""
                   className="absolute inset-0 h-full w-full object-cover opacity-70 transition-transform duration-[900ms] group-hover:scale-[1.04]"
+                  loading="lazy"
+                  decoding="async"
                   onError={(event) => {
                     event.currentTarget.style.display = "none";
                   }}
@@ -524,33 +545,33 @@ export default function Home() {
 
                 <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6">
                   <div className="max-w-2xl">
-                    <h3 className="font-display text-3xl font-bold leading-tight text-white sm:text-4xl">
+                    <h3 className="font-display text-3xl font-bold leading-tight text-ink sm:text-4xl">
                       {ongoing.title}
                     </h3>
-                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-white/60">
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted">
                       {ongoing.description}
                     </p>
                   </div>
 
-                  <div className="mt-5 grid grid-cols-2 gap-px border border-white/10 bg-white/10 sm:grid-cols-4">
+                  <div className="mt-5 grid grid-cols-2 gap-px border border-line/60 bg-line/30 sm:grid-cols-4">
                     <div className="bg-void/70 px-3 py-2.5">
-                      <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/45">
+                      <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
                         已打局数
                       </div>
-                      <div className="mt-1 font-display text-lg font-bold text-white tabular-nums">
+                      <div className="mt-1 font-display text-lg font-bold text-ink tabular-nums">
                         {ongoing.roundsPlayed}/{ongoing.totalMatches}
                       </div>
                     </div>
                     <div className="bg-void/70 px-3 py-2.5">
-                      <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/45">
+                      <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
                         确认队伍
                       </div>
-                      <div className="mt-1 font-display text-lg font-bold text-white tabular-nums">
+                      <div className="mt-1 font-display text-lg font-bold text-ink tabular-nums">
                         {ongoing.confirmedCount}/{ongoing.maxTeams}
                       </div>
                     </div>
                     <div className="bg-void/70 px-3 py-2.5">
-                      <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/45">
+                      <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
                         赛制
                       </div>
                       <div className="mt-1 truncate font-display text-lg font-bold text-flare">
@@ -558,10 +579,10 @@ export default function Home() {
                       </div>
                     </div>
                     <div className="bg-void/70 px-3 py-2.5">
-                      <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/45">
+                      <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
                         开赛时间
                       </div>
-                      <div className="mt-1 truncate font-display text-lg font-bold text-white">
+                      <div className="mt-1 truncate font-display text-lg font-bold text-ink">
                         {formatDateTime(ongoing.startsAt)}
                       </div>
                     </div>
@@ -571,7 +592,7 @@ export default function Home() {
                     <span className="inline-flex items-center gap-2 font-display text-sm uppercase tracking-[0.2em] text-ember">
                       进入赛事实时页 <ArrowRight className="h-4 w-4" />
                     </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-white/45">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
                       SSE STREAM · {stream.connected ? "CONNECTED" : "AUTO REFRESH 30S"}
                     </span>
                   </div>
@@ -596,7 +617,7 @@ export default function Home() {
           <div className="col-span-12 lg:col-span-4">
             <div className="flex h-full flex-col border border-line/80 bg-panel/70">
               <div className="flex items-center justify-between border-b border-line/70 px-5 py-3">
-                <span className="font-display text-sm uppercase tracking-[0.2em] text-white">
+                <span className="font-display text-sm uppercase tracking-[0.2em] text-ink">
                   实时积分榜
                 </span>
                 <span
@@ -617,7 +638,7 @@ export default function Home() {
                     </span>
                     <TeamLogo src={row.logoUrl} name={row.name} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate font-display text-sm font-semibold text-white">
+                      <div className="truncate font-display text-sm font-semibold text-ink">
                         {row.name}
                       </div>
                       <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
@@ -650,7 +671,7 @@ export default function Home() {
       </section>
 
       {/* 03 · TOURNAMENT MATRIX */}
-      <section>
+      <section className="cv-auto">
         <SectionTitle
           index="03 / TOURNAMENT MATRIX"
           title="赛事矩阵"
@@ -704,7 +725,7 @@ export default function Home() {
           <div className="flex items-start gap-3 border border-line/70 bg-panel/40 px-4 py-3">
             <Lock className="mt-0.5 h-4 w-4 shrink-0 text-ember" />
             <div>
-              <div className="font-display text-sm text-white">名额原子锁</div>
+              <div className="font-display text-sm text-ink">名额原子锁</div>
               <p className="mt-1 text-[11px] leading-relaxed text-muted">
                 20 个正选槽位由 Lua 脚本一次扣减，高并发下也不会超卖。
               </p>
@@ -713,7 +734,7 @@ export default function Home() {
           <div className="flex items-start gap-3 border border-line/70 bg-panel/40 px-4 py-3">
             <ListOrdered className="mt-0.5 h-4 w-4 shrink-0 text-flare" />
             <div>
-              <div className="font-display text-sm text-white">候补自动递补</div>
+              <div className="font-display text-sm text-ink">候补自动递补</div>
               <p className="mt-1 text-[11px] leading-relaxed text-muted">
                 候补队列实时排序，有人放弃名额时按顺位自动转正。
               </p>
@@ -722,7 +743,7 @@ export default function Home() {
           <div className="flex items-start gap-3 border border-line/70 bg-panel/40 px-4 py-3">
             <Gauge className="mt-0.5 h-4 w-4 shrink-0 text-ion" />
             <div>
-              <div className="font-display text-sm text-white">赛点实时判定</div>
+              <div className="font-display text-sm text-ink">赛点实时判定</div>
               <p className="mt-1 text-[11px] leading-relaxed text-muted">
                 赛点制达标即亮 MP 标记，吃鸡瞬间冻结积分榜并产出冠军。
               </p>
@@ -732,7 +753,7 @@ export default function Home() {
       </section>
 
       {/* 04 · CALENDAR */}
-      <section>
+      <section className="cv-auto">
         <SectionTitle
           index="04 / BATTLE CALENDAR"
           title="赛程日历"
@@ -763,7 +784,7 @@ export default function Home() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className="block font-display text-2xl font-bold leading-none text-white tabular-nums">
+                        <span className="block font-display text-2xl font-bold leading-none text-ink tabular-nums">
                           {parts.day}
                         </span>
                         <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
@@ -797,7 +818,7 @@ export default function Home() {
           >
             <CalendarDays className="h-5 w-5 text-ember" />
             <div>
-              <div className="font-display text-base font-bold text-white">打开作战日历</div>
+              <div className="font-display text-base font-bold text-ink">打开作战日历</div>
               <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
                 签到 / 开赛 / 对局
               </div>
@@ -810,18 +831,19 @@ export default function Home() {
       </section>
 
       {/* 05 · LEGENDS */}
-      <section className="relative -mx-4 overflow-hidden border-y border-line/60 sm:-mx-6 lg:-mx-10">
+      <section className="cv-auto relative -mx-4 overflow-hidden border-y border-line/60 sm:-mx-6 lg:-mx-10">
         <img
           src="/assets/covers/legends-lineup.jpg"
           alt="五名传奇列队"
-          className="absolute inset-0 h-full w-full object-cover object-center opacity-45"
+          className="absolute inset-0 h-full w-full object-cover object-center opacity-45 [[data-mode=light]_&]:opacity-30"
           loading="lazy"
+          decoding="async"
           onError={(event) => {
             event.currentTarget.style.display = "none";
           }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/30" />
-        <div className="absolute inset-0 bg-gradient-to-t from-void via-transparent to-void/60" />
+        <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/30 [[data-mode=light]_&]:via-void/78" />
+        <div className="absolute inset-0 bg-gradient-to-t from-void via-transparent to-void/60 [[data-mode=light]_&]:to-void/45" />
         <div className="scanline absolute inset-0" />
 
         <div className="relative mx-auto w-full max-w-[1680px] px-4 py-14 sm:px-6 lg:px-10 lg:py-16">
@@ -830,7 +852,7 @@ export default function Home() {
               <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">
                 05 / LEGEND LINEUP
               </div>
-              <h2 className="mt-2 font-display text-3xl font-bold uppercase leading-[1.02] text-white sm:text-4xl">
+              <h2 className="mt-2 font-display text-3xl font-bold uppercase leading-[1.02] text-ink sm:text-4xl">
                 五大定位
                 <br />
                 <GradientText>一支完整小队</GradientText>
@@ -857,7 +879,7 @@ export default function Home() {
                     <div className="font-display text-2xl leading-none text-ember">
                       {POSITION_ICONS[position.key]}
                     </div>
-                    <div className="mt-2.5 font-display text-base font-bold text-white">
+                    <div className="mt-2.5 font-display text-base font-bold text-ink">
                       {POSITION_LABELS[position.key]}
                     </div>
                     <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
@@ -873,7 +895,7 @@ export default function Home() {
       </section>
 
       {/* 06 · MODULES */}
-      <section>
+      <section className="cv-auto [[data-skin=evo]_&]:bg-panel-2 [[data-skin=evo]_&]:py-8">
         <SectionTitle
           index="06 / SYSTEM MODULES"
           title="作战模块"
@@ -894,14 +916,14 @@ export default function Home() {
             return (
               <SpotlightCard key={module.title} className="hud-frame clip-notch-sm p-5">
                 <div className="flex items-start justify-between gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center border border-line/80 bg-black/40 text-ember">
+                  <span className="flex h-10 w-10 items-center justify-center border border-line/80 bg-void/60 text-ember">
                     <Icon className="h-5 w-5" />
                   </span>
                   <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">
                     {module.tag}
                   </span>
                 </div>
-                <h3 className="mt-4 font-display text-lg font-semibold text-white">{module.title}</h3>
+                <h3 className="mt-4 font-display text-lg font-semibold text-ink">{module.title}</h3>
                 <p className="mt-2 text-xs leading-relaxed text-muted">{module.desc}</p>
                 <div className="mt-4 flex items-center gap-2 border-t border-line/60 pt-3 font-mono text-[9px] uppercase tracking-[0.16em] text-ember/80">
                   <span className="h-1 w-1 rounded-full bg-ember" />
@@ -914,14 +936,14 @@ export default function Home() {
       </section>
 
       {/* 07 · FLOW */}
-      <section className="relative overflow-hidden border border-line/70 bg-panel/40">
+      <section className="cv-auto relative overflow-hidden border border-line/70 bg-panel/40 [[data-skin=evo]_&]:border-transparent [[data-skin=evo]_&]:bg-panel [[data-skin=ember]_&]:bg-panel/70 [border-radius:var(--radius-lg)]">
         <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-30" />
         <div className="relative grid grid-cols-12 gap-8 p-6 sm:p-10">
           <div className="col-span-12 lg:col-span-3">
             <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">
               07 / MATCH FLOW
             </div>
-            <h2 className="mt-1 font-display text-3xl font-bold uppercase tracking-[0.04em] text-white">
+            <h2 className="mt-1 font-display text-3xl font-bold uppercase tracking-[0.04em] text-ink">
               从报名到冠军
             </h2>
             <p className="mt-3 text-xs leading-relaxed text-muted">
@@ -960,7 +982,7 @@ export default function Home() {
                     </span>
                     <Zap className="h-3.5 w-3.5 text-line" />
                   </div>
-                  <div className="mt-2 font-display text-xl font-bold tracking-[0.12em] text-white">
+                  <div className="mt-2 font-display text-xl font-bold tracking-[0.12em] text-ink">
                     {step.title}
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-muted">{step.desc}</p>
@@ -975,7 +997,7 @@ export default function Home() {
       </section>
 
       {/* CTA */}
-      <section className="relative overflow-hidden border border-ember/25 bg-gradient-to-r from-ember/10 via-panel/40 to-transparent">
+      <section className="relative overflow-hidden border border-ember/25 bg-gradient-to-r from-ember/10 via-panel/40 to-transparent [[data-skin=evo]_&]:border-transparent [[data-skin=evo]_&]:bg-panel-2 [[data-skin=evo]_&]:bg-none [border-radius:var(--radius-lg)]">
         <Aurora className="absolute inset-0" intensity={0.45} />
         <div className="scanline absolute inset-0" />
         <div className="relative flex flex-col items-start justify-between gap-6 p-8 sm:p-10 lg:flex-row lg:items-center">
@@ -983,7 +1005,7 @@ export default function Home() {
             <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.3em] text-ember">
               <Sparkles className="h-3 w-3" /> READY TO DROP
             </div>
-            <h2 className="mt-2 font-display text-3xl font-bold uppercase tracking-[0.03em] text-white sm:text-4xl">
+            <h2 className="mt-2 font-display text-3xl font-bold uppercase tracking-[0.03em] text-ink sm:text-4xl">
               今晚，你的三人小队该上场了
             </h2>
             <p className="mt-2 text-xs text-muted">

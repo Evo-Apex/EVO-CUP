@@ -38,19 +38,19 @@ export function Dialog({
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-void/75 p-4 backdrop-blur-sm [[data-mode=light]_&]:bg-ink/45 sm:items-center">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         className={cn(
-          "hud-frame clip-notch-sm panel-sheen animate-rise relative w-full max-w-lg border border-line bg-panel shadow-[0_30px_80px_-30px_rgba(0,0,0,1)]",
+          "hud-frame clip-notch-sm panel-sheen animate-rise relative w-full max-w-lg border border-line bg-panel shadow-[0_30px_80px_-30px_rgba(0,0,0,0.85)]",
           className,
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-line/70 p-5 pb-3">
           <div>
-            <h2 className="font-display text-xl font-semibold tracking-wide text-white">{title}</h2>
+            <h2 className="font-display text-xl font-semibold tracking-wide text-ink">{title}</h2>
             {description ? <p className="mt-1 text-xs text-muted">{description}</p> : null}
           </div>
           <button

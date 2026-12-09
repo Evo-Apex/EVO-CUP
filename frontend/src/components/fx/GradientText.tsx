@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -9,7 +9,7 @@ export interface GradientTextProps {
   colors?: string[];
 }
 
-const DEFAULT_COLORS = ["#ff2e43", "#ff7a18", "#ffd166"];
+const DEFAULT_COLORS = ["var(--accent)", "var(--accent-soft)"];
 
 export function GradientText({ children, className, colors = DEFAULT_COLORS }: GradientTextProps) {
   const stops = colors.length >= 2 ? colors : DEFAULT_COLORS;

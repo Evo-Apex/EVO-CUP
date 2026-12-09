@@ -1,4 +1,4 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ChevronRight,
@@ -21,9 +21,10 @@ import { toast } from "sonner";
 import { Aurora } from "@/components/fx/Aurora";
 import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
-import { Particles } from "@/components/fx/Particles";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { EmptyState, TeamLogo } from "@/components/hud";
+import { Seo } from "@/components/Seo";
+import { ShareMenu } from "@/components/share/ShareMenu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -193,20 +194,30 @@ export default function TeamDetail() {
 
   return (
     <div className="space-y-8">
+      <Seo
+        title={team.name}
+        description={
+          team.description ||
+          `${team.name}（${team.tag}）· ApexNexus 战队档案：阵容 ${team.memberCount}/4 人，主力 ${starters.length}/3，替补 ${subs.length}/1。`
+        }
+        canonicalPath={`/teams/${team.id}`}
+        type="profile"
+      />
       {/* 队头大横幅 */}
       <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <img
           src="/assets/hero-arena.jpg"
           alt=""
-          className="absolute inset-0 h-full w-full object-cover opacity-30"
+          className="absolute inset-0 h-full w-full object-cover opacity-30 [[data-mode=light]_&]:opacity-18"
+          loading="eager"
+          decoding="async"
           onError={(event) => {
             event.currentTarget.style.display = "none";
           }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-void via-void/88 to-void/45" />
-        <div className="absolute inset-0 bg-gradient-to-t from-void via-transparent to-void/60" />
+        <div className="absolute inset-0 bg-gradient-to-r from-void via-void/88 to-void/45 [[data-mode=light]_&]:via-void/78 [[data-mode=light]_&]:to-void/25" />
+        <div className="absolute inset-0 bg-gradient-to-t from-void via-transparent to-void/60 [[data-mode=light]_&]:to-void/45" />
         <Aurora className="absolute inset-0" intensity={0.35} />
-        <Particles className="absolute inset-0 opacity-35" quantity={16} color="#3ee7e0" />
         <div className="scanline absolute inset-0 opacity-60" />
 
         <div className="relative px-4 pb-7 pt-6 sm:px-6 sm:pb-8 sm:pt-8 lg:px-10">
@@ -241,7 +252,7 @@ export default function TeamDetail() {
                     <Badge tone="flare">主力还差 {3 - starters.length} 人</Badge>
                   )}
                 </div>
-                <h1 className="mt-2 font-display text-4xl font-bold uppercase leading-none tracking-[0.04em] text-white sm:text-5xl">
+                <h1 className="mt-2 font-display text-4xl font-bold uppercase leading-none tracking-[0.04em] text-ink sm:text-5xl">
                   <GradientText>{team.name}</GradientText>
                 </h1>
                 <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-muted">
@@ -276,13 +287,14 @@ export default function TeamDetail() {
                     报名赛事
                   </Button>
                 </Link>
+                <ShareMenu title={`${team.name} · ${team.tag}`} text={`来看看 ${team.name} 的 ApexNexus 战队主页`} compact />
               </div>
             </div>
           </div>
 
           <div className="mt-6 grid gap-4 border-t border-line/60 pt-5 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex items-baseline gap-2">
-              <CountUp to={team.memberCount} className="font-display text-3xl font-bold leading-none text-white tabular-nums" />
+              <CountUp to={team.memberCount} className="font-display text-3xl font-bold leading-none text-ink tabular-nums" />
               <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">阵容 / 4</span>
             </div>
             <div className="flex items-baseline gap-2">
@@ -311,7 +323,7 @@ export default function TeamDetail() {
                   <span className="font-mono text-[10px] tracking-[0.3em] text-ember/80">01 / SLOTS</span>
                   <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
                 </div>
-                <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-white">
+                <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
                   席位编制
                 </h2>
               </div>
@@ -327,7 +339,7 @@ export default function TeamDetail() {
                   <span className="font-mono text-[10px] tracking-[0.3em] text-ember/80">02 / MEMBERS</span>
                   <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
                 </div>
-                <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-white">
+                <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
                   成员名单
                 </h2>
               </div>
@@ -362,7 +374,7 @@ export default function TeamDetail() {
                         />
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate font-display text-base font-semibold tracking-[0.06em] text-white">
+                            <span className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink">
                               {member.username}
                             </span>
                             <RoleBadge role={member.role} />
@@ -483,7 +495,7 @@ export default function TeamDetail() {
           >
             <div className="relative p-5">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-white">战队信息</h2>
+                <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-ink">战队信息</h2>
                 <Badge tone={qualified ? "success" : "flare"}>{qualified ? "可报名" : "缺主力"}</Badge>
               </div>
 
@@ -536,7 +548,7 @@ export default function TeamDetail() {
             <div className="mt-3 space-y-1.5">
               <Link
                 to="/tournaments"
-                className="group flex items-center justify-between gap-2 border border-line/70 bg-black/25 px-3 py-2.5 transition-colors hover:border-ember/50"
+                className="group flex items-center justify-between gap-2 border border-line/70 bg-void/45 px-3 py-2.5 transition-colors hover:border-ember/50"
               >
                 <span className="inline-flex items-center gap-2 text-xs text-ink">
                   <Trophy className="h-3.5 w-3.5 text-ember" />
@@ -546,7 +558,7 @@ export default function TeamDetail() {
               </Link>
               <Link
                 to="/calendar"
-                className="group flex items-center justify-between gap-2 border border-line/70 bg-black/25 px-3 py-2.5 transition-colors hover:border-ember/50"
+                className="group flex items-center justify-between gap-2 border border-line/70 bg-void/45 px-3 py-2.5 transition-colors hover:border-ember/50"
               >
                 <span className="inline-flex items-center gap-2 text-xs text-ink">
                   <Timer className="h-3.5 w-3.5 text-ion" />
@@ -565,7 +577,7 @@ export default function TeamDetail() {
             spotlightColor="rgba(255,46,222,0.16)"
           >
             <div className="relative p-5">
-              <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-white">
+              <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-ink">
                 阵容齐整？立刻进入赛道
               </h3>
               <p className="mt-1.5 text-[11px] leading-relaxed text-muted">

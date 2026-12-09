@@ -15,6 +15,12 @@
 - **ALGS 计分引擎**：12/9/7/5/4/3/3/2/2/2/1×5/0×5 + 击杀分 + 四级同分顺位 + 赛点制夺冠冻结。
 - **SSE 实时跳分**：裁判录分后所有前端积分榜免刷新更新。
 - **作战日历**：月视图展示签到开启 / 签到截止 / 开赛 / 每局时间，登录后叠加“我的签到提醒”，支持导出 `.ics` 到系统日历。
+- **赛事积分中心**：按精英 / 挑战 / 新秀组别汇总赛季积分、战队排名与选手数据，支持 URL 深链。
+- **作战资讯**：裁判组发布的赛事预告、版本说明与社区规则，支持置顶与标签筛选。
+- **独立管理后台**：`/admin` 独立构建入口，包含数据看板、资讯 CRUD、赛事/组别/房间码管理、录分、用户角色与战队管理。
+- **三套皮肤 × 明暗双模式**：霓虹突击 / 余烬缎带 / EVO 三平面，浏览器本地记忆。
+- **8 种语言**：简体中文（默认）、English、日本語、한국어、Español、Português、Français、Deutsch。
+- **分享与 SEO**：赛事 / 战队 / 招募 / 资讯一键分享，Web Share + 复制链接；每页 title/OG/canonical/JSON-LD、robots、sitemap。
 - **战绩海报**：一键生成 1080×1350 竖版海报，含排名、总分、击杀与二维码。
 
 完整立项与技术规格：[`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) · API 契约：[`docs/API.md`](docs/API.md)
@@ -25,7 +31,7 @@
 | --- | --- | --- |
 | React 19 · TypeScript · Vite 6 · Tailwind CSS 4 | Go 1.25 · Gin · GORM | PostgreSQL 16（JSONB） |
 | TanStack Query · Zustand · RHF + Zod | JWT · bcrypt · SSE Hub · 状态机 ticker | Redis 7（Lua 原子名额） |
-| html-to-image · qrcode.react · motion | 日历聚合 / iCalendar 导出 | Docker Compose |
+| i18next · motion · html-to-image · qrcode.react | 日历聚合 / iCalendar / 积分聚合 | Docker Compose |
 
 ## 快速开始
 
@@ -37,6 +43,7 @@ docker compose up -d --build
 ```
 
 - Web：<http://localhost:48773>
+- 管理后台：<http://localhost:48773/admin>
 - API：<http://localhost:48880/api/health>
 
 ### 本地开发
@@ -82,17 +89,22 @@ ApexNexus/
 │       ├── database/            # 连接池与迁移
 │       └── config/
 ├── frontend/
-│   ├── public/assets/           # 品牌 Logo / 主视觉 / 赛事封面 / 战队徽章（全部重绘）
+│   ├── admin.html                # 管理后台独立入口（与前台分离构建）
+│   ├── public/assets/           # 品牌 Logo / 主视觉 / 赛事封面 / 战队徽章
 │   └── src/
-│       ├── pages/               # 首页/赛事/详情/日历/战队/LFT/档案/裁判台/认证
+│       ├── admin/               # 后台壳、看板、资讯/赛事/用户/战队/设置
+│       ├── pages/               # 首页/赛事/详情/日历/资讯/积分/战队/LFT/档案/认证
 │       ├── components/fx/       # Aurora / Particles / Spotlight / Tilt / CountUp / GradientText
+│       ├── i18n/ + locales/     # 8 语言资源与 i18next 初始化
 │       ├── features/tournament/ # 实时榜、报名面板、对局、海报、SSE hook
 │       ├── features/calendar/   # 月视图、当日时间线、事件色标、ICS 导出
+│       ├── features/news/       # 资讯卡片、筛选、正文渲染
+│       ├── features/points/     # 组别切换、总览、战队榜、选手榜
 │       ├── features/admin/      # 赛程控制、录分、建赛
 │       ├── features/team/       # 阵容/对话框/共享组件
 │       ├── components/ui/       # shadcn 风格基础组件
 │       ├── lib/                 # API 客户端、类型、格式化
-│       └── store/               # 鉴权会话（Zustand + localStorage）
+│       └── store/               # 鉴权会话 + 皮肤/语言偏好（Zustand）
 ├── docs/                        # 规格书、API、截图
 ├── docker-compose.yml
 └── Makefile
@@ -122,11 +134,31 @@ cd frontend && npm run build   # tsc --noEmit + vite build
 
 暗黑机甲 / 战术 HUD：深空底色 + 霓虹红橙、Rajdhani 标题、JetBrains Mono 遥测标签、切角面板、扫描线与网格漂移。全站 1680px 宽容器 + 12 栏栅格，重要区块全宽出血，避免大屏两侧留白。
 
-动效层为自研 ReactBits 风格组件：Aurora 极光、Particles 粒子、SpotlightCard 跟随高光、TiltCard 3D 倾斜、CountUp 数字滚动、GradientText 渐变标题，全部基于 motion。
+三套皮肤共用一套语义 token，右上角「外观与语言」随时切换，偏好本地持久化：
+
+| 皮肤 | 特征 |
+| --- | --- |
+| 霓虹突击 Apex | 深空黑 + 霓虹红橙、切角 HUD |
+| 余烬缎带 Ember | 暖黑舞台 + 鎏金主色、紫红缎带、大圆角 |
+| EVO 三平面 | 纯黑/纯白/Evo 蓝、0 圆角、0.571 斜切 |
+
+![余烬缎带](docs/screenshots/theme-ember.png)
+
+![EVO 三平面](docs/screenshots/theme-evo.png)
 
 ![赛事详情](docs/screenshots/detail.png)
 
+## 管理后台
+
+独立构建入口 `/admin`，与前台共享登录态与设计 token，但不进入前台首屏包。
+
+![管理后台](docs/screenshots/admin.png)
+
 ![作战日历](docs/screenshots/calendar.png)
+
+![赛事积分中心](docs/screenshots/points.png)
+
+![作战资讯](docs/screenshots/news.png)
 
 ## 许可
 

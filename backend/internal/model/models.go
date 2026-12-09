@@ -44,6 +44,48 @@ const (
 	FormatMatchPoint Format = "match_point"
 )
 
+// Division 是赛事组别：同一个赛季内按水平分层的三条赛道。
+type Division string
+
+const (
+	DivisionElite      Division = "elite"      // 精英组
+	DivisionChallenger Division = "challenger" // 挑战者组（默认组别）
+	DivisionRookie     Division = "rookie"     // 新人组
+)
+
+// Valid 判断组别取值是否合法。
+func (d Division) Valid() bool {
+	switch d {
+	case DivisionElite, DivisionChallenger, DivisionRookie:
+		return true
+	default:
+		return false
+	}
+}
+
+// Divisions 返回全部合法组别，供校验与文档使用。
+func Divisions() []Division {
+	return []Division{DivisionElite, DivisionChallenger, DivisionRookie}
+}
+
+// NewsStatus 是资讯的发布状态。
+type NewsStatus string
+
+const (
+	NewsDraft     NewsStatus = "draft"
+	NewsPublished NewsStatus = "published"
+)
+
+// Valid 判断资讯状态取值是否合法。
+func (s NewsStatus) Valid() bool {
+	switch s {
+	case NewsDraft, NewsPublished:
+		return true
+	default:
+		return false
+	}
+}
+
 type RegistrationStatus string
 
 const (
@@ -214,6 +256,7 @@ type Tournament struct {
 	CheckinClosesAt     time.Time        `json:"checkinClosesAt"`
 	MaxTeams            int              `gorm:"not null;default:20" json:"maxTeams"`
 	Format              Format           `gorm:"size:16;not null;default:points" json:"format"`
+	Division            Division         `gorm:"size:16;not null;default:challenger;index" json:"division"`
 	MatchPointThreshold int              `gorm:"not null;default:50" json:"matchPointThreshold"`
 	KillsCapPerMatch    int              `gorm:"not null;default:0" json:"killsCapPerMatch"`
 	TotalMatches        int              `gorm:"not null;default:6" json:"totalMatches"`
@@ -224,6 +267,23 @@ type Tournament struct {
 	CreatedBy           string           `gorm:"type:uuid" json:"createdBy"`
 	CreatedAt           time.Time        `json:"createdAt"`
 	UpdatedAt           time.Time        `json:"updatedAt"`
+}
+
+// NewsPost 是站点资讯/公告。公开接口只暴露 published，草稿仅管理员可见。
+type NewsPost struct {
+	ID          string     `gorm:"type:uuid;primaryKey" json:"id"`
+	Slug        string     `gorm:"size:140;uniqueIndex;not null" json:"slug"`
+	Title       string     `gorm:"size:120;not null" json:"title"`
+	Summary     string     `gorm:"size:280" json:"summary"`
+	Body        string     `gorm:"type:text" json:"body"`
+	CoverURL    string     `gorm:"size:512" json:"coverUrl"`
+	Tags        StringList `gorm:"type:jsonb" json:"tags"`
+	Pinned      bool       `gorm:"not null;default:false" json:"pinned"`
+	Status      NewsStatus `gorm:"size:16;not null;default:draft;index" json:"status"`
+	AuthorID    string     `gorm:"type:uuid;index" json:"authorId"`
+	PublishedAt *time.Time `json:"publishedAt"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
 }
 
 type Registration struct {
@@ -242,15 +302,15 @@ type Registration struct {
 }
 
 type Match struct {
-	ID           string      `gorm:"type:uuid;primaryKey" json:"id"`
-	TournamentID string      `gorm:"type:uuid;index;not null" json:"tournamentId"`
-	MatchNumber  int         `gorm:"not null" json:"matchNumber"`
-	MapName      string      `gorm:"size:48" json:"mapName"`
-	Status       MatchStatus `gorm:"size:16;not null;default:scheduled" json:"status"`
+	ID           string        `gorm:"type:uuid;primaryKey" json:"id"`
+	TournamentID string        `gorm:"type:uuid;index;not null" json:"tournamentId"`
+	MatchNumber  int           `gorm:"not null" json:"matchNumber"`
+	MapName      string        `gorm:"size:48" json:"mapName"`
+	Status       MatchStatus   `gorm:"size:16;not null;default:scheduled" json:"status"`
 	Results      []MatchResult `gorm:"foreignKey:MatchID;constraint:OnDelete:CASCADE" json:"results,omitempty"`
-	StartedAt    *time.Time  `json:"startedAt"`
-	FinishedAt   *time.Time  `json:"finishedAt"`
-	CreatedAt    time.Time   `json:"createdAt"`
+	StartedAt    *time.Time    `json:"startedAt"`
+	FinishedAt   *time.Time    `json:"finishedAt"`
+	CreatedAt    time.Time     `json:"createdAt"`
 }
 
 type MatchResult struct {
@@ -271,6 +331,7 @@ func (TeamMember) TableName() string   { return "team_members" }
 func (LFTPost) TableName() string      { return "lft_posts" }
 func (TeamInvite) TableName() string   { return "team_invites" }
 func (Tournament) TableName() string   { return "tournaments" }
+func (NewsPost) TableName() string     { return "news_posts" }
 func (Registration) TableName() string { return "registrations" }
 func (Match) TableName() string        { return "matches" }
 func (MatchResult) TableName() string  { return "match_results" }

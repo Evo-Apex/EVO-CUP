@@ -52,11 +52,16 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 700,
     rollupOptions: {
+      input: {
+        main: path.resolve(rootDir, "index.html"),
+        admin: path.resolve(rootDir, "admin.html"),
+      },
       output: {
         manualChunks: {
           react: ["react", "react-dom", "react-router-dom"],
           query: ["@tanstack/react-query"],
           motion: ["motion"],
+          i18n: ["i18next", "react-i18next"],
           ui: ["lucide-react", "sonner", "clsx", "tailwind-merge", "class-variance-authority"],
         },
       },

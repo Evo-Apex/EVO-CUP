@@ -18,10 +18,10 @@ import { toast } from "sonner";
 import { Aurora } from "@/components/fx/Aurora";
 import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
-import { Particles } from "@/components/fx/Particles";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { EmptyState, SectionTitle, TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
+import { ShareMenu } from "@/components/share/ShareMenu";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/form";
@@ -53,7 +53,7 @@ function RoleFilterButton({
       className={cn(
         "clip-notch-sm flex items-center gap-1.5 border px-2.5 py-1.5 text-left font-display text-[11px] font-semibold uppercase tracking-[0.12em] transition-colors",
         active
-          ? "border-ember bg-ember text-white"
+          ? "border-ember bg-ember text-[color:var(--on-accent)]"
           : "border-line bg-white/[0.03] text-muted hover:border-line/80 hover:text-ink",
       )}
     >
@@ -85,7 +85,7 @@ function LftCard({
         <div className="relative flex items-start gap-3">
           <MemberAvatar name={item.username} avatarUrl={item.avatarUrl} className="h-11 w-11 text-sm" />
           <div className="min-w-0 flex-1">
-            <div className="truncate font-display text-lg font-semibold uppercase tracking-[0.06em] text-white">
+            <div className="truncate font-display text-lg font-semibold uppercase tracking-[0.06em] text-ink">
               {item.username}
             </div>
             <div className="truncate font-mono text-[10px] text-muted">
@@ -287,7 +287,6 @@ export default function Lft() {
         />
         <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/40" />
         <Aurora className="absolute inset-0" intensity={0.45} />
-        <Particles className="absolute inset-0 opacity-40" quantity={20} color="#ff7a18" />
         <div className="hud-grid pointer-events-none absolute inset-0 opacity-25 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
         <div className="relative px-4 pb-8 pt-8 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10">
           <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
@@ -296,7 +295,7 @@ export default function Lft() {
                 <span className="h-px w-8 bg-ember" />
                 FREE AGENT BOARD · 自由人市场
               </div>
-              <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.03em] text-white sm:text-5xl xl:text-6xl">
+              <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.03em] text-ink sm:text-5xl xl:text-6xl">
                 <GradientText>自由人市场</GradientText>
               </h1>
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
@@ -315,6 +314,7 @@ export default function Lft() {
                         我的战队
                       </Button>
                     </Link>
+                    <ShareMenu title="ApexNexus 自由人市场" text="缺人的队长看过来：这里有正在找队的自由人" />
                   </>
                 ) : (
                   <Link to="/login">
@@ -332,7 +332,7 @@ export default function Lft() {
                 <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">当前命中</div>
                 <CountUp
                   to={list.length}
-                  className="mt-1 block font-display text-3xl font-bold leading-none text-white tabular-nums"
+                  className="mt-1 block font-display text-3xl font-bold leading-none text-ink tabular-nums"
                 />
               </div>
               <div className="bg-void/80 px-4 py-3.5">
@@ -461,7 +461,7 @@ export default function Lft() {
             <div className="relative p-4">
               <div className="flex items-center gap-2">
                 <Megaphone className="h-3.5 w-3.5 text-ember" />
-                <span className="font-display text-sm font-semibold uppercase tracking-[0.08em] text-white">
+                <span className="font-display text-sm font-semibold uppercase tracking-[0.08em] text-ink">
                   还没挂牌？
                 </span>
               </div>
@@ -487,7 +487,7 @@ export default function Lft() {
                     <span className="clip-notch-sm flex h-7 w-7 items-center justify-center border border-ember/40 bg-ember/10 text-ember">
                       <Megaphone className="h-3.5 w-3.5" />
                     </span>
-                    <h2 className="font-display text-sm font-semibold uppercase tracking-[0.1em] text-white">我的求组队</h2>
+                    <h2 className="font-display text-sm font-semibold uppercase tracking-[0.1em] text-ink">我的求组队</h2>
                   </div>
                   {myLft ? <Badge tone="success">已上架</Badge> : <Badge tone="muted">未挂牌</Badge>}
                 </div>
@@ -554,7 +554,7 @@ export default function Lft() {
                     <span className="clip-notch-sm flex h-7 w-7 items-center justify-center border border-ion/40 bg-ion/10 text-ion">
                       <Inbox className="h-3.5 w-3.5" />
                     </span>
-                    <h2 className="font-display text-sm font-semibold uppercase tracking-[0.1em] text-white">收到的邀请</h2>
+                    <h2 className="font-display text-sm font-semibold uppercase tracking-[0.1em] text-ink">收到的邀请</h2>
                   </div>
                   <Badge tone={receivedInvites.length > 0 ? "flare" : "muted"}>{receivedInvites.length} 条待处理</Badge>
                 </div>
@@ -575,12 +575,12 @@ export default function Lft() {
                     {receivedInvites.map((invite) => (
                       <li
                         key={invite.id}
-                        className="clip-notch-sm flex items-center gap-2 border border-line/80 bg-black/30 px-2.5 py-2"
+                        className="clip-notch-sm flex items-center gap-2 border border-line/80 bg-void/50 px-2.5 py-2"
                       >
                         <TeamLogo src={invite.team?.logoUrl ?? null} name={invite.team?.name ?? "未知战队"} size="xs" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="truncate font-display text-xs font-semibold uppercase tracking-[0.06em] text-white">
+                            <span className="truncate font-display text-xs font-semibold uppercase tracking-[0.06em] text-ink">
                               {invite.team?.name ?? "未知战队"}
                             </span>
                             {invite.team ? <Badge tone="ember">{invite.team.tag}</Badge> : null}

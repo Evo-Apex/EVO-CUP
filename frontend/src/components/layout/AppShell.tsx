@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  BarChart3,
   CalendarDays,
   LayoutDashboard,
   LogOut,
   Menu,
+  Newspaper,
   Radio,
   ShieldHalf,
   Swords,
@@ -20,24 +22,28 @@ import { toast } from "sonner";
 import { LiveDot } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "react-i18next";
 import { isAdmin, useAuthStore } from "@/store/auth";
+import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
 
 interface NavEntry {
   to: string;
-  label: string;
+  labelKey: string;
   icon: LucideIcon;
   end?: boolean;
 }
 
 const NAV: NavEntry[] = [
-  { to: "/", label: "指挥中心", icon: LayoutDashboard, end: true },
-  { to: "/tournaments", label: "赛事", icon: Trophy },
-  { to: "/calendar", label: "日历", icon: CalendarDays },
-  { to: "/teams", label: "战队", icon: Users },
-  { to: "/lft", label: "自由人", icon: Swords },
+  { to: "/", labelKey: "nav.home", icon: LayoutDashboard, end: true },
+  { to: "/tournaments", labelKey: "nav.tournaments", icon: Trophy },
+  { to: "/calendar", labelKey: "nav.calendar", icon: CalendarDays },
+  { to: "/news", labelKey: "nav.news", icon: Newspaper },
+  { to: "/points", labelKey: "nav.points", icon: BarChart3 },
+  { to: "/teams", labelKey: "nav.teams", icon: Users },
+  { to: "/lft", labelKey: "nav.lft", icon: Swords },
 ];
 
-const ADMIN_NAV: NavEntry = { to: "/admin", label: "裁判台", icon: ShieldHalf };
+const ADMIN_HREF = "/admin.html";
 
 const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] = [
   {
@@ -87,6 +93,7 @@ function NavItem({ to, label, end }: { to: string; label: string; end?: boolean 
 }
 
 export function AppShell() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
@@ -132,9 +139,13 @@ export function AppShell() {
 
             <nav className="hidden h-16 flex-1 items-center justify-center lg:flex">
               {NAV.map((item) => (
-                <NavItem key={item.to} to={item.to} label={item.label} end={item.end} />
+                <NavItem key={item.to} to={item.to} label={t(item.labelKey)} end={item.end} />
               ))}
-              {admin ? <NavItem to={ADMIN_NAV.to} label={ADMIN_NAV.label} /> : null}
+              {admin ? (
+                <a href={ADMIN_HREF} className="relative flex h-16 items-center px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft">
+                  {t("nav.admin")}
+                </a>
+              ) : null}
             </nav>
 
             <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
@@ -145,6 +156,8 @@ export function AppShell() {
                 <span className="text-line">/</span>
                 <span>ALGS</span>
               </div>
+
+              <PreferencesMenu />
 
               {user ? (
                 <div className="hidden items-center gap-2 sm:flex">
@@ -204,7 +217,7 @@ export function AppShell() {
                 className="overflow-hidden border-t border-line/70 bg-void/95 lg:hidden"
               >
                 <nav className="space-y-1 px-4 py-4">
-                  {[...NAV, ...(admin ? [ADMIN_NAV] : [])].map((item) => {
+                  {NAV.map((item) => {
                     const Icon = item.icon;
                     return (
                       <NavLink
@@ -222,13 +235,20 @@ export function AppShell() {
                         }
                       >
                         <Icon className="h-4 w-4" />
-                        {item.label}
+                        {t(item.labelKey)}
                       </NavLink>
                     );
                   })}
 
+                  {admin ? (
+                    <a href={ADMIN_HREF} className="flex items-center gap-3 border-l-2 border-ember bg-ember/10 px-3 py-2.5 font-display text-sm uppercase tracking-[0.16em] text-ember">
+                      <ShieldHalf className="h-4 w-4" /> {t("nav.admin")}
+                    </a>
+                  ) : null}
                   <div className="mt-3 flex gap-2 border-t border-line/70 pt-3">
-                    {user ? (
+                    <PreferencesMenu />
+
+              {user ? (
                       <>
                         <Link to="/profile" className="flex-1">
                           <Button variant="secondary" className="w-full" size="sm">

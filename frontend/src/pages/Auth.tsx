@@ -163,7 +163,7 @@ function Wordmark({ compact = false }: { compact?: boolean }) {
     <div className="leading-none">
       <div
         className={cn(
-          "font-display font-bold uppercase tracking-[0.16em] text-white",
+          "font-display font-bold uppercase tracking-[0.16em] text-ink",
           compact ? "text-lg" : "text-2xl",
         )}
       >
@@ -186,7 +186,7 @@ function BrandPanel() {
     <aside className="relative hidden w-[54%] shrink-0 flex-col justify-between overflow-hidden border-r border-line/70 bg-panel/50 px-10 py-12 lg:flex xl:px-16">
       <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-50 [mask-image:linear-gradient(to_bottom,black,transparent_88%)]" />
       <div className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 animate-scan bg-gradient-to-r from-transparent via-ember/10 to-transparent" />
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(38rem_28rem_at_28%_8%,rgba(255,46,67,0.16),transparent_62%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(38rem_28rem_at_28%_8%,color-mix(in_srgb,var(--accent)_16%,transparent),transparent_62%)]" />
 
       <div className="relative">
         <div className="flex items-center gap-3">
@@ -199,7 +199,7 @@ function BrandPanel() {
             <Radar className="h-3 w-3" />
             战术频道已就绪
           </span>
-          <h2 className="mt-5 font-display text-4xl font-bold leading-[1.12] tracking-[0.02em] text-white xl:text-[3rem]">
+          <h2 className="mt-5 font-display text-4xl font-bold leading-[1.12] tracking-[0.02em] text-ink xl:text-[3rem]">
             让二十支队伍跑在
             <br />
             <span className="text-glow text-ember">同一个频道</span>上
@@ -210,7 +210,7 @@ function BrandPanel() {
           </p>
         </div>
 
-        <ul className="mt-10 divide-y divide-line/60 border border-line/70 bg-black/25">
+        <ul className="mt-10 divide-y divide-line/60 border border-line/70 bg-void/45">
           {SELLING_POINTS.map((point) => (
             <li key={point.index} className="flex gap-4 px-4 py-4">
               <span className="clip-notch-sm flex h-9 w-9 shrink-0 items-center justify-center border border-line bg-white/[0.04] text-ember">
@@ -264,7 +264,7 @@ function ModeTabs({ mode, state }: { mode: AuthMode; state: unknown }) {
             aria-current={active ? "page" : undefined}
             className={cn(
               "py-3 text-center font-display text-xs font-semibold uppercase tracking-[0.2em] transition-colors",
-              active ? "bg-ember text-white" : "text-muted hover:bg-white/[0.04] hover:text-ink",
+              active ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:bg-white/[0.04] hover:text-ink",
             )}
           >
             {tab.label}
@@ -394,7 +394,7 @@ function LoginForm() {
         )}
       </Button>
 
-      <div className="border border-line/80 bg-black/30 p-3">
+      <div className="border border-line/80 bg-void/50 p-3">
         <div className="flex items-center justify-between">
           <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
             演示账号 · 点击填充
@@ -561,7 +561,7 @@ function RegisterForm() {
         )}
       </Button>
 
-      <div className="flex items-start gap-2 border border-line/70 bg-black/25 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
+      <div className="flex items-start gap-2 border border-line/70 bg-void/45 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
         <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ion/80" />
         <span>
           只想先看看界面？演示账号{" "}
@@ -581,7 +581,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
   return (
     <div className="relative min-h-screen overflow-hidden bg-void">
       <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-30 [mask-image:radial-gradient(78%_60%_at_50%_18%,black,transparent)]" />
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(50rem_36rem_at_14%_-8%,rgba(255,46,67,0.18),transparent_60%),radial-gradient(44rem_30rem_at_92%_4%,rgba(255,122,24,0.1),transparent_58%),radial-gradient(38rem_28rem_at_58%_112%,rgba(62,231,224,0.07),transparent_60%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(50rem_36rem_at_14%_-8%,color-mix(in_srgb,var(--accent)_18%,transparent),transparent_60%),radial-gradient(44rem_30rem_at_92%_4%,color-mix(in_srgb,var(--accent-2)_10%,transparent),transparent_58%),radial-gradient(38rem_28rem_at_58%_112%,color-mix(in_srgb,var(--accent-3)_7%,transparent),transparent_60%)]" />
       <div className="scanline pointer-events-none absolute inset-0" />
 
       <div className="relative mx-auto flex min-h-screen w-full max-w-[1440px] flex-col lg:flex-row">
@@ -616,7 +616,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                       {mode === "login" ? "AUTH/LOGIN" : "AUTH/REGISTER"}
                     </span>
                   </div>
-                  <h1 className="mt-3 font-display text-3xl font-bold uppercase tracking-[0.05em] text-white">
+                  <h1 className="mt-3 font-display text-3xl font-bold uppercase tracking-[0.05em] text-ink">
                     {mode === "login" ? "接入指挥中心" : "建立作战档案"}
                   </h1>
                   <p className="mt-2 text-xs leading-relaxed text-muted">
@@ -630,7 +630,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                   {mode === "login" ? <LoginForm /> : <RegisterForm />}
                 </div>
 
-                <div className="border-t border-line/70 bg-black/25 px-5 py-3.5 text-center text-xs text-muted sm:px-7">
+                <div className="border-t border-line/70 bg-void/45 px-5 py-3.5 text-center text-xs text-muted sm:px-7">
                   {mode === "login" ? (
                     <>
                       还没有作战档案？

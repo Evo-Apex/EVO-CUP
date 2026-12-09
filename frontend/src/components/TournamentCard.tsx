@@ -1,11 +1,13 @@
-﻿import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Flame, Timer, Trophy, Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/misc";
 import { TournamentStatusBadge } from "@/components/hud";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
+import { api, qk } from "@/lib/api";
 import { countdown, formatDateTime, formatLabel, hasStarted } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { TournamentView } from "@/lib/types";
@@ -22,9 +24,19 @@ function fallbackCover(tournament: TournamentView): string {
 export function TournamentCard({ tournament, className }: { tournament: TournamentView; className?: string }) {
   const [coverBroken, setCoverBroken] = useState(false);
   const [fallbackBroken, setFallbackBroken] = useState(false);
+  const queryClient = useQueryClient();
 
   // 卡片自带倒计时，列表页不需要再向子组件传时间。
   useSecondTick();
+
+  /** 悬停/聚焦即预取详情，点进去时首屏数据已经在缓存里。 */
+  const prefetchDetail = useCallback(() => {
+    void queryClient.prefetchQuery({
+      queryKey: qk.tournament(tournament.id),
+      queryFn: () => api.get(`/tournaments/${tournament.id}`),
+      staleTime: 30_000,
+    });
+  }, [queryClient, tournament.id]);
 
   const capacity = Math.max(1, tournament.maxTeams);
   const slotPct = Math.min(100, (tournament.confirmedCount / capacity) * 100);
@@ -43,20 +55,26 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
         : "不限";
 
   return (
-    <Link to={`/tournaments/${tournament.id}`} className={cn("group block h-full", className)}>
-      <article className="hud-frame clip-notch-sm relative flex h-full flex-col overflow-hidden border border-line/80 bg-panel/70 transition-all duration-300 group-hover:-translate-y-1 group-hover:border-ember/50 group-hover:shadow-[0_26px_70px_-34px_rgba(255,46,67,0.8)]">
+    <Link
+      to={`/tournaments/${tournament.id}`}
+      onMouseEnter={prefetchDetail}
+      onFocus={prefetchDetail}
+      className={cn("group block h-full", className)}
+    >
+      <article className="hud-frame clip-notch-sm relative flex h-full flex-col overflow-hidden border border-line/80 bg-panel/70 transition-all duration-300 group-hover:-translate-y-1 group-hover:border-ember/50 group-hover:shadow-[0_26px_70px_-34px_var(--accent)]">
         {/* 顶部边缘光 */}
         <span className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-transparent to-transparent transition-all duration-300 group-hover:via-ember/90" />
 
         <div className="relative h-36 shrink-0 overflow-hidden">
           {fallbackBroken ? (
-            <div className="absolute inset-0 bg-[radial-gradient(26rem_14rem_at_20%_0%,rgba(255,46,67,0.32),transparent_65%),radial-gradient(22rem_12rem_at_90%_10%,rgba(62,231,224,0.18),transparent_60%)]" />
+            <div className="absolute inset-0 bg-[radial-gradient(26rem_14rem_at_20%_0%,color-mix(in_srgb,var(--accent)_32%,transparent),transparent_65%),radial-gradient(22rem_12rem_at_90%_10%,color-mix(in_srgb,var(--accent-3)_18%,transparent),transparent_60%)]" />
           ) : (
             <img
               src={cover}
               alt=""
               className="h-full w-full object-cover opacity-75 saturate-[0.92] transition-transform duration-700 group-hover:scale-[1.07]"
               loading="lazy"
+              decoding="async"
               onError={() => {
                 if (tournament.coverUrl && !coverBroken) setCoverBroken(true);
                 else setFallbackBroken(true);
@@ -74,16 +92,16 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
           </div>
 
           <div className="absolute inset-x-2.5 bottom-2 z-10 flex items-end justify-between gap-2">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/70">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
               {formatDateTime(tournament.startsAt)}
             </span>
-            <ArrowUpRight className="h-4 w-4 shrink-0 text-white/60 transition-all duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ember" />
+            <ArrowUpRight className="h-4 w-4 shrink-0 text-muted transition-all duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ember" />
           </div>
         </div>
 
         <div className="flex flex-1 flex-col gap-2.5 p-3.5">
           <div>
-            <h3 className="line-clamp-1 font-display text-lg font-bold leading-tight text-white transition-colors group-hover:text-ember">
+            <h3 className="line-clamp-1 font-display text-lg font-bold leading-tight text-ink transition-colors group-hover:text-ember">
               {tournament.title}
             </h3>
             <p className="mt-1 line-clamp-2 min-h-[2.1rem] text-[11px] leading-relaxed text-muted">
@@ -139,7 +157,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
             <div className="flex items-center gap-1.5 border border-ember/30 bg-ember/[0.07] px-2 py-1.5">
               <Trophy className="h-3 w-3 shrink-0 text-ember" />
               <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-ember/80">CHAMPION</span>
-              <span className="truncate font-display text-xs font-semibold tracking-wide text-white">
+              <span className="truncate font-display text-xs font-semibold tracking-wide text-ink">
                 {tournament.champion.name}
               </span>
             </div>

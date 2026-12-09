@@ -156,13 +156,13 @@ func Compute(histories []TeamHistory, opts Options) Result {
 	}
 
 	type acc struct {
-		total          int
-		kills          int
-		bestPoints     int
-		bestKills      int
-		lastPlacement  int
-		matches        []MatchLine
-		lastMatchNo    int
+		total         int
+		kills         int
+		bestPoints    int
+		bestKills     int
+		lastPlacement int
+		matches       []MatchLine
+		lastMatchNo   int
 	}
 	accs := make([]acc, len(histories))
 	byNumber := map[int]map[int]TeamMatch{} // matchNumber -> teamIndex -> match

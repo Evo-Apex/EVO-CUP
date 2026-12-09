@@ -92,4 +92,8 @@ export const qk = {
   invites: () => ["invites"] as const,
   me: () => ["me"] as const,
   calendar: (from?: string, to?: string) => ["calendar", from ?? "", to ?? ""] as const,
+  news: (tag?: string) => ["news", tag ?? "all"] as const,
+  newsDetail: (slug: string) => ["news", "detail", slug] as const,
+  points: (division: string, tab: string) => ["points", division, tab] as const,
+  admin: (resource: string, params?: string) => ["admin", resource, params ?? ""] as const,
 };

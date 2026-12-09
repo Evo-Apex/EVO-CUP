@@ -5,11 +5,13 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Spinner } from "@/components/ui/misc";
 import { useAuthStore } from "@/store/auth";
 
-const Admin = lazy(() => import("@/pages/Admin"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
 const Home = lazy(() => import("@/pages/Home"));
 const Lft = lazy(() => import("@/pages/Lft"));
+const News = lazy(() => import("@/pages/News"));
+const NewsDetail = lazy(() => import("@/pages/NewsDetail"));
+const Points = lazy(() => import("@/pages/Points"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 const Profile = lazy(() => import("@/pages/Profile"));
 const TeamDetail = lazy(() => import("@/pages/TeamDetail"));
@@ -53,6 +55,9 @@ export default function App() {
           <Route path="tournaments" element={<Tournaments />} />
           <Route path="tournaments/:id" element={<TournamentDetail />} />
           <Route path="calendar" element={<CalendarPage />} />
+          <Route path="news" element={<News />} />
+          <Route path="news/:slug" element={<NewsDetail />} />
+          <Route path="points" element={<Points />} />
           <Route path="teams" element={<Teams />} />
           <Route path="teams/:id" element={<TeamDetail />} />
           <Route path="lft" element={<Lft />} />
@@ -64,14 +69,7 @@ export default function App() {
               </RequireAuth>
             }
           />
-          <Route
-            path="admin"
-            element={
-              <RequireAuth adminOnly>
-                <Admin />
-              </RequireAuth>
-            }
-          />
+
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route path="/login" element={<AuthPage mode="login" />} />

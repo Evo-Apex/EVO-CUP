@@ -1,4 +1,4 @@
-﻿import { zodResolver } from "@hookform/resolvers/zod";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -19,7 +19,6 @@ import { z } from "zod";
 import { Aurora } from "@/components/fx/Aurora";
 import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
-import { Particles } from "@/components/fx/Particles";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { EmptyState, SectionTitle, TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
@@ -112,7 +111,7 @@ function ProfileForm({ user }: { user: User }) {
       <div className="relative flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="font-mono text-[10px] tracking-[0.3em] text-ember/80">01 / IDENTITY</div>
-          <h2 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.08em] text-white">编辑档案</h2>
+          <h2 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.08em] text-ink">编辑档案</h2>
           <p className="mt-1 text-xs text-muted">这些信息会展示在战队阵容页与自由人市场，请保持真实可用。</p>
         </div>
         <div className="flex gap-2">
@@ -182,11 +181,11 @@ function ProfileForm({ user }: { user: User }) {
 
         {avatarPreview || screenshotPreview ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-black/30 p-2.5">
+            <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-void/50 p-2.5">
               <MemberAvatar name={user.username} avatarUrl={avatarPreview} className="h-10 w-10" />
               <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">头像预览</span>
             </div>
-            <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-black/30 p-2.5">
+            <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-void/50 p-2.5">
               {screenshotPreview ? (
                 <img
                   src={screenshotPreview}
@@ -263,7 +262,6 @@ export default function Profile() {
       {/* 页头 */}
       <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <Aurora className="absolute inset-0" intensity={0.4} />
-        <Particles className="absolute inset-0 opacity-35" quantity={18} color="#3ee7e0" />
         <div className="hud-grid pointer-events-none absolute inset-0 opacity-25 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
         <div className="relative px-4 pb-8 pt-8 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10">
           <div className="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between">
@@ -272,7 +270,7 @@ export default function Profile() {
                 <span className="h-px w-8 bg-ember" />
                 OPERATOR DOSSIER · 作战档案
               </div>
-              <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.03em] text-white sm:text-5xl">
+              <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.03em] text-ink sm:text-5xl">
                 <GradientText>个人档案</GradientText>
               </h1>
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
@@ -290,7 +288,7 @@ export default function Profile() {
             <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4 lg:max-w-2xl">
               <div className="bg-void/80 px-4 py-3.5">
                 <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">当前段位</div>
-                <div className="mt-1 truncate font-display text-2xl font-bold leading-none text-white">
+                <div className="mt-1 truncate font-display text-2xl font-bold leading-none text-ink">
                   {user.rankTier.length > 0 ? user.rankTier : "未定级"}
                 </div>
               </div>
@@ -337,7 +335,7 @@ export default function Profile() {
                 }}
               />
               <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/50 to-transparent" />
-              <div className="absolute left-4 top-3 font-mono text-[9px] uppercase tracking-[0.3em] text-white/60">
+              <div className="absolute left-4 top-3 font-mono text-[9px] uppercase tracking-[0.3em] text-muted">
                 identity card · 身份档案
               </div>
             </div>
@@ -350,7 +348,7 @@ export default function Profile() {
                   className="h-20 w-20 border-2 border-panel text-xl shadow-[0_10px_30px_-10px_rgba(0,0,0,1)]"
                 />
                 <div className="min-w-0 pb-1">
-                  <h2 className="truncate font-display text-2xl font-bold uppercase tracking-[0.06em] text-white">
+                  <h2 className="truncate font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
                     {user.username}
                   </h2>
                   <p className="truncate font-mono text-[10px] text-muted">{user.email}</p>
@@ -416,7 +414,7 @@ export default function Profile() {
                 loading="lazy"
               />
             ) : (
-              <div className="mt-3 flex h-28 flex-col items-center justify-center border border-dashed border-line/80 bg-black/20 text-center">
+              <div className="mt-3 flex h-28 flex-col items-center justify-center border border-dashed border-line/80 bg-void/40 text-center">
                 <ImageOff className="h-5 w-5 text-muted/60" />
                 <span className="mt-2 text-[11px] text-muted/70">还没有上传段位截图</span>
               </div>
@@ -472,7 +470,7 @@ export default function Profile() {
                     <TeamLogo src={team.logoUrl} name={team.name} size="md" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="truncate font-display text-sm font-semibold uppercase tracking-[0.06em] text-white">
+                        <span className="truncate font-display text-sm font-semibold uppercase tracking-[0.06em] text-ink">
                           {team.name}
                         </span>
                         <Badge tone="ember">{team.tag}</Badge>

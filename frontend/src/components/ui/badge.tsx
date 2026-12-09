@@ -12,8 +12,9 @@ const badgeVariants = cva(
         ember: "border-ember/40 bg-ember/10 text-ember",
         flare: "border-flare/40 bg-flare/10 text-flare",
         ion: "border-ion/40 bg-ion/10 text-ion",
-        success: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
-        muted: "border-line bg-black/30 text-muted",
+        success:
+          "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 [[data-mode=light]_&]:text-emerald-700",
+        muted: "border-line bg-void/40 text-muted",
       },
     },
     defaultVariants: { tone: "default" },

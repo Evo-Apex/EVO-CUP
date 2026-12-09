@@ -20,14 +20,14 @@ type MatchResultView struct {
 }
 
 type MatchView struct {
-	ID          string            `json:"id"`
-	TournamentID string           `json:"tournamentId"`
-	MatchNumber int               `json:"matchNumber"`
-	MapName     string            `json:"mapName"`
-	Status      string            `json:"status"`
-	StartedAt   *time.Time        `json:"startedAt,omitempty"`
-	FinishedAt  *time.Time        `json:"finishedAt,omitempty"`
-	Results     []MatchResultView `json:"results"`
+	ID           string            `json:"id"`
+	TournamentID string            `json:"tournamentId"`
+	MatchNumber  int               `json:"matchNumber"`
+	MapName      string            `json:"mapName"`
+	Status       string            `json:"status"`
+	StartedAt    *time.Time        `json:"startedAt,omitempty"`
+	FinishedAt   *time.Time        `json:"finishedAt,omitempty"`
+	Results      []MatchResultView `json:"results"`
 }
 
 type ResultInput struct {

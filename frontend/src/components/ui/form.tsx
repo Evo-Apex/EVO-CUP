@@ -3,7 +3,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 const fieldBase =
-  "w-full border border-line bg-black/40 px-3 text-sm text-ink placeholder:text-muted/60 transition-colors focus:border-ember/70 focus:outline-none focus:ring-2 focus:ring-ember/15 disabled:opacity-50";
+  "w-full border border-line bg-void/60 px-3 text-sm text-ink placeholder:text-muted/70 transition-colors focus:border-ember/70 focus:outline-none focus:ring-2 focus:ring-ember/15 disabled:opacity-50";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(fieldBase, "h-10", className)} {...props} />;

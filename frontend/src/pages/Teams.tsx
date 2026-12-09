@@ -1,4 +1,4 @@
-﻿import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -21,10 +21,10 @@ import { Link } from "react-router-dom";
 import { Aurora } from "@/components/fx/Aurora";
 import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
-import { Particles } from "@/components/fx/Particles";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
 import { EmptyState, SectionTitle, TeamLogo } from "@/components/hud";
+import { Seo } from "@/components/Seo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -119,14 +119,15 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
       <img
         src="/assets/covers/legends-lineup.jpg"
         alt=""
-        className="absolute inset-0 h-full w-full object-cover opacity-20"
+        className="absolute inset-0 h-full w-full object-cover opacity-20 [[data-mode=light]_&]:opacity-12"
+        loading="eager"
+        decoding="async"
         onError={(event) => {
           event.currentTarget.style.display = "none";
         }}
       />
-      <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/40" />
+      <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/40 [[data-mode=light]_&]:via-void/75 [[data-mode=light]_&]:to-void/20" />
       <Aurora className="absolute inset-0" intensity={0.5} />
-      <Particles className="absolute inset-0 opacity-45" quantity={22} color="#ff2e43" />
       <div className="hud-grid pointer-events-none absolute inset-0 opacity-25 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
       <div className="relative px-4 pb-8 pt-8 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
@@ -135,7 +136,7 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
               <span className="h-px w-8 bg-ember" />
               SQUAD REGISTRY · 战队编制处
             </div>
-            <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.03em] text-white sm:text-5xl xl:text-6xl">
+            <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.03em] text-ink sm:text-5xl xl:text-6xl">
               <GradientText>我的战队</GradientText>
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
@@ -175,7 +176,7 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
 
           {token ? (
             <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4 lg:max-w-xl">
-              <HeroStat label="战队数" value={stats.teams} accent="text-white" />
+              <HeroStat label="战队数" value={stats.teams} accent="text-ink" />
               <HeroStat label="主力席位" value={stats.starters} suffix="席" accent="text-ember" />
               <HeroStat label="替补席位" value={stats.subs} suffix="席" accent="text-flare" />
               <HeroStat label="可招募" value={stats.seats} suffix="空位" accent="text-ion" />
@@ -184,7 +185,7 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
             <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4 lg:max-w-xl">
               {staticTiles.map(([value, label]) => (
                 <div key={label} className="bg-void/80 px-4 py-3.5">
-                  <div className="font-display text-2xl font-bold leading-none text-white">{value}</div>
+                  <div className="font-display text-2xl font-bold leading-none text-ink">{value}</div>
                   <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{label}</div>
                 </div>
               ))}
@@ -212,7 +213,7 @@ function TeamCard({ team }: { team: TeamView }) {
           <TeamLogo src={team.logoUrl} name={team.name} size="lg" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="truncate font-display text-xl font-bold uppercase tracking-[0.06em] text-white">
+              <h3 className="truncate font-display text-xl font-bold uppercase tracking-[0.06em] text-ink">
                 {team.name}
               </h3>
               <Badge tone="ember">{team.tag}</Badge>
@@ -307,7 +308,7 @@ function GuestPanel() {
           <div className="relative flex h-full flex-col justify-between gap-6 p-6 sm:p-8">
             <div className="space-y-4">
               <span className="font-mono text-[10px] uppercase tracking-[0.35em] text-ember">squad ops · 需要登录</span>
-              <h2 className="font-display text-3xl font-bold uppercase leading-tight tracking-[0.04em] text-white sm:text-4xl">
+              <h2 className="font-display text-3xl font-bold uppercase leading-tight tracking-[0.04em] text-ink sm:text-4xl">
                 先建立你的战术小队
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-muted">
@@ -362,6 +363,8 @@ function GuestPanel() {
               src={item.src}
               alt=""
               className="h-44 w-full object-cover opacity-70 transition-transform duration-700 group-hover:scale-105"
+              loading="lazy"
+              decoding="async"
               onError={(event) => {
                 event.currentTarget.style.display = "none";
               }}
@@ -369,7 +372,7 @@ function GuestPanel() {
             <div className="absolute inset-0 bg-gradient-to-t from-void via-void/50 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 p-4">
               <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ember">{item.kicker}</div>
-              <div className="mt-1 font-display text-lg font-bold uppercase tracking-[0.06em] text-white">{item.title}</div>
+              <div className="mt-1 font-display text-lg font-bold uppercase tracking-[0.06em] text-ink">{item.title}</div>
               <p className="mt-1 text-[11px] leading-relaxed text-muted">{item.text}</p>
             </div>
           </Link>
@@ -409,6 +412,11 @@ export default function Teams() {
 
   return (
     <div className="space-y-9">
+      <Seo
+        title="我的战队 · 三人小队编制"
+        description="创建或加入 ApexNexus 战队：3 名主力 + 1 名替补，6 位邀请码入队，满编即可报名 20 队社区赛事。"
+        canonicalPath="/teams"
+      />
       <TeamsHero
         token={Boolean(token)}
         stats={{ teams: teams.length, starters: startersTotal, subs: subsTotal, seats: seatsTotal }}
@@ -481,7 +489,7 @@ export default function Teams() {
         </section>
       )}
 
-      <section>
+      <section className="cv-auto">
         <SectionTitle
           index="02 / REGISTRY"
           title="社区战队名册"
@@ -520,7 +528,7 @@ export default function Teams() {
               >
                 <TeamLogo src={team.logoUrl} name={team.name} size="md" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-display text-sm font-semibold text-white">
+                  <div className="truncate font-display text-sm font-semibold text-ink">
                     {team.name}
                   </div>
                   <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
@@ -546,7 +554,7 @@ export default function Teams() {
                   <span className="font-mono text-[10px] tracking-[0.3em] text-ember">{step.index}</span>
                   <span className="h-px flex-1 bg-line/70" />
                 </div>
-                <div className="mt-2 font-display text-lg font-bold tracking-[0.1em] text-white">{step.title}</div>
+                <div className="mt-2 font-display text-lg font-bold tracking-[0.1em] text-ink">{step.title}</div>
                 <p className="mt-1.5 text-xs leading-relaxed text-muted">{step.desc}</p>
               </div>
             ))}
@@ -564,7 +572,7 @@ export default function Teams() {
                 <CountUp
                   to={token ? seatsTotal : 0}
                   duration={800}
-                  className="font-display text-4xl font-bold leading-none text-white tabular-nums"
+                  className="font-display text-4xl font-bold leading-none text-ink tabular-nums"
                 />
                 <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">个空席位</span>
               </div>
@@ -607,7 +615,9 @@ export default function Teams() {
         <img
           src="/assets/covers/legends-lineup.jpg"
           alt=""
-          className="absolute inset-0 h-full w-full object-cover opacity-25"
+          className="absolute inset-0 h-full w-full object-cover opacity-25 [[data-mode=light]_&]:opacity-15"
+          loading="lazy"
+          decoding="async"
           onError={(event) => {
             event.currentTarget.style.display = "none";
           }}
@@ -616,7 +626,7 @@ export default function Teams() {
         <div className="scanline absolute inset-0" />
         <div className="relative flex flex-col items-start justify-between gap-5 p-6 sm:flex-row sm:items-center sm:p-8">
           <div>
-            <h3 className="font-display text-2xl font-bold uppercase tracking-[0.06em] text-white">
+            <h3 className="font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
               阵容齐整，就该上场
             </h3>
             <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-muted">

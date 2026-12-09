@@ -27,6 +27,8 @@ import {
   TournamentStatusBadge,
 } from "@/components/hud";
 import { Aurora } from "@/components/fx/Aurora";
+import { Seo } from "@/components/Seo";
+import { ShareMenu } from "@/components/share/ShareMenu";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
@@ -244,6 +246,28 @@ export default function TournamentDetail() {
 
   return (
     <div className="space-y-5">
+      <Seo
+        title={tournament.title}
+        description={
+          tournament.description ||
+          `${tournament.title} · ${formatLabel(tournament.format)} · ${tournament.maxTeams} 队上限 · 共 ${tournament.totalMatches} 局，ApexNexus 实时积分榜。`
+        }
+        canonicalPath={`/tournaments/${tournament.slug || tournament.id}`}
+        type="article"
+        jsonLd={{
+          "@context": "https://schema.org",
+          "@type": "SportsEvent",
+          name: tournament.title,
+          description: tournament.description || tournament.title,
+          startDate: tournament.startsAt,
+          eventStatus:
+            tournament.status === "finished"
+              ? "https://schema.org/EventScheduled"
+              : "https://schema.org/EventScheduled",
+          organizer: { "@type": "Organization", name: "ApexNexus" },
+          ...(tournament.champion ? { competitor: tournament.champion.name } : {}),
+        }}
+      />
       <Link
         to="/tournaments"
         className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.25em] text-muted transition-colors hover:text-ember"
@@ -259,14 +283,16 @@ export default function TournamentDetail() {
             <img
               src={tournament.coverUrl}
               alt=""
-              className="h-full w-full object-cover opacity-40"
+              className="h-full w-full object-cover opacity-40 [[data-mode=light]_&]:opacity-25"
+              loading="eager"
+              decoding="async"
               onError={() => setCoverOk(false)}
             />
           ) : (
-            <div className="absolute inset-0 bg-[radial-gradient(46rem_26rem_at_18%_-10%,rgba(255,46,67,0.38),transparent_62%),radial-gradient(38rem_22rem_at_92%_0%,rgba(255,122,24,0.24),transparent_58%)]" />
+            <div className="absolute inset-0 bg-[radial-gradient(46rem_26rem_at_18%_-10%,color-mix(in_srgb,var(--accent)_38%,transparent),transparent_62%),radial-gradient(38rem_22rem_at_92%_0%,color-mix(in_srgb,var(--accent-2)_24%,transparent),transparent_58%)]" />
           )}
-          <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/40" />
-          <div className="absolute inset-0 bg-gradient-to-t from-void via-void/55 to-void/25" />
+          <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/40 [[data-mode=light]_&]:via-void/76 [[data-mode=light]_&]:to-void/25" />
+          <div className="absolute inset-0 bg-gradient-to-t from-void via-void/55 to-void/25 [[data-mode=light]_&]:via-void/45 [[data-mode=light]_&]:to-void/15" />
           <div className="hud-grid animate-drift absolute inset-0 opacity-25" />
           <div className="scanline absolute inset-0 opacity-60" />
         </div>
@@ -294,6 +320,13 @@ export default function TournamentDetail() {
               >
                 <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
               </Button>
+              <ShareMenu
+                title={tournament.title}
+                text={`${tournament.title} · ${formatLabel(tournament.format)} · ApexNexus 实时积分榜`}
+                url={typeof window !== "undefined" ? window.location.href : undefined}
+                compact
+                className="pt-0.5"
+              />
               <SharePoster tournament={tournament} row={myRow} />
             </div>
           </div>
@@ -303,7 +336,7 @@ export default function TournamentDetail() {
               <div className="font-mono text-[10px] uppercase tracking-[0.4em] text-ember">
                 tournament · {tournament.slug || tournament.id.slice(0, 8)}
               </div>
-              <h1 className="mt-2 max-w-4xl font-display text-3xl font-bold uppercase leading-[0.98] tracking-[0.02em] text-white sm:text-5xl lg:text-6xl">
+              <h1 className="mt-2 max-w-4xl font-display text-3xl font-bold uppercase leading-[0.98] tracking-[0.02em] text-ink sm:text-5xl lg:text-6xl">
                 {tournament.title}
               </h1>
               {tournament.description ? (
@@ -413,7 +446,7 @@ export default function TournamentDetail() {
             name={tournament.champion.name}
             size="sm"
           />
-          <span className="font-display text-lg font-semibold uppercase tracking-wide text-white">
+          <span className="font-display text-lg font-semibold uppercase tracking-wide text-ink">
             {tournament.champion.name}
           </span>
           <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
@@ -444,13 +477,13 @@ export default function TournamentDetail() {
             <TabsContent value="standings" className="mt-3">
               <Card className="p-3.5 sm:p-4">
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-line/70 pb-2">
-                  <h2 className="flex items-center gap-2 font-display text-base font-semibold uppercase tracking-[0.14em] text-white">
+                  <h2 className="flex items-center gap-2 font-display text-base font-semibold uppercase tracking-[0.14em] text-ink">
                     <Trophy className="h-3.5 w-3.5 text-ember" />
                     实时积分榜
                   </h2>
                   <div className="flex items-center gap-2">
                     {live && connected ? (
-                      <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-emerald-300">
+                      <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-emerald-300 [[data-mode=light]_&]:text-emerald-700">
                         实时更新中
                       </span>
                     ) : null}
@@ -517,10 +550,10 @@ export default function TournamentDetail() {
           </Tabs>
 
           {/* 填充主列下半区：对局时间线 + 顺位速查，避免右侧栏拉高后左侧留白 */}
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="cv-auto mt-4 grid gap-4 sm:grid-cols-2">
             <Card className="p-4">
               <div className="flex items-center justify-between border-b border-line/60 pb-2">
-                <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-white">
+                <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-ink">
                   对局时间线
                 </span>
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
@@ -558,7 +591,7 @@ export default function TournamentDetail() {
 
             <Card className="p-4">
               <div className="flex items-center justify-between border-b border-line/60 pb-2">
-                <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-white">
+                <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-ink">
                   同分顺位
                 </span>
                 <Badge tone="muted">TIE-BREAK</Badge>
@@ -592,7 +625,7 @@ export default function TournamentDetail() {
 
           <Card className="mt-4 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-2">
-              <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-white">
+              <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-ink">
                 名次分速查
               </span>
               <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
@@ -603,7 +636,7 @@ export default function TournamentDetail() {
               {[12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0].map((points, index) => (
                 <div
                   key={index}
-                  className="border border-line/60 bg-black/30 px-1 py-1.5 text-center"
+                  className="border border-line/60 bg-void/55 px-1 py-1.5 text-center"
                 >
                   <div className="font-mono text-[8px] uppercase tracking-[0.12em] text-muted">
                     #{index + 1}
@@ -685,7 +718,7 @@ export default function TournamentDetail() {
               <div className="mt-2.5 flex items-end justify-between gap-3">
                 <div>
                   <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">排名</div>
-                  <div className="font-display text-3xl font-bold leading-none tabular-nums text-white">
+                  <div className="font-display text-3xl font-bold leading-none tabular-nums text-ink">
                     #{myRow.rank}
                   </div>
                 </div>

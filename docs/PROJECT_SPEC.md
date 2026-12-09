@@ -60,6 +60,12 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 9. 裁判录分台：按名次快捷选队 + 击杀输入、自动算分、提交校验、实时积分榜 SSE 广播。
 10. 战绩海报：html-to-image 生成 1080×1350 竖版海报，含排名/总分/击杀/二维码。
 11. 作战日历：月视图聚合签到开启/截止、开赛、每局时间，登录后叠加个人签到提醒，支持 `.ics` 导出。
+12. 多语言：简体中文（默认）、English、日本語、한국어、Español、Português、Français、Deutsch，8 套语言资源与持久化切换。
+13. 多皮肤：霓虹突击 / 余烬缎带 / EVO 三平面，三套皮肤均支持明暗双模式，token 化实现。
+14. 独立管理后台：`admin.html` 独立构建入口，含数据看板、资讯 CRUD、赛事/组别/房间码、录分、用户与战队管理。
+15. 作战资讯：公开列表与详情、置顶、标签；后台发布/草稿/编辑/删除。
+16. 赛事积分中心：按组别汇总赛季积分、战队排名、选手数据，支持 URL 深链。
+17. SEO 与分享：每页 title/description/OG/canonical/JSON-LD、robots、sitemap；赛事/战队/招募/资讯分享。
 
 ### 2.2 后续版本（不在 MVP）
 
@@ -361,6 +367,9 @@ users 1─1 lft_posts ; teams 1─n team_invites n─1 users
 | `/tournaments` | 赛事矩阵 | 状态筛选、名额进度、赛制说明 |
 | `/tournaments/:id` | 赛事详情 | 实时积分榜(SSE)、对局战绩、报名队伍、规则、报名/签到/房间码/海报 |
 | `/calendar` | 作战日历 | 月视图、类型筛选、日程时间线、ICS 导出、我的签到提醒 |
+| `/news` `/news/:slug` | 作战资讯 | 置顶、标签筛选、正文、分享、相关阅读 |
+| `/points` | 积分中心 | 组别切换、总览、排名榜、选手数据 |
+| `/admin` | 管理后台（独立构建） | 看板、资讯、赛事、战队、用户、设置 |
 | `/teams` | 我的战队 | 建队、邀请码入队、阵容卡片 |
 | `/teams/:id` | 战队详情 | 3+1 席位、角色调整、队长转让、移除/退出 |
 | `/lft` | 自由人市场 | 筛选、挂牌、邀请、接受/拒绝 |
@@ -373,6 +382,11 @@ users 1─1 lft_posts ; teams 1─n team_invites n─1 users
 - 暗黑机甲 / 战术 HUD：`#06070a` 底色、`#0b0d13` 面板、霓虹红 `#ff2e43`、橙 `#ff7a18`、青 `#3ee7e0`。
 - 宽屏密度：主容器 1680px，桌面 12 栏栅格 / 4 列卡片，重要区块全宽出血（bleed），避免左右大片留白。
 - 动效层（ReactBits 风格自研组件）：Aurora 极光背景、Particles 粒子、SpotlightCard 跟随高光、TiltCard 3D 倾斜、CountUp 数字滚动、GradientText 渐变标题（基于 motion）。
+- 多皮肤：`data-skin = apex | ember | evo` 与 `data-mode = dark | light` 组合；所有颜色为 CSS 变量，组件只消费语义 token。
+  - apex：深空黑 + 霓虹红橙，切角 HUD。
+  - ember：暖黑 + 鎏金主色 + 紫红缎带，大圆角与柔和暖光。
+  - evo：纯黑/纯白/Evo 蓝，0 圆角、0 投影、0.571 斜切。
+- 多语言：i18next + 8 套 JSON 资源，`html[lang]` 与本地偏好同步。
 - 字体：Rajdhani（标题/数字）+ JetBrains Mono（编号/遥测）+ Noto Sans SC（正文）。
 - 组件语汇：切角 `clip-notch`、HUD 角标 `hud-frame`、扫描线 `scanline`、网格漂移 `hud-grid`、辉光 `text-glow`。
 - 数据可视化：名额进度条、赛点脉冲徽章、冠军置顶高亮、单局排名/击杀矩阵、日历事件色标。

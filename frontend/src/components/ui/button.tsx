@@ -9,13 +9,14 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-ember text-white hover:bg-ember-soft shadow-[0_0_26px_-10px_rgba(255,46,67,1)]",
+          "bg-ember text-[color:var(--on-accent)] hover:bg-ember-soft shadow-[0_10px_30px_-14px_var(--accent)]",
         secondary:
-          "border border-line bg-white/[0.05] text-ink hover:border-ember/50 hover:bg-white/[0.08] hover:text-white",
+          "border border-line bg-white/[0.05] text-ink hover:border-ember/50 hover:bg-white/[0.08] hover:text-ink",
         outline:
           "border border-line bg-transparent text-ink hover:border-ember/60 hover:text-ember",
         ghost: "bg-transparent text-muted hover:bg-white/5 hover:text-ink",
-        danger: "bg-red-600 text-white hover:bg-red-500",
+        danger:
+          "border border-red-500/40 bg-red-500/15 text-red-400 hover:border-red-500/60 hover:bg-red-500/25 [[data-mode=light]_&]:text-red-700",
         ion: "border border-ion/40 bg-ion/10 text-ion hover:bg-ion/20",
       },
       size: {

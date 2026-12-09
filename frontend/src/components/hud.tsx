@@ -25,7 +25,7 @@ export function TeamLogo({
   return (
     <div
       className={cn(
-        "clip-notch-sm relative flex shrink-0 items-center justify-center overflow-hidden border border-line bg-black/50 font-display font-bold tracking-wider text-muted",
+        "clip-notch-sm relative flex shrink-0 items-center justify-center overflow-hidden border border-line bg-void/60 font-display font-bold tracking-wider text-muted",
         sizes[size],
         className,
       )}
@@ -36,6 +36,7 @@ export function TeamLogo({
           src={src}
           alt={name}
           loading="lazy"
+          decoding="async"
           onError={(event) => {
             event.currentTarget.style.display = "none";
           }}
@@ -104,9 +105,9 @@ export function SectionTitle({
           {index ? (
             <span className="font-mono text-[10px] tracking-[0.3em] text-ember/80">{index}</span>
           ) : null}
-          <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
+          <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent [[data-skin=evo]_&]:h-2 [[data-skin=evo]_&]:w-10 [[data-skin=evo]_&]:skew-x-[-24deg] [[data-skin=evo]_&]:bg-ember" />
         </div>
-        <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-white">
+        <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
           {title}
         </h2>
         {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
@@ -130,7 +131,7 @@ export function Stat({
   className?: string;
 }) {
   const color =
-    accent === "ember" ? "text-ember" : accent === "ion" ? "text-ion" : accent === "flare" ? "text-flare" : "text-white";
+    accent === "ember" ? "text-ember" : accent === "ion" ? "text-ion" : accent === "flare" ? "text-flare" : "text-ink";
   return (
     <div className={cn("border-l border-line/80 pl-3", className)}>
       <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{label}</div>
@@ -154,7 +155,7 @@ export function EmptyState({
   icon?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center border border-dashed border-line/80 bg-black/20 px-6 py-14 text-center">
+    <div className="flex flex-col items-center justify-center border border-dashed border-line/80 bg-void/40 px-6 py-14 text-center">
       {icon ? <div className="mb-3 text-muted/70">{icon}</div> : null}
       <p className="font-display text-lg tracking-wide text-ink">{title}</p>
       {description ? <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted">{description}</p> : null}
@@ -184,7 +185,7 @@ export function PageHeader({
               {eyebrow}
             </div>
           ) : null}
-          <h1 className="font-display text-4xl font-bold uppercase tracking-[0.03em] text-white sm:text-5xl">
+          <h1 className="font-display text-4xl font-bold uppercase tracking-[0.03em] text-ink sm:text-5xl">
             {title}
           </h1>
           {description ? (

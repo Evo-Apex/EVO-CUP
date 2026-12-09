@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { addMonths, format, isSameMonth, isToday, startOfDay, startOfMonth } from "date-fns";
 import {
@@ -21,7 +21,6 @@ import { SectionTitle } from "@/components/hud";
 import { Aurora } from "@/components/fx/Aurora";
 import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
-import { Particles } from "@/components/fx/Particles";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
 import { CalendarLegend } from "@/features/calendar/CalendarLegend";
@@ -155,7 +154,6 @@ export default function Calendar() {
           <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/30" />
           <div className="absolute inset-0 bg-gradient-to-t from-void via-transparent to-void/60" />
           <div className="scanline absolute inset-0" />
-          <Particles className="absolute inset-0 opacity-50" quantity={48} color="#ff2e43" />
         </div>
 
         <div className="relative grid gap-8 px-4 py-10 sm:px-6 lg:px-10 lg:py-14 xl:grid-cols-12 xl:items-end">
@@ -166,7 +164,7 @@ export default function Calendar() {
               {token ? <Badge tone="flare">已同步我的报名</Badge> : <Badge tone="default">登录同步签到提醒</Badge>}
             </div>
 
-            <h1 className="mt-4 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-white sm:text-5xl lg:text-6xl">
+            <h1 className="mt-4 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-ink sm:text-5xl lg:text-6xl">
               <GradientText>作战日历</GradientText>
               <span className="mt-2 block font-mono text-[11px] font-normal uppercase tracking-[0.4em] text-muted">
                 OPERATION CALENDAR
@@ -197,12 +195,12 @@ export default function Calendar() {
 
           <div className="xl:col-span-5">
             <div className="grid grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4">
-              <HeroStat label="本月赛事 / 场" value={stats.tournaments} unit="场" tone="text-white" />
+              <HeroStat label="本月赛事 / 场" value={stats.tournaments} unit="场" tone="text-ink" />
               <HeroStat label="签到节点 / 个" value={stats.checkins} unit="个" tone="text-ion" />
               <HeroStat label="对局节点 / 局" value={stats.matches} unit="局" tone="text-ember" />
-              <HeroStat label="我的提醒 / 条" value={stats.reminders} unit="条" tone="text-amber-300" />
+              <HeroStat label="我的提醒 / 条" value={stats.reminders} unit="条" tone="text-amber-600 [[data-mode=dark]_&]:text-amber-300" />
             </div>
-            <div className="mt-2 flex items-center justify-between border border-line/60 bg-black/40 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+            <div className="mt-2 flex items-center justify-between border border-line/60 bg-void/60 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
               <span>
                 数据窗口 {format(new Date(from), "yyyy-MM-dd")} → {format(new Date(to), "yyyy-MM-dd")}
               </span>
@@ -232,7 +230,7 @@ export default function Calendar() {
             <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-ember">
               {format(month, "yyyy")} · OPERATION WINDOW
             </div>
-            <div className="font-display text-2xl font-bold leading-tight tracking-[0.04em] text-white">
+            <div className="font-display text-2xl font-bold leading-tight tracking-[0.04em] text-ink">
               {format(month, "yyyy 年 MM 月")}
             </div>
           </div>
@@ -244,7 +242,7 @@ export default function Calendar() {
           </Button>
 
           <span className="mx-1 hidden h-6 w-px bg-line/70 sm:block" />
-          <div className="flex flex-wrap items-center gap-1 border border-line/80 bg-black/30 p-1">
+          <div className="flex flex-wrap items-center gap-1 border border-line/80 bg-void/50 p-1">
             {CALENDAR_FILTERS.map((option) => (
               <button
                 key={option.key}
@@ -254,7 +252,7 @@ export default function Calendar() {
                 className={cn(
                   "px-2.5 py-1 font-display text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
                   filter === option.key
-                    ? "bg-ember text-white"
+                    ? "bg-ember text-[color:var(--on-accent)]"
                     : "text-muted hover:bg-white/5 hover:text-ink",
                 )}
               >
@@ -277,18 +275,18 @@ export default function Calendar() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border border-line/70 bg-black/30 px-3 py-2 xl:hidden">
+      <div className="flex flex-wrap items-center gap-2 border border-line/70 bg-void/50 px-3 py-2 xl:hidden">
         <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">图例</span>
         <CalendarLegend />
       </div>
 
       {!token ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-400/30 bg-amber-400/[0.06] px-3 py-2 text-[11px] text-amber-200/90">
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-400/30 bg-amber-400/[0.06] px-3 py-2 text-[11px] text-amber-800 [[data-mode=dark]_&]:text-amber-200/90">
           <span className="inline-flex items-center gap-2">
             <LogIn className="h-3.5 w-3.5" />
             当前为访客视图：只看得到公开赛事节点。
           </span>
-          <Link to="/login" className="font-mono uppercase tracking-[0.16em] text-amber-300 hover:text-amber-200">
+          <Link to="/login" className="font-mono uppercase tracking-[0.16em] text-amber-700 hover:text-amber-600 [[data-mode=dark]_&]:text-amber-300 [[data-mode=dark]_&]:hover:text-amber-200">
             登录后同步「我的签到提醒」→
           </Link>
         </div>
@@ -309,7 +307,7 @@ export default function Calendar() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CalendarRange className="h-4 w-4 text-ember" />
-              <span className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-white">
+              <span className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-ink">
                 月视图
               </span>
               <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
@@ -382,13 +380,13 @@ export default function Calendar() {
                       <div
                         className={cn(
                           "font-display text-2xl font-bold leading-tight tabular-nums",
-                          today ? "text-ember" : "text-white",
+                          today ? "text-ember" : "text-ink",
                         )}
                       >
                         {format(day.date, "MM/dd")}
                       </div>
                     </div>
-                    <span className="border border-line/70 bg-black/30 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                    <span className="border border-line/70 bg-void/50 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
                       {day.events.length} 节点
                     </span>
                   </div>
@@ -427,7 +425,7 @@ export default function Calendar() {
         <div className="relative grid gap-6 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-4">
             <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">NODE DISTRIBUTION</div>
-            <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.04em] text-white">
+            <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.04em] text-ink">
               本月节点分布
             </h2>
             <p className="mt-2 text-xs leading-relaxed text-muted">

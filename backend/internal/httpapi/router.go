@@ -21,6 +21,9 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	lft := &lftHandler{svc: svc}
 	tournaments := &tournamentHandler{svc: svc}
 	calendar := &calendarHandler{svc: svc}
+	news := &newsHandler{svc: svc}
+	points := &pointsHandler{svc: svc}
+	adminMgr := &adminHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -44,6 +47,15 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.GET("/calendar.ics", authOptional(svc), calendar.ics)
 	api.GET("/lft", lft.list)
 	api.GET("/invite-codes/:code", teams.lookup)
+
+	// 公开：资讯（只返回 published）
+	api.GET("/news", news.list)
+	api.GET("/news/:slug", news.detail)
+
+	// 公开：积分中心（跨赛事聚合，空组别返回空数组）
+	api.GET("/points/overview", points.overview)
+	api.GET("/points/standings", points.standings)
+	api.GET("/points/players", points.players)
 
 	// 认证
 	api.POST("/auth/register", auth.register)
@@ -85,6 +97,20 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
 	admin.DELETE("/matches/:id", tournaments.deleteMatch)
+
+	// 管理员：后台联动
+	admin.GET("/tournaments", adminMgr.tournaments)
+	admin.GET("/stats", adminMgr.stats)
+	admin.GET("/users", adminMgr.users)
+	admin.PATCH("/users/:id", adminMgr.updateUserRole)
+	admin.GET("/teams", adminMgr.teams)
+	admin.GET("/registrations", adminMgr.registrations)
+
+	// 管理员：资讯增删改（含草稿）
+	admin.GET("/news", news.adminList)
+	admin.POST("/news", news.create)
+	admin.PATCH("/news/:id", news.update)
+	admin.DELETE("/news/:id", news.remove)
 
 	return router
 }

@@ -28,6 +28,7 @@ type CreateTournamentInput struct {
 	StartsAt            time.Time `json:"startsAt"`
 	MaxTeams            int       `json:"maxTeams"`
 	Format              string    `json:"format"`
+	Division            string    `json:"division"`
 	MatchPointThreshold int       `json:"matchPointThreshold"`
 	KillsCapPerMatch    int       `json:"killsCapPerMatch"`
 	TotalMatches        int       `json:"totalMatches"`
@@ -37,6 +38,7 @@ type CreateTournamentInput struct {
 
 type TournamentPatch struct {
 	Status              *string `json:"status"`
+	Division            *string `json:"division"`
 	RoomCode            *string `json:"roomCode"`
 	TotalMatches        *int    `json:"totalMatches"`
 	MatchPointThreshold *int    `json:"matchPointThreshold"`
@@ -55,28 +57,29 @@ type RegistrationView struct {
 }
 
 type TournamentView struct {
-	ID                  string     `json:"id"`
-	Slug                string     `json:"slug"`
-	Title               string     `json:"title"`
-	Description         string     `json:"description"`
-	CoverURL            string     `json:"coverUrl"`
-	StartsAt            time.Time  `json:"startsAt"`
-	CheckinOpensAt      time.Time  `json:"checkinOpensAt"`
-	CheckinClosesAt     time.Time  `json:"checkinClosesAt"`
-	MaxTeams            int        `json:"maxTeams"`
-	Format              string     `json:"format"`
-	MatchPointThreshold int        `json:"matchPointThreshold"`
-	KillsCapPerMatch    int        `json:"killsCapPerMatch"`
-	TotalMatches        int        `json:"totalMatches"`
-	Status              string     `json:"status"`
-	ConfirmedCount      int        `json:"confirmedCount"`
-	WaitlistCount       int        `json:"waitlistCount"`
-	RegisteredCount     int        `json:"registeredCount"`
-	RoundsPlayed        int        `json:"roundsPlayed"`
-	Champion            *TeamBrief `json:"champion,omitempty"`
-	RoomCodeUnlocked    bool       `json:"roomCodeUnlocked"`
+	ID                  string            `json:"id"`
+	Slug                string            `json:"slug"`
+	Title               string            `json:"title"`
+	Description         string            `json:"description"`
+	CoverURL            string            `json:"coverUrl"`
+	StartsAt            time.Time         `json:"startsAt"`
+	CheckinOpensAt      time.Time         `json:"checkinOpensAt"`
+	CheckinClosesAt     time.Time         `json:"checkinClosesAt"`
+	MaxTeams            int               `json:"maxTeams"`
+	Format              string            `json:"format"`
+	Division            string            `json:"division"`
+	MatchPointThreshold int               `json:"matchPointThreshold"`
+	KillsCapPerMatch    int               `json:"killsCapPerMatch"`
+	TotalMatches        int               `json:"totalMatches"`
+	Status              string            `json:"status"`
+	ConfirmedCount      int               `json:"confirmedCount"`
+	WaitlistCount       int               `json:"waitlistCount"`
+	RegisteredCount     int               `json:"registeredCount"`
+	RoundsPlayed        int               `json:"roundsPlayed"`
+	Champion            *TeamBrief        `json:"champion,omitempty"`
+	RoomCodeUnlocked    bool              `json:"roomCodeUnlocked"`
 	MyRegistration      *RegistrationView `json:"myRegistration,omitempty"`
-	CreatedAt           time.Time  `json:"createdAt"`
+	CreatedAt           time.Time         `json:"createdAt"`
 }
 
 // CreateTournament 管理员建赛。
@@ -112,6 +115,10 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	}
 	if totalMatches < 1 || totalMatches > 20 {
 		return nil, BadRequest("总局数需在 1-20 之间")
+	}
+	division, err := normalizeDivision(in.Division)
+	if err != nil {
+		return nil, err
 	}
 	threshold := in.MatchPointThreshold
 	if format == model.FormatMatchPoint {
@@ -149,6 +156,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		CheckinClosesAt:     startsAt.Add(-checkinCutoff),
 		MaxTeams:            maxTeams,
 		Format:              format,
+		Division:            division,
 		MatchPointThreshold: threshold,
 		KillsCapPerMatch:    in.KillsCapPerMatch,
 		TotalMatches:        totalMatches,
@@ -203,6 +211,41 @@ func slugify(raw string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// normalizeDivision 校验并归一化赛事组别；空值回落为默认的 challenger。
+func normalizeDivision(raw string) (model.Division, error) {
+	d := model.Division(strings.ToLower(strings.TrimSpace(raw)))
+	if d == "" {
+		return model.DivisionChallenger, nil
+	}
+	if !d.Valid() {
+		return "", BadRequest("未知赛事组别：%s（可选 %s / %s / %s）",
+			raw, model.DivisionElite, model.DivisionChallenger, model.DivisionRookie)
+	}
+	return d, nil
+}
+
+// divisionFilter 解析查询串里的组别过滤：空或 all 表示不筛选。
+func divisionFilter(raw string) (model.Division, bool, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" || v == "all" {
+		return "", false, nil
+	}
+	d := model.Division(v)
+	if !d.Valid() {
+		return "", false, BadRequest("未知组别：%s（可选 all / %s / %s / %s）",
+			raw, model.DivisionElite, model.DivisionChallenger, model.DivisionRookie)
+	}
+	return d, true, nil
+}
+
+// divisionOrDefault 给历史空值兜底，避免前端拿到空字符串。
+func divisionOrDefault(d model.Division) string {
+	if d == "" {
+		return string(model.DivisionChallenger)
+	}
+	return string(d)
+}
+
 // UpdateTournament 管理员更新赛事状态/房间码/局数。
 func (s *Service) UpdateTournament(adminID, tournamentID string, patch TournamentPatch) (*TournamentView, error) {
 	var t model.Tournament
@@ -224,6 +267,13 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	}
 	if patch.RoomCode != nil {
 		updates["room_code"] = strings.TrimSpace(*patch.RoomCode)
+	}
+	if patch.Division != nil {
+		division, err := normalizeDivision(*patch.Division)
+		if err != nil {
+			return nil, err
+		}
+		updates["division"] = division
 	}
 	if patch.TotalMatches != nil {
 		if *patch.TotalMatches < 1 || *patch.TotalMatches > 20 {
@@ -285,14 +335,21 @@ func (s *Service) countsFor(tournamentIDs []string) (map[string][3]int, error) {
 	return out, nil
 }
 
-// ListTournaments 按状态列出赛事（空状态 = 全部非草稿赛事）。
-func (s *Service) ListTournaments(status string) ([]*TournamentView, error) {
+// ListTournaments 按状态与组别列出赛事（空状态 = 全部非草稿赛事；空组别 / all = 不筛组别）。
+func (s *Service) ListTournaments(status, division string) ([]*TournamentView, error) {
+	filter, hasDivision, err := divisionFilter(division)
+	if err != nil {
+		return nil, err
+	}
 	var tournaments []model.Tournament
 	query := s.DB.Model(&model.Tournament{})
 	if strings.TrimSpace(status) == "" {
 		query = query.Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled})
 	} else {
 		query = query.Where("status = ?", status)
+	}
+	if hasDivision {
+		query = query.Where("division = ?", filter)
 	}
 	if err := query.Order("starts_at ASC").Limit(50).Find(&tournaments).Error; err != nil {
 		return nil, err
@@ -329,6 +386,7 @@ func (s *Service) ListTournaments(status string) ([]*TournamentView, error) {
 			CheckinClosesAt:     t.CheckinClosesAt,
 			MaxTeams:            t.MaxTeams,
 			Format:              string(t.Format),
+			Division:            divisionOrDefault(t.Division),
 			MatchPointThreshold: t.MatchPointThreshold,
 			KillsCapPerMatch:    t.KillsCapPerMatch,
 			TotalMatches:        t.TotalMatches,
@@ -461,6 +519,7 @@ func (s *Service) TournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		CheckinClosesAt:     t.CheckinClosesAt,
 		MaxTeams:            t.MaxTeams,
 		Format:              string(t.Format),
+		Division:            divisionOrDefault(t.Division),
 		MatchPointThreshold: t.MatchPointThreshold,
 		KillsCapPerMatch:    t.KillsCapPerMatch,
 		TotalMatches:        t.TotalMatches,
@@ -810,11 +869,11 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 		return
 	}
 	if err := s.DB.Model(&reg).Updates(map[string]any{
-		"status":         model.RegConfirmed,
-		"waitlist_pos":   0,
-		"promoted_at":    now,
-		"is_checked_in":  false,
-		"checked_in_at":  nil,
+		"status":        model.RegConfirmed,
+		"waitlist_pos":  0,
+		"promoted_at":   now,
+		"is_checked_in": false,
+		"checked_in_at": nil,
 	}).Error; err != nil {
 		return
 	}

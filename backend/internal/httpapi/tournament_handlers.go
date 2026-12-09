@@ -16,7 +16,7 @@ type tournamentHandler struct {
 }
 
 func (h *tournamentHandler) list(c *gin.Context) {
-	items, err := h.svc.ListTournaments(c.Query("status"))
+	items, err := h.svc.ListTournaments(c.Query("status"), c.Query("division"))
 	if err != nil {
 		respondError(c, err)
 		return

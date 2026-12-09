@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -44,6 +46,19 @@ func pathID(c *gin.Context, name string) (string, bool) {
 		return "", false
 	}
 	return id, true
+}
+
+// queryInt 读取可选整数查询参数，缺省或非法时回落到默认值。
+func queryInt(c *gin.Context, name string, def int) int {
+	raw := strings.TrimSpace(c.Query(name))
+	if raw == "" {
+		return def
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return def
+	}
+	return value
 }
 
 // rawJSON 仅在需要透传 data 的 SSE / 调试场景使用。

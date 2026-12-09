@@ -15,17 +15,17 @@ type LFTInput struct {
 }
 
 type LFTView struct {
-	ID             string    `json:"id"`
-	UserID         string    `json:"userId"`
-	Username       string    `json:"username"`
-	EAID           string    `json:"eaId"`
-	AvatarURL      string    `json:"avatarUrl"`
-	Note           string    `json:"note"`
-	PreferredRoles []string  `json:"preferredRoles"`
-	RankTier       string    `json:"rankTier"`
-	RankScreenshotURL string `json:"rankScreenshotUrl"`
-	Status         string    `json:"status"`
-	CreatedAt      time.Time `json:"createdAt"`
+	ID                string    `json:"id"`
+	UserID            string    `json:"userId"`
+	Username          string    `json:"username"`
+	EAID              string    `json:"eaId"`
+	AvatarURL         string    `json:"avatarUrl"`
+	Note              string    `json:"note"`
+	PreferredRoles    []string  `json:"preferredRoles"`
+	RankTier          string    `json:"rankTier"`
+	RankScreenshotURL string    `json:"rankScreenshotUrl"`
+	Status            string    `json:"status"`
+	CreatedAt         time.Time `json:"createdAt"`
 }
 
 type InviteView struct {

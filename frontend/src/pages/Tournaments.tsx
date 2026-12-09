@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -17,10 +17,10 @@ import { Input } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import { TournamentCard } from "@/components/TournamentCard";
 import { EmptyState, SectionTitle } from "@/components/hud";
+import { Seo } from "@/components/Seo";
 import { Aurora } from "@/components/fx/Aurora";
 import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
-import { Particles } from "@/components/fx/Particles";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
 import { api, qk } from "@/lib/api";
@@ -91,7 +91,7 @@ export default function Tournaments() {
   ).length;
 
   const stats = [
-    { label: "赛事总数", value: overviewItems.length, suffix: "场", accent: "text-white" },
+    { label: "赛事总数", value: overviewItems.length, suffix: "场", accent: "text-ink" },
     { label: "报名中", value: counts.registering ?? 0, suffix: "场", accent: "text-ember" },
     { label: "进行中", value: liveCount, suffix: "场", accent: "text-ion" },
     { label: "确认席位", value: confirmedSeats, suffix: "队", accent: "text-flare" },
@@ -99,6 +99,11 @@ export default function Tournaments() {
 
   return (
     <div className="space-y-6">
+      <Seo
+        title="赛事矩阵 · 报名中/进行中赛事"
+        description="浏览 ApexNexus 全部社区赛事：20 队原子名额、候补自动递补、赛前签到与 ALGS 实时计分，挑一场把三人小队送上峡谷。"
+        canonicalPath="/tournaments"
+      />
       {/* 全宽页头 */}
       <section className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/70 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <div aria-hidden className="pointer-events-none absolute inset-0">
@@ -111,18 +116,19 @@ export default function Tournaments() {
                 <img
                   src={src}
                   alt=""
-                  className="absolute inset-0 h-full w-full object-cover opacity-40"
+                  className="absolute inset-0 h-full w-full object-cover opacity-40 [[data-mode=light]_&]:opacity-28"
+                  loading={index === 0 ? "eager" : "lazy"}
+                  decoding="async"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-void via-void/75 to-void/45" />
+                <div className="absolute inset-0 bg-gradient-to-t from-void via-void/75 to-void/45 [[data-mode=light]_&]:via-void/70" />
               </div>
             ))}
           </div>
-          <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/45" />
+          <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/45 [[data-mode=light]_&]:via-void/76 [[data-mode=light]_&]:to-void/30" />
           <div className="hud-grid animate-drift absolute inset-0 opacity-30" />
           <div className="scanline absolute inset-0 opacity-70" />
         </div>
         <Aurora className="pointer-events-none absolute inset-0" intensity={0.6} />
-        <Particles className="pointer-events-none absolute inset-0" quantity={26} color="#ff2e43" />
 
         <div className="relative px-4 pb-8 pt-9 sm:px-6 sm:pb-10 sm:pt-12 lg:px-10">
           <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
@@ -131,7 +137,7 @@ export default function Tournaments() {
                 <span className="h-px w-8 bg-ember" />
                 TOURNAMENT BOARD / 赛事矩阵
               </div>
-              <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-white sm:text-5xl lg:text-6xl">
+              <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-ink sm:text-5xl lg:text-6xl">
                 <GradientText>赛事矩阵</GradientText>
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
@@ -201,7 +207,7 @@ export default function Tournaments() {
       {/* 紧凑筛选条 */}
       <div className="-mx-4 z-30 border-y border-line/70 bg-void/90 backdrop-blur-md sm:-mx-6 md:sticky md:top-16 lg:-mx-10">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:px-6 lg:px-10">
-          <div className="flex flex-wrap gap-0.5 border border-line/70 bg-black/40 p-0.5">
+          <div className="flex flex-wrap gap-0.5 border border-line/70 bg-void/60 p-0.5">
             {FILTERS.map((filter) => (
               <button
                 key={filter.key}
@@ -209,7 +215,7 @@ export default function Tournaments() {
                 onClick={() => setStatus(filter.key)}
                 className={cn(
                   "px-2.5 py-1 font-display text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
-                  status === filter.key ? "bg-ember text-white" : "text-muted hover:bg-white/5 hover:text-ink",
+                  status === filter.key ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:bg-white/5 hover:text-ink",
                 )}
               >
                 {filter.label}
@@ -292,7 +298,7 @@ export default function Tournaments() {
       )}
 
       {/* 赛制说明 */}
-      <div className="pt-2">
+      <div className="cv-auto pt-2 [[data-skin=evo]_&]:bg-panel-2 [[data-skin=evo]_&]:py-6">
         <SectionTitle index="// RULESET" title="赛制说明" hint="不同赛制决定冠军如何产生" />
         <div className="grid gap-4 lg:grid-cols-12">
           <SpotlightCard className="h-full lg:col-span-5">
@@ -301,7 +307,7 @@ export default function Tournaments() {
                 <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">FORMAT 01</div>
                 <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">固定局数</span>
               </div>
-              <div className="mt-2 font-display text-xl font-bold tracking-wide text-white">常规积分制</div>
+              <div className="mt-2 font-display text-xl font-bold tracking-wide text-ink">常规积分制</div>
               <p className="mt-2 text-xs leading-relaxed text-muted">
                 固定局数内累计排名分与击杀分，总分最高者夺冠。同分依次比较单局最高分、单局最高击杀、最近一局排名。
               </p>

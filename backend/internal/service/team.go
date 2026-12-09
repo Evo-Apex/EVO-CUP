@@ -26,14 +26,14 @@ type CreateTeamInput struct {
 }
 
 type TeamMemberView struct {
-	UserID         string   `json:"userId"`
-	Username       string   `json:"username"`
-	EAID           string   `json:"eaId"`
-	AvatarURL      string   `json:"avatarUrl"`
-	RankTier       string   `json:"rankTier"`
-	RankRP         int      `json:"rankRp"`
-	PreferredRoles []string `json:"preferredRoles"`
-	Role           string   `json:"role"`
+	UserID         string    `json:"userId"`
+	Username       string    `json:"username"`
+	EAID           string    `json:"eaId"`
+	AvatarURL      string    `json:"avatarUrl"`
+	RankTier       string    `json:"rankTier"`
+	RankRP         int       `json:"rankRp"`
+	PreferredRoles []string  `json:"preferredRoles"`
+	Role           string    `json:"role"`
 	JoinedAt       time.Time `json:"joinedAt"`
 }
 

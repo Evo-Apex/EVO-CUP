@@ -47,7 +47,7 @@ export function TabsList({ className, children }: { className?: string; children
   return (
     <div
       className={cn(
-        "inline-flex flex-wrap gap-1 border border-line/80 bg-black/30 p-1",
+        "inline-flex flex-wrap gap-1 border border-line/80 bg-void/40 p-1",
         className,
       )}
     >
@@ -73,7 +73,9 @@ export function TabsTrigger({
       onClick={() => ctx?.setValue(value)}
       className={cn(
         "px-3 py-1.5 font-display text-xs font-semibold uppercase tracking-[0.16em] transition-colors",
-        active ? "bg-ember text-white" : "text-muted hover:bg-white/5 hover:text-ink",
+        active
+          ? "bg-ember text-[color:var(--on-accent)]"
+          : "text-muted hover:bg-white/5 hover:text-ink",
         className,
       )}
     >

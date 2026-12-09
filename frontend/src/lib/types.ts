@@ -218,3 +218,93 @@ export interface CalendarView {
   items: CalendarEvent[];
   counts: Record<string, number>;
 }
+
+export type Division = "elite" | "challenger" | "rookie";
+
+export interface NewsPost {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  body: string;
+  coverUrl: string;
+  tags: string[];
+  pinned: boolean;
+  status: "draft" | "published";
+  authorId: string;
+  authorName: string;
+  publishedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PointsOverview {
+  division: string;
+  tournaments: number;
+  teams: number;
+  players: number;
+  matches: number;
+  kills: number;
+  topTeams: {
+    teamId: string;
+    name: string;
+    tag: string;
+    logoUrl: string;
+    points: number;
+    wins: number;
+  }[];
+  topPlayers: {
+    userId: string;
+    username: string;
+    teamName: string;
+    kills: number;
+    matches: number;
+    bestPlacement: number;
+  }[];
+}
+
+export interface PointsStandingRow {
+  rank: number;
+  teamId: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  points: number;
+  tournaments: number;
+  wins: number;
+  kills: number;
+  bestRank: number;
+  lastEventAt?: string | null;
+}
+
+export interface PointsPlayerRow {
+  rank: number;
+  userId: string;
+  username: string;
+  teamId: string;
+  teamName: string;
+  tag: string;
+  logoUrl: string;
+  kills: number;
+  matches: number;
+  points: number;
+  wins: number;
+  bestPlacement: number;
+}
+
+export interface AdminStats {
+  users: number;
+  teams: number;
+  tournaments: number;
+  registrations: number;
+  news: number;
+  ongoing: number;
+  waitlist: number;
+  recentRegistrations: {
+    teamName: string;
+    tournamentTitle: string;
+    status: string;
+    createdAt: string;
+  }[];
+  statusBreakdown: { status: string; count: number }[];
+}
