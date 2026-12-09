@@ -1,10 +1,11 @@
-import { lazy, Suspense, type ReactNode } from "react";
+﻿import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { Spinner } from "@/components/ui/misc";
 import { useAuthStore } from "@/store/auth";
 
+const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
 const Home = lazy(() => import("@/pages/Home"));
@@ -72,6 +73,14 @@ export default function App() {
 
           <Route path="*" element={<NotFound />} />
         </Route>
+        <Route
+          path="/admin/*"
+          element={
+            <RequireAuth adminOnly>
+              <AdminApp />
+            </RequireAuth>
+          }
+        />
         <Route path="/login" element={<AuthPage mode="login" />} />
         <Route path="/register" element={<AuthPage mode="register" />} />
       </Routes>

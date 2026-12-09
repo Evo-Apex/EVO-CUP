@@ -1,4 +1,4 @@
-﻿import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -25,12 +25,12 @@ import Tournaments from "./pages/Tournaments";
 import UsersPage from "./pages/Users";
 
 const NAV = [
-  { to: "/", label: "总览", icon: LayoutDashboard, end: true },
-  { to: "/news", label: "资讯", icon: FileText },
-  { to: "/tournaments", label: "赛事", icon: Trophy },
-  { to: "/teams", label: "战队", icon: UsersRound },
-  { to: "/users", label: "用户", icon: Users },
-  { to: "/settings", label: "设置", icon: Settings },
+  { to: "/admin", label: "总览", icon: LayoutDashboard, end: true },
+  { to: "/admin/news", label: "资讯", icon: FileText },
+  { to: "/admin/tournaments", label: "赛事", icon: Trophy },
+  { to: "/admin/teams", label: "战队", icon: UsersRound },
+  { to: "/admin/users", label: "用户", icon: Users },
+  { to: "/admin/settings", label: "设置", icon: Settings },
 ];
 
 export function AdminApp() {
@@ -129,7 +129,7 @@ export function AdminApp() {
               <Route path="teams" element={<Teams />} />
               <Route path="users" element={<UsersPage />} />
               <Route path="settings" element={<SettingsPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>
           </main>
         </div>
@@ -137,3 +137,6 @@ export function AdminApp() {
     </div>
   );
 }
+
+ export default AdminApp;
+

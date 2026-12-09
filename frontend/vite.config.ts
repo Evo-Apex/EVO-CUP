@@ -1,4 +1,4 @@
-import fs from "node:fs";
+﻿import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,10 +52,6 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 700,
     rollupOptions: {
-      input: {
-        main: path.resolve(rootDir, "index.html"),
-        admin: path.resolve(rootDir, "admin.html"),
-      },
       output: {
         manualChunks: {
           react: ["react", "react-dom", "react-router-dom"],

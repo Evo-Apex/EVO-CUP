@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -43,7 +43,7 @@ const NAV: NavEntry[] = [
   { to: "/lft", labelKey: "nav.lft", icon: Swords },
 ];
 
-const ADMIN_HREF = "/admin.html";
+const ADMIN_HREF = "/admin";
 
 const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] = [
   {
@@ -285,7 +285,7 @@ export function AppShell() {
         <Outlet />
       </main>
 
-      <footer className="relative border-t border-line/70 bg-black/30">
+      <footer className="relative border-t border-line/70 bg-panel/50">
         <div className="fx-tel-line h-px w-full opacity-50" />
         <div className="mx-auto w-full max-w-[1680px] px-4 py-10 sm:px-6 lg:px-10">
           <div className="grid gap-8 md:grid-cols-12">
