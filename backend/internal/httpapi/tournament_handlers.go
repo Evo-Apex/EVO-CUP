@@ -1,0 +1,319 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/YtMour/ApexNexus/backend/internal/events"
+	"github.com/YtMour/ApexNexus/backend/internal/service"
+)
+
+type tournamentHandler struct {
+	svc *service.Service
+}
+
+func (h *tournamentHandler) list(c *gin.Context) {
+	items, err := h.svc.ListTournaments(c.Query("status"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+func (h *tournamentHandler) detail(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	viewer := ""
+	if user := currentUser(c); user != nil {
+		viewer = user.ID
+	}
+	tournament, regs, err := h.svc.TournamentDetail(id, viewer)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"tournament": tournament, "registrations": regs})
+}
+
+type registerInput struct {
+	TeamID string `json:"teamId"`
+}
+
+func (h *tournamentHandler) register(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in registerInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		respondError(c, service.BadRequest("请求格式不正确"))
+		return
+	}
+	reg, err := h.svc.RegisterForTournament(currentUser(c), id, in.TeamID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusCreated, reg)
+}
+
+func (h *tournamentHandler) withdraw(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.svc.WithdrawFromTournament(currentUser(c), id); err != nil {
+		respondError(c, err)
+		return
+	}
+	noContent(c)
+}
+
+func (h *tournamentHandler) checkin(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	reg, err := h.svc.CheckIn(currentUser(c), id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, reg)
+}
+
+func (h *tournamentHandler) roomCode(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	code, err := h.svc.RoomCode(currentUser(c), id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"roomCode": code})
+}
+
+func (h *tournamentHandler) registrations(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	items, err := h.svc.Registrations(id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+func (h *tournamentHandler) standings(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	standings, err := h.svc.ComputeStandings(id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if standings == nil {
+		respondOK(c, http.StatusOK, nil)
+		return
+	}
+	respondOK(c, http.StatusOK, standings)
+}
+
+func (h *tournamentHandler) matches(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	items, err := h.svc.ListMatches(id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+func (h *tournamentHandler) create(c *gin.Context) {
+	var in service.CreateTournamentInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		respondError(c, service.BadRequest("请求格式不正确：%v", err))
+		return
+	}
+	tournament, err := h.svc.CreateTournament(currentUser(c).ID, in)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusCreated, tournament)
+}
+
+func (h *tournamentHandler) update(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in service.TournamentPatch
+	if err := c.ShouldBindJSON(&in); err != nil {
+		respondError(c, service.BadRequest("请求格式不正确"))
+		return
+	}
+	tournament, err := h.svc.UpdateTournament(currentUser(c).ID, id, in)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, tournament)
+}
+
+type createMatchInput struct {
+	MapName string `json:"mapName"`
+}
+
+func (h *tournamentHandler) createMatch(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in createMatchInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		respondError(c, service.BadRequest("请求格式不正确"))
+		return
+	}
+	match, err := h.svc.CreateMatch(currentUser(c).ID, id, in.MapName)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusCreated, match)
+}
+
+type submitResultsInput struct {
+	Results []service.ResultInput `json:"results"`
+}
+
+func (h *tournamentHandler) submitResults(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in submitResultsInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		respondError(c, service.BadRequest("请求格式不正确"))
+		return
+	}
+	standings, err := h.svc.SubmitResults(currentUser(c).ID, id, in.Results)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, standings)
+}
+
+func (h *tournamentHandler) deleteMatch(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteMatch(currentUser(c).ID, id); err != nil {
+		respondError(c, err)
+		return
+	}
+	noContent(c)
+}
+
+// stream 是 SSE 实时积分榜通道：裁判录分后前端免刷新跳分。
+func (h *tournamentHandler) stream(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, _, err := h.svc.TournamentDetail(id, "")
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	canonicalID := view.ID
+
+	flusher, ok := c.Writer.(http.Flusher)
+	if !ok {
+		respondError(c, service.E(http.StatusInternalServerError, "sse_unsupported", "当前环境不支持 SSE"))
+		return
+	}
+
+	header := c.Writer.Header()
+	header.Set("Content-Type", "text/event-stream; charset=utf-8")
+	header.Set("Cache-Control", "no-cache")
+	header.Set("Connection", "keep-alive")
+	header.Set("X-Accel-Buffering", "no")
+	c.Writer.WriteHeader(http.StatusOK)
+	_, _ = c.Writer.WriteString("retry: 3000\n\n")
+
+	ch, cancel := h.svc.Hub.Subscribe(canonicalID)
+	defer cancel()
+
+	send := func(event events.Event) bool {
+		payload, err := json.Marshal(event.Data)
+		if err != nil {
+			return true
+		}
+		if _, err := c.Writer.WriteString("event: " + event.Type + "\n"); err != nil {
+			return false
+		}
+		if _, err := c.Writer.WriteString("data: " + string(payload) + "\n\n"); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+
+	if standings, err := h.svc.ComputeStandings(canonicalID); err == nil && standings != nil {
+		if !send(events.Event{Type: "standings", TournamentID: canonicalID, At: time.Now().UTC(), Data: mustJSON(standings)}) {
+			return
+		}
+	}
+	if view, _, err := h.svc.TournamentDetail(canonicalID, ""); err == nil {
+		if !send(events.Event{Type: "tournament", TournamentID: canonicalID, At: time.Now().UTC(), Data: mustJSON(view)}) {
+			return
+		}
+	}
+
+	heartbeat := time.NewTicker(20 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-c.Request.Context().Done():
+			return
+		case event, ok := <-ch:
+			if !ok {
+				return
+			}
+			if !send(event) {
+				return
+			}
+		case <-heartbeat.C:
+			if _, err := c.Writer.WriteString(": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func mustJSON(v any) json.RawMessage {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return json.RawMessage("null")
+	}
+	return raw
+}

@@ -1,0 +1,190 @@
+export type UserRole = "player" | "admin";
+
+export type Position = "assault" | "skirmisher" | "recon" | "controller" | "support";
+
+export interface User {
+  id: string;
+  username: string;
+  email: string;
+  role: UserRole;
+  eaId: string;
+  steamId: string;
+  preferredRoles: Position[] | null;
+  rankTier: string;
+  rankRp: number;
+  rankScreenshotUrl: string;
+  avatarUrl: string;
+  bio: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamMemberView {
+  userId: string;
+  username: string;
+  eaId: string;
+  avatarUrl: string;
+  rankTier: string;
+  rankRp: number;
+  preferredRoles: Position[] | null;
+  role: "captain" | "member" | "sub";
+  joinedAt: string;
+}
+
+export interface TeamView {
+  id: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  description: string;
+  captainId: string;
+  inviteCode?: string;
+  memberCount: number;
+  members: TeamMemberView[];
+  createdAt: string;
+}
+
+export interface TeamBrief {
+  id: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+}
+
+export interface LFTView {
+  id: string;
+  userId: string;
+  username: string;
+  eaId: string;
+  avatarUrl: string;
+  note: string;
+  preferredRoles: Position[] | null;
+  rankTier: string;
+  rankScreenshotUrl: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface InviteView {
+  id: string;
+  status: string;
+  createdAt: string;
+  team: TeamBrief | null;
+  user?: TeamBrief | null;
+}
+
+export type TournamentStatus =
+  | "draft"
+  | "registering"
+  | "checkin"
+  | "ongoing"
+  | "finished"
+  | "cancelled";
+
+export type TournamentFormat = "points" | "match_point";
+
+export interface RegistrationView {
+  id: string;
+  status: "pending" | "confirmed" | "waitlist" | "disqualified";
+  waitlistPos: number;
+  isCheckedIn: boolean;
+  createdAt: string;
+  team: TeamBrief | null;
+  teamSize: number;
+  totalPoints: number;
+  rank: number;
+}
+
+export interface TournamentView {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  coverUrl: string;
+  startsAt: string;
+  checkinOpensAt: string;
+  checkinClosesAt: string;
+  maxTeams: number;
+  format: TournamentFormat;
+  matchPointThreshold: number;
+  killsCapPerMatch: number;
+  totalMatches: number;
+  status: TournamentStatus;
+  confirmedCount: number;
+  waitlistCount: number;
+  registeredCount: number;
+  roundsPlayed: number;
+  champion?: TeamBrief | null;
+  roomCodeUnlocked: boolean;
+  myRegistration?: RegistrationView | null;
+  createdAt: string;
+}
+
+export interface MatchLine {
+  matchNumber: number;
+  mapName?: string;
+  placement: number;
+  kills: number;
+  points: number;
+}
+
+export interface StandingRow {
+  rank: number;
+  teamId: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  totalPoints: number;
+  totalKills: number;
+  rounds: number;
+  bestMatchPoints: number;
+  bestMatchKills: number;
+  lastPlacement: number;
+  matchPointEligible: boolean;
+  champion: boolean;
+  matches: MatchLine[] | null;
+}
+
+export interface StandingsView {
+  tournamentId: string;
+  status: TournamentStatus;
+  format: TournamentFormat;
+  roundsPlayed: number;
+  matchPointThreshold: number;
+  totalMatches: number;
+  frozen: boolean;
+  updatedAt: string;
+  champion?: TeamBrief | null;
+  rows: StandingRow[];
+}
+
+export interface MatchResultView {
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  logoUrl: string;
+  placement: number;
+  kills: number;
+  points: number;
+}
+
+export interface MatchView {
+  id: string;
+  tournamentId: string;
+  matchNumber: number;
+  mapName: string;
+  status: "scheduled" | "live" | "completed";
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  results: MatchResultView[] | null;
+}
+
+export interface AuthResult {
+  token: string;
+  user: User;
+}
+
+export interface TournamentDetailResponse {
+  tournament: TournamentView;
+  registrations: RegistrationView[];
+}

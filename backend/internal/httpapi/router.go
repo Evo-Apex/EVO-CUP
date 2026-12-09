@@ -1,0 +1,86 @@
+package httpapi
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/YtMour/ApexNexus/backend/internal/config"
+	"github.com/YtMour/ApexNexus/backend/internal/service"
+)
+
+// NewRouter 装配全部 HTTP 路由。
+func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
+	gin.SetMode(gin.ReleaseMode)
+	router := gin.New()
+	router.Use(gin.Logger(), gin.Recovery(), cors(cfg.CORSOrigins))
+
+	auth := &authHandler{svc: svc}
+	teams := &teamHandler{svc: svc}
+	lft := &lftHandler{svc: svc}
+	tournaments := &tournamentHandler{svc: svc}
+
+	router.GET("/api/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"data": gin.H{
+				"status": "ok",
+				"time":   time.Now().UTC(),
+			},
+		})
+	})
+
+	api := router.Group("/api")
+
+	// 公开：赛事与积分榜
+	api.GET("/tournaments", tournaments.list)
+	api.GET("/tournaments/:id", authOptional(svc), tournaments.detail)
+	api.GET("/tournaments/:id/registrations", tournaments.registrations)
+	api.GET("/tournaments/:id/standings", tournaments.standings)
+	api.GET("/tournaments/:id/matches", tournaments.matches)
+	api.GET("/tournaments/:id/stream", tournaments.stream)
+	api.GET("/lft", lft.list)
+	api.GET("/invite-codes/:code", teams.lookup)
+
+	// 认证
+	api.POST("/auth/register", auth.register)
+	api.POST("/auth/login", auth.login)
+	api.GET("/auth/me", authRequired(svc), auth.me)
+
+	// 当前用户
+	me := api.Group("/me", authRequired(svc))
+	me.PATCH("", auth.updateProfile)
+	me.GET("/teams", teams.mine)
+	me.GET("/lft", lft.me)
+	me.PUT("/lft", lft.upsert)
+	me.DELETE("/lft", lft.close)
+	me.GET("/invites", lft.invites)
+
+	// 战队
+	api.POST("/teams", authRequired(svc), teams.create)
+	api.GET("/teams/:id", authOptional(svc), teams.detail)
+	api.POST("/teams/join", authRequired(svc), teams.join)
+	api.PATCH("/teams/:id/members/:userId", authRequired(svc), teams.updateMemberRole)
+	api.DELETE("/teams/:id/members/:userId", authRequired(svc), teams.removeMember)
+
+	// 求组队邀请
+	api.POST("/lft/invites", authRequired(svc), lft.invite)
+	api.POST("/invites/:id/accept", authRequired(svc), lft.accept)
+	api.POST("/invites/:id/decline", authRequired(svc), lft.decline)
+
+	// 报名 / 签到 / 房间码
+	api.POST("/tournaments/:id/register", authRequired(svc), tournaments.register)
+	api.POST("/tournaments/:id/withdraw", authRequired(svc), tournaments.withdraw)
+	api.POST("/tournaments/:id/checkin", authRequired(svc), tournaments.checkin)
+	api.GET("/tournaments/:id/room-code", authRequired(svc), tournaments.roomCode)
+
+	// 管理员
+	admin := api.Group("/admin", authRequired(svc), adminOnly())
+	admin.POST("/tournaments", tournaments.create)
+	admin.PATCH("/tournaments/:id", tournaments.update)
+	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
+	admin.POST("/matches/:id/results", tournaments.submitResults)
+	admin.DELETE("/matches/:id", tournaments.deleteMatch)
+
+	return router
+}

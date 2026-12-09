@@ -1,0 +1,19 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5bd7e4"/>
+      <stop offset="1" stop-color="#2b6fff"/>
+    </linearGradient>
+    <clipPath id="clip"><path d="M128 10 226 64v128L128 246 30 192V64Z"/></clipPath>
+  </defs>
+  <rect width="256" height="256" fill="#06070a"/>
+  <path d="M128 10 226 64v128L128 246 30 192V64Z" fill="#0b0d13" stroke="#242a39" stroke-width="3"/>
+  <g clip-path="url(#clip)">
+    <path d="M-30 210 180 -20h90L60 250Z" fill="url(#lg)" opacity=".22"/>
+    <rect x="72" y="40" width="112" height="112" fill="none" stroke="#5bd7e4" stroke-width="2" opacity=".3" transform="rotate(45 128 96)"/>
+    <path d="M30 196h196" stroke="url(#lg)" stroke-width="3" opacity=".85"/>
+  </g>
+  <text x="128" y="146" text-anchor="middle" font-family="Rajdhani, 'Arial Black', sans-serif" font-size="78" font-weight="700" letter-spacing="2" fill="#f2f5ff">IP</text>
+  <path d="M128 10 226 64v128L128 246 30 192V64Z" fill="none" stroke="url(#lg)" stroke-width="2" opacity=".7"/>
+  <path d="M40 40h26M40 40v26M216 40h-26M216 40v26" stroke="#ff2e43" stroke-width="3" opacity=".8"/>
+</svg>

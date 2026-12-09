@@ -1,0 +1,103 @@
+import { format, formatDistanceToNowStrict, isAfter } from "date-fns";
+import { zhCN } from "date-fns/locale";
+
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+export function formatDateTime(iso?: string | null): string {
+  if (!iso) return "待定";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "待定";
+  return format(date, "MM 月 dd 日 HH:mm", { locale: zhCN });
+}
+
+export function formatFullDateTime(iso?: string | null): string {
+  if (!iso) return "待定";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "待定";
+  return `${format(date, "yyyy 年 MM 月 dd 日 HH:mm", { locale: zhCN })} ${WEEKDAYS[date.getDay()]}`;
+}
+
+export function formatTime(iso?: string | null): string {
+  if (!iso) return "--:--";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "--:--";
+  return format(date, "HH:mm");
+}
+
+export function fromNow(iso?: string | null): string {
+  if (!iso) return "待定";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "待定";
+  return formatDistanceToNowStrict(date, { addSuffix: true, locale: zhCN });
+}
+
+/** 距离目标时间的 HH:mm:ss 倒计时；已过则返回 "00:00:00"。 */
+export function countdown(iso?: string | null): string {
+  if (!iso) return "--:--:--";
+  const target = new Date(iso).getTime();
+  if (Number.isNaN(target)) return "--:--:--";
+  const diff = target - Date.now();
+  if (diff <= 0) return "00:00:00";
+  const total = Math.floor(diff / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return [hours, minutes, seconds].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
+export function hasStarted(iso?: string | null): boolean {
+  if (!iso) return false;
+  return isAfter(new Date(), new Date(iso));
+}
+
+export const POSITION_LABELS: Record<string, string> = {
+  assault: "突击",
+  skirmisher: "游击",
+  recon: "侦察",
+  controller: "控制",
+  support: "支援",
+};
+
+export const POSITION_ICONS: Record<string, string> = {
+  assault: "⚔",
+  skirmisher: "➤",
+  recon: "◎",
+  controller: "▣",
+  support: "✚",
+};
+
+export function positionLabel(pos?: string | null): string {
+  if (!pos) return "未定";
+  return POSITION_LABELS[pos] ?? pos;
+}
+
+export const TOURNAMENT_STATUS_LABELS: Record<string, string> = {
+  draft: "筹备中",
+  registering: "报名中",
+  checkin: "签到中",
+  ongoing: "进行中",
+  finished: "已结束",
+  cancelled: "已取消",
+};
+
+export function statusLabel(status?: string | null): string {
+  if (!status) return "未知";
+  return TOURNAMENT_STATUS_LABELS[status] ?? status;
+}
+
+export function formatLabel(format?: string | null): string {
+  return format === "match_point" ? "ALGS 赛点制" : "常规积分制";
+}
+
+export const REG_STATUS_LABELS: Record<string, string> = {
+  pending: "待审核",
+  confirmed: "已确认",
+  waitlist: "候补中",
+  disqualified: "已取消资格",
+  withdrawn: "已退赛",
+};
+
+export function regStatusLabel(status?: string | null): string {
+  if (!status) return "未知";
+  return REG_STATUS_LABELS[status] ?? status;
+}

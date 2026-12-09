@@ -1,0 +1,948 @@
+package service
+
+import (
+	"errors"
+	"fmt"
+	"math/rand"
+	"strings"
+	"time"
+
+	"github.com/YtMour/ApexNexus/backend/internal/lobby"
+	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/YtMour/ApexNexus/backend/internal/scoring"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+const (
+	checkinLead     = 30 * time.Minute
+	checkinCutoff   = 5 * time.Minute
+	promotionCutoff = 1 * time.Minute
+)
+
+type CreateTournamentInput struct {
+	Title               string    `json:"title"`
+	Description         string    `json:"description"`
+	CoverURL            string    `json:"coverUrl"`
+	StartsAt            time.Time `json:"startsAt"`
+	MaxTeams            int       `json:"maxTeams"`
+	Format              string    `json:"format"`
+	MatchPointThreshold int       `json:"matchPointThreshold"`
+	KillsCapPerMatch    int       `json:"killsCapPerMatch"`
+	TotalMatches        int       `json:"totalMatches"`
+	CustomPoints        []int     `json:"customPoints"`
+	RoomCode            string    `json:"roomCode"`
+}
+
+type TournamentPatch struct {
+	Status              *string `json:"status"`
+	RoomCode            *string `json:"roomCode"`
+	TotalMatches        *int    `json:"totalMatches"`
+	MatchPointThreshold *int    `json:"matchPointThreshold"`
+}
+
+type RegistrationView struct {
+	ID          string     `json:"id"`
+	Status      string     `json:"status"`
+	WaitlistPos int        `json:"waitlistPos"`
+	IsCheckedIn bool       `json:"isCheckedIn"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	Team        *TeamBrief `json:"team"`
+	TeamSize    int        `json:"teamSize"`
+	TotalPoints int        `json:"totalPoints"`
+	Rank        int        `json:"rank"`
+}
+
+type TournamentView struct {
+	ID                  string     `json:"id"`
+	Slug                string     `json:"slug"`
+	Title               string     `json:"title"`
+	Description         string     `json:"description"`
+	CoverURL            string     `json:"coverUrl"`
+	StartsAt            time.Time  `json:"startsAt"`
+	CheckinOpensAt      time.Time  `json:"checkinOpensAt"`
+	CheckinClosesAt     time.Time  `json:"checkinClosesAt"`
+	MaxTeams            int        `json:"maxTeams"`
+	Format              string     `json:"format"`
+	MatchPointThreshold int        `json:"matchPointThreshold"`
+	KillsCapPerMatch    int        `json:"killsCapPerMatch"`
+	TotalMatches        int        `json:"totalMatches"`
+	Status              string     `json:"status"`
+	ConfirmedCount      int        `json:"confirmedCount"`
+	WaitlistCount       int        `json:"waitlistCount"`
+	RegisteredCount     int        `json:"registeredCount"`
+	RoundsPlayed        int        `json:"roundsPlayed"`
+	Champion            *TeamBrief `json:"champion,omitempty"`
+	RoomCodeUnlocked    bool       `json:"roomCodeUnlocked"`
+	MyRegistration      *RegistrationView `json:"myRegistration,omitempty"`
+	CreatedAt           time.Time  `json:"createdAt"`
+}
+
+// CreateTournament 管理员建赛。
+func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*TournamentView, error) {
+	title := strings.TrimSpace(in.Title)
+	if len([]rune(title)) < 4 || len([]rune(title)) > 60 {
+		return nil, BadRequest("赛事标题需为 4-60 个字符")
+	}
+	startsAt := in.StartsAt.UTC()
+	if startsAt.IsZero() {
+		return nil, BadRequest("请选择开赛时间")
+	}
+	if startsAt.Before(time.Now().UTC().Add(10 * time.Minute)) {
+		return nil, BadRequest("开赛时间至少需在 10 分钟之后")
+	}
+	maxTeams := in.MaxTeams
+	if maxTeams == 0 {
+		maxTeams = 20
+	}
+	if maxTeams < 2 || maxTeams > 20 {
+		return nil, BadRequest("队伍上限需在 2-20 之间")
+	}
+	format := model.Format(in.Format)
+	if in.Format == "" {
+		format = model.FormatPoints
+	}
+	if format != model.FormatPoints && format != model.FormatMatchPoint {
+		return nil, BadRequest("未知赛制")
+	}
+	totalMatches := in.TotalMatches
+	if totalMatches == 0 {
+		totalMatches = 6
+	}
+	if totalMatches < 1 || totalMatches > 20 {
+		return nil, BadRequest("总局数需在 1-20 之间")
+	}
+	threshold := in.MatchPointThreshold
+	if format == model.FormatMatchPoint {
+		if threshold == 0 {
+			threshold = 50
+		}
+		if threshold < 10 || threshold > 200 {
+			return nil, BadRequest("赛点门槛需在 10-200 之间")
+		}
+	}
+	if in.KillsCapPerMatch < 0 || in.KillsCapPerMatch > 30 {
+		return nil, BadRequest("单局击杀上限需在 0-30 之间（0 表示不封顶）")
+	}
+	custom := model.IntList(nil)
+	if len(in.CustomPoints) > 0 {
+		if len(in.CustomPoints) != 20 {
+			return nil, BadRequest("自定义分表需要恰好 20 个名次分")
+		}
+		for _, p := range in.CustomPoints {
+			if p < 0 || p > 100 {
+				return nil, BadRequest("自定义名次分需在 0-100 之间")
+			}
+		}
+		custom = model.IntList(in.CustomPoints)
+	}
+
+	tournament := &model.Tournament{
+		ID:                  uuid.NewString(),
+		Slug:                s.uniqueSlug(title),
+		Title:               title,
+		Description:         strings.TrimSpace(in.Description),
+		CoverURL:            strings.TrimSpace(in.CoverURL),
+		StartsAt:            startsAt,
+		CheckinOpensAt:      startsAt.Add(-checkinLead),
+		CheckinClosesAt:     startsAt.Add(-checkinCutoff),
+		MaxTeams:            maxTeams,
+		Format:              format,
+		MatchPointThreshold: threshold,
+		KillsCapPerMatch:    in.KillsCapPerMatch,
+		TotalMatches:        totalMatches,
+		CustomPoints:        custom,
+		RoomCode:            strings.TrimSpace(in.RoomCode),
+		Status:              model.TStatusRegistering,
+		CreatedBy:           adminID,
+	}
+	if err := s.DB.Create(tournament).Error; err != nil {
+		return nil, err
+	}
+	view, _, err := s.TournamentDetail(tournament.ID, "")
+	return view, err
+}
+
+func (s *Service) uniqueSlug(title string) string {
+	base := slugify(title)
+	if base == "" {
+		base = "cup"
+	}
+	if len(base) > 48 {
+		base = base[:48]
+	}
+	for i := 0; i < 8; i++ {
+		var count int64
+		candidate := fmt.Sprintf("%s-%04d", base, rand.Intn(9000)+1000)
+		if err := s.DB.Model(&model.Tournament{}).Where("slug = ?", candidate).Count(&count).Error; err != nil {
+			return candidate
+		}
+		if count == 0 {
+			return candidate
+		}
+	}
+	return fmt.Sprintf("%s-%d", base, time.Now().Unix())
+}
+
+func slugify(raw string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(raw) {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+			b.WriteRune(r)
+			lastDash = false
+		case r == '-' || r == '_' || r == ' ':
+			if !lastDash && b.Len() > 0 {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+// UpdateTournament 管理员更新赛事状态/房间码/局数。
+func (s *Service) UpdateTournament(adminID, tournamentID string, patch TournamentPatch) (*TournamentView, error) {
+	var t model.Tournament
+	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
+		return nil, NotFound("赛事不存在")
+	}
+	updates := map[string]any{}
+	if patch.Status != nil {
+		next := model.TournamentStatus(*patch.Status)
+		switch next {
+		case model.TStatusRegistering, model.TStatusCheckin, model.TStatusOngoing, model.TStatusFinished, model.TStatusCancelled:
+		default:
+			return nil, BadRequest("未知赛事状态")
+		}
+		updates["status"] = next
+		if next == model.TStatusCancelled {
+			updates["champion_team_id"] = ""
+		}
+	}
+	if patch.RoomCode != nil {
+		updates["room_code"] = strings.TrimSpace(*patch.RoomCode)
+	}
+	if patch.TotalMatches != nil {
+		if *patch.TotalMatches < 1 || *patch.TotalMatches > 20 {
+			return nil, BadRequest("总局数需在 1-20 之间")
+		}
+		updates["total_matches"] = *patch.TotalMatches
+	}
+	if patch.MatchPointThreshold != nil {
+		if *patch.MatchPointThreshold < 10 || *patch.MatchPointThreshold > 200 {
+			return nil, BadRequest("赛点门槛需在 10-200 之间")
+		}
+		updates["match_point_threshold"] = *patch.MatchPointThreshold
+	}
+	if len(updates) > 0 {
+		if err := s.DB.Model(&t).Updates(updates).Error; err != nil {
+			return nil, err
+		}
+	}
+	view, _, err := s.TournamentDetail(tournamentID, adminID)
+	if err != nil {
+		return nil, err
+	}
+	s.publish(tournamentID, "tournament", view)
+	return view, nil
+}
+
+type countResult struct {
+	TournamentID string
+	Status       model.RegistrationStatus
+	Total        int
+}
+
+func (s *Service) countsFor(tournamentIDs []string) (map[string][3]int, error) {
+	out := map[string][3]int{}
+	if len(tournamentIDs) == 0 {
+		return out, nil
+	}
+	var rows []countResult
+	err := s.DB.Model(&model.Registration{}).
+		Select("tournament_id, status, COUNT(*) AS total").
+		Where("tournament_id IN ?", tournamentIDs).
+		Group("tournament_id, status").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		entry := out[row.TournamentID]
+		switch row.Status {
+		case model.RegConfirmed:
+			entry[0] += row.Total
+		case model.RegWaitlist:
+			entry[1] += row.Total
+		case model.RegPending:
+			entry[2] += row.Total
+		}
+		out[row.TournamentID] = entry
+	}
+	return out, nil
+}
+
+// ListTournaments 按状态列出赛事（空状态 = 全部非草稿赛事）。
+func (s *Service) ListTournaments(status string) ([]*TournamentView, error) {
+	var tournaments []model.Tournament
+	query := s.DB.Model(&model.Tournament{})
+	if strings.TrimSpace(status) == "" {
+		query = query.Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled})
+	} else {
+		query = query.Where("status = ?", status)
+	}
+	if err := query.Order("starts_at ASC").Limit(50).Find(&tournaments).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(tournaments))
+	for i := range tournaments {
+		ids = append(ids, tournaments[i].ID)
+	}
+	counts, err := s.countsFor(ids)
+	if err != nil {
+		return nil, err
+	}
+	champions, err := s.championBriefs(tournaments)
+	if err != nil {
+		return nil, err
+	}
+	rounds, err := s.roundsFor(ids)
+	if err != nil {
+		return nil, err
+	}
+
+	views := make([]*TournamentView, 0, len(tournaments))
+	for i := range tournaments {
+		t := &tournaments[i]
+		c := counts[t.ID]
+		views = append(views, &TournamentView{
+			ID:                  t.ID,
+			Slug:                t.Slug,
+			Title:               t.Title,
+			Description:         t.Description,
+			CoverURL:            t.CoverURL,
+			StartsAt:            t.StartsAt,
+			CheckinOpensAt:      t.CheckinOpensAt,
+			CheckinClosesAt:     t.CheckinClosesAt,
+			MaxTeams:            t.MaxTeams,
+			Format:              string(t.Format),
+			MatchPointThreshold: t.MatchPointThreshold,
+			KillsCapPerMatch:    t.KillsCapPerMatch,
+			TotalMatches:        t.TotalMatches,
+			Status:              string(t.Status),
+			ConfirmedCount:      c[0],
+			WaitlistCount:       c[1],
+			RegisteredCount:     c[0] + c[1],
+			RoundsPlayed:        rounds[t.ID],
+			Champion:            champions[t.ID],
+			CreatedAt:           t.CreatedAt,
+		})
+	}
+	return views, nil
+}
+
+func (s *Service) championBriefs(tournaments []model.Tournament) (map[string]*TeamBrief, error) {
+	out := map[string]*TeamBrief{}
+	ids := make([]string, 0)
+	for i := range tournaments {
+		if tournaments[i].ChampionTeamID != "" {
+			ids = append(ids, tournaments[i].ChampionTeamID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var teams []model.Team
+	if err := s.DB.Where("id IN ?", ids).Find(&teams).Error; err != nil {
+		return nil, err
+	}
+	for i := range teams {
+		out[teams[i].ID] = briefFromTeam(&teams[i])
+	}
+	return out, nil
+}
+
+func (s *Service) roundsFor(tournamentIDs []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(tournamentIDs) == 0 {
+		return out, nil
+	}
+	type roundsRow struct {
+		TournamentID string
+		Rounds       int
+	}
+	var rows []roundsRow
+	err := s.DB.Table("match_results").
+		Select("tournament_id, COUNT(DISTINCT match_id) AS rounds").
+		Where("tournament_id IN ?", tournamentIDs).
+		Group("tournament_id").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.TournamentID] = row.Rounds
+	}
+	return out, nil
+}
+
+// loadTournament 同时支持 UUID 与 slug 查询，便于前端使用可读 URL。
+func (s *Service) loadTournament(identifier string) (*model.Tournament, error) {
+	var t model.Tournament
+	err := s.DB.Where("id::text = ? OR slug = ?", identifier, identifier).First(&t).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("赛事不存在")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// TournamentDetail 返回赛事详情与报名列表。
+func (s *Service) TournamentDetail(tournamentID, viewerID string) (*TournamentView, []*RegistrationView, error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, nil, err
+	}
+	tournamentID = t.ID
+	counts, err := s.countsFor([]string{t.ID})
+	if err != nil {
+		return nil, nil, err
+	}
+	rounds, err := s.roundsFor([]string{t.ID})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var registrations []model.Registration
+	if err := s.DB.Preload("Team").Preload("Team.Members").
+		Where("tournament_id = ?", t.ID).
+		Order("CASE status WHEN 'confirmed' THEN 0 WHEN 'waitlist' THEN 1 ELSE 2 END, waitlist_pos ASC, created_at ASC").
+		Find(&registrations).Error; err != nil {
+		return nil, nil, err
+	}
+
+	standings, err := s.ComputeStandings(t.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	scoreByTeam := map[string]int{}
+	rankByTeam := map[string]int{}
+	if standings != nil {
+		for _, row := range standings.Rows {
+			scoreByTeam[row.TeamID] = row.TotalPoints
+			rankByTeam[row.TeamID] = row.Rank
+		}
+	}
+
+	views := make([]*RegistrationView, 0, len(registrations))
+	myTeamIDs := map[string]bool{}
+	if viewerID != "" {
+		ids, err := s.userTeamIDs(viewerID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range ids {
+			myTeamIDs[id] = true
+		}
+	}
+	c := counts[t.ID]
+	view := &TournamentView{
+		ID:                  t.ID,
+		Slug:                t.Slug,
+		Title:               t.Title,
+		Description:         t.Description,
+		CoverURL:            t.CoverURL,
+		StartsAt:            t.StartsAt,
+		CheckinOpensAt:      t.CheckinOpensAt,
+		CheckinClosesAt:     t.CheckinClosesAt,
+		MaxTeams:            t.MaxTeams,
+		Format:              string(t.Format),
+		MatchPointThreshold: t.MatchPointThreshold,
+		KillsCapPerMatch:    t.KillsCapPerMatch,
+		TotalMatches:        t.TotalMatches,
+		Status:              string(t.Status),
+		ConfirmedCount:      c[0],
+		WaitlistCount:       c[1],
+		RegisteredCount:     c[0] + c[1],
+		RoundsPlayed:        rounds[t.ID],
+		RoomCodeUnlocked:    s.roomCodeUnlocked(t),
+		CreatedAt:           t.CreatedAt,
+	}
+	if t.ChampionTeamID != "" {
+		var team model.Team
+		if err := s.DB.First(&team, "id = ?", t.ChampionTeamID).Error; err == nil {
+			view.Champion = briefFromTeam(&team)
+		}
+	}
+
+	for i := range registrations {
+		reg := &registrations[i]
+		rv := &RegistrationView{
+			ID:          reg.ID,
+			Status:      string(reg.Status),
+			WaitlistPos: reg.WaitlistPos,
+			IsCheckedIn: reg.IsCheckedIn,
+			CreatedAt:   reg.CreatedAt,
+			Team:        briefFromTeam(reg.Team),
+			TotalPoints: scoreByTeam[reg.TeamID],
+			Rank:        rankByTeam[reg.TeamID],
+		}
+		if reg.Team != nil {
+			rv.TeamSize = len(reg.Team.Members)
+			if myTeamIDs[reg.TeamID] {
+				view.MyRegistration = rv
+			}
+		}
+		views = append(views, rv)
+	}
+	return view, views, nil
+}
+
+func (s *Service) roomCodeUnlocked(t *model.Tournament) bool {
+	now := time.Now().UTC()
+	if t.Status == model.TStatusOngoing || t.Status == model.TStatusFinished {
+		return true
+	}
+	if t.Status != model.TStatusCheckin {
+		return false
+	}
+	return !now.Before(t.StartsAt.Add(-checkinCutoff))
+}
+
+func (s *Service) userTeamIDs(userID string) ([]string, error) {
+	var ids []string
+	err := s.DB.Model(&model.TeamMember{}).
+		Where("user_id = ?", userID).
+		Pluck("team_id", &ids).Error
+	return ids, err
+}
+
+// registrationForUser 找到用户所在战队在某赛事的报名。
+func (s *Service) registrationForUser(tournamentID, userID string) (*model.Registration, error) {
+	teamIDs, err := s.userTeamIDs(userID)
+	if err != nil || len(teamIDs) == 0 {
+		return nil, err
+	}
+	var reg model.Registration
+	err = s.DB.Preload("Team").Preload("Team.Members").
+		Where("tournament_id = ? AND team_id IN ?", tournamentID, teamIDs).
+		First(&reg).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &reg, nil
+}
+
+// RegisterForTournament 队长为满编 3 人小队抢位。
+func (s *Service) RegisterForTournament(user *model.User, tournamentID, teamID string) (*RegistrationView, error) {
+	var t model.Tournament
+	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
+		return nil, NotFound("赛事不存在")
+	}
+	if t.Status != model.TStatusRegistering {
+		return nil, Conflict("当前不在报名阶段")
+	}
+	if time.Now().UTC().After(t.StartsAt) {
+		return nil, Conflict("赛事已开始，无法报名")
+	}
+
+	var team model.Team
+	if err := s.DB.Preload("Members").First(&team, "id = ?", teamID).Error; err != nil {
+		return nil, NotFound("战队不存在")
+	}
+	if !isTeamCaptain(&team, user.ID) {
+		return nil, Forbidden("仅队长可提交报名")
+	}
+	if countStarters(&team) < maxStartersPerTeam {
+		return nil, BadRequest("报名需要 3 名主力到齐（当前 %d/3）", countStarters(&team))
+	}
+
+	var existing int64
+	if err := s.DB.Model(&model.Registration{}).
+		Where("tournament_id = ? AND team_id = ?", tournamentID, teamID).
+		Count(&existing).Error; err != nil {
+		return nil, err
+	}
+	if existing > 0 {
+		return nil, Conflict("该战队已报名本赛事")
+	}
+
+	outcome, err := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
+	if err != nil {
+		return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+	}
+
+	status := model.RegConfirmed
+	if outcome.Status == lobby.StatusWaitlist {
+		status = model.RegWaitlist
+	}
+	reg := &model.Registration{
+		ID:           uuid.NewString(),
+		TournamentID: t.ID,
+		TeamID:       team.ID,
+		Status:       status,
+		WaitlistPos:  outcome.WaitlistPos,
+	}
+	if err := s.DB.Create(reg).Error; err != nil {
+		_, _ = s.Alloc.Remove(s.ctx(), t.ID, team.ID)
+		return nil, Conflict("报名失败：该战队可能已报名")
+	}
+	s.syncWaitlistPositions(t.ID)
+	reg.Team = &team
+
+	rv := s.registrationView(reg)
+	s.publish(t.ID, "registration", rv)
+	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
+		s.publish(t.ID, "tournament", view)
+	}
+	return rv, nil
+}
+
+func (s *Service) registrationView(reg *model.Registration) *RegistrationView {
+	rv := &RegistrationView{
+		ID:          reg.ID,
+		Status:      string(reg.Status),
+		WaitlistPos: reg.WaitlistPos,
+		IsCheckedIn: reg.IsCheckedIn,
+		CreatedAt:   reg.CreatedAt,
+		Team:        briefFromTeam(reg.Team),
+	}
+	if reg.Team != nil {
+		rv.TeamSize = len(reg.Team.Members)
+	}
+	return rv
+}
+
+// WithdrawFromTournament 队长退赛，触发候补自动递补。
+func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) error {
+	var t model.Tournament
+	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
+		return NotFound("赛事不存在")
+	}
+	if t.Status == model.TStatusOngoing || t.Status == model.TStatusFinished {
+		return Conflict("赛事已开始，无法退赛")
+	}
+	reg, err := s.registrationForUser(tournamentID, user.ID)
+	if err != nil {
+		return err
+	}
+	if reg == nil {
+		return NotFound("你所在的战队没有报名本赛事")
+	}
+	if !isTeamCaptain(reg.Team, user.ID) {
+		return Forbidden("仅队长可操作退赛")
+	}
+
+	promoted, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
+	if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
+		return E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+	}
+	if err := s.DB.Delete(reg).Error; err != nil {
+		return err
+	}
+	if promoted != "" {
+		s.markPromoted(t.ID, promoted, time.Now().UTC())
+	}
+	s.syncWaitlistPositions(t.ID)
+	s.publish(t.ID, "registration", map[string]any{"tournamentId": t.ID, "withdrawnTeamId": reg.TeamID})
+	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
+		s.publish(t.ID, "tournament", view)
+	}
+	return nil
+}
+
+// CheckIn 队长为全队签到。
+func (s *Service) CheckIn(user *model.User, tournamentID string) (*RegistrationView, error) {
+	var t model.Tournament
+	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
+		return nil, NotFound("赛事不存在")
+	}
+	if t.Status != model.TStatusCheckin {
+		return nil, Conflict("签到通道尚未开启或已关闭")
+	}
+	now := time.Now().UTC()
+	if !now.Before(t.StartsAt) {
+		return nil, Conflict("赛事已开始，签到关闭")
+	}
+	reg, err := s.registrationForUser(tournamentID, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	if reg == nil {
+		return nil, NotFound("你所在的战队没有报名本赛事")
+	}
+	if reg.Status != model.RegConfirmed {
+		return nil, Conflict("只有已转正的队伍可以签到")
+	}
+	if !isTeamCaptain(reg.Team, user.ID) {
+		return nil, Forbidden("仅队长可执行签到")
+	}
+	if reg.IsCheckedIn {
+		return s.registrationView(reg), nil
+	}
+	if err := s.DB.Model(&model.Registration{}).Where("id = ?", reg.ID).
+		Updates(map[string]any{"is_checked_in": true, "checked_in_at": now}).Error; err != nil {
+		return nil, err
+	}
+	reg.IsCheckedIn = true
+	reg.CheckedInAt = &now
+	s.publish(t.ID, "registration", s.registrationView(reg))
+	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
+		s.publish(t.ID, "tournament", view)
+	}
+	return s.registrationView(reg), nil
+}
+
+// RoomCode 返回自定义房间密码；仅 CONFIRMED + CHECKED_IN 的队伍成员可见。
+func (s *Service) RoomCode(user *model.User, tournamentID string) (string, error) {
+	var t model.Tournament
+	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
+		return "", NotFound("赛事不存在")
+	}
+	// 管理员（裁判）可直接查看房间码，便于下发与排障。
+	if user.Role == model.RoleAdmin {
+		if strings.TrimSpace(t.RoomCode) == "" {
+			return "", NotFound("房主尚未填写房间码")
+		}
+		return t.RoomCode, nil
+	}
+	reg, err := s.registrationForUser(tournamentID, user.ID)
+	if err != nil {
+		return "", err
+	}
+	if reg == nil || reg.Status != model.RegConfirmed || !reg.IsCheckedIn {
+		return "", Forbidden("房间码仅对已确认且已签到的队伍成员可见")
+	}
+	if !s.roomCodeUnlocked(&t) {
+		return "", Forbidden("房间码将在开赛前 5 分钟解锁")
+	}
+	if strings.TrimSpace(t.RoomCode) == "" {
+		return "", NotFound("房主尚未填写房间码")
+	}
+	return t.RoomCode, nil
+}
+
+// Registrations 返回赛事报名列表（公开信息）。
+func (s *Service) Registrations(tournamentID string) ([]*RegistrationView, error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	tournamentID = t.ID
+	var regs []model.Registration
+	if err := s.DB.Preload("Team").Preload("Team.Members").
+		Where("tournament_id = ?", tournamentID).
+		Order("CASE status WHEN 'confirmed' THEN 0 WHEN 'waitlist' THEN 1 ELSE 2 END, waitlist_pos ASC, created_at ASC").
+		Find(&regs).Error; err != nil {
+		return nil, err
+	}
+	views := make([]*RegistrationView, 0, len(regs))
+	standings, err := s.ComputeStandings(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	scoreByTeam := map[string]int{}
+	rankByTeam := map[string]int{}
+	if standings != nil {
+		for _, row := range standings.Rows {
+			scoreByTeam[row.TeamID] = row.TotalPoints
+			rankByTeam[row.TeamID] = row.Rank
+		}
+	}
+	for i := range regs {
+		view := s.registrationView(&regs[i])
+		view.TotalPoints = scoreByTeam[regs[i].TeamID]
+		view.Rank = rankByTeam[regs[i].TeamID]
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
+	var reg model.Registration
+	if err := s.DB.Where("tournament_id = ? AND team_id = ?", tournamentID, teamID).First(&reg).Error; err != nil {
+		return
+	}
+	if reg.Status == model.RegConfirmed && reg.IsCheckedIn {
+		return
+	}
+	if err := s.DB.Model(&reg).Updates(map[string]any{
+		"status":         model.RegConfirmed,
+		"waitlist_pos":   0,
+		"promoted_at":    now,
+		"is_checked_in":  false,
+		"checked_in_at":  nil,
+	}).Error; err != nil {
+		return
+	}
+	reg.Status = model.RegConfirmed
+	reg.WaitlistPos = 0
+	reg.PromotedAt = &now
+	reg.IsCheckedIn = false
+	rv := s.registrationView(&reg)
+	rv.Status = string(model.RegConfirmed)
+	s.publish(tournamentID, "registration", rv)
+}
+
+func (s *Service) syncWaitlistPositions(tournamentID string) {
+	snap, err := s.Alloc.Snapshot(s.ctx(), tournamentID)
+	if err != nil || len(snap.Waitlist) == 0 {
+		return
+	}
+	for i, teamID := range snap.Waitlist {
+		s.DB.Model(&model.Registration{}).
+			Where("tournament_id = ? AND team_id = ? AND status = ?", tournamentID, teamID, model.RegWaitlist).
+			Update("waitlist_pos", i+1)
+	}
+}
+
+// tournamentRules 生成该赛事的算分规则。
+func tournamentRules(t *model.Tournament) scoring.Rules {
+	rules := scoring.DefaultRules()
+	if len(t.CustomPoints) == 20 {
+		rules.PlacePoints = append([]int{}, t.CustomPoints...)
+	}
+	if t.KillsCapPerMatch > 0 {
+		rules.KillCap = t.KillsCapPerMatch
+	}
+	return rules
+}
+
+// StandingsView 是前端实时积分榜的数据结构。
+type StandingsView struct {
+	TournamentID        string        `json:"tournamentId"`
+	Status              string        `json:"status"`
+	Format              string        `json:"format"`
+	RoundsPlayed        int           `json:"roundsPlayed"`
+	MatchPointThreshold int           `json:"matchPointThreshold"`
+	TotalMatches        int           `json:"totalMatches"`
+	Frozen              bool          `json:"frozen"`
+	UpdatedAt           time.Time     `json:"updatedAt"`
+	Champion            *TeamBrief    `json:"champion,omitempty"`
+	Rows                []scoring.Row `json:"rows"`
+}
+
+// ComputeStandings 从数据库重新计算积分榜。
+func (s *Service) ComputeStandings(tournamentID string) (*StandingsView, error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	tournamentID = t.ID
+
+	var regs []model.Registration
+	if err := s.DB.Preload("Team").
+		Where("tournament_id = ? AND status = ?", tournamentID, model.RegConfirmed).
+		Find(&regs).Error; err != nil {
+		return nil, err
+	}
+
+	type resultRow struct {
+		MatchNumber int
+		MapName     string
+		TeamID      string
+		Placement   int
+		Kills       int
+	}
+	var rows []resultRow
+	if err := s.DB.Table("match_results").
+		Select("matches.match_number AS match_number, matches.map_name AS map_name, match_results.team_id AS team_id, match_results.placement AS placement, match_results.kills AS kills").
+		Joins("JOIN matches ON matches.id = match_results.match_id").
+		Where("match_results.tournament_id = ?", tournamentID).
+		Order("matches.match_number ASC").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+
+	histories := make([]scoring.TeamHistory, 0, len(regs))
+	indexByTeam := map[string]int{}
+	for i := range regs {
+		team := regs[i].Team
+		if team == nil {
+			continue
+		}
+		indexByTeam[team.ID] = len(histories)
+		histories = append(histories, scoring.TeamHistory{
+			TeamID:  team.ID,
+			Name:    team.Name,
+			Tag:     team.Tag,
+			LogoURL: team.LogoURL,
+		})
+	}
+	teamByID := map[string]*model.Team{}
+	for i := range regs {
+		if regs[i].Team != nil {
+			teamByID[regs[i].TeamID] = regs[i].Team
+		}
+	}
+	for _, row := range rows {
+		idx, ok := indexByTeam[row.TeamID]
+		if !ok {
+			continue
+		}
+		histories[idx].Matches = append(histories[idx].Matches, scoring.TeamMatch{
+			MatchNumber: row.MatchNumber,
+			Placement:   row.Placement,
+			Kills:       row.Kills,
+			MapName:     row.MapName,
+		})
+	}
+
+	maxMatches := t.TotalMatches
+	if t.Format == model.FormatMatchPoint {
+		maxMatches = 0
+	}
+	computed := scoring.Compute(histories, scoring.Options{
+		Rules:               tournamentRules(t),
+		Format:              scoring.Format(t.Format),
+		MatchPointThreshold: t.MatchPointThreshold,
+		MaxMatches:          maxMatches,
+	})
+
+	championID := t.ChampionTeamID
+	if championID == "" {
+		championID = computed.ChampionID
+	}
+	view := &StandingsView{
+		TournamentID:        t.ID,
+		Status:              string(t.Status),
+		Format:              string(t.Format),
+		RoundsPlayed:        computed.RoundsPlayed,
+		MatchPointThreshold: t.MatchPointThreshold,
+		TotalMatches:        t.TotalMatches,
+		Frozen:              championID != "",
+		UpdatedAt:           computed.UpdatedAt,
+		Rows:                computed.Rows,
+	}
+	for i := range view.Rows {
+		view.Rows[i].Champion = championID != "" && view.Rows[i].TeamID == championID
+	}
+	if championID != "" {
+		for i := range view.Rows {
+			if view.Rows[i].TeamID == championID {
+				// 冠军强制置顶
+				champ := view.Rows[i]
+				view.Rows = append([]scoring.Row{champ}, append(view.Rows[:i], view.Rows[i+1:]...)...)
+				break
+			}
+		}
+		for i := range view.Rows {
+			view.Rows[i].Rank = i + 1
+		}
+		if team := teamByID[championID]; team != nil {
+			view.Champion = briefFromTeam(team)
+		} else {
+			var team model.Team
+			if err := s.DB.First(&team, "id = ?", championID).Error; err == nil {
+				view.Champion = briefFromTeam(&team)
+			}
+		}
+	}
+	return view, nil
+}

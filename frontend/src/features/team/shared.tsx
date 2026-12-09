@@ -1,0 +1,264 @@
+import { Check, Copy } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { Badge } from "@/components/ui/badge";
+import { POSITION_ICONS, positionLabel } from "@/lib/format";
+import type { Position, TeamMemberView } from "@/lib/types";
+import { cn, initials } from "@/lib/utils";
+
+export const POSITION_VALUES = [
+  "assault",
+  "skirmisher",
+  "recon",
+  "controller",
+  "support",
+] as const;
+
+export const POSITION_OPTIONS: { value: Position; label: string; icon: string }[] =
+  POSITION_VALUES.map((value) => ({
+    value,
+    label: positionLabel(value),
+    icon: POSITION_ICONS[value] ?? "◇",
+  }));
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "true");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function MemberAvatar({
+  name,
+  avatarUrl,
+  className,
+}: {
+  name: string;
+  avatarUrl?: string | null;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "clip-notch-sm flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden border border-line bg-black/60 font-display text-xs font-bold tracking-[0.08em] text-muted",
+        className,
+      )}
+    >
+      {avatarUrl ? (
+        <img src={avatarUrl} alt={name} className="h-full w-full object-cover" loading="lazy" />
+      ) : (
+        <span>{initials(name)}</span>
+      )}
+    </span>
+  );
+}
+
+export function PositionBadge({ role, className }: { role?: string | null; className?: string }) {
+  return (
+    <Badge tone="ion" className={className}>
+      <span aria-hidden>{role ? POSITION_ICONS[role] ?? "◇" : "◇"}</span>
+      {positionLabel(role)}
+    </Badge>
+  );
+}
+
+export function RoleBadge({ role }: { role: "captain" | "member" | "sub" }) {
+  if (role === "captain") {
+    return <Badge tone="ember">队长</Badge>;
+  }
+  if (role === "sub") {
+    return <Badge tone="flare">替补</Badge>;
+  }
+  return <Badge tone="success">主力</Badge>;
+}
+
+export function RankTag({
+  tier,
+  rp,
+  className,
+}: {
+  tier?: string | null;
+  rp?: number | null;
+  className?: string;
+}) {
+  return (
+    <span className={cn("font-mono text-[11px] tracking-wide text-ink", className)}>
+      {tier && tier.length > 0 ? tier : "未定级"}
+      {rp && rp > 0 ? <span className="ml-1.5 text-muted">{rp} RP</span> : null}
+    </span>
+  );
+}
+
+export function InviteCodeChip({
+  code,
+  label = "邀请码",
+  className,
+}: {
+  code: string;
+  label?: string;
+  className?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    const ok = await copyToClipboard(code);
+    if (!ok) {
+      toast.error("复制失败，请手动选中邀请码");
+      return;
+    }
+    setCopied(true);
+    toast.success("邀请码已复制");
+    window.setTimeout(() => setCopied(false), 1600);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      title="点击复制邀请码"
+      className={cn(
+        "clip-notch-sm inline-flex items-center gap-2 border border-line bg-black/40 px-2.5 py-1.5 transition-colors hover:border-ember/50",
+        className,
+      )}
+    >
+      <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-muted">{label}</span>
+      <span className="font-mono text-xs tracking-[0.3em] text-ember">{code}</span>
+      {copied ? (
+        <Check className="h-3.5 w-3.5 text-emerald-300" />
+      ) : (
+        <Copy className="h-3.5 w-3.5 text-muted" />
+      )}
+    </button>
+  );
+}
+
+export function PositionPicker({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: Position[];
+  onChange: (next: Position[]) => void;
+  disabled?: boolean;
+}) {
+  const toggle = (pos: Position) => {
+    if (value.includes(pos)) {
+      onChange(value.filter((item) => item !== pos));
+      return;
+    }
+    onChange([...value, pos]);
+  };
+
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {POSITION_OPTIONS.map((option) => {
+        const active = value.includes(option.value);
+        return (
+          <button
+            key={option.value}
+            type="button"
+            disabled={disabled}
+            aria-pressed={active}
+            onClick={() => toggle(option.value)}
+            className={cn(
+              "clip-notch-sm inline-flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors disabled:opacity-40",
+              active
+                ? "border-ember/60 bg-ember/15 text-ember"
+                : "border-line bg-white/[0.03] text-muted hover:border-line/80 hover:text-ink",
+            )}
+          >
+            <span aria-hidden>{option.icon}</span>
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
+  const starters = members.filter((member) => member.role !== "sub");
+  const subs = members.filter((member) => member.role === "sub");
+
+  const slots: { key: string; label: string; member: TeamMemberView | null }[] = [
+    { key: "starter-1", label: "主力 01", member: starters[0] ?? null },
+    { key: "starter-2", label: "主力 02", member: starters[1] ?? null },
+    { key: "starter-3", label: "主力 03", member: starters[2] ?? null },
+    { key: "sub-1", label: "替补 04", member: subs[0] ?? null },
+  ];
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {slots.map((slot) => {
+        if (!slot.member) {
+          return (
+            <div
+              key={slot.key}
+              className="clip-notch-sm flex min-h-[136px] flex-col items-center justify-center border border-dashed border-line/80 bg-black/20 px-3 text-center"
+            >
+              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+                {slot.label}
+              </span>
+              <span className="mt-2 font-display text-sm tracking-[0.08em] text-muted/80">
+                席位空缺
+              </span>
+              <span className="mt-1 text-[11px] text-muted/50">等待招募加入</span>
+            </div>
+          );
+        }
+
+        const member = slot.member;
+        return (
+          <div
+            key={slot.key}
+            className="clip-notch-sm hud-frame relative border border-line/80 bg-panel-2/80 p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+                {slot.label}
+              </span>
+              <RoleBadge role={member.role} />
+            </div>
+            <div className="mt-3 flex items-center gap-3">
+              <MemberAvatar
+                name={member.username}
+                avatarUrl={member.avatarUrl}
+                className="h-11 w-11 text-sm"
+              />
+              <div className="min-w-0">
+                <div className="truncate font-display text-sm font-semibold tracking-[0.06em] text-white">
+                  {member.username}
+                </div>
+                <div className="truncate font-mono text-[10px] text-muted">
+                  {member.eaId.length > 0 ? member.eaId : "未填写 EA ID"}
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/60 pt-2">
+              <RankTag tier={member.rankTier} rp={member.rankRp} />
+              {member.preferredRoles && member.preferredRoles.length > 0 ? (
+                <PositionBadge role={member.preferredRoles[0]} />
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

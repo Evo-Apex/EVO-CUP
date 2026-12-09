@@ -1,0 +1,13 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ApexNexus">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff2e43"/>
+      <stop offset="1" stop-color="#ff7a18"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 2 58 16v32L32 62 6 48V16Z" fill="#0b0d13" stroke="#252b3b" stroke-width="2"/>
+  <path d="M32 6 54 18v28L32 58 10 46V18Z" fill="none" stroke="url(#g)" stroke-width="1.5" opacity=".85"/>
+  <path d="M20 44 32 16l12 28h-7.4l-4.6-11-4.6 11Z" fill="url(#g)"/>
+  <path d="M24 50h16" stroke="#3ee7e0" stroke-width="2" opacity=".9"/>
+  <circle cx="32" cy="14" r="2" fill="#ff2e43"/>
+</svg>

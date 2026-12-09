@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+@theme {
+  --color-void: #06070a;
+  --color-panel: #0b0d13;
+  --color-panel-2: #10131b;
+  --color-line: #1d2230;
+  --color-ember: #ff2e43;
+  --color-ember-soft: #ff5d52;
+  --color-flare: #ff7a18;
+  --color-ion: #3ee7e0;
+  --color-ink: #e9edf6;
+  --color-muted: #8b93a7;
+
+  --font-display: "Rajdhani", "Noto Sans SC", ui-sans-serif, sans-serif;
+  --font-sans: "Noto Sans SC", "Rajdhani", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-void text-ink font-sans antialiased;
+    background-image:
+      radial-gradient(60rem 40rem at 12% -10%, rgba(255, 46, 67, 0.14), transparent 60%),
+      radial-gradient(50rem 34rem at 96% 0%, rgba(255, 122, 24, 0.08), transparent 55%),
+      radial-gradient(40rem 30rem at 50% 110%, rgba(62, 231, 224, 0.05), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: rgba(255, 46, 67, 0.55);
+    color: #fff;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #08090d;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #232838;
+    border: 2px solid #08090d;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #343b4f;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgba(255, 46, 67, 0.7);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .hud-grid {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+    background-size: 44px 44px;
+  }
+
+  .hud-noise {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  }
+
+  .hud-frame {
+    position: relative;
+  }
+  .hud-frame::before,
+  .hud-frame::after {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+    transition: border-color 180ms ease;
+  }
+  .hud-frame::before {
+    top: -1px;
+    left: -1px;
+    border-top: 2px solid rgba(255, 46, 67, 0.85);
+    border-left: 2px solid rgba(255, 46, 67, 0.85);
+  }
+  .hud-frame::after {
+    bottom: -1px;
+    right: -1px;
+    border-bottom: 2px solid rgba(62, 231, 224, 0.55);
+    border-right: 2px solid rgba(62, 231, 224, 0.55);
+  }
+
+  .clip-notch {
+    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+  }
+
+  .clip-notch-sm {
+    clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+  }
+
+  .scanline {
+    position: relative;
+    overflow: hidden;
+  }
+  .scanline::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.025) 0px,
+      rgba(255, 255, 255, 0.025) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+    mix-blend-mode: overlay;
+  }
+
+  .text-glow {
+    text-shadow: 0 0 18px rgba(255, 46, 67, 0.55), 0 0 44px rgba(255, 46, 67, 0.25);
+  }
+
+  .ember-underline {
+    background-image: linear-gradient(90deg, #ff2e43, rgba(255, 122, 24, 0.15));
+    background-repeat: no-repeat;
+    background-position: 0 100%;
+    background-size: 100% 2px;
+  }
+
+  .panel-sheen {
+    background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.045), transparent 42%);
+  }
+}
+
+@keyframes apex-flicker {
+  0%, 100% { opacity: 1; }
+  48% { opacity: 0.92; }
+  50% { opacity: 0.62; }
+  52% { opacity: 0.94; }
+}
+
+@keyframes apex-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes apex-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes apex-scan {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(220%); }
+}
+
+@keyframes apex-drift {
+  from { background-position: 0 0; }
+  to { background-position: 44px 44px; }
+}
+
+.animate-flicker { animation: apex-flicker 6s steps(1, end) infinite; }
+.animate-hud-pulse { animation: apex-pulse 2.4s ease-in-out infinite; }
+.animate-rise { animation: apex-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.animate-scan { animation: apex-scan 3.4s linear infinite; }
+.animate-drift { animation: apex-drift 18s linear infinite; }

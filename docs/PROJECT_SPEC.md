@@ -1,0 +1,475 @@
+# ApexNexus 项目立项与技术规格书
+
+| 项 | 内容 |
+| --- | --- |
+| 项目名称 | ApexNexus（Apex 枢纽） |
+| 文档版本 | v1.0 / 随代码同步 |
+| 状态 | MVP 已落地（前后端可运行，含演示数据） |
+| 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.23 + Gin + GORM / PostgreSQL 16 + Redis 7 |
+| 部署形态 | Docker Compose（web + api + postgres + redis），全部使用冷门高位端口 |
+
+---
+
+## 1. 项目概述
+
+### 1.1 背景
+
+《Apex 英雄》的社区赛组织长期依赖 QQ / Discord 群 + 手写表格：
+
+- **组队繁琐**：三人小队缺一人就要在几十条聊天记录里翻人，段位与位置信息不可信。
+- **名额失控**：20 队上限靠“先到先得”的口头约定，报名接龙一乱就超卖。
+- **候补黑洞**：有人临时不来，候补队不知道自己在第几位，裁判要挨个私聊确认。
+- **房间码泄露**：房主把自定义房间密码丢进大群，路人进场、恶意撞车无法追责。
+- **算分低效**：ALGS 名次分 + 击杀分 + 同分顺位 + 赛点制靠 Excel 手算，录分半小时、对榜两小时。
+
+### 1.2 定位
+
+ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化赛事组织平台**。它不替代游戏内自定义房间，而是把“从发公告到冠军产生”的全部流程搬到一个带战术 HUD 气质的 Web 指挥中枢里。
+
+### 1.3 核心目标与成功指标
+
+| 目标 | 指标 | 目标值（单场 20 队社区赛） |
+| --- | --- | --- |
+| 组队可发现 | 建队 → 满编耗时 | ≤ 10 分钟 |
+| 名额不超卖 | 并发抢位超卖数 | 0（Redis 原子操作） |
+| 候补可预期 | 候补位次刷新延迟 | ≤ 1 个 SSE 事件周期 |
+| 房间码不泄露 | 未签到队员可见房间码次数 | 0（后端强校验） |
+| 算分实时 | 录分 → 全端积分榜更新 | < 1 秒（SSE） |
+| 裁判可自助 | 单局录分耗时 | ≤ 90 秒（快捷下拉 + 自动算分） |
+
+### 1.4 用户角色
+
+- **玩家（player）**：注册、绑定 EA/Steam、建队/入队、发布 LFT、报名、签到、看榜、生成战绩海报。
+- **队长（captain，玩家子角色）**：邀请码管理、队内角色调整、提交报名/退赛、全队签到、房间码查看。
+- **管理员 / 裁判（admin）**：建赛、推进赛程、下发房间码、创建单局、录分、纠错、终止比赛。
+
+---
+
+## 2. 范围
+
+### 2.1 MVP（本仓库已实现）
+
+1. 账号注册登录、JWT 鉴权、游戏资料（EA ID / Steam ID / 常用定位 / 段位与截图）编辑。
+2. 三人小队：创建战队（6 位邀请码）、邀请码加入、3 主力 + 1 替补、角色调整、队长转让、退出/移除。
+3. 自由人（LFT）大厅：挂牌、按定位/段位筛选、队长发邀请、玩家接受/拒绝。
+4. 赛事：管理员建赛（积分制 / 赛点制、局数、击杀上限、自定义分表、房间码）、公开赛事列表与详情。
+5. 报名与候补：Redis Lua 原子占位、20 队上限、候补队列与实时位次、退赛自动递补。
+6. 赛前自动化：T-30 自动开签到、T-5 未签到判负并递补、开赛锁定、签到状态实时展示。
+7. 房间码安全分发：仅 CONFIRMED + CHECKED_IN 的队伍成员可见，开赛前 5 分钟解锁。
+8. ALGS 计分引擎：官方名次分表、击杀分、单局击杀上限、同分四级顺位、赛点制夺冠与积分榜冻结。
+9. 裁判录分台：按名次快捷选队 + 击杀输入、自动算分、提交校验、实时积分榜 SSE 广播。
+10. 战绩海报：html-to-image 生成 1080×1350 竖版海报，含排名/总分/击杀/二维码。
+
+### 2.2 后续版本（不在 MVP）
+
+- 赛事审核流（pending → confirmed 人工审核）
+- 战队 Logo/段位截图直传对象存储（OSS / R2）预签名
+- 多裁判协作与操作审计日志
+- 战队 Elo / 赛季积分榜、跨赛事数据看板
+- 微信 / Discord 机器人通知、邮件提醒
+- 移动端 PWA 与推流嵌入
+
+---
+
+## 3. 技术选型
+
+### 3.1 前端
+
+| 层 | 选型 | 理由 |
+| --- | --- | --- |
+| 框架 | React 19 + TypeScript + Vite 6 | 并发渲染、生态成熟、构建快 |
+| 样式 | Tailwind CSS 4 + 自建 shadcn 风格组件 | 设计 token 集中在 CSS，组件可控且无重型 UI 依赖 |
+| 服务端状态 | TanStack Query v5 | 赛事列表/战队状态轮询、SSE 写缓存、失效重取 |
+| 客户端状态 | Zustand | 鉴权会话、当前用户、全局通知，持久化到 localStorage |
+| 表单 | React Hook Form + Zod | 建队/建赛/资料表单校验与错误提示 |
+| 海报 | html-to-image + qrcode.react | 一键导出 PNG，二维码指向实时积分榜 |
+| 路由 | React Router 7 | 嵌套路由 + 受保护路由 |
+| 图标/提示 | lucide-react / sonner | 轻量、风格统一 |
+
+### 3.2 后端
+
+| 层 | 选型 | 理由 |
+| --- | --- | --- |
+| 语言/框架 | Go 1.23 + Gin | 高并发、部署简单、SSE 支持直接 |
+| ORM | GORM + PostgreSQL 16 | 快速建模；JSONB 承载自定义分表与扩展字段 |
+| 缓存/并发 | Redis 7 + Lua | 名额判断与落位在 Redis 侧原子完成，避免多实例超卖 |
+| 实时 | SSE（Server-Sent Events） | 单向广播足够、比 WebSocket 省心跳与网关改造 |
+| 鉴权 | JWT HS256 + bcrypt | 无状态、易横向扩展 |
+| 定时 | 内置 ticker（30s） | 状态机自愈，服务重启后仍能补齐签到/开赛 |
+| 部署 | Docker / Compose | 一条命令拉起全栈 |
+
+### 3.3 端口约定（避免与本机其它项目冲突）
+
+| 服务 | 容器内 | 宿主机（默认） | 说明 |
+| --- | --- | --- | --- |
+| Web（Vite / Nginx） | 5173 / 80 | **15173** | 前端固定冷门高位端口 |
+| API | 8080 | **18080** | Vite 代理 `/api` → 此端口 |
+| PostgreSQL | 5432 | **55432** | |
+| Redis | 6379 | **56379** | |
+
+---
+
+## 4. 系统架构
+
+```text
+┌──────────────────────────── Browser ────────────────────────────┐
+│ React 19 SPA (Vite)  ·  TanStack Query  ·  Zustand  ·  RHF/Zod  │
+│        │  REST /api/*                    │  EventSource /stream  │
+└────────┼─────────────────────────────────┼───────────────────────┘
+         │                                 │
+┌────────▼─────────────────────────────────▼───────────────────────┐
+│                        Gin HTTP Server                            │
+│  middleware: CORS · JWT(auth/optional/admin) · Recovery/Logger    │
+│  handlers: auth · team · lft · tournament · match · sse           │
+├───────────────────────────────────────────────────────────────────┤
+│                         Service Layer                             │
+│  auth · team · lft · tournament · registration · checkin ·        │
+│  match/scoring · jobs(ticker) · seed                              │
+├───────────────┬─────────────────────────────┬─────────────────────┤
+│  GORM / PG    │        lobby.Allocator       │   events.Hub (SSE)  │
+│  users/teams  │  Redis Lua（生产）           │   per-tournament    │
+│  tournaments  │  Memory（无 Redis 开发降级）  │   fan-out           │
+│  registrations│  原子占位 / 候补 FIFO        │                     │
+│  matches      │                              │                     │
+└───────────────┴──────────────────────────────┴─────────────────────┘
+```
+
+### 4.1 关键设计原则
+
+1. **数据库是事实源，Redis 是并发控制面**：报名/退赛先落 Redis 再落库；启动时 `HydrateFromDB` 用数据库状态重建分配器，避免 Redis 丢数据导致名额漂移。
+2. **一切赛事状态由服务端推进**：前端只展示 `status`，签到开启、递补、开赛由 ticker 状态机完成，防止客户端时钟作弊。
+3. **敏感信息后端把关**：房间码接口做“身份 + 报名状态 + 签到状态 + 时间窗”四重校验；前端隐藏只是体验层。
+4. **计分引擎纯函数化**：`internal/scoring` 不依赖 DB/网络，用单元测试锁死规则，录分与积分榜共用同一实现。
+
+---
+
+## 5. 核心业务流程
+
+### 5.1 组队（Team & LFT）
+
+```text
+玩家注册 → 绑定 EA/Steam/段位 → 创建战队（生成 6 位邀请码）
+        → 队员输入邀请码加入（自动判断主力/替补槽位）
+        → 3 名主力到齐 → 具备报名资格
+单人玩家 → 发布 LFT 卡片（定位/段位/说明） → 队长筛选并邀请
+        → 玩家在「收到的邀请」接受 → 自动入队（占主力或替补位）
+```
+
+规则：每队最多 3 主力 + 1 替补；主力未满 3 人禁止报名；队长转让需显式操作；队长离队前必须先转让或清空队伍。
+
+### 5.2 报名与候补（Registration & Waitlist）
+
+```text
+队长点击报名
+   │
+   ├─ Redis Lua: 已报名? → 幂等返回原状态
+   ├─ confirmed < capacity ? → SADD 正选 + HSET 状态 → CONFIRMED
+   └─ 否则 → ZADD 候补队列（score = 自增序号）→ WAITLIST + 位次
+   │
+   └─ 落库 registrations（唯一约束 tournament_id + team_id）
+        → SSE 广播 registration / tournament
+```
+
+- 第 21 支及以后自动进入 WAITLIST，位次 = `ZRANK + 1`。
+- 退赛：Redis 移除正选并原子弹出候补第一位 → 数据库把该队置为 CONFIRMED（`promoted_at` 记录递补时间）→ 位次重排。
+
+### 5.3 签到与自动递补（Check-in）
+
+| 时间点 | 系统动作 | 代码位置 |
+| --- | --- | --- |
+| T-30min | `registering → checkin`，开放签到 | `service.advance` |
+| T-30 ~ T-5 | 队长签到，写 `is_checked_in + checked_in_at` | `service.CheckIn` |
+| T-5min | 未签到正选 → `disqualified`，逐位递补候补（被递补队获得“宽限签到”至开赛） | `service.closeCheckIn` |
+| T-0 | 剩余未签到者判负，`checkin → ongoing`，重建分配器并锁定名单 | `service.finalizeStart` |
+
+### 5.4 房间码分发
+
+```text
+GET /api/tournaments/:id/room-code
+  ├─ 管理员 → 直接返回（便于下发/排障）
+  ├─ 非本队成员 / 非 CONFIRMED / 未签到 → 403
+  ├─ 当前时间 < 开赛前 5 分钟 → 403「房间码将在开赛前 5 分钟解锁」
+  └─ 通过 → 返回 roomCode
+```
+
+### 5.5 录分与实时积分榜
+
+```text
+裁判创建下一局（mapName） → 前端按 1..N 名次下拉选队 + 击杀输入
+  → POST /api/admin/matches/:id/results
+      ├─ 校验：队伍已确认、名次唯一且 1..20、击杀 0..99
+      ├─ 按赛事规则算分（自定义分表 / 击杀上限）
+      ├─ 事务内覆盖该局 results + 标记 completed
+      ├─ scoring.Compute 重算积分榜（含赛点冠军判定）
+      ├─ 赛点夺冠 / 局数打满 → 赛事 finished + champion
+      └─ SSE 广播 standings → 所有订阅前端免刷新跳分
+```
+
+---
+
+## 6. 数据模型
+
+> PostgreSQL 16；主键统一 UUID（`text` 兼容），金额/计数使用整型，扩展字段使用 JSONB。
+
+### 6.1 users
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | uuid PK | |
+| username | varchar(32) UNIQUE | 3-20 位字母数字下划线 |
+| email | varchar(160) UNIQUE | 小写存储 |
+| password_hash | varchar(120) | bcrypt |
+| role | varchar(16) | player / admin |
+| ea_id / steam_id | varchar(64) | 游戏身份绑定 |
+| preferred_roles | jsonb | `["assault","support"]` |
+| rank_tier / rank_rp | varchar(32) / int | 段位与分数 |
+| rank_screenshot_url | varchar(512) | 段位截图 |
+| avatar_url / bio | varchar(512) / varchar(280) | |
+
+### 6.2 teams / team_members
+
+- `teams`：`name UNIQUE`、`tag`、`logo_url`、`captain_id`、`invite_code UNIQUE(8)`。
+- `team_members`：`(team_id, user_id) UNIQUE`、`role ∈ {captain, member, sub}`。
+- 槽位约束在服务层校验：主力（captain+member）≤ 3，替补（sub）≤ 1。
+
+### 6.3 tournaments
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id / slug | uuid / varchar(80) UNIQUE | slug 供可读 URL |
+| title / description / cover_url | | |
+| starts_at / checkin_opens_at / checkin_closes_at | timestamptz | 建赛时由 starts_at 推导 |
+| max_teams | int default 20 | 2-20 |
+| format | varchar(16) | points / match_point |
+| match_point_threshold | int default 50 | 赛点门槛 |
+| kills_cap_per_match | int default 0 | 0 = 不封顶 |
+| total_matches | int default 6 | 1-20 |
+| custom_points | jsonb | 长度 20 的自定义名次分表 |
+| room_code | varchar(64) | 自定义房间密码 |
+| status | varchar(16) | draft/registering/checkin/ongoing/finished/cancelled |
+| champion_team_id | text | 夺冠队伍 |
+
+索引：`status`、`slug`、`starts_at`。
+
+### 6.4 registrations
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| (tournament_id, team_id) | UNIQUE | 防重复报名 |
+| status | varchar(16) | pending/confirmed/waitlist/disqualified/withdrawn |
+| waitlist_pos | int | 候补位次（1 起） |
+| is_checked_in / checked_in_at | bool / timestamptz | |
+| promoted_at | timestamptz | 递补时间（用于宽限签到判定） |
+
+### 6.5 matches / match_results
+
+- `matches`：`tournament_id`、`match_number`、`map_name`、`status`、`started_at`、`finished_at`。
+- `match_results`：`(match_id, team_id) UNIQUE`、`placement`、`kills`、`points`。
+
+### 6.6 关系
+
+```text
+users 1─n team_members n─1 teams 1─n registrations n─1 tournaments
+tournaments 1─n matches 1─n match_results n─1 teams
+users 1─1 lft_posts ; teams 1─n team_invites n─1 users
+```
+
+---
+
+## 7. ALGS 计分引擎
+
+### 7.1 名次分（默认，可后台自定义）
+
+| 名次 | 1 | 2 | 3 | 4 | 5 | 6-7 | 8-10 | 11-15 | 16-20 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 分数 | 12 | 9 | 7 | 5 | 4 | 3 | 2 | 1 | 0 |
+
+单局得分 = 名次分 + min(击杀, 击杀上限) × 1。
+
+### 7.2 同分顺位（Tie-breaker）
+
+1. 总分高者优先
+2. 单局最高分高者优先
+3. 单局最高击杀多者优先
+4. 最近一局排名更靠前者优先
+5. 队名（保证稳定排序）
+
+### 7.3 赛点制（Match Point）
+
+- 赛事开启 `match_point` 且设定门槛（默认 50）后，总分 ≥ 门槛的队伍获得 `matchPointEligible`（前端亮 MATCH POINT 徽章）。
+- **本局开始前**已达标、且本局吃鸡 → 夺冠。吃鸡同时刚好到线不算（避免“一局双杀”歧义）。
+- 夺冠后积分榜冻结在该局，`champion` 置顶，赛事状态 → `finished`。
+- 未产生冠军时不受 `total_matches` 限制，可继续加赛。
+
+### 7.4 边界与校验
+
+- 名次必须 1-20 且同局唯一；击杀 0-99；同一队伍不可重复。
+- 只统计 `status = confirmed` 的报名队伍。
+- 录制新版本会覆盖该局历史结果（事务内 delete + insert），便于裁判纠错。
+- 引擎对脏数据（名次 0、负击杀、分表不足 20 项）做 clamp，不 panic。
+
+---
+
+## 8. API 设计
+
+完整契约见 [`docs/API.md`](./API.md)。要点：
+
+- 统一响应：成功 `{"data": ...}`；失败 `{"error": {"code","message"}}`。
+- 鉴权：`Authorization: Bearer <jwt>`；公开接口使用 `authOptional` 注入观众身份（用于回显“我的报名”）。
+- 幂等：重复报名返回既有状态；签到重复调用无副作用。
+- 赛事 GET 支持 UUID 或 slug；SSE 会先解析为 UUID 再订阅，避免频道错位。
+- SSE 事件：`standings` / `tournament` / `registration` / `match`，20 秒心跳，客户端断线由浏览器自动重连（`retry: 3000`）。
+
+错误码：`bad_request` / `unauthorized` / `forbidden` / `not_found` / `conflict` / `allocator_error` / `internal`。
+
+---
+
+## 9. 并发、一致性与性能
+
+| 风险 | 对策 |
+| --- | --- |
+| 多实例抢位超卖 | Redis Lua 单脚本内完成“查重 + 判容量 + 落位”，键按赛事隔离 |
+| Redis 与 DB 不一致 | 启动/开赛时 `HydrateFromDB` 重建；退赛先 Redis 后 DB，失败回滚 |
+| 重复报名 | DB 唯一索引 `(tournament_id, team_id)` 兜底 |
+| 裁判重复提交 | 事务内覆盖写同一局 + 唯一索引 `(match_id, team_id)` |
+| SSE 慢消费者拖垮服务 | Hub 非阻塞投递，缓冲区满即丢弃；写失败立即断开 |
+| 积分榜重算开销 | 单场 ≤ 20 队 × ≤ 20 局，纯内存排序；按需计算不缓存 |
+| 房间码高频读取 | 仅确认+签到队伍可读，数据量极小；如需可加 Redis 缓存 |
+
+---
+
+## 10. 安全设计
+
+- 密码 bcrypt（cost 10），JWT HS256，默认 72h 过期，密钥走环境变量。
+- 房间码：后端四重校验（成员身份 / CONFIRMED / 已签到 / 时间窗），管理员直读。
+- 邀请码：6 位、字符集去除易混字符（I/O/0/1），唯一索引 + 生成重试。
+- CORS 白名单来自 `CORS_ORIGINS`；所有写操作需 JWT；管理员路由双重中间件。
+- 录分接口仅 admin；提交前校验队伍确属本赛事确认名单，防止跨赛事注入。
+- 前端不做任何权限信任：按钮隐藏只是体验，后端仍会拒绝。
+
+---
+
+## 11. 前端信息架构与设计系统
+
+### 11.1 页面
+
+| 路由 | 页面 | 关键能力 |
+| --- | --- | --- |
+| `/` | 指挥中心 | Hero、LIVE OPS 实时榜、即将开赛、模块介绍、流程 |
+| `/tournaments` | 赛事矩阵 | 状态筛选、名额进度、赛制说明 |
+| `/tournaments/:id` | 赛事详情 | 实时积分榜(SSE)、对局战绩、报名队伍、规则、报名/签到/房间码/海报 |
+| `/teams` | 我的战队 | 建队、邀请码入队、阵容卡片 |
+| `/teams/:id` | 战队详情 | 3+1 席位、角色调整、队长转让、移除/退出 |
+| `/lft` | 自由人市场 | 筛选、挂牌、邀请、接受/拒绝 |
+| `/profile` | 个人档案 | EA/Steam/段位/定位/截图/简介 |
+| `/admin` | 裁判台 | 赛程控制、建局、录分、建赛 |
+| `/login` `/register` | 认证 | 双栏品牌页、演示账号填充 |
+
+### 11.2 设计语言
+
+- 暗黑机甲 / 战术 HUD：`#06070a` 底色、`#0b0d13` 面板、霓虹红 `#ff2e43`、橙 `#ff7a18`、青 `#3ee7e0`。
+- 字体：Rajdhani（标题/数字）+ JetBrains Mono（编号/遥测）+ Noto Sans SC（正文）。
+- 组件语汇：切角 `clip-notch`、HUD 角标 `hud-frame`、扫描线 `scanline`、网格漂移 `hud-grid`、辉光 `text-glow`。
+- 数据可视化：名额进度条、赛点脉冲徽章、冠军置顶高亮、单局排名/击杀矩阵。
+
+---
+
+## 12. 部署与运维
+
+### 12.1 本地开发
+
+```bash
+docker compose up -d postgres redis     # 55432 / 56379
+cd backend && go run ./cmd/api          # :18080（读取 .env）
+cd frontend && npm install && npm run dev   # :15173，代理 /api → 18080
+```
+
+演示数据在 `SEED_DEMO=true` 且库为空时自动写入：管理员 `referee / apexnexus2026`，6 支三人队，1 场进行中的赛点制赛事（3 局已录分），1 场开放报名的积分赛。
+
+### 12.2 一键全栈
+
+```bash
+docker compose up -d --build
+# web  → http://localhost:15173
+# api  → http://localhost:18080/api/health
+```
+
+### 12.3 环境变量
+
+见 [`.env.example`](../.env.example)：`PORT / DATABASE_URL / REDIS_URL / JWT_SECRET / CORS_ORIGINS / SEED_DEMO / *_PORT`。
+
+### 12.4 可观测性
+
+- `gin.Logger` 访问日志 + 结构化错误码。
+- `/api/health` 健康检查（可扩展 DB/Redis ping）。
+- SSE 订阅数可通过 `Hub.SubscriberCount` 暴露指标。
+- 生产建议：接入 Prometheus（请求延迟、SSE 连接数、分配器错误率）与集中日志。
+
+---
+
+## 13. 测试策略与验收
+
+### 13.1 自动化测试
+
+```bash
+cd backend && go test ./...     # scoring 规则 + lobby 名额/递补
+cd frontend && npm run build    # tsc --noEmit + vite build
+```
+
+已覆盖：
+
+- 默认分表 12/9/7/5/4/3/3/2/2/2/1…/0 边界
+- 击杀上限、负击杀/非法名次 clamp、自定义分表补零
+- 同分四级顺位（最高分 → 最高击杀 → 最近一局）
+- 赛点夺冠、吃鸡同时到线不夺冠、夺冠后冻结、局数上限
+- 内存分配器：容量、幂等、退赛递补、候补移除、Hydrate
+
+### 13.2 手工验收（已执行）
+
+| 用例 | 结果 |
+| --- | --- |
+| 建赛 → 3 队报名 → 状态推进 → 建局 → 录分 → 积分榜 | 通过（17/12/9 分与预期一致） |
+| 未签到队伍请求房间码 | 403 拦截 |
+| SSE 首帧与实时事件 | 通过（`event: standings` 携带完整榜） |
+| 前端全页面渲染（Playwright + Edge） | 通过，无 4xx/控制台错误 |
+| 海报生成（QR + 数据） | 通过 |
+
+---
+
+## 14. 里程碑
+
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| M0 | 立项、技术选型、数据模型 | ✅ |
+| M1 | 账号 / 战队 / LFT | ✅ |
+| M2 | 赛事 / Redis 名额 / 候补 / 签到 / 房间码 | ✅ |
+| M3 | ALGS 计分 / 赛点 / 录分台 / SSE | ✅ |
+| M4 | 战绩海报 / 视觉系统 / 部署 | ✅ |
+| M5 | 对象存储直传、审核流、审计日志、通知 | ⏳ |
+
+---
+
+## 15. 风险与对策
+
+| 风险 | 影响 | 对策 |
+| --- | --- | --- |
+| 社区赛临时改规则 | 已录分需重算 | 自定义分表 + 覆盖式录分 + 纯函数引擎 |
+| Redis 故障 | 抢位不可用 | 降级内存分配器（单实例）；多实例需 Redis 哨兵/集群 |
+| 时区/时钟偏差 | 签到窗口错乱 | 服务端 UTC 存储，前端本地化展示，状态机以服务端时间为准 |
+| 房间码二次传播 | 路人进场 | 成员级可见 + 赛后轮换 + 审计（后续） |
+| 恶意刷报名 | 名额被占 | 队长+满编校验、退赛冷却、实名/段位截图（后续） |
+
+---
+
+## 16. 附录：赛事状态机
+
+```text
+draft ──► registering ──► checkin ──► ongoing ──► finished
+              │              │            │
+              └──────────────┴────────────┴──────► cancelled
+```
+
+- `registering → checkin`：到达 `checkin_opens_at`（T-30）。
+- `checkin → ongoing`：到达 `starts_at`（T-0），未签到者判负并锁定名单。
+- `ongoing → finished`：赛点冠军产生，或积分制打满 `total_matches`；管理员也可手动结束。
+- 任意阶段可 `cancelled`（管理员二次确认）。
