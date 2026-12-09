@@ -1,6 +1,6 @@
-# ApexNexus API 契约（v1）
+﻿# ApexNexus API 契约（v1）
 
-后端地址：`http://localhost:18080`（冷门高位端口，避免冲突）
+后端地址：`http://localhost:46080`（冷门高位端口，避免冲突）
 统一响应：成功 `{ "data": ... }`；失败 `{ "error": { "code": "...", "message": "..." } }`
 鉴权：`Authorization: Bearer <jwt>`
 

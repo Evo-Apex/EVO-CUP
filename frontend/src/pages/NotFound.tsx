@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+﻿import { Link } from "react-router-dom";
 import { Compass, Crosshair, MapPinOff, SignalZero, Target, Trophy } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ interface Diagnostic {
 const DIAGNOSTICS: Diagnostic[] = [
   { label: "信号强度", value: "0.00 dBm", tone: "ember" },
   { label: "路由跳数", value: "-- / --", tone: "muted" },
-  { label: "网关", value: "18080 · 无响应", tone: "ion" },
+  { label: "网关", value: "46080 · 无响应", tone: "ion" },
 ];
 
 const TONE_CLASS: Record<DiagnosticTone, string> = {
@@ -131,3 +131,4 @@ export default function NotFound() {
     </div>
   );
 }
+

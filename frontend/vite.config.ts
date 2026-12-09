@@ -1,9 +1,9 @@
-import { defineConfig } from "vite";
+﻿import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 
-// 前端固定使用冷门高位端口 15173，代理到后端 18080，避免与本机其他项目冲突。
+// 前端固定使用冷门高位端口 46873，代理到后端 46080，避免与本机其他项目冲突。
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -12,17 +12,17 @@ export default defineConfig({
     },
   },
   server: {
-    port: 15173,
+    port: 46873,
     strictPort: true,
     proxy: {
       "/api": {
-        target: process.env.VITE_API_PROXY ?? "http://127.0.0.1:18080",
+        target: process.env.VITE_API_PROXY ?? "http://127.0.0.1:46080",
         changeOrigin: true,
       },
     },
   },
   preview: {
-    port: 15173,
+    port: 46873,
     strictPort: true,
   },
 });

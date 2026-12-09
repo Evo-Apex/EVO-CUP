@@ -35,23 +35,23 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-- Web：<http://localhost:15173>
-- API：<http://localhost:18080/api/health>
+- Web：<http://localhost:46873>
+- API：<http://localhost:46080/api/health>
 
 ### 本地开发
 
 ```bash
 # 1. 基础设施（冷门高位端口，避免冲突）
-docker compose up -d postgres redis      # 55432 / 56379
+docker compose up -d postgres redis      # 46532 / 46379
 
 # 2. 后端
 cd backend
-go run ./cmd/api                          # :18080
+go run ./cmd/api                          # :46080
 
 # 3. 前端
 cd frontend
 npm install
-npm run dev                               # :15173，/api 代理到 18080
+npm run dev                               # :46873，/api 代理到 46080
 ```
 
 首次启动且数据库为空时会写入演示数据（`SEED_DEMO=true`）。
@@ -101,10 +101,10 @@ ApexNexus/
 
 | 服务 | 端口 |
 | --- | --- |
-| Web（Vite / Nginx） | **15173** |
-| API | **18080** |
-| PostgreSQL | **55432** |
-| Redis | **56379** |
+| Web（Vite / Nginx） | **46873** |
+| API | **46080** |
+| PostgreSQL | **46532** |
+| Redis | **46379** |
 
 可通过 `.env` 的 `API_PORT / POSTGRES_PORT / REDIS_PORT` 覆盖。
 

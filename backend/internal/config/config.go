@@ -1,4 +1,4 @@
-package config
+﻿package config
 
 import (
 	"os"
@@ -19,11 +19,11 @@ type Config struct {
 // Load 读取环境变量并给出可直接本地开发的默认值。
 func Load() Config {
 	return Config{
-		Port:        env("PORT", "8080"),
-		DatabaseURL: env("DATABASE_URL", "postgres://apex:apex@localhost:5432/apexnexus?sslmode=disable"),
-		RedisURL:    env("REDIS_URL", "redis://localhost:6379/0"),
+		Port:        env("PORT", "46080"),
+		DatabaseURL: env("DATABASE_URL", "postgres://apex:apex@localhost:46532/apexnexus?sslmode=disable"),
+		RedisURL:    env("REDIS_URL", "redis://localhost:46379/0"),
 		JWTSecret:   env("JWT_SECRET", "apexnexus-dev-secret"),
-		CORSOrigins: splitCSV(env("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")),
+		CORSOrigins: splitCSV(env("CORS_ORIGINS", "http://localhost:46873,http://127.0.0.1:46873")),
 		SeedDemo:    envBool("SEED_DEMO", true),
 	}
 }

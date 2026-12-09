@@ -1,4 +1,4 @@
-name: apexnexus
+﻿name: apexnexus
 
 # 端口全部走冷门高位端口，避免与本机常见 5432 / 6379 / 8080 冲突。
 # 需要改端口时改 .env 里的 POSTGRES_PORT / REDIS_PORT / API_PORT 即可。
@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: apex
       POSTGRES_DB: apexnexus
     ports:
-      - "${POSTGRES_PORT:-55432}:5432"
+      - "${POSTGRES_PORT:-46532}:5432"
     volumes:
       - apexnexus-pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -25,7 +25,7 @@ services:
     container_name: apexnexus-redis
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "${REDIS_PORT:-56379}:6379"
+      - "${REDIS_PORT:-46379}:6379"
     volumes:
       - apexnexus-redisdata:/data
     healthcheck:
@@ -43,10 +43,10 @@ services:
       DATABASE_URL: postgres://apex:apex@postgres:5432/apexnexus?sslmode=disable
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production-apexnexus}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:15173,http://127.0.0.1:15173}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:46873,http://127.0.0.1:46873}
       SEED_DEMO: "true"
     ports:
-      - "${API_PORT:-18080}:8080"
+      - "${API_PORT:-46080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -58,7 +58,7 @@ services:
       context: ./frontend
     container_name: apexnexus-web
     ports:
-      - "${WEB_PORT:-15173}:80"
+      - "${WEB_PORT:-46873}:80"
     depends_on:
       - api
 

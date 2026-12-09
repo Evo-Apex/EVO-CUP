@@ -102,10 +102,10 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 
 | 服务 | 容器内 | 宿主机（默认） | 说明 |
 | --- | --- | --- | --- |
-| Web（Vite / Nginx） | 5173 / 80 | **15173** | 前端固定冷门高位端口 |
-| API | 8080 | **18080** | Vite 代理 `/api` → 此端口 |
-| PostgreSQL | 5432 | **55432** | |
-| Redis | 6379 | **56379** | |
+| Web（Vite / Nginx） | 5173 / 80 | **46873** | 前端固定冷门高位端口 |
+| API | 8080 | **46080** | Vite 代理 `/api` → 此端口 |
+| PostgreSQL | 5432 | **46532** | |
+| Redis | 6379 | **46379** | |
 
 ---
 
@@ -379,9 +379,9 @@ users 1─1 lft_posts ; teams 1─n team_invites n─1 users
 ### 12.1 本地开发
 
 ```bash
-docker compose up -d postgres redis     # 55432 / 56379
-cd backend && go run ./cmd/api          # :18080（读取 .env）
-cd frontend && npm install && npm run dev   # :15173，代理 /api → 18080
+docker compose up -d postgres redis     # 46532 / 46379
+cd backend && go run ./cmd/api          # :46080（读取 .env）
+cd frontend && npm install && npm run dev   # :46873，代理 /api → 46080
 ```
 
 演示数据在 `SEED_DEMO=true` 且库为空时自动写入：管理员 `referee / apexnexus2026`，6 支三人队，1 场进行中的赛点制赛事（3 局已录分），1 场开放报名的积分赛。
@@ -390,8 +390,8 @@ cd frontend && npm install && npm run dev   # :15173，代理 /api → 18080
 
 ```bash
 docker compose up -d --build
-# web  → http://localhost:15173
-# api  → http://localhost:18080/api/health
+# web  → http://localhost:46873
+# api  → http://localhost:46080/api/health
 ```
 
 ### 12.3 环境变量
