@@ -1,5 +1,5 @@
-﻿import { useEffect, useRef, useState } from "react";
-import { Check, Languages, Moon, Palette, Sun } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Languages, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { cn } from "@/lib/utils";
@@ -56,7 +56,13 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
       >
         <Palette className="h-4 w-4" />
         <span className="font-mono text-[10px] uppercase tracking-[0.16em]">{currentLang?.short ?? "中"}</span>
-        {mode === "dark" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+        {mode === "system" ? (
+          <Monitor className="h-3.5 w-3.5" />
+        ) : mode === "dark" ? (
+          <Moon className="h-3.5 w-3.5" />
+        ) : (
+          <Sun className="h-3.5 w-3.5" />
+        )}
       </button>
 
       {open ? (
@@ -133,9 +139,19 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
             <div className="flex border border-line/70">
               <button
                 type="button"
+                onClick={() => setMode("system")}
+                className={cn(
+                  "flex items-center gap-1.5 px-2.5 py-1.5 text-[11px]",
+                  mode === "system" ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:text-ink",
+                )}
+              >
+                <Monitor className="h-3 w-3" /> {t("theme.system", "跟随系统")}
+              </button>
+              <button
+                type="button"
                 onClick={() => setMode("dark")}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-1.5 text-[11px]",
+                  "flex items-center gap-1.5 px-2.5 py-1.5 text-[11px]",
                   mode === "dark" ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:text-ink",
                 )}
               >
@@ -145,7 +161,7 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
                 type="button"
                 onClick={() => setMode("light")}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-1.5 text-[11px]",
+                  "flex items-center gap-1.5 px-2.5 py-1.5 text-[11px]",
                   mode === "light" ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:text-ink",
                 )}
               >
