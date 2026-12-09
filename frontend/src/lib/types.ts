@@ -83,6 +83,14 @@ export type TournamentStatus =
 
 export type TournamentFormat = "points" | "match_point";
 
+/** 报名阵容里的一名选手快照（昵称 / EA ID / 段位 / 段位截图）。 */
+export interface RegistrationRosterEntry {
+  nickname: string;
+  eaId: string;
+  rankTier: string;
+  rankScreenshotUrl: string;
+}
+
 export interface RegistrationView {
   id: string;
   status: "pending" | "confirmed" | "waitlist" | "disqualified";
@@ -93,6 +101,14 @@ export interface RegistrationView {
   teamSize: number;
   totalPoints: number;
   rank: number;
+  /**
+   * 报名资料：只有提交者自己的 myRegistration 与后台名单会填值，
+   * 公开报名列表一律为空，前端请按可选字段处理。
+   */
+  contactQq?: string;
+  lastRankScreenshotUrl?: string;
+  seasonBadges?: string[];
+  roster?: RegistrationRosterEntry[];
 }
 
 export interface TournamentView {

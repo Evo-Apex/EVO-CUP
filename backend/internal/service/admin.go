@@ -189,7 +189,7 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 		if err != nil {
 			return nil, err
 		}
-		items, err := s.Registrations(t.ID)
+		items, err := s.registrations(t.ID, true)
 		if err != nil {
 			return nil, err
 		}
@@ -210,7 +210,7 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 	}
 	for i := range tournaments {
 		t := &tournaments[i]
-		items, err := s.Registrations(t.ID)
+		items, err := s.registrations(t.ID, true)
 		if err != nil {
 			return nil, err
 		}

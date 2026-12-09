@@ -41,21 +41,18 @@ func (h *tournamentHandler) detail(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"tournament": tournament, "registrations": regs})
 }
 
-type registerInput struct {
-	TeamID string `json:"teamId"`
-}
-
+// register 接收完整报名资料：{teamId, contactQq, lastRankScreenshotUrl, seasonBadges[], roster[]}。
 func (h *tournamentHandler) register(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {
 		return
 	}
-	var in registerInput
+	var in service.RegistrationInput
 	if err := c.ShouldBindJSON(&in); err != nil {
 		respondError(c, service.BadRequest("请求格式不正确"))
 		return
 	}
-	reg, err := h.svc.RegisterForTournament(currentUser(c), id, in.TeamID)
+	reg, err := h.svc.RegisterForTournamentWithDetails(currentUser(c), id, in)
 	if err != nil {
 		respondError(c, err)
 		return

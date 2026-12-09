@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -44,16 +45,33 @@ type TournamentPatch struct {
 	MatchPointThreshold *int    `json:"matchPointThreshold"`
 }
 
+// RegistrationView 是报名名单的一行。
+// contactQq / lastRankScreenshotUrl / seasonBadges / roster 属于报名资料，
+// 只有提交者本人的 myRegistration 与后台接口会填充，公开列表一律为空值。
 type RegistrationView struct {
-	ID          string     `json:"id"`
-	Status      string     `json:"status"`
-	WaitlistPos int        `json:"waitlistPos"`
-	IsCheckedIn bool       `json:"isCheckedIn"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	Team        *TeamBrief `json:"team"`
-	TeamSize    int        `json:"teamSize"`
-	TotalPoints int        `json:"totalPoints"`
-	Rank        int        `json:"rank"`
+	ID                    string              `json:"id"`
+	Status                string              `json:"status"`
+	WaitlistPos           int                 `json:"waitlistPos"`
+	IsCheckedIn           bool                `json:"isCheckedIn"`
+	CreatedAt             time.Time           `json:"createdAt"`
+	Team                  *TeamBrief          `json:"team"`
+	TeamSize              int                 `json:"teamSize"`
+	TotalPoints           int                 `json:"totalPoints"`
+	Rank                  int                 `json:"rank"`
+	ContactQQ             string              `json:"contactQq"`
+	LastRankScreenshotURL string              `json:"lastRankScreenshotUrl"`
+	SeasonBadges          []string            `json:"seasonBadges"`
+	Roster                []model.RosterEntry `json:"roster"`
+}
+
+// RegistrationInput 是报名表单提交的完整资料（POST /tournaments/:id/register 的 body）。
+// Roster 为空时后端回落到队伍成员快照，因此旧客户端只传 teamId 依然能被正确校验。
+type RegistrationInput struct {
+	TeamID                string              `json:"teamId"`
+	ContactQQ             string              `json:"contactQq"`
+	LastRankScreenshotURL string              `json:"lastRankScreenshotUrl"`
+	SeasonBadges          []string            `json:"seasonBadges"`
+	Roster                []model.RosterEntry `json:"roster"`
 }
 
 type TournamentView struct {
@@ -540,21 +558,15 @@ func (s *Service) TournamentDetail(tournamentID, viewerID string) (*TournamentVi
 
 	for i := range registrations {
 		reg := &registrations[i]
-		rv := &RegistrationView{
-			ID:          reg.ID,
-			Status:      string(reg.Status),
-			WaitlistPos: reg.WaitlistPos,
-			IsCheckedIn: reg.IsCheckedIn,
-			CreatedAt:   reg.CreatedAt,
-			Team:        briefFromTeam(reg.Team),
-			TotalPoints: scoreByTeam[reg.TeamID],
-			Rank:        rankByTeam[reg.TeamID],
-		}
-		if reg.Team != nil {
-			rv.TeamSize = len(reg.Team.Members)
-			if myTeamIDs[reg.TeamID] {
-				view.MyRegistration = rv
-			}
+		rv := s.registrationView(reg, false)
+		rv.TotalPoints = scoreByTeam[reg.TeamID]
+		rv.Rank = rankByTeam[reg.TeamID]
+		if myTeamIDs[reg.TeamID] {
+			// 自己的报名才带 QQ / 段位截图 / 徽章 / 阵容，公开列表始终是空值。
+			mine := s.registrationView(reg, true)
+			mine.TotalPoints = rv.TotalPoints
+			mine.Rank = rv.Rank
+			view.MyRegistration = mine
 		}
 		views = append(views, rv)
 	}
@@ -599,11 +611,27 @@ func (s *Service) registrationForUser(tournamentID, userID string) (*model.Regis
 	return &reg, nil
 }
 
-// RegisterForTournament 队长为满编 3 人小队抢位。
+const (
+	maxRosterEntries     = 4
+	maxSeasonBadges      = 12
+	maxScreenshotURLSize = 512
+)
+
+// contactQQPattern 限定 QQ 为 5-12 位数字。
+var contactQQPattern = regexp.MustCompile(`^[0-9]{5,12}$`)
+
+// RegisterForTournament 是旧版报名入口：只带队伍号，报名资料全部回落到队伍成员快照。
+// 新前端请走 RegisterForTournamentWithDetails。
 func (s *Service) RegisterForTournament(user *model.User, tournamentID, teamID string) (*RegistrationView, error) {
-	var t model.Tournament
-	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
-		return nil, NotFound("赛事不存在")
+	return s.RegisterForTournamentWithDetails(user, tournamentID, RegistrationInput{TeamID: teamID})
+}
+
+// RegisterForTournamentWithDetails 队长提交报名资料并为满编 3 人小队抢位。
+// body 需带 contactQq / lastRankScreenshotUrl / seasonBadges / roster（roster 可为空）。
+func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentID string, in RegistrationInput) (*RegistrationView, error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
 	}
 	if t.Status != model.TStatusRegistering {
 		return nil, Conflict("当前不在报名阶段")
@@ -612,8 +640,12 @@ func (s *Service) RegisterForTournament(user *model.User, tournamentID, teamID s
 		return nil, Conflict("赛事已开始，无法报名")
 	}
 
+	teamID := strings.TrimSpace(in.TeamID)
+	if teamID == "" {
+		return nil, BadRequest("请选择要报名的战队")
+	}
 	var team model.Team
-	if err := s.DB.Preload("Members").First(&team, "id = ?", teamID).Error; err != nil {
+	if err := s.DB.Preload("Members.User").First(&team, "id = ?", teamID).Error; err != nil {
 		return nil, NotFound("战队不存在")
 	}
 	if !isTeamCaptain(&team, user.ID) {
@@ -623,9 +655,22 @@ func (s *Service) RegisterForTournament(user *model.User, tournamentID, teamID s
 		return nil, BadRequest("报名需要 3 名主力到齐（当前 %d/3）", countStarters(&team))
 	}
 
+	contactQQ, err := normalizeContactQQ(in.ContactQQ)
+	if err != nil {
+		return nil, err
+	}
+	screenshotURL, err := normalizeRankScreenshotURL(in.LastRankScreenshotURL, "上赛季排位段位截图")
+	if err != nil {
+		return nil, err
+	}
+	roster, err := buildRegistrationRoster(in.Roster, &team)
+	if err != nil {
+		return nil, err
+	}
+
 	var existing int64
 	if err := s.DB.Model(&model.Registration{}).
-		Where("tournament_id = ? AND team_id = ?", tournamentID, teamID).
+		Where("tournament_id = ? AND team_id = ?", t.ID, team.ID).
 		Count(&existing).Error; err != nil {
 		return nil, err
 	}
@@ -643,11 +688,15 @@ func (s *Service) RegisterForTournament(user *model.User, tournamentID, teamID s
 		status = model.RegWaitlist
 	}
 	reg := &model.Registration{
-		ID:           uuid.NewString(),
-		TournamentID: t.ID,
-		TeamID:       team.ID,
-		Status:       status,
-		WaitlistPos:  outcome.WaitlistPos,
+		ID:                    uuid.NewString(),
+		TournamentID:          t.ID,
+		TeamID:                team.ID,
+		Status:                status,
+		WaitlistPos:           outcome.WaitlistPos,
+		ContactQQ:             contactQQ,
+		LastRankScreenshotURL: screenshotURL,
+		SeasonBadges:          normalizeSeasonBadges(in.SeasonBadges),
+		Roster:                roster,
 	}
 	if err := s.DB.Create(reg).Error; err != nil {
 		_, _ = s.Alloc.Remove(s.ctx(), t.ID, team.ID)
@@ -656,25 +705,159 @@ func (s *Service) RegisterForTournament(user *model.User, tournamentID, teamID s
 	s.syncWaitlistPositions(t.ID)
 	reg.Team = &team
 
-	rv := s.registrationView(reg)
-	s.publish(t.ID, "registration", rv)
+	s.publish(t.ID, "registration", s.registrationView(reg, false))
 	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
 		s.publish(t.ID, "tournament", view)
 	}
-	return rv, nil
+	return s.registrationView(reg, true), nil
 }
 
-func (s *Service) registrationView(reg *model.Registration) *RegistrationView {
+// normalizeContactQQ 校验并归一化联系 QQ：必填，5-12 位数字。
+func normalizeContactQQ(raw string) (string, error) {
+	qq := strings.TrimSpace(raw)
+	if qq == "" {
+		return "", BadRequest("请填写联系 QQ")
+	}
+	if !contactQQPattern.MatchString(qq) {
+		return "", BadRequest("QQ 号需为 5-12 位数字")
+	}
+	return qq, nil
+}
+
+// normalizeRankScreenshotURL 校验段位截图链接：必填，支持 http(s) 或站内相对路径。
+func normalizeRankScreenshotURL(raw, label string) (string, error) {
+	url := strings.TrimSpace(raw)
+	if url == "" {
+		return "", BadRequest("请填写%s链接", label)
+	}
+	if len(url) > maxScreenshotURLSize {
+		return "", BadRequest("%s链接最多 %d 个字符", label, maxScreenshotURLSize)
+	}
+	lower := strings.ToLower(url)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(url, "/") {
+		return "", BadRequest("%s需为 http(s) 开头的图片链接", label)
+	}
+	return url, nil
+}
+
+// normalizeSeasonBadges 清洗赛季徽章：去空白、去重、限制条数。
+func normalizeSeasonBadges(raw []string) model.StringList {
+	out := make(model.StringList, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		badge := strings.TrimSpace(item)
+		if badge == "" || seen[badge] {
+			continue
+		}
+		seen[badge] = true
+		out = append(out, badge)
+		if len(out) >= maxSeasonBadges {
+			break
+		}
+	}
+	return out
+}
+
+// buildRegistrationRoster 校验提交的阵容；为空（或只有占位空行）时回落到队伍成员快照。
+func buildRegistrationRoster(raw []model.RosterEntry, team *model.Team) ([]model.RosterEntry, error) {
+	if len(raw) > maxRosterEntries {
+		return nil, BadRequest("报名阵容最多 %d 人", maxRosterEntries)
+	}
+	roster := make([]model.RosterEntry, 0, maxRosterEntries)
+	for _, item := range raw {
+		entry := model.RosterEntry{
+			Nickname:          strings.TrimSpace(item.Nickname),
+			EAID:              strings.TrimSpace(item.EAID),
+			RankTier:          strings.TrimSpace(item.RankTier),
+			RankScreenshotURL: strings.TrimSpace(item.RankScreenshotURL),
+		}
+		if entry.Nickname == "" && entry.EAID == "" && entry.RankTier == "" && entry.RankScreenshotURL == "" {
+			continue // 前端未填的占位行
+		}
+		if entry.Nickname == "" {
+			return nil, BadRequest("阵容第 %d 位缺少昵称", len(roster)+1)
+		}
+		if len(entry.Nickname) > 64 || len(entry.EAID) > 64 || len(entry.RankTier) > 32 ||
+			len(entry.RankScreenshotURL) > maxScreenshotURLSize {
+			return nil, BadRequest("阵容第 %d 位的资料过长", len(roster)+1)
+		}
+		roster = append(roster, entry)
+	}
+	if len(roster) == 0 {
+		return rosterFromTeamMembers(team), nil
+	}
+	return roster, nil
+}
+
+// rosterFromTeamMembers 用队伍成员快照（昵称 / EA ID / 段位 / 段位截图）填充报名阵容。
+// 顺序按「队长 → 主力 → 替补」，最多 4 人。
+func rosterFromTeamMembers(team *model.Team) []model.RosterEntry {
+	roster := make([]model.RosterEntry, 0, maxRosterEntries)
+	if team == nil {
+		return roster
+	}
+	members := make([]model.TeamMember, len(team.Members))
+	copy(members, team.Members)
+	sort.SliceStable(members, func(i, j int) bool {
+		return memberRosterOrder(members[i].Role) < memberRosterOrder(members[j].Role)
+	})
+	for i := range members {
+		entry := model.RosterEntry{}
+		if account := members[i].User; account != nil {
+			entry.Nickname = account.Username
+			entry.EAID = account.EAID
+			entry.RankTier = account.RankTier
+			entry.RankScreenshotURL = account.RankScreenshotURL
+		}
+		if entry.Nickname == "" && entry.EAID == "" {
+			continue
+		}
+		roster = append(roster, entry)
+		if len(roster) >= maxRosterEntries {
+			break
+		}
+	}
+	return roster
+}
+
+// memberRosterOrder 决定阵容快照顺序：队长最前，主力其次，替补最后。
+func memberRosterOrder(role model.MemberRole) int {
+	switch role {
+	case model.MemberCaptain:
+		return 0
+	case model.MemberSub:
+		return 2
+	default:
+		return 1
+	}
+}
+
+// registrationView 组装报名视图。includePrivate 为 false 时隐去 QQ、段位截图、
+// 赛季徽章与阵容等报名资料——公开名单与 SSE 广播都走这条路径。
+func (s *Service) registrationView(reg *model.Registration, includePrivate bool) *RegistrationView {
 	rv := &RegistrationView{
-		ID:          reg.ID,
-		Status:      string(reg.Status),
-		WaitlistPos: reg.WaitlistPos,
-		IsCheckedIn: reg.IsCheckedIn,
-		CreatedAt:   reg.CreatedAt,
-		Team:        briefFromTeam(reg.Team),
+		ID:           reg.ID,
+		Status:       string(reg.Status),
+		WaitlistPos:  reg.WaitlistPos,
+		IsCheckedIn:  reg.IsCheckedIn,
+		CreatedAt:    reg.CreatedAt,
+		Team:         briefFromTeam(reg.Team),
+		SeasonBadges: []string{},
+		Roster:       []model.RosterEntry{},
 	}
 	if reg.Team != nil {
 		rv.TeamSize = len(reg.Team.Members)
+	}
+	if !includePrivate {
+		return rv
+	}
+	rv.ContactQQ = reg.ContactQQ
+	rv.LastRankScreenshotURL = reg.LastRankScreenshotURL
+	if len(reg.SeasonBadges) > 0 {
+		rv.SeasonBadges = append(rv.SeasonBadges, reg.SeasonBadges...)
+	}
+	if len(reg.Roster) > 0 {
+		rv.Roster = append(rv.Roster, reg.Roster...)
 	}
 	return rv
 }
@@ -744,7 +927,7 @@ func (s *Service) CheckIn(user *model.User, tournamentID string) (*RegistrationV
 		return nil, Forbidden("仅队长可执行签到")
 	}
 	if reg.IsCheckedIn {
-		return s.registrationView(reg), nil
+		return s.registrationView(reg, true), nil
 	}
 	if err := s.DB.Model(&model.Registration{}).Where("id = ?", reg.ID).
 		Updates(map[string]any{"is_checked_in": true, "checked_in_at": now}).Error; err != nil {
@@ -752,11 +935,11 @@ func (s *Service) CheckIn(user *model.User, tournamentID string) (*RegistrationV
 	}
 	reg.IsCheckedIn = true
 	reg.CheckedInAt = &now
-	s.publish(t.ID, "registration", s.registrationView(reg))
+	s.publish(t.ID, "registration", s.registrationView(reg, false))
 	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
 		s.publish(t.ID, "tournament", view)
 	}
-	return s.registrationView(reg), nil
+	return s.registrationView(reg, true), nil
 }
 
 // RoomCode 返回自定义房间密码；仅 CONFIRMED + CHECKED_IN 的队伍成员可见。
@@ -788,8 +971,14 @@ func (s *Service) RoomCode(user *model.User, tournamentID string) (string, error
 	return t.RoomCode, nil
 }
 
-// Registrations 返回赛事报名列表（公开信息）。
+// Registrations 返回赛事报名列表（公开信息）：QQ、段位截图、徽章与阵容一律留空。
 func (s *Service) Registrations(tournamentID string) ([]*RegistrationView, error) {
+	return s.registrations(tournamentID, false)
+}
+
+// registrations 组装报名列表。includePrivate 为 true 时附带 QQ / 段位截图 / 徽章 / 阵容，
+// 只给后台报名名单（/api/admin/registrations）用。
+func (s *Service) registrations(tournamentID string, includePrivate bool) ([]*RegistrationView, error) {
 	t, err := s.loadTournament(tournamentID)
 	if err != nil {
 		return nil, err
@@ -816,7 +1005,7 @@ func (s *Service) Registrations(tournamentID string) ([]*RegistrationView, error
 		}
 	}
 	for i := range regs {
-		view := s.registrationView(&regs[i])
+		view := s.registrationView(&regs[i], includePrivate)
 		view.TotalPoints = scoreByTeam[regs[i].TeamID]
 		view.Rank = rankByTeam[regs[i].TeamID]
 		views = append(views, view)
@@ -881,7 +1070,7 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 	reg.WaitlistPos = 0
 	reg.PromotedAt = &now
 	reg.IsCheckedIn = false
-	rv := s.registrationView(&reg)
+	rv := s.registrationView(&reg, false)
 	rv.Status = string(model.RegConfirmed)
 	s.publish(tournamentID, "registration", rv)
 }

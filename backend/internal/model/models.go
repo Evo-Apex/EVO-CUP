@@ -183,6 +183,15 @@ func (s *IntList) Scan(src any) error {
 	return json.Unmarshal(raw, s)
 }
 
+// RosterEntry 是报名阵容里的一名选手快照：昵称、EA ID、段位与段位截图。
+// 属于报名资料，只对提交者本人与后台可见。
+type RosterEntry struct {
+	Nickname          string `json:"nickname" gorm:"size:64"`
+	EAID              string `json:"eaId" gorm:"size:64"`
+	RankTier          string `json:"rankTier" gorm:"size:32"`
+	RankScreenshotURL string `json:"rankScreenshotUrl" gorm:"size:512"`
+}
+
 type User struct {
 	ID                string     `gorm:"type:uuid;primaryKey" json:"id"`
 	Username          string     `gorm:"size:32;uniqueIndex;not null" json:"username"`
@@ -295,10 +304,15 @@ type Registration struct {
 	IsCheckedIn  bool               `gorm:"not null;default:false" json:"isCheckedIn"`
 	CheckedInAt  *time.Time         `json:"checkedInAt"`
 	PromotedAt   *time.Time         `json:"promotedAt"`
-	CreatedAt    time.Time          `json:"createdAt"`
-	UpdatedAt    time.Time          `json:"updatedAt"`
-	Team         *Team              `gorm:"foreignKey:TeamID" json:"team,omitempty"`
-	Tournament   *Tournament        `gorm:"foreignKey:TournamentID" json:"tournament,omitempty"`
+	// 报名资料：只在提交者本人（myRegistration）与后台接口返回，公开列表一律留空。
+	ContactQQ             string        `gorm:"size:16" json:"contactQq"`
+	LastRankScreenshotURL string        `gorm:"size:512" json:"lastRankScreenshotUrl"`
+	SeasonBadges          StringList    `gorm:"type:jsonb" json:"seasonBadges"`
+	Roster                []RosterEntry `gorm:"serializer:json;type:jsonb" json:"roster"`
+	CreatedAt             time.Time     `json:"createdAt"`
+	UpdatedAt             time.Time     `json:"updatedAt"`
+	Team                  *Team         `gorm:"foreignKey:TeamID" json:"team,omitempty"`
+	Tournament            *Tournament   `gorm:"foreignKey:TournamentID" json:"tournament,omitempty"`
 }
 
 type Match struct {

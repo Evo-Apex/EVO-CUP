@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Label, Select } from "@/components/ui/form";
 import { RegStatusBadge, TeamLogo } from "@/components/hud";
+import { RegistrationFormDialog } from "@/features/tournament/RegistrationFormDialog";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
 import { api, qk } from "@/lib/api";
 import { countdown } from "@/lib/format";
@@ -47,6 +48,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+  /** 提交报名改为先开资料表单（QQ / 段位截图 / 徽章 / 阵容），由对话框负责 POST。 */
+  const [formOpen, setFormOpen] = useState(false);
 
   const teamsQuery = useQuery({
     queryKey: qk.myTeams(),
@@ -71,17 +74,6 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
     void queryClient.invalidateQueries({ queryKey: ["standings"] });
     void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
   };
-
-  const registerMutation = useMutation({
-    mutationFn: (teamId: string) =>
-      api.post<RegistrationView>(`/tournaments/${tournament.id}/register`, { teamId }),
-    onSuccess: () => {
-      toast.success("报名已提交，等待裁判确认");
-      setSelectedTeamId("");
-      invalidateAll();
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
 
   const checkinMutation = useMutation({
     mutationFn: () => api.post<RegistrationView>(`/tournaments/${tournament.id}/checkin`),
@@ -157,6 +149,13 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
       !registration.isCheckedIn;
     const canFetchRoomCode =
       registration.status === "confirmed" && registration.isCheckedIn && tournament.roomCodeUnlocked;
+    const badges = registration.seasonBadges ?? [];
+    const roster = registration.roster ?? [];
+    const hasProfile =
+      Boolean(registration.contactQq) ||
+      Boolean(registration.lastRankScreenshotUrl) ||
+      badges.length > 0 ||
+      roster.length > 0;
 
     return (
       <Card>
@@ -200,6 +199,83 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               accent={registration.isCheckedIn ? "text-emerald-300" : "text-muted"}
             />
           </div>
+
+          {hasProfile ? (
+            <div className="space-y-2.5 border border-line/70 bg-panel-2/50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                  报名资料
+                </span>
+                <Badge tone="muted">仅本人与裁判可见</Badge>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                    联系 QQ
+                  </div>
+                  <div className="mt-0.5 truncate font-mono tabular-nums text-ink">
+                    {registration.contactQq || "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                    上赛季段位截图
+                  </div>
+                  {registration.lastRankScreenshotUrl ? (
+                    <a
+                      href={registration.lastRankScreenshotUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-0.5 block truncate text-ember underline-offset-2 hover:underline"
+                    >
+                      查看截图
+                    </a>
+                  ) : (
+                    <div className="mt-0.5 text-muted">—</div>
+                  )}
+                </div>
+              </div>
+
+              {badges.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {badges.map((badge) => (
+                    <Badge key={badge} tone="ember">
+                      {badge}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
+
+              {roster.length > 0 ? (
+                <ul className="space-y-1">
+                  {roster.map((entry, index) => (
+                    <li
+                      key={`${entry.nickname}-${index}`}
+                      className="flex items-center justify-between gap-2 border border-line/60 bg-void/40 px-2.5 py-1.5"
+                    >
+                      <span className="min-w-0 truncate text-xs text-ink">
+                        {entry.nickname || "—"}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                        {entry.eaId || "—"} · {entry.rankTier || "未定级"}
+                      </span>
+                      {entry.rankScreenshotUrl ? (
+                        <a
+                          href={entry.rankScreenshotUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-ember underline-offset-2 hover:underline"
+                        >
+                          截图
+                        </a>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="space-y-2 border border-line/70 bg-black/25 p-3">
             <div className="flex items-center justify-between gap-2">
@@ -341,8 +417,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   const canRegister =
     tournament.status === "registering" &&
     Boolean(selectedTeam) &&
-    selectedMains >= 3 &&
-    !registerMutation.isPending;
+    selectedMains >= 3;
 
   return (
     <Card>
@@ -414,23 +489,23 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             <Button
               className="w-full"
               disabled={!canRegister}
-              onClick={() => {
-                if (selectedTeamId) registerMutation.mutate(selectedTeamId);
-              }}
+              onClick={() => setFormOpen(true)}
             >
-              {registerMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Ticket className="h-4 w-4" />
-              )}
+              <Ticket className="h-4 w-4" />
               {tournament.status === "registering" ? "提交报名" : "报名已关闭"}
             </Button>
 
-            {registerMutation.isError ? (
-              <p className="text-xs leading-relaxed text-ember">
-                {(registerMutation.error as Error).message}
-              </p>
-            ) : null}
+            <p className="text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+              下一步填写 QQ / 段位截图 / 赛季徽章与阵容
+            </p>
+
+            <RegistrationFormDialog
+              open={formOpen}
+              onOpenChange={setFormOpen}
+              tournamentId={tournament.id}
+              team={selectedTeam}
+              onRegistered={invalidateAll}
+            />
           </>
         )}
 
