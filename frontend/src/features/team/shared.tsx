@@ -204,13 +204,13 @@ export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
   ];
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
       {slots.map((slot) => {
         if (!slot.member) {
           return (
             <div
               key={slot.key}
-              className="clip-notch-sm flex min-h-[136px] flex-col items-center justify-center border border-dashed border-line/80 bg-black/20 px-3 text-center"
+              className="clip-notch-sm flex min-h-[118px] flex-col items-center justify-center border border-dashed border-line/80 bg-black/20 px-2 text-center"
             >
               <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
                 {slot.label}
@@ -227,7 +227,7 @@ export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
         return (
           <div
             key={slot.key}
-            className="clip-notch-sm hud-frame relative border border-line/80 bg-panel-2/80 p-4"
+            className="clip-notch-sm hud-frame relative border border-line/80 bg-panel-2/80 p-3.5"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
@@ -235,11 +235,11 @@ export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
               </span>
               <RoleBadge role={member.role} />
             </div>
-            <div className="mt-3 flex items-center gap-3">
+            <div className="mt-2.5 flex items-center gap-2.5">
               <MemberAvatar
                 name={member.username}
                 avatarUrl={member.avatarUrl}
-                className="h-11 w-11 text-sm"
+                className="h-10 w-10 text-sm"
               />
               <div className="min-w-0">
                 <div className="truncate font-display text-sm font-semibold tracking-[0.06em] text-white">
@@ -250,7 +250,7 @@ export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
                 </div>
               </div>
             </div>
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/60 pt-2">
+            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-line/60 pt-2">
               <RankTag tier={member.rankTier} rp={member.rankRp} />
               {member.preferredRoles && member.preferredRoles.length > 0 ? (
                 <PositionBadge role={member.preferredRoles[0]} />

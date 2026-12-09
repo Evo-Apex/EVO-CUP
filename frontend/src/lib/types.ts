@@ -188,3 +188,33 @@ export interface TournamentDetailResponse {
   tournament: TournamentView;
   registrations: RegistrationView[];
 }
+
+export type CalendarEventType = "checkin_open" | "checkin_close" | "start" | "match" | "my_checkin";
+
+export interface CalendarEvent {
+  id: string;
+  type: CalendarEventType;
+  title: string;
+  subtitle: string;
+  startsAt: string;
+  endsAt?: string | null;
+  allDay: boolean;
+  tournamentId: string;
+  tournamentSlug: string;
+  tournamentTitle: string;
+  status: TournamentStatus;
+  format: TournamentFormat;
+  coverUrl: string;
+  myStatus?: string;
+  teamName?: string;
+  matchNumber?: number;
+  mapName?: string;
+  roomCodeReady: boolean;
+}
+
+export interface CalendarView {
+  from: string;
+  to: string;
+  items: CalendarEvent[];
+  counts: Record<string, number>;
+}

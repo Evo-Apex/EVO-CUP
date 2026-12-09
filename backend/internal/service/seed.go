@@ -50,10 +50,10 @@ func SeedDemo(svc *Service) error {
 	}
 
 	type seedTeam struct {
-		name   string
-		tag    string
-		logo   string
-		desc   string
+		name    string
+		tag     string
+		logo    string
+		desc    string
 		players []struct {
 			username string
 			pos      model.Position
@@ -150,7 +150,7 @@ func SeedDemo(svc *Service) error {
 	}
 
 	type seededTeam struct {
-		team *model.Team
+		team    *model.Team
 		captain *model.User
 	}
 	created := make([]seededTeam, 0, len(teams))
@@ -221,7 +221,7 @@ func SeedDemo(svc *Service) error {
 		Slug:                "apexnexus-community-cup-s1",
 		Title:               "ApexNexus 社区杯 S1 · 赛点制",
 		Description:         "20 队上限的社区赛，赛点门槛 50 分，达标后吃鸡即夺冠。",
-		CoverURL:            "/assets/covers/community-cup.png",
+		CoverURL:            "/assets/covers/community-cup.jpg",
 		StartsAt:            now.Add(-40 * time.Minute),
 		CheckinOpensAt:      now.Add(-70 * time.Minute),
 		CheckinClosesAt:     now.Add(-45 * time.Minute),
@@ -305,7 +305,7 @@ func SeedDemo(svc *Service) error {
 		Slug:             "apexnexus-rookie-ladder",
 		Title:            "ApexNexus 新人阶梯赛 · 积分制",
 		Description:      "面向钻石以下玩家的 6 局积分赛，前 20 队锁定名额，其余进入候补队列。",
-		CoverURL:         "/assets/covers/rookie-ladder.png",
+		CoverURL:         "/assets/covers/rookie-ladder.jpg",
 		StartsAt:         now.Add(26 * time.Hour),
 		CheckinOpensAt:   now.Add(26*time.Hour - checkinLead),
 		CheckinClosesAt:  now.Add(26*time.Hour - checkinCutoff),
@@ -328,6 +328,73 @@ func SeedDemo(svc *Service) error {
 			Status:       model.RegConfirmed,
 		}).Error; err != nil {
 			return err
+		}
+	}
+
+	// 额外的赛程，让日历/赛事矩阵有真实的月度分布。
+	extras := []struct {
+		title     string
+		slug      string
+		desc      string
+		cover     string
+		offset    time.Duration
+		format    model.Format
+		maxTeams  int
+		total     int
+		threshold int
+		room      string
+		status    model.TournamentStatus
+		teams     int
+	}{
+		{"霓虹突袭杯 · 夜场", "neon-blitz-night", "夜场快节奏积分赛，6 局定胜负。", "/assets/covers/community-cup.jpg", 72 * time.Hour, model.FormatPoints, 20, 6, 0, "AXN-NB-3341", model.TStatusRegistering, 4},
+		{"峡谷邀请赛 · 大师组", "canyon-invitational", "面向大师段位的邀请赛，赛点门槛 55。", "/assets/covers/legends-lineup.jpg", 8 * 24 * time.Hour, model.FormatMatchPoint, 20, 8, 55, "AXN-CI-7719", model.TStatusRegistering, 3},
+		{"赛点之夜 #07", "matchpoint-night-07", "8 局赛点制，达标吃鸡即夺冠。", "/assets/covers/community-cup.jpg", 12 * 24 * time.Hour, model.FormatMatchPoint, 16, 8, 50, "AXN-MP-0712", model.TStatusRegistering, 2},
+		{"周末闪击战 · 已结束", "weekend-blitz-finished", "上周末的 4 局积分赛，冠军已产生。", "/assets/covers/rookie-ladder.jpg", -5 * 24 * time.Hour, model.FormatPoints, 8, 4, 0, "AXN-WB-5508", model.TStatusFinished, 4},
+	}
+	for _, spec := range extras {
+		start := now.Add(spec.offset)
+		tour := &model.Tournament{
+			ID:                  uuid.NewString(),
+			Slug:                spec.slug,
+			Title:               spec.title,
+			Description:         spec.desc,
+			CoverURL:            spec.cover,
+			StartsAt:            start,
+			CheckinOpensAt:      start.Add(-checkinLead),
+			CheckinClosesAt:     start.Add(-checkinCutoff),
+			MaxTeams:            spec.maxTeams,
+			Format:              spec.format,
+			TotalMatches:        spec.total,
+			MatchPointThreshold: spec.threshold,
+			RoomCode:            spec.room,
+			Status:              spec.status,
+			CreatedBy:           admin.ID,
+		}
+		if spec.status == model.TStatusFinished {
+			tour.ChampionTeamID = created[1].team.ID
+		}
+		if err := svc.DB.Create(tour).Error; err != nil {
+			return err
+		}
+		n := spec.teams
+		if n > len(created) {
+			n = len(created)
+		}
+		for _, item := range created[:n] {
+			checked := spec.status != model.TStatusRegistering
+			reg := &model.Registration{
+				ID:           uuid.NewString(),
+				TournamentID: tour.ID,
+				TeamID:       item.team.ID,
+				Status:       model.RegConfirmed,
+				IsCheckedIn:  checked,
+			}
+			if checked {
+				reg.CheckedInAt = &now
+			}
+			if err := svc.DB.Create(reg).Error; err != nil {
+				return err
+			}
 		}
 	}
 
@@ -379,5 +446,3 @@ func SeedDemo(svc *Service) error {
 }
 
 var _ = gorm.ErrRecordNotFound
-
-

@@ -1,6 +1,6 @@
-﻿# ApexNexus API 契约（v1）
+# ApexNexus API 契约（v1）
 
-后端地址：`http://localhost:46080`（冷门高位端口，避免冲突）
+后端地址：`http://localhost:48880`（冷门高位端口，避免冲突）
 统一响应：成功 `{ "data": ... }`；失败 `{ "error": { "code": "...", "message": "..." } }`
 鉴权：`Authorization: Bearer <jwt>`
 
@@ -74,6 +74,21 @@ RegistrationView：`{id, status(pending|confirmed|waitlist|disqualified), waitli
 StandingsView：`{tournamentId, status, format, roundsPlayed, matchPointThreshold, totalMatches, frozen, updatedAt, champion?, rows[]}`
 
 Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestMatchPoints, bestMatchKills, lastPlacement, matchPointEligible, champion, matches[{matchNumber, mapName, placement, kills, points}]}`
+
+## 4.5 赛程日历
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/calendar?from=2026-12-01&to=2026-12-31` | 可选 | `CalendarView`，窗口内赛事节点与“我的计划” |
+| GET | `/api/calendar.ics?from=&to=` | 可选 | `text/calendar` 文件，可直接导入系统日历 |
+
+`CalendarView`：`{from, to, items: CalendarEvent[], counts: Record<type, number>}`
+
+`CalendarEvent`：
+`{id, type(checkin_open|checkin_close|start|match|my_checkin), title, subtitle, startsAt, endsAt?, allDay, tournamentId, tournamentSlug, tournamentTitle, status, format, coverUrl, myStatus?, teamName?, matchNumber?, mapName?, roomCodeReady}`
+
+- 未登录也可读取公共赛程；登录后额外附带本人报名状态与签到提醒（`my_checkin`）。
+- 窗口默认当前月 ~ 两个月后；最大跨度 120 天。
 
 ## 5. 管理员
 

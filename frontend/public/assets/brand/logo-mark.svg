@@ -1,13 +1,20 @@
 ﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ApexNexus">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="nx" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff3b3b"/>
+      <stop offset=".55" stop-color="#ff5a1f"/>
+      <stop offset="1" stop-color="#ffb020"/>
+    </linearGradient>
+    <linearGradient id="nx2" x1="0" y1="1" x2="1" y2="0">
       <stop offset="0" stop-color="#ff2e43"/>
       <stop offset="1" stop-color="#ff7a18"/>
     </linearGradient>
   </defs>
-  <path d="M32 2 58 16v32L32 62 6 48V16Z" fill="#0b0d13" stroke="#252b3b" stroke-width="2"/>
-  <path d="M32 6 54 18v28L32 58 10 46V18Z" fill="none" stroke="url(#g)" stroke-width="1.5" opacity=".85"/>
-  <path d="M20 44 32 16l12 28h-7.4l-4.6-11-4.6 11Z" fill="url(#g)"/>
-  <path d="M24 50h16" stroke="#3ee7e0" stroke-width="2" opacity=".9"/>
-  <circle cx="32" cy="14" r="2" fill="#ff2e43"/>
+  <path d="M32 1.5 61 18v28L32 62.5 3 46V18Z" fill="#08090d" stroke="#2a3040" stroke-width="2"/>
+  <path d="M32 5.5 57.5 20v24L32 58.5 6.5 44V20Z" fill="none" stroke="url(#nx)" stroke-width="1.2" opacity=".55"/>
+  <path d="M16.5 46 32 12l15.5 34h-7.8L32 28.6 24.3 46Z" fill="url(#nx)"/>
+  <path d="M25 34h14l2.4 5.6H22.6Z" fill="#0b0d13"/>
+  <path d="M12 50h40" stroke="url(#nx2)" stroke-width="2" stroke-linecap="square"/>
+  <circle cx="32" cy="12" r="2.6" fill="#ffb020"/>
+  <path d="M32 15.5v4" stroke="#ffb020" stroke-width="1.5"/>
 </svg>

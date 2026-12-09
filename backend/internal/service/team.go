@@ -375,6 +375,26 @@ func (s *Service) RemoveTeamMember(actorID, teamID, targetUserID string) error {
 	})
 }
 
+// ListTeams 返回社区战队名册（公开信息，不含邀请码）。
+func (s *Service) ListTeams(limit int) ([]*TeamView, error) {
+	if limit <= 0 {
+		limit = 12
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	var teams []model.Team
+	if err := s.DB.Preload("Members.User").
+		Order("created_at ASC").Limit(limit).Find(&teams).Error; err != nil {
+		return nil, err
+	}
+	views := make([]*TeamView, 0, len(teams))
+	for i := range teams {
+		views = append(views, buildTeamView(&teams[i], false))
+	}
+	return views, nil
+}
+
 // TeamMembersByIDs 批量读取团队用于赛事展示。
 func (s *Service) loadTeamsByIDs(ids []string) (map[string]*model.Team, error) {
 	out := map[string]*model.Team{}

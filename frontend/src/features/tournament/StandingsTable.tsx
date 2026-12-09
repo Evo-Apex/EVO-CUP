@@ -83,27 +83,27 @@ export function StandingsTable({
       </div>
 
       <div className="-mx-1 overflow-x-auto px-1">
-        <table className="w-full min-w-[760px] border-collapse text-sm">
+        <table className="w-full min-w-[660px] border-collapse text-[13px]">
           <thead>
             <tr className="border-b border-line/80">
-              <th className="w-14 px-2 py-2 text-left font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-muted">
+              <th className="w-11 px-1.5 py-1.5 text-left font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
                 名次
               </th>
-              <th className="px-2 py-2 text-left font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-muted">
+              <th className="px-1.5 py-1.5 text-left font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
                 队伍
               </th>
               {matchIndexes.map((number) => (
                 <th
                   key={number}
-                  className="w-14 px-1 py-2 text-center font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted"
+                  className="w-11 px-0.5 py-1.5 text-center font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted"
                 >
                   M{number}
                 </th>
               ))}
-              <th className="w-20 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-muted">
+              <th className="w-14 px-1.5 py-1.5 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
                 击杀
               </th>
-              <th className="w-20 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-muted">
+              <th className="w-16 px-1.5 py-1.5 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
                 总分
               </th>
             </tr>
@@ -120,24 +120,24 @@ export function StandingsTable({
                       "border-l-2 border-l-ember/60 bg-gradient-to-r from-ember/[0.10] via-ember/[0.04] to-transparent",
                   )}
                 >
-                  <td className="px-2 py-2.5">
+                  <td className="px-1.5 py-2">
                     <span
                       className={cn(
-                        "font-display text-lg font-bold tabular-nums leading-none",
+                        "font-display text-base font-bold tabular-nums leading-none",
                         rankAccent(row.rank),
                       )}
                     >
                       {row.rank}
                     </span>
                   </td>
-                  <td className="px-2 py-2.5">
-                    <div className="flex items-center gap-2.5">
+                  <td className="px-1.5 py-2">
+                    <div className="flex items-center gap-2">
                       <TeamLogo src={row.logoUrl} name={row.name} size="sm" />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Link
                             to={`/teams/${row.teamId}`}
-                            className="truncate font-display text-sm font-semibold tracking-wide text-ink transition-colors hover:text-ember"
+                            className="truncate font-display text-[13px] font-semibold tracking-wide text-ink transition-colors hover:text-ember"
                           >
                             {row.name}
                           </Link>
@@ -152,7 +152,7 @@ export function StandingsTable({
                             </Badge>
                           ) : null}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                        <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
                           {row.tag || "—"}
                         </div>
                       </div>
@@ -161,15 +161,15 @@ export function StandingsTable({
                   {matchIndexes.map((number) => (
                     <td
                       key={number}
-                      className="px-1 py-2.5 text-center font-mono text-[11px] tabular-nums"
+                      className="px-0.5 py-2 text-center font-mono text-[10px] tabular-nums"
                     >
                       <MatchCell row={row} matchNumber={number} />
                     </td>
                   ))}
-                  <td className="px-2 py-2.5 text-right font-mono text-xs tabular-nums text-flare">
+                  <td className="px-1.5 py-2 text-right font-mono text-[11px] tabular-nums text-flare">
                     {row.totalKills}
                   </td>
-                  <td className="px-2 py-2.5 text-right font-display text-base font-bold tabular-nums text-ember">
+                  <td className="px-1.5 py-2 text-right font-display text-[15px] font-bold tabular-nums text-ember">
                     {row.totalPoints}
                   </td>
                 </tr>

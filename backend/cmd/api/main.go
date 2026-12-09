@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/YtMour/ApexNexus/backend/internal/config"
@@ -21,6 +22,10 @@ import (
 )
 
 func main() {
+	// 端口/数据库地址统一读仓库根目录 .env；容器内由 compose 注入环境变量。
+	if err := godotenv.Load("../.env", ".env"); err != nil {
+		log.Printf("dotenv: 未读取到 .env（容器内可忽略）：%v", err)
+	}
 	cfg := config.Load()
 
 	db, err := database.Open(cfg.DatabaseURL)

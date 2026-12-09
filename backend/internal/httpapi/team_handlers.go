@@ -26,6 +26,15 @@ func (h *teamHandler) create(c *gin.Context) {
 	respondOK(c, http.StatusCreated, team)
 }
 
+func (h *teamHandler) list(c *gin.Context) {
+	teams, err := h.svc.ListTeams(0)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": teams})
+}
+
 func (h *teamHandler) mine(c *gin.Context) {
 	teams, err := h.svc.MyTeams(currentUser(c).ID)
 	if err != nil {

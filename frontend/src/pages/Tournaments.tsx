@@ -1,11 +1,28 @@
-import { useMemo, useState } from "react";
+﻿import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Filter, Radio, RefreshCw, Trophy } from "lucide-react";
+import {
+  CalendarDays,
+  Filter,
+  Radio,
+  RefreshCw,
+  Search,
+  ShieldHalf,
+  Timer,
+  Trophy,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import { TournamentCard } from "@/components/TournamentCard";
-import { EmptyState, PageHeader, SectionTitle } from "@/components/hud";
+import { EmptyState, SectionTitle } from "@/components/hud";
+import { Aurora } from "@/components/fx/Aurora";
+import { CountUp } from "@/components/fx/CountUp";
+import { GradientText } from "@/components/fx/GradientText";
+import { Particles } from "@/components/fx/Particles";
+import { SpotlightCard } from "@/components/fx/SpotlightCard";
+import { TiltCard } from "@/components/fx/TiltCard";
 import { api, qk } from "@/lib/api";
 import { TOURNAMENT_STATUS_LABELS, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -19,77 +36,219 @@ const FILTERS = [
   { key: "finished", label: "已结束" },
 ];
 
+const HERO_COVERS = [
+  "/assets/covers/community-cup.jpg",
+  "/assets/covers/legends-lineup.jpg",
+  "/assets/covers/rookie-ladder.jpg",
+];
+
+const BRIEF_ITEMS = [
+  { icon: Trophy, label: "名额上限", value: "20 队 / 场" },
+  { icon: Timer, label: "签到窗口", value: "开赛前 30 分钟" },
+  { icon: ShieldHalf, label: "自动递补", value: "T-5 未签到让位" },
+  { icon: Radio, label: "积分同步", value: "SSE 免刷新跳分" },
+];
+
+const PLACEMENT_POINTS = [12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+
 export default function Tournaments() {
   const [status, setStatus] = useState("");
+  const [keyword, setKeyword] = useState("");
 
   const { data, isLoading, isFetching, refetch, error } = useQuery({
     queryKey: qk.tournaments(status),
     queryFn: () => api.get<{ items: TournamentView[] }>(`/tournaments${status ? `?status=${status}` : ""}`),
   });
 
+  // 筛选态下再取一份全量，只是为了让页头统计不随筛选归零（与首页共用缓存）。
+  const overviewQuery = useQuery({
+    queryKey: qk.tournaments(),
+    queryFn: () => api.get<{ items: TournamentView[] }>("/tournaments"),
+    enabled: status !== "",
+  });
+
   const items = data?.items ?? [];
-  const counts = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const item of items) {
-      map[item.status] = (map[item.status] ?? 0) + 1;
-    }
-    return map;
-  }, [items]);
+  const overviewItems = status ? (overviewQuery.data?.items ?? []) : items;
+  const overviewReady = !status || overviewQuery.isSuccess;
+
+  const counts: Record<string, number> = {};
+  for (const item of overviewItems) {
+    counts[item.status] = (counts[item.status] ?? 0) + 1;
+  }
+
+  const normalizedKeyword = keyword.trim().toLowerCase();
+  const filtered = normalizedKeyword
+    ? items.filter((item) =>
+        [item.title, item.description, item.slug].some((field) =>
+          field.toLowerCase().includes(normalizedKeyword),
+        ),
+      )
+    : items;
+
+  const confirmedSeats = overviewItems.reduce((sum, item) => sum + item.confirmedCount, 0);
+  const liveCount = overviewItems.filter(
+    (item) => item.status === "ongoing" || item.status === "checkin",
+  ).length;
+
+  const stats = [
+    { label: "赛事总数", value: overviewItems.length, suffix: "场", accent: "text-white" },
+    { label: "报名中", value: counts.registering ?? 0, suffix: "场", accent: "text-ember" },
+    { label: "进行中", value: liveCount, suffix: "场", accent: "text-ion" },
+    { label: "确认席位", value: confirmedSeats, suffix: "队", accent: "text-flare" },
+  ];
 
   return (
-    <div className="space-y-8">
-      <PageHeader
-        eyebrow="TOURNAMENT BOARD / 赛事矩阵"
-        title="赛事"
-        description="20 队名额、候补队列、赛前签到与 ALGS 计分全部自动化。选一场，带上你的三人小队。"
-        actions={
-          <>
-            <Button variant="secondary" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-              <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
-              刷新
-            </Button>
-            <Button size="sm" onClick={() => (window.location.href = "/teams")}>
-              组建小队
-            </Button>
-          </>
-        }
-      />
-
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap gap-1 border border-line/80 bg-black/30 p-1">
-          {FILTERS.map((filter) => (
-            <button
-              key={filter.key}
-              type="button"
-              onClick={() => setStatus(filter.key)}
-              className={cn(
-                "px-3 py-1.5 font-display text-xs font-semibold uppercase tracking-[0.16em] transition-colors",
-                status === filter.key ? "bg-ember text-white" : "text-muted hover:bg-white/5 hover:text-ink",
-              )}
-            >
-              {filter.label}
-              {filter.key && counts[filter.key] ? (
-                <span className="ml-1.5 font-mono text-[10px] opacity-70">{counts[filter.key]}</span>
-              ) : null}
-            </button>
-          ))}
+    <div className="space-y-6">
+      {/* 全宽页头 */}
+      <section className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/70 sm:-mx-6 sm:-mt-10 lg:-mx-10">
+        <div aria-hidden className="pointer-events-none absolute inset-0">
+          <div className="grid h-full grid-cols-1 md:grid-cols-3">
+            {HERO_COVERS.map((src, index) => (
+              <div
+                key={src}
+                className={cn("relative overflow-hidden", index > 0 && "hidden md:block")}
+              >
+                <img
+                  src={src}
+                  alt=""
+                  className="absolute inset-0 h-full w-full object-cover opacity-40"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-void via-void/75 to-void/45" />
+              </div>
+            ))}
+          </div>
+          <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/45" />
+          <div className="hud-grid animate-drift absolute inset-0 opacity-30" />
+          <div className="scanline absolute inset-0 opacity-70" />
         </div>
-        <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
-          <Filter className="h-3 w-3" />
-          {status ? TOURNAMENT_STATUS_LABELS[status] ?? statusLabel(status) : "全部赛事"} · {items.length} 场
+        <Aurora className="pointer-events-none absolute inset-0" intensity={0.6} />
+        <Particles className="pointer-events-none absolute inset-0" quantity={26} color="#ff2e43" />
+
+        <div className="relative px-4 pb-8 pt-9 sm:px-6 sm:pb-10 sm:pt-12 lg:px-10">
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-8">
+              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.35em] text-ember">
+                <span className="h-px w-8 bg-ember" />
+                TOURNAMENT BOARD / 赛事矩阵
+              </div>
+              <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-white sm:text-5xl lg:text-6xl">
+                <GradientText>赛事矩阵</GradientText>
+              </h1>
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
+                20 队原子名额、候补自动递补、赛前签到与 ALGS 计分全部自动运转。挑一场赛事，把三人小队送上峡谷。
+              </p>
+
+              <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
+                {stats.map((stat) => (
+                  <div key={stat.label} className="bg-void/60 px-3.5 py-3">
+                    <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">{stat.label}</div>
+                    <div className={cn("mt-1.5 flex items-baseline gap-1 font-display text-2xl font-bold leading-none tabular-nums", stat.accent)}>
+                      {overviewReady ? <CountUp to={stat.value} duration={900} /> : <span>—</span>}
+                      <span className="text-[10px] font-medium text-muted">{stat.suffix}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={() => (window.location.href = "/teams")}>
+                  组建小队
+                </Button>
+                <Link to="/calendar">
+                  <Button size="sm" variant="outline">
+                    <CalendarDays className="h-3.5 w-3.5" />
+                    作战日历
+                  </Button>
+                </Link>
+                <Button size="sm" variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
+                  <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
+                  刷新榜单
+                </Button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-4">
+              <div className="hud-frame clip-notch-sm border border-line/70 bg-void/70 p-4 backdrop-blur-sm">
+                <div className="flex items-center justify-between border-b border-line/60 pb-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.28em] text-muted">OPS BRIEF</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.18em] text-ion">
+                    <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ion" />
+                    ONLINE
+                  </span>
+                </div>
+                <ul className="mt-2 divide-y divide-line/50">
+                  {BRIEF_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <li key={item.label} className="flex items-center gap-2.5 py-2">
+                        <Icon className="h-3.5 w-3.5 shrink-0 text-ember" />
+                        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                          {item.label}
+                        </span>
+                        <span className="ml-auto font-display text-xs tracking-[0.06em] text-ink">
+                          {item.value}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 紧凑筛选条 */}
+      <div className="-mx-4 z-30 border-y border-line/70 bg-void/90 backdrop-blur-md sm:-mx-6 md:sticky md:top-16 lg:-mx-10">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:px-6 lg:px-10">
+          <div className="flex flex-wrap gap-0.5 border border-line/70 bg-black/40 p-0.5">
+            {FILTERS.map((filter) => (
+              <button
+                key={filter.key}
+                type="button"
+                onClick={() => setStatus(filter.key)}
+                className={cn(
+                  "px-2.5 py-1 font-display text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
+                  status === filter.key ? "bg-ember text-white" : "text-muted hover:bg-white/5 hover:text-ink",
+                )}
+              >
+                {filter.label}
+                {filter.key && counts[filter.key] ? (
+                  <span className="ml-1 font-mono text-[9px] opacity-70">{counts[filter.key]}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full sm:ml-auto sm:w-52">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+            <Input
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder="搜索赛事标题 / 赛制…"
+              className="h-8 pl-8 text-xs"
+              aria-label="搜索赛事"
+            />
+          </div>
+
+          <div className="hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted lg:flex">
+            <Filter className="h-3 w-3" />
+            {status ? TOURNAMENT_STATUS_LABELS[status] ?? statusLabel(status) : "全部赛事"} ·{" "}
+            <span className="tabular-nums text-ink">{filtered.length}</span> 场
+          </div>
         </div>
       </div>
 
       {isLoading ? (
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, index) => (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, index) => (
             <div key={index} className="border border-line/80 bg-panel/60">
-              <Skeleton className="h-40 w-full" />
-              <div className="space-y-3 p-5">
+              <Skeleton className="h-36 w-full" />
+              <div className="space-y-2.5 p-3.5">
                 <Skeleton className="h-5 w-3/4" />
                 <Skeleton className="h-3 w-full" />
-                <Skeleton className="h-3 w-2/3" />
-                <Skeleton className="h-1.5 w-full" />
+                <Skeleton className="h-1 w-full" />
+                <Skeleton className="h-10 w-full" />
               </div>
             </div>
           ))}
@@ -105,33 +264,91 @@ export default function Tournaments() {
             </Button>
           }
         />
-      ) : items.length === 0 ? (
+      ) : filtered.length === 0 ? (
         <EmptyState
-          title="暂无此状态的赛事"
-          description="换一个筛选条件，或去自由人大厅找队友，下一场开赛时别缺席。"
+          title={keyword ? "没有匹配的赛事" : "暂无此状态的赛事"}
+          description={
+            keyword
+              ? "换个关键词，或清空搜索后查看全部赛事。"
+              : "换一个筛选条件，或去自由人大厅找队友，下一场开赛时别缺席。"
+          }
           icon={<Trophy className="h-8 w-8" />}
+          action={
+            keyword ? (
+              <Button variant="secondary" size="sm" onClick={() => setKeyword("")}>
+                清空搜索
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {items.map((tournament) => (
-            <TournamentCard key={tournament.id} tournament={tournament} />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          {filtered.map((tournament) => (
+            <TiltCard key={tournament.id} className="h-full" max={4}>
+              <TournamentCard tournament={tournament} className="h-full" />
+            </TiltCard>
           ))}
         </div>
       )}
 
-      <SectionTitle index="// NOTE" title="赛制说明" hint="不同赛制决定冠军如何产生" />
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="border border-line/80 bg-panel/60 p-5">
-          <div className="font-display text-lg text-white">常规积分制</div>
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            固定局数内累计排名分与击杀分，总分最高者夺冠。同分依次比较单局最高分、单局最高击杀、最近一局排名。
-          </p>
-        </div>
-        <div className="border border-line/80 bg-panel/60 p-5">
-          <div className="font-display text-lg text-flare">ALGS 赛点制</div>
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            达到赛点门槛后获得"MATCH POINT"资格，再吃下一局鸡即夺冠；比赛在冠军产生的那一刻冻结。
-          </p>
+      {/* 赛制说明 */}
+      <div className="pt-2">
+        <SectionTitle index="// RULESET" title="赛制说明" hint="不同赛制决定冠军如何产生" />
+        <div className="grid gap-4 lg:grid-cols-12">
+          <SpotlightCard className="h-full lg:col-span-5">
+            <div className="hud-frame h-full p-5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">FORMAT 01</div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">固定局数</span>
+              </div>
+              <div className="mt-2 font-display text-xl font-bold tracking-wide text-white">常规积分制</div>
+              <p className="mt-2 text-xs leading-relaxed text-muted">
+                固定局数内累计排名分与击杀分，总分最高者夺冠。同分依次比较单局最高分、单局最高击杀、最近一局排名。
+              </p>
+              <ul className="mt-4 space-y-1.5 border-t border-line/60 pt-3 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                <li className="flex justify-between"><span>排名分</span><span className="text-ink">第 1 名 12 分</span></li>
+                <li className="flex justify-between"><span>击杀分</span><span className="text-ink">1 杀 = 1 分</span></li>
+                <li className="flex justify-between"><span>冠军判定</span><span className="text-ink">总积分最高</span></li>
+              </ul>
+            </div>
+          </SpotlightCard>
+
+          <SpotlightCard className="h-full lg:col-span-4">
+            <div className="hud-frame h-full p-5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-flare">FORMAT 02</div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">ALGS</span>
+              </div>
+              <div className="mt-2 font-display text-xl font-bold tracking-wide text-flare">ALGS 赛点制</div>
+              <p className="mt-2 text-xs leading-relaxed text-muted">
+                达到赛点门槛后获得 MATCH POINT 资格，再吃下一局鸡即夺冠；冠军产生的瞬间积分榜冻结。
+              </p>
+              <div className="mt-4 flex items-center gap-2 border-t border-line/60 pt-3">
+                <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-flare" />
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                  达标 → 吃鸡 → 冻结榜单
+                </span>
+              </div>
+            </div>
+          </SpotlightCard>
+
+          <div className="hud-frame clip-notch-sm border border-line/80 bg-panel/70 p-4 lg:col-span-3">
+            <div className="font-mono text-[10px] uppercase tracking-[0.26em] text-muted">名次分 / ALGS</div>
+            <div className="mt-2 grid grid-cols-2 gap-1">
+              {PLACEMENT_POINTS.slice(0, 10).map((points, index) => (
+                <div
+                  key={index}
+                  className="flex items-center justify-between border border-line/60 bg-white/[0.02] px-1.5 py-0.5 font-mono text-[10px]"
+                >
+                  <span className="text-muted">#{index + 1}</span>
+                  <span className={points > 0 ? "tabular-nums text-ember" : "tabular-nums text-muted/60"}>{points}</span>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 font-mono text-[9px] leading-relaxed tracking-[0.1em] text-muted">
+              #11-15 各 1 分，#16-20 仅击杀分入账。
+            </p>
+          </div>
         </div>
       </div>
     </div>

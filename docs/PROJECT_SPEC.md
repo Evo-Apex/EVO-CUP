@@ -1,4 +1,4 @@
-﻿# ApexNexus 项目立项与技术规格书
+# ApexNexus 项目立项与技术规格书
 
 | 项 | 内容 |
 | --- | --- |
@@ -59,6 +59,7 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 8. ALGS 计分引擎：官方名次分表、击杀分、单局击杀上限、同分四级顺位、赛点制夺冠与积分榜冻结。
 9. 裁判录分台：按名次快捷选队 + 击杀输入、自动算分、提交校验、实时积分榜 SSE 广播。
 10. 战绩海报：html-to-image 生成 1080×1350 竖版海报，含排名/总分/击杀/二维码。
+11. 作战日历：月视图聚合签到开启/截止、开赛、每局时间，登录后叠加个人签到提醒，支持 `.ics` 导出。
 
 ### 2.2 后续版本（不在 MVP）
 
@@ -102,10 +103,10 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 
 | 服务 | 容器内 | 宿主机（默认） | 说明 |
 | --- | --- | --- | --- |
-| Web（Vite / Nginx） | 5173 / 80 | **46873** | 前端固定冷门高位端口 |
-| API | 8080 | **46080** | Vite 代理 `/api` → 此端口 |
-| PostgreSQL | 5432 | **46532** | |
-| Redis | 6379 | **46379** | |
+| Web（Vite / Nginx） | 5173 / 80 | **48773** | 前端固定冷门高位端口 |
+| API | 8080 | **48880** | Vite 代理 `/api` → 此端口 |
+| PostgreSQL | 5432 | **48532** | |
+| Redis | 6379 | **48379** | |
 
 ---
 
@@ -319,6 +320,7 @@ users 1─1 lft_posts ; teams 1─n team_invites n─1 users
 - 幂等：重复报名返回既有状态；签到重复调用无副作用。
 - 赛事 GET 支持 UUID 或 slug；SSE 会先解析为 UUID 再订阅，避免频道错位。
 - SSE 事件：`standings` / `tournament` / `registration` / `match`，20 秒心跳，客户端断线由浏览器自动重连（`retry: 3000`）。
+- 日历：`GET /api/calendar?from&to` 聚合赛事节点与个人签到提醒；`GET /api/calendar.ics` 导出 iCalendar。
 
 错误码：`bad_request` / `unauthorized` / `forbidden` / `not_found` / `conflict` / `allocator_error` / `internal`。
 
@@ -358,6 +360,7 @@ users 1─1 lft_posts ; teams 1─n team_invites n─1 users
 | `/` | 指挥中心 | Hero、LIVE OPS 实时榜、即将开赛、模块介绍、流程 |
 | `/tournaments` | 赛事矩阵 | 状态筛选、名额进度、赛制说明 |
 | `/tournaments/:id` | 赛事详情 | 实时积分榜(SSE)、对局战绩、报名队伍、规则、报名/签到/房间码/海报 |
+| `/calendar` | 作战日历 | 月视图、类型筛选、日程时间线、ICS 导出、我的签到提醒 |
 | `/teams` | 我的战队 | 建队、邀请码入队、阵容卡片 |
 | `/teams/:id` | 战队详情 | 3+1 席位、角色调整、队长转让、移除/退出 |
 | `/lft` | 自由人市场 | 筛选、挂牌、邀请、接受/拒绝 |
@@ -368,9 +371,11 @@ users 1─1 lft_posts ; teams 1─n team_invites n─1 users
 ### 11.2 设计语言
 
 - 暗黑机甲 / 战术 HUD：`#06070a` 底色、`#0b0d13` 面板、霓虹红 `#ff2e43`、橙 `#ff7a18`、青 `#3ee7e0`。
+- 宽屏密度：主容器 1680px，桌面 12 栏栅格 / 4 列卡片，重要区块全宽出血（bleed），避免左右大片留白。
+- 动效层（ReactBits 风格自研组件）：Aurora 极光背景、Particles 粒子、SpotlightCard 跟随高光、TiltCard 3D 倾斜、CountUp 数字滚动、GradientText 渐变标题（基于 motion）。
 - 字体：Rajdhani（标题/数字）+ JetBrains Mono（编号/遥测）+ Noto Sans SC（正文）。
 - 组件语汇：切角 `clip-notch`、HUD 角标 `hud-frame`、扫描线 `scanline`、网格漂移 `hud-grid`、辉光 `text-glow`。
-- 数据可视化：名额进度条、赛点脉冲徽章、冠军置顶高亮、单局排名/击杀矩阵。
+- 数据可视化：名额进度条、赛点脉冲徽章、冠军置顶高亮、单局排名/击杀矩阵、日历事件色标。
 
 ---
 
@@ -379,9 +384,9 @@ users 1─1 lft_posts ; teams 1─n team_invites n─1 users
 ### 12.1 本地开发
 
 ```bash
-docker compose up -d postgres redis     # 46532 / 46379
-cd backend && go run ./cmd/api          # :46080（读取 .env）
-cd frontend && npm install && npm run dev   # :46873，代理 /api → 46080
+docker compose up -d postgres redis     # 48532 / 48379
+cd backend && go run ./cmd/api          # :48880（读取 .env）
+cd frontend && npm install && npm run dev   # :48773，代理 /api → 48880
 ```
 
 演示数据在 `SEED_DEMO=true` 且库为空时自动写入：管理员 `referee / apexnexus2026`，6 支三人队，1 场进行中的赛点制赛事（3 局已录分），1 场开放报名的积分赛。
@@ -390,8 +395,8 @@ cd frontend && npm install && npm run dev   # :46873，代理 /api → 46080
 
 ```bash
 docker compose up -d --build
-# web  → http://localhost:46873
-# api  → http://localhost:46080/api/health
+# web  → http://localhost:48773
+# api  → http://localhost:48880/api/health
 ```
 
 ### 12.3 环境变量

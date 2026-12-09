@@ -173,3 +173,164 @@
 .animate-rise { animation: apex-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .animate-scan { animation: apex-scan 3.4s linear infinite; }
 .animate-drift { animation: apex-drift 18s linear infinite; }
+
+/* ==========================================================================
+   FX LAYER（仅追加）：Aurora 光斑 / 颗粒噪点 / 扫光 / 渐变文字 / 漂浮
+   与上面的 token、组件类完全独立，不覆盖任何既有样式。
+   ========================================================================== */
+
+@keyframes fx-aurora-a {
+  0%, 100% { transform: translate3d(-4%, -3%, 0) scale(1); }
+  50% { transform: translate3d(10%, 8%, 0) scale(1.16); }
+}
+
+@keyframes fx-aurora-b {
+  0%, 100% { transform: translate3d(6%, 4%, 0) scale(1.08); }
+  50% { transform: translate3d(-9%, -6%, 0) scale(0.94); }
+}
+
+@keyframes fx-aurora-c {
+  0%, 100% { transform: translate3d(-6%, 2%, 0) scale(1.02); }
+  50% { transform: translate3d(8%, -8%, 0) scale(1.22); }
+}
+
+@keyframes fx-gradient-pan {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes fx-sweep-move {
+  0% { transform: translateX(-140%) skewX(-18deg); opacity: 0; }
+  15% { opacity: 0.55; }
+  70% { opacity: 0.18; }
+  100% { transform: translateX(240%) skewX(-18deg); opacity: 0; }
+}
+
+@keyframes fx-float-soft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@layer components {
+  .fx-aurora-blob {
+    position: absolute;
+    display: block;
+    border-radius: 9999px;
+    pointer-events: none;
+    opacity: var(--fx-aurora-intensity, 1);
+    mix-blend-mode: screen;
+    will-change: transform;
+  }
+
+  .fx-aurora-a {
+    top: -18%;
+    left: -14%;
+    width: min(72rem, 86vw);
+    height: min(44rem, 58vh);
+    background: radial-gradient(
+      closest-side,
+      rgba(255, 46, 67, 0.32),
+      rgba(255, 46, 67, 0.09) 56%,
+      transparent 74%
+    );
+    animation: fx-aurora-a 26s ease-in-out infinite;
+  }
+
+  .fx-aurora-b {
+    top: -12%;
+    right: -16%;
+    width: min(58rem, 72vw);
+    height: min(40rem, 52vh);
+    background: radial-gradient(
+      closest-side,
+      rgba(255, 122, 24, 0.26),
+      rgba(255, 122, 24, 0.08) 56%,
+      transparent 74%
+    );
+    animation: fx-aurora-b 34s ease-in-out infinite;
+  }
+
+  .fx-aurora-c {
+    bottom: -26%;
+    left: 22%;
+    width: min(64rem, 78vw);
+    height: min(36rem, 46vh);
+    background: radial-gradient(
+      closest-side,
+      rgba(62, 231, 224, 0.2),
+      rgba(62, 231, 224, 0.05) 56%,
+      transparent 74%
+    );
+    animation: fx-aurora-c 42s ease-in-out infinite;
+  }
+
+  /* 颗粒噪点：叠在图片或渐变上，给数字 HUD 一点胶片感 */
+  .fx-grain {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.55'/%3E%3C/svg%3E");
+    background-repeat: repeat;
+    mix-blend-mode: overlay;
+    opacity: 0.07;
+    pointer-events: none;
+  }
+
+  /* 扫光：面板上一条斜向高光周期性掠过 */
+  .fx-sweep {
+    position: relative;
+    overflow: hidden;
+  }
+  .fx-sweep::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 34%;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.12),
+      rgba(255, 46, 67, 0.08),
+      transparent
+    );
+    transform: translateX(-140%) skewX(-18deg);
+    animation: fx-sweep-move 7.5s ease-in-out infinite;
+  }
+  .fx-sweep-slow::after { animation-duration: 12s; }
+
+  /* 渐变文字：背景渐变裁剪 + 缓慢横向流动 */
+  .fx-gradient-text {
+    background-size: 220% 100%;
+    background-position: 0% 50%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    animation: fx-gradient-pan 9s ease-in-out infinite;
+  }
+
+  .fx-float { animation: fx-float-soft 7s ease-in-out infinite; }
+
+  /* 细遥测线：发丝级渐变，不抢视线 */
+  .fx-tel-line {
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 46, 67, 0.65) 18%,
+      rgba(255, 122, 24, 0.55) 52%,
+      rgba(62, 231, 224, 0.45) 82%,
+      transparent
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-aurora-blob,
+  .fx-gradient-text,
+  .fx-float,
+  .fx-sweep::after {
+    animation: none !important;
+  }
+  .fx-sweep::after { opacity: 0; }
+}

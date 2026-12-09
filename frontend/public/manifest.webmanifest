@@ -1,0 +1,23 @@
+{
+  "name": "ApexNexus · Apex 社区赛指挥中枢",
+  "short_name": "ApexNexus",
+  "description": "社区赛报名、三人小队集结、赛程日历与 ALGS 实时积分榜。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06070a",
+  "theme_color": "#06070a",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/assets/brand/logo-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/brand/favicon.svg",
+      "sizes": "32x32",
+      "type": "image/svg+xml"
+    }
+  ]
+}

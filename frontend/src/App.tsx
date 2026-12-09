@@ -1,19 +1,34 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { AppShell } from "@/components/layout/AppShell";
+import { Spinner } from "@/components/ui/misc";
 import { useAuthStore } from "@/store/auth";
 
-import Admin from "@/pages/Admin";
-import AuthPage from "@/pages/Auth";
-import Home from "@/pages/Home";
-import Lft from "@/pages/Lft";
-import NotFound from "@/pages/NotFound";
-import Profile from "@/pages/Profile";
-import TeamDetail from "@/pages/TeamDetail";
-import Teams from "@/pages/Teams";
-import TournamentDetail from "@/pages/TournamentDetail";
-import Tournaments from "@/pages/Tournaments";
+const Admin = lazy(() => import("@/pages/Admin"));
+const AuthPage = lazy(() => import("@/pages/Auth"));
+const CalendarPage = lazy(() => import("@/pages/Calendar"));
+const Home = lazy(() => import("@/pages/Home"));
+const Lft = lazy(() => import("@/pages/Lft"));
+const NotFound = lazy(() => import("@/pages/NotFound"));
+const Profile = lazy(() => import("@/pages/Profile"));
+const TeamDetail = lazy(() => import("@/pages/TeamDetail"));
+const Teams = lazy(() => import("@/pages/Teams"));
+const TournamentDetail = lazy(() => import("@/pages/TournamentDetail"));
+const Tournaments = lazy(() => import("@/pages/Tournaments"));
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center">
+      <div className="flex flex-col items-center gap-3">
+        <Spinner className="h-6 w-6" />
+        <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-muted">
+          LOADING SECTOR
+        </span>
+      </div>
+    </div>
+  );
+}
 
 function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adminOnly?: boolean }) {
   const location = useLocation();
@@ -31,34 +46,37 @@ function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adm
 
 export default function App() {
   return (
-    <Routes>
-      <Route element={<AppShell />}>
-        <Route index element={<Home />} />
-        <Route path="tournaments" element={<Tournaments />} />
-        <Route path="tournaments/:id" element={<TournamentDetail />} />
-        <Route path="teams" element={<Teams />} />
-        <Route path="teams/:id" element={<TeamDetail />} />
-        <Route path="lft" element={<Lft />} />
-        <Route
-          path="profile"
-          element={
-            <RequireAuth>
-              <Profile />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="admin"
-          element={
-            <RequireAuth adminOnly>
-              <Admin />
-            </RequireAuth>
-          }
-        />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-      <Route path="/login" element={<AuthPage mode="login" />} />
-      <Route path="/register" element={<AuthPage mode="register" />} />
-    </Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<Home />} />
+          <Route path="tournaments" element={<Tournaments />} />
+          <Route path="tournaments/:id" element={<TournamentDetail />} />
+          <Route path="calendar" element={<CalendarPage />} />
+          <Route path="teams" element={<Teams />} />
+          <Route path="teams/:id" element={<TeamDetail />} />
+          <Route path="lft" element={<Lft />} />
+          <Route
+            path="profile"
+            element={
+              <RequireAuth>
+                <Profile />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="admin"
+            element={
+              <RequireAuth adminOnly>
+                <Admin />
+              </RequireAuth>
+            }
+          />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+        <Route path="/login" element={<AuthPage mode="login" />} />
+        <Route path="/register" element={<AuthPage mode="register" />} />
+      </Routes>
+    </Suspense>
   );
 }

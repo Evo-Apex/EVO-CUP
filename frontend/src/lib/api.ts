@@ -91,4 +91,5 @@ export const qk = {
   lft: (role?: string, tier?: string) => ["lft", role ?? "", tier ?? ""] as const,
   invites: () => ["invites"] as const,
   me: () => ["me"] as const,
+  calendar: (from?: string, to?: string) => ["calendar", from ?? "", to ?? ""] as const,
 };

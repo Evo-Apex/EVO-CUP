@@ -19,11 +19,11 @@ type Config struct {
 // Load 读取环境变量并给出可直接本地开发的默认值。
 func Load() Config {
 	return Config{
-		Port:        env("PORT", "46080"),
-		DatabaseURL: env("DATABASE_URL", "postgres://apex:apex@localhost:46532/apexnexus?sslmode=disable"),
-		RedisURL:    env("REDIS_URL", "redis://localhost:46379/0"),
+		Port:        env("PORT", "48880"),
+		DatabaseURL: env("DATABASE_URL", "postgres://apex:apex@localhost:48532/apexnexus?sslmode=disable"),
+		RedisURL:    env("REDIS_URL", "redis://localhost:48379/0"),
 		JWTSecret:   env("JWT_SECRET", "apexnexus-dev-secret"),
-		CORSOrigins: splitCSV(env("CORS_ORIGINS", "http://localhost:46873,http://127.0.0.1:46873")),
+		CORSOrigins: splitCSV(env("CORS_ORIGINS", "http://localhost:48773,http://127.0.0.1:48773")),
 		SeedDemo:    envBool("SEED_DEMO", true),
 	}
 }

@@ -1,4 +1,4 @@
-﻿# ApexNexus · Apex 社区赛指挥中枢
+# ApexNexus · Apex 社区赛指挥中枢
 
 > 面向《Apex 英雄》玩家的社区赛报名、三人小队集结与自动化赛事组织平台。
 
@@ -14,6 +14,7 @@
 - **房间码保险箱**：自定义房间密码只对 `CONFIRMED + CHECKED_IN` 的队伍成员可见，开赛前 5 分钟解锁。
 - **ALGS 计分引擎**：12/9/7/5/4/3/3/2/2/2/1×5/0×5 + 击杀分 + 四级同分顺位 + 赛点制夺冠冻结。
 - **SSE 实时跳分**：裁判录分后所有前端积分榜免刷新更新。
+- **作战日历**：月视图展示签到开启 / 签到截止 / 开赛 / 每局时间，登录后叠加“我的签到提醒”，支持导出 `.ics` 到系统日历。
 - **战绩海报**：一键生成 1080×1350 竖版海报，含排名、总分、击杀与二维码。
 
 完整立项与技术规格：[`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) · API 契约：[`docs/API.md`](docs/API.md)
@@ -24,7 +25,7 @@
 | --- | --- | --- |
 | React 19 · TypeScript · Vite 6 · Tailwind CSS 4 | Go 1.25 · Gin · GORM | PostgreSQL 16（JSONB） |
 | TanStack Query · Zustand · RHF + Zod | JWT · bcrypt · SSE Hub · 状态机 ticker | Redis 7（Lua 原子名额） |
-| html-to-image · qrcode.react | 原生 `database/sql` 连接池 | Docker Compose |
+| html-to-image · qrcode.react · motion | 日历聚合 / iCalendar 导出 | Docker Compose |
 
 ## 快速开始
 
@@ -35,23 +36,23 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-- Web：<http://localhost:46873>
-- API：<http://localhost:46080/api/health>
+- Web：<http://localhost:48773>
+- API：<http://localhost:48880/api/health>
 
 ### 本地开发
 
 ```bash
 # 1. 基础设施（冷门高位端口，避免冲突）
-docker compose up -d postgres redis      # 46532 / 46379
+docker compose up -d postgres redis      # 48532 / 48379
 
 # 2. 后端
 cd backend
-go run ./cmd/api                          # :46080
+go run ./cmd/api                          # :48880
 
 # 3. 前端
 cd frontend
 npm install
-npm run dev                               # :46873，/api 代理到 46080
+npm run dev                               # :48773，/api 代理到 48880
 ```
 
 首次启动且数据库为空时会写入演示数据（`SEED_DEMO=true`）。
@@ -81,10 +82,12 @@ ApexNexus/
 │       ├── database/            # 连接池与迁移
 │       └── config/
 ├── frontend/
-│   ├── public/assets/           # 品牌、封面、战队徽章（SVG/PNG）
+│   ├── public/assets/           # 品牌 Logo / 主视觉 / 赛事封面 / 战队徽章（全部重绘）
 │   └── src/
-│       ├── pages/               # 首页/赛事/详情/战队/LFT/档案/裁判台/认证
+│       ├── pages/               # 首页/赛事/详情/日历/战队/LFT/档案/裁判台/认证
+│       ├── components/fx/       # Aurora / Particles / Spotlight / Tilt / CountUp / GradientText
 │       ├── features/tournament/ # 实时榜、报名面板、对局、海报、SSE hook
+│       ├── features/calendar/   # 月视图、当日时间线、事件色标、ICS 导出
 │       ├── features/admin/      # 赛程控制、录分、建赛
 │       ├── features/team/       # 阵容/对话框/共享组件
 │       ├── components/ui/       # shadcn 风格基础组件
@@ -101,10 +104,10 @@ ApexNexus/
 
 | 服务 | 端口 |
 | --- | --- |
-| Web（Vite / Nginx） | **46873** |
-| API | **46080** |
-| PostgreSQL | **46532** |
-| Redis | **46379** |
+| Web（Vite / Nginx） | **48773** |
+| API | **48880** |
+| PostgreSQL | **48532** |
+| Redis | **48379** |
 
 可通过 `.env` 的 `API_PORT / POSTGRES_PORT / REDIS_PORT` 覆盖。
 
@@ -117,9 +120,13 @@ cd frontend && npm run build   # tsc --noEmit + vite build
 
 ## 设计语言
 
-暗黑机甲 / 战术 HUD：深空底色 + 霓虹红橙、Rajdhani 标题、JetBrains Mono 遥测标签、切角面板、扫描线与网格漂移。
+暗黑机甲 / 战术 HUD：深空底色 + 霓虹红橙、Rajdhani 标题、JetBrains Mono 遥测标签、切角面板、扫描线与网格漂移。全站 1680px 宽容器 + 12 栏栅格，重要区块全宽出血，避免大屏两侧留白。
+
+动效层为自研 ReactBits 风格组件：Aurora 极光、Particles 粒子、SpotlightCard 跟随高光、TiltCard 3D 倾斜、CountUp 数字滚动、GradientText 渐变标题，全部基于 motion。
 
 ![赛事详情](docs/screenshots/detail.png)
+
+![作战日历](docs/screenshots/calendar.png)
 
 ## 许可
 

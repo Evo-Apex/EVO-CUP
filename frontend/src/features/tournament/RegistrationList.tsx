@@ -82,20 +82,20 @@ export function RegistrationList({
         </p>
       </div>
 
-      <ul className="space-y-2">
+      <ul className="grid gap-2 sm:grid-cols-2">
         {sorted.map((registration, index) => {
           const team = registration.team;
           return (
             <li
               key={registration.id}
               className={cn(
-                "clip-notch-sm flex items-center gap-3 border border-line/70 bg-white/[0.02] p-3 transition-colors hover:border-line hover:bg-white/[0.04]",
+                "clip-notch-sm flex h-full min-w-0 items-center gap-2.5 border border-line/70 bg-white/[0.02] p-2.5 transition-colors hover:border-line hover:bg-white/[0.04]",
                 registration.status === "confirmed" && "border-l-2 border-l-emerald-500/50",
                 registration.status === "waitlist" && "border-l-2 border-l-flare/50",
                 registration.status === "disqualified" && "opacity-60",
               )}
             >
-              <span className="w-7 shrink-0 text-center font-display text-sm font-bold tabular-nums text-muted">
+              <span className="w-6 shrink-0 text-center font-display text-xs font-bold tabular-nums text-muted">
                 {index + 1}
               </span>
               <TeamLogo src={team?.logoUrl} name={team?.name ?? "未知战队"} size="sm" />

@@ -20,6 +20,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	teams := &teamHandler{svc: svc}
 	lft := &lftHandler{svc: svc}
 	tournaments := &tournamentHandler{svc: svc}
+	calendar := &calendarHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -39,6 +40,8 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.GET("/tournaments/:id/standings", tournaments.standings)
 	api.GET("/tournaments/:id/matches", tournaments.matches)
 	api.GET("/tournaments/:id/stream", tournaments.stream)
+	api.GET("/calendar", authOptional(svc), calendar.list)
+	api.GET("/calendar.ics", authOptional(svc), calendar.ics)
 	api.GET("/lft", lft.list)
 	api.GET("/invite-codes/:code", teams.lookup)
 
@@ -57,6 +60,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	me.GET("/invites", lft.invites)
 
 	// 战队
+	api.GET("/teams", teams.list)
 	api.POST("/teams", authRequired(svc), teams.create)
 	api.GET("/teams/:id", authOptional(svc), teams.detail)
 	api.POST("/teams/join", authRequired(svc), teams.join)

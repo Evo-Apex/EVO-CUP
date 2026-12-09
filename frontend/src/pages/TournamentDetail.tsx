@@ -1,7 +1,17 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ChevronLeft, Clock, RefreshCw, Trophy } from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarClock,
+  ChevronLeft,
+  Clock,
+  KeyRound,
+  RefreshCw,
+  ShieldCheck,
+  Trophy,
+  Users,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +26,7 @@ import {
   TeamLogo,
   TournamentStatusBadge,
 } from "@/components/hud";
+import { Aurora } from "@/components/fx/Aurora";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
@@ -23,7 +34,7 @@ import SharePoster from "@/features/tournament/SharePoster";
 import StandingsTable from "@/features/tournament/StandingsTable";
 import { useSecondTick, useTournamentStream } from "@/features/tournament/useTournamentStream";
 import { api, qk } from "@/lib/api";
-import { countdown, formatFullDateTime, formatLabel, formatTime, hasStarted } from "@/lib/format";
+import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
   MatchView,
@@ -74,23 +85,23 @@ function StreamHint({
 
 function RulesPanel({ tournament }: { tournament: TournamentView }) {
   return (
-    <Card className="p-5">
+    <Card className="p-4 sm:p-5">
       <SectionTitle
         index="RULES"
         title="规则说明"
         hint={`${formatLabel(tournament.format)} · 名次分 + 击杀分`}
       />
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <div>
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-7">
           <h3 className="font-display text-sm font-semibold uppercase tracking-[0.2em] text-flare">
             ALGS 名次分表
           </h3>
-          <div className="mt-3 grid grid-cols-4 gap-1.5">
+          <div className="mt-2.5 grid grid-cols-4 gap-1">
             {ALGS_PLACEMENT_POINTS.map((points, index) => (
               <div
                 key={index}
-                className="flex items-center justify-between border border-line/70 bg-white/[0.03] px-2 py-1.5 font-mono text-[11px]"
+                className="flex items-center justify-between border border-line/70 bg-white/[0.03] px-1.5 py-1 font-mono text-[10px]"
               >
                 <span className="text-muted">#{index + 1}</span>
                 <span className={points > 0 ? "tabular-nums text-ember" : "tabular-nums text-muted/60"}>
@@ -104,7 +115,7 @@ function RulesPanel({ tournament }: { tournament: TournamentView }) {
           </p>
         </div>
 
-        <div className="space-y-3 text-xs leading-relaxed text-muted">
+        <div className="space-y-2.5 border-t border-line/60 pt-4 text-xs leading-relaxed text-muted lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
           <p>
             <span className="font-display text-sm text-ink">击杀分：</span>
             1 击杀 = 1 分；
@@ -186,11 +197,11 @@ export default function TournamentDetail() {
 
   if (detailQuery.isLoading) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-72 w-full" />
-        <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-          <Skeleton className="h-96 w-full" />
-          <Skeleton className="h-64 w-full" />
+      <div className="space-y-5">
+        <Skeleton className="h-80 w-full" />
+        <div className="grid gap-5 lg:grid-cols-12">
+          <Skeleton className="h-96 w-full lg:col-span-8" />
+          <Skeleton className="h-64 w-full lg:col-span-4" />
         </div>
       </div>
     );
@@ -218,9 +229,12 @@ export default function TournamentDetail() {
 
   const live = tournament.status === "ongoing" || tournament.status === "checkin";
   const frozen = standings?.frozen ?? false;
-  const countdownText = hasStarted(tournament.startsAt)
-    ? "已开赛"
-    : countdown(tournament.startsAt);
+  const countdownText =
+    tournament.status === "finished"
+      ? "已结束"
+      : hasStarted(tournament.startsAt)
+        ? "已开赛"
+        : countdown(tournament.startsAt);
   const refreshing =
     detailQuery.isFetching || standingsQuery.isFetching || matchesQuery.isFetching;
   const myTeamId = tournament.myRegistration?.team?.id ?? null;
@@ -229,7 +243,7 @@ export default function TournamentDetail() {
     : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Link
         to="/tournaments"
         className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.25em] text-muted transition-colors hover:text-ember"
@@ -238,33 +252,37 @@ export default function TournamentDetail() {
         赛事列表
       </Link>
 
-      {/* 页头 */}
-      <section className="clip-notch relative overflow-hidden border border-line/80 bg-panel">
-        <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-30" />
-        {tournament.coverUrl && coverOk ? (
-          <img
-            src={tournament.coverUrl}
-            alt=""
-            className="absolute inset-0 h-full w-full object-cover opacity-40"
-            onError={() => setCoverOk(false)}
-          />
-        ) : (
-          <div className="absolute inset-0 bg-[radial-gradient(46rem_26rem_at_18%_-10%,rgba(255,46,67,0.38),transparent_62%),radial-gradient(38rem_22rem_at_92%_0%,rgba(255,122,24,0.24),transparent_58%)]" />
-        )}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-void via-void/85 to-void/35" />
+      {/* 全宽英雄区 */}
+      <section className="relative -mx-4 overflow-hidden border-b border-line/70 sm:-mx-6 lg:-mx-10">
+        <div aria-hidden className="pointer-events-none absolute inset-0">
+          {tournament.coverUrl && coverOk ? (
+            <img
+              src={tournament.coverUrl}
+              alt=""
+              className="h-full w-full object-cover opacity-40"
+              onError={() => setCoverOk(false)}
+            />
+          ) : (
+            <div className="absolute inset-0 bg-[radial-gradient(46rem_26rem_at_18%_-10%,rgba(255,46,67,0.38),transparent_62%),radial-gradient(38rem_22rem_at_92%_0%,rgba(255,122,24,0.24),transparent_58%)]" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/40" />
+          <div className="absolute inset-0 bg-gradient-to-t from-void via-void/55 to-void/25" />
+          <div className="hud-grid animate-drift absolute inset-0 opacity-25" />
+          <div className="scanline absolute inset-0 opacity-60" />
+        </div>
+        <Aurora className="pointer-events-none absolute inset-0" intensity={0.52} />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-ember/70 to-transparent" />
 
-        <div className="relative flex min-h-[286px] flex-col gap-6 p-5 sm:p-7">
+        <div className="relative px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <TournamentStatusBadge status={tournament.status} />
               <Badge tone={tournament.format === "match_point" ? "flare" : "ion"}>
                 {formatLabel(tournament.format)}
               </Badge>
-              {live ? (
-                <LiveDot label={tournament.status === "checkin" ? "签到中" : "LIVE"} />
-              ) : null}
+              {live ? <LiveDot label={tournament.status === "checkin" ? "签到中" : "LIVE"} /> : null}
               {frozen ? <Badge tone="muted">积分榜冻结</Badge> : null}
+              {tournament.roomCodeUnlocked ? <Badge tone="ion">房间码已解锁</Badge> : null}
             </div>
             <div className="flex items-start gap-2">
               <Button
@@ -280,65 +298,112 @@ export default function TournamentDetail() {
             </div>
           </div>
 
-          <div>
-            <div className="font-mono text-[10px] uppercase tracking-[0.4em] text-ember">
-              tournament · {tournament.slug || tournament.id.slice(0, 8)}
-            </div>
-            <h1 className="mt-2 max-w-4xl font-display text-3xl font-bold uppercase leading-tight tracking-[0.03em] text-white sm:text-5xl">
-              {tournament.title}
-            </h1>
-            {tournament.description ? (
-              <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
-                {tournament.description}
-              </p>
-            ) : null}
-            <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[11px] tracking-[0.12em] text-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 text-flare" />
-                {formatFullDateTime(tournament.startsAt)}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                开赛倒计时
-                <span className="font-display text-base font-bold tabular-nums text-ember">
-                  {countdownText}
+          <div className="mt-5 grid gap-6 lg:grid-cols-12 lg:items-end">
+            <div className="min-w-0 lg:col-span-8">
+              <div className="font-mono text-[10px] uppercase tracking-[0.4em] text-ember">
+                tournament · {tournament.slug || tournament.id.slice(0, 8)}
+              </div>
+              <h1 className="mt-2 max-w-4xl font-display text-3xl font-bold uppercase leading-[0.98] tracking-[0.02em] text-white sm:text-5xl lg:text-6xl">
+                {tournament.title}
+              </h1>
+              {tournament.description ? (
+                <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
+                  {tournament.description}
+                </p>
+              ) : null}
+              <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[11px] tracking-[0.12em] text-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-flare" />
+                  {formatFullDateTime(tournament.startsAt)}
                 </span>
-              </span>
+                <span className="inline-flex items-center gap-2">
+                  开赛倒计时
+                  <span className="clip-notch-sm border border-ember/40 bg-void/70 px-2 py-0.5 font-display text-lg font-bold leading-none tabular-nums text-ember">
+                    {countdownText}
+                  </span>
+                </span>
+              </div>
+            </div>
+
+            <div className="lg:col-span-4">
+              <div className="hud-frame clip-notch-sm border border-line/70 bg-void/70 p-3.5 backdrop-blur-sm">
+                <div className="flex items-center justify-between border-b border-line/60 pb-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-muted">
+                    赛程节点
+                  </span>
+                  <CalendarClock className="h-3.5 w-3.5 text-ion" />
+                </div>
+                <ul className="mt-2 space-y-1.5 font-mono text-[10px] tracking-[0.1em]">
+                  <li className="flex justify-between gap-2">
+                    <span className="text-muted">签到开启</span>
+                    <span className="tabular-nums text-ink">{formatTime(tournament.checkinOpensAt)}</span>
+                  </li>
+                  <li className="flex justify-between gap-2">
+                    <span className="text-muted">签到关闭</span>
+                    <span className="tabular-nums text-ink">{formatTime(tournament.checkinClosesAt)}</span>
+                  </li>
+                  <li className="flex justify-between gap-2">
+                    <span className="text-muted">正赛开赛</span>
+                    <span className="tabular-nums text-flare">{formatDateTime(tournament.startsAt)}</span>
+                  </li>
+                  <li className="flex justify-between gap-2">
+                    <span className="text-muted">房间码</span>
+                    <span className={tournament.roomCodeUnlocked ? "text-ion" : "text-muted"}>
+                      {tournament.roomCodeUnlocked ? "已解锁" : "签到后解锁"}
+                    </span>
+                  </li>
+                </ul>
+              </div>
             </div>
           </div>
 
-          <div
-            className={cn(
-              "grid grid-cols-2 gap-4 border-t border-line/70 pt-5",
-              tournament.format === "match_point" ? "sm:grid-cols-4" : "sm:grid-cols-3",
-            )}
-          >
-            <Stat
-              label="已确认 / 名额"
-              value={tournament.confirmedCount}
-              suffix={`/ ${tournament.maxTeams}`}
-              accent="ember"
-            />
-            <Stat label="候补队列" value={tournament.waitlistCount} accent="flare" />
-            <Stat
-              label="已打局数"
-              value={tournament.roundsPlayed}
-              suffix={`/ ${tournament.totalMatches}`}
-            />
-            {tournament.format === "match_point" ? (
+          <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
+            <div className="bg-void/60 px-4 py-3">
               <Stat
-                label="赛点门槛"
-                value={tournament.matchPointThreshold}
-                suffix="分"
-                accent="ion"
+                className="border-l-0 pl-0"
+                label="已确认 / 名额"
+                value={tournament.confirmedCount}
+                suffix={`/ ${tournament.maxTeams}`}
+                accent="ember"
               />
-            ) : null}
+            </div>
+            <div className="bg-void/60 px-4 py-3">
+              <Stat className="border-l-0 pl-0" label="候补队列" value={tournament.waitlistCount} accent="flare" />
+            </div>
+            <div className="bg-void/60 px-4 py-3">
+              <Stat
+                className="border-l-0 pl-0"
+                label="已打局数"
+                value={tournament.roundsPlayed}
+                suffix={`/ ${tournament.totalMatches}`}
+              />
+            </div>
+            <div className="bg-void/60 px-4 py-3">
+              {tournament.format === "match_point" ? (
+                <Stat
+                  className="border-l-0 pl-0"
+                  label="赛点门槛"
+                  value={tournament.matchPointThreshold}
+                  suffix="分"
+                  accent="ion"
+                />
+              ) : (
+                <Stat
+                  className="border-l-0 pl-0"
+                  label="报名总数"
+                  value={tournament.registeredCount}
+                  suffix="队"
+                  accent="ion"
+                />
+              )}
+            </div>
           </div>
         </div>
       </section>
 
       {/* 冠军横幅 */}
       {tournament.champion ? (
-        <Card className="clip-notch-sm flex flex-wrap items-center gap-3 border-ember/60 bg-ember/[0.07] p-4">
+        <Card className="clip-notch-sm flex flex-wrap items-center gap-3 border-ember/60 bg-ember/[0.07] p-3.5">
           <Trophy className="h-5 w-5 text-ember" />
           <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-ember">
             CHAMPION
@@ -357,11 +422,11 @@ export default function TournamentDetail() {
         </Card>
       ) : null}
 
-      {/* 主列 + 右侧报名栏 */}
-      <div className="grid items-start gap-6 lg:grid-cols-[1fr_360px]">
-        <div className="min-w-0">
+      {/* 12 栏主体：主列 8 + 侧栏 4 */}
+      <div className="grid items-start gap-5 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-8">
           <Tabs defaultValue="standings">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <TabsList>
                 <TabsTrigger value="standings">积分榜</TabsTrigger>
                 <TabsTrigger value="matches">对局战绩</TabsTrigger>
@@ -376,17 +441,25 @@ export default function TournamentDetail() {
               />
             </div>
 
-            <TabsContent value="standings" className="mt-4">
-              <Card className="p-4 sm:p-5">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line/70 pb-3">
-                  <h2 className="font-display text-lg font-semibold uppercase tracking-[0.14em] text-white">
+            <TabsContent value="standings" className="mt-3">
+              <Card className="p-3.5 sm:p-4">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-line/70 pb-2">
+                  <h2 className="flex items-center gap-2 font-display text-base font-semibold uppercase tracking-[0.14em] text-white">
+                    <Trophy className="h-3.5 w-3.5 text-ember" />
                     实时积分榜
                   </h2>
-                  {live && connected ? (
-                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-emerald-300">
-                      实时更新中
-                    </span>
-                  ) : null}
+                  <div className="flex items-center gap-2">
+                    {live && connected ? (
+                      <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-emerald-300">
+                        实时更新中
+                      </span>
+                    ) : null}
+                    {standings ? (
+                      <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                        {standings.rows.length} 支队伍
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
                 {standingsQuery.isLoading ? (
                   <Skeleton className="h-72 w-full" />
@@ -406,7 +479,7 @@ export default function TournamentDetail() {
               </Card>
             </TabsContent>
 
-            <TabsContent value="matches" className="mt-4">
+            <TabsContent value="matches" className="mt-3">
               {matchesQuery.isLoading ? (
                 <Skeleton className="h-44 w-full" />
               ) : matchesQuery.isError ? (
@@ -424,8 +497,8 @@ export default function TournamentDetail() {
               )}
             </TabsContent>
 
-            <TabsContent value="teams" className="mt-4">
-              <Card className="p-4 sm:p-5">
+            <TabsContent value="teams" className="mt-3">
+              <Card className="p-3.5 sm:p-4">
                 <SectionTitle
                   index="ROSTER"
                   title="报名队伍"
@@ -438,47 +511,217 @@ export default function TournamentDetail() {
               </Card>
             </TabsContent>
 
-            <TabsContent value="rules" className="mt-4">
+            <TabsContent value="rules" className="mt-3">
               <RulesPanel tournament={tournament} />
             </TabsContent>
           </Tabs>
-        </div>
 
-        <aside className="min-w-0 lg:sticky lg:top-20">
-          <RegistrationPanel tournament={tournament} />
+          {/* 填充主列下半区：对局时间线 + 顺位速查，避免右侧栏拉高后左侧留白 */}
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Card className="p-4">
+              <div className="flex items-center justify-between border-b border-line/60 pb-2">
+                <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-white">
+                  对局时间线
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                  {matches.length} / {tournament.totalMatches} 局
+                </span>
+              </div>
+              <div className="mt-1 divide-y divide-line/40">
+                {matches.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-muted">裁判尚未创建对局</p>
+                ) : (
+                  matches
+                    .slice(-5)
+                    .reverse()
+                    .map((match) => (
+                      <div key={match.id} className="flex items-center gap-2 py-2 text-xs">
+                        <span className="font-mono text-[10px] text-ember">M{match.matchNumber}</span>
+                        <span className="min-w-0 flex-1 truncate text-ink">
+                          {match.mapName || "地图待定"}
+                        </span>
+                        <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                          {match.status === "completed"
+                            ? "已结算"
+                            : match.status === "live"
+                              ? "进行中"
+                              : "未开始"}
+                        </span>
+                        <span className="font-mono text-[10px] tabular-nums text-ion">
+                          {match.results?.length ?? 0} 队
+                        </span>
+                      </div>
+                    ))
+                )}
+              </div>
+            </Card>
+
+            <Card className="p-4">
+              <div className="flex items-center justify-between border-b border-line/60 pb-2">
+                <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-white">
+                  同分顺位
+                </span>
+                <Badge tone="muted">TIE-BREAK</Badge>
+              </div>
+              <ol className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-muted">
+                <li>
+                  <span className="mr-1 font-mono text-ember">01</span>总分高者优先
+                </li>
+                <li>
+                  <span className="mr-1 font-mono text-ember">02</span>单局最高分高者优先
+                </li>
+                <li>
+                  <span className="mr-1 font-mono text-ember">03</span>单局最高击杀多者优先
+                </li>
+                <li>
+                  <span className="mr-1 font-mono text-ember">04</span>最近一局排名更靠前者优先
+                </li>
+              </ol>
+              <div className="mt-3 border-t border-line/60 pt-2 text-[11px] text-muted">
+                赛点门槛{" "}
+                <span className="font-mono text-flare">
+                  {tournament.format === "match_point" ? `${tournament.matchPointThreshold} 分` : "未启用"}
+                </span>
+                · 击杀上限{" "}
+                <span className="font-mono text-ink">
+                  {tournament.killsCapPerMatch > 0 ? tournament.killsCapPerMatch : "不限"}
+                </span>
+              </div>
+            </Card>
+          </div>
 
           <Card className="mt-4 p-4">
-            <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
-              赛事信息
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-2">
+              <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-white">
+                名次分速查
+              </span>
+              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+                PLACEMENT POINTS · 击杀 1 分
+              </span>
             </div>
-            <dl className="mt-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-3">
+            <div className="mt-2.5 grid grid-cols-10 gap-1">
+              {[12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0].map((points, index) => (
+                <div
+                  key={index}
+                  className="border border-line/60 bg-black/30 px-1 py-1.5 text-center"
+                >
+                  <div className="font-mono text-[8px] uppercase tracking-[0.12em] text-muted">
+                    #{index + 1}
+                  </div>
+                  <div
+                    className={cn(
+                      "font-display text-sm font-bold tabular-nums",
+                      points >= 7 ? "text-ember" : points > 0 ? "text-ink" : "text-muted",
+                    )}
+                  >
+                    {points}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+              第 16-20 名 0 分 · 单局击杀 {tournament.killsCapPerMatch > 0 ? `上限 ${tournament.killsCapPerMatch}` : "不封顶"}
+            </p>
+          </Card>
+        </div>
+
+        <aside className="min-w-0 space-y-4 lg:col-span-4 lg:sticky lg:top-20">
+          <RegistrationPanel tournament={tournament} />
+
+          <Card className="p-4">
+            <div className="flex items-center justify-between border-b border-line/60 pb-2">
+              <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+                赛事信息
+              </div>
+              <Badge tone="muted">{statusLabel(tournament.status)}</Badge>
+            </div>
+            <dl className="mt-2 divide-y divide-line/40 text-xs">
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">赛制</dt>
                 <dd className="font-display text-sm tracking-wide text-ink">
                   {formatLabel(tournament.format)}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">总局数</dt>
                 <dd className="font-mono tabular-nums text-ink">{tournament.totalMatches}</dd>
               </div>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">单局击杀上限</dt>
                 <dd className="font-mono tabular-nums text-ink">
                   {tournament.killsCapPerMatch > 0 ? `${tournament.killsCapPerMatch} 分` : "不限"}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">签到窗口</dt>
                 <dd className="font-mono text-[11px] tabular-nums text-ink">
                   {formatTime(tournament.checkinOpensAt)} - {formatTime(tournament.checkinClosesAt)}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">报名总数</dt>
                 <dd className="font-mono tabular-nums text-ink">{tournament.registeredCount}</dd>
               </div>
+              <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="inline-flex items-center gap-1.5 text-muted">
+                  <KeyRound className="h-3 w-3" />
+                  房间码
+                </dt>
+                <dd className={tournament.roomCodeUnlocked ? "text-ion" : "text-muted"}>
+                  {tournament.roomCodeUnlocked ? "已解锁" : "签到后解锁"}
+                </dd>
+              </div>
             </dl>
+          </Card>
+
+          {myRow ? (
+            <Card className="p-4">
+              <div className="flex items-center justify-between border-b border-line/60 pb-2">
+                <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+                  我的战绩
+                </div>
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
+              </div>
+              <div className="mt-2.5 flex items-end justify-between gap-3">
+                <div>
+                  <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">排名</div>
+                  <div className="font-display text-3xl font-bold leading-none tabular-nums text-white">
+                    #{myRow.rank}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">总积分</div>
+                  <div className="font-display text-2xl font-bold leading-none tabular-nums text-ember">
+                    {myRow.totalPoints}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">击杀</div>
+                  <div className="font-display text-2xl font-bold leading-none tabular-nums text-flare">
+                    {myRow.totalKills}
+                  </div>
+                </div>
+              </div>
+              {myRow.matchPointEligible && !myRow.champion ? (
+                <div className="mt-2.5 flex items-center gap-1.5 border border-ember/40 bg-ember/[0.08] px-2 py-1 font-mono text-[9px] uppercase tracking-[0.18em] text-ember">
+                  <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ember" />
+                  MATCH POINT · 再吃一鸡即夺冠
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
+
+          <Card className="p-4">
+            <div className="flex items-center justify-between border-b border-line/60 pb-2">
+              <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">参赛须知</div>
+              <Users className="h-3.5 w-3.5 text-ion" />
+            </div>
+            <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-muted">
+              <li>· 由队长代表战队报名，3 名主力齐整才能提交。</li>
+              <li>· 签到窗口内未签到，名额自动释放给候补队。</li>
+              <li>· 房间码只对已确认且已签到的队伍可见。</li>
+              <li>· 积分榜由裁判录入后通过 SSE 实时刷新。</li>
+            </ul>
           </Card>
         </aside>
       </div>
