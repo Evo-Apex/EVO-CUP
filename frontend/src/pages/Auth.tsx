@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+﻿import { useCallback, useState, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -150,7 +150,7 @@ function LogoMark({ className }: { className?: string }) {
 
   return (
     <img
-      src="/assets/brand/logo-mark.svg"
+      src="/assets/brand/app-icon-512.png"
       alt="ApexNexus"
       className={cn("object-contain", className)}
       onError={() => setBroken(true)}

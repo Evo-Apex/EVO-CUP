@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+﻿import { useEffect, useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -117,7 +117,7 @@ export default function NewsDetail() {
         name: "ApexNexus",
         logo: {
           "@type": "ImageObject",
-          url: `${origin}/assets/brand/logo-mark.svg`,
+          url: `${origin}/assets/brand/app-icon-512.png`,
         },
       },
       mainEntityOfPage: {

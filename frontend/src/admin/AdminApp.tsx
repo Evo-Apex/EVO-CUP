@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+﻿import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -61,7 +61,7 @@ export function AdminApp() {
       <div className="flex">
         <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line/70 bg-panel/70 backdrop-blur lg:flex">
           <a href="/" className="flex h-16 items-center gap-3 border-b border-line/70 px-5">
-            <img src="/assets/brand/logo-mark.svg" alt="" className="h-8 w-8" />
+            <img src="/assets/brand/app-icon-512.png" alt="" className="h-8 w-8" />
             <div>
               <div className="font-display text-base font-bold uppercase tracking-[0.16em] text-ink">
                 Apex<span className="text-ember">Nexus</span>
