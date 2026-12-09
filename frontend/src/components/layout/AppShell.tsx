@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { isAdmin, useAuthStore } from "@/store/auth";
+import { usePreferencesStore } from "@/store/preferences";
 import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
 
 interface NavEntry {
@@ -64,6 +65,237 @@ const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] 
   },
 ];
 
+/* --------------------------------------------------------------------------
+ * 页脚 · 三皮肤三套版式（亮色一律用 bg-panel / bg-panel-2 / 纯色平面）
+ * -------------------------------------------------------------------------- */
+
+function FooterStatusList({ className }: { className?: string }) {
+  return (
+    <ul className={cn("space-y-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted", className)}>
+      <li className="flex items-center gap-2">
+        <Radio className="h-3 w-3 shrink-0 text-ion" /> SSE 实时积分 · 免刷新跳分
+      </li>
+      <li className="flex items-center gap-2">
+        <ShieldHalf className="h-3 w-3 shrink-0 text-flare" /> 房间码仅对已签到队伍可见
+      </li>
+      <li className="flex items-center gap-2">
+        <Trophy className="h-3 w-3 shrink-0 text-ember" /> ALGS 名次分 + 击杀分 + 赛点制
+      </li>
+    </ul>
+  );
+}
+
+/** APEX：4 列遥测风格 */
+function ApexFooter() {
+  return (
+    <footer className="relative border-t border-line/70 bg-panel">
+      <div className="fx-tel-line h-px w-full opacity-50" />
+      <div className="mx-auto w-full max-w-[1680px] px-4 py-10 sm:px-6 lg:px-10">
+        <div className="grid gap-8 md:grid-cols-12">
+          <div className="md:col-span-6 lg:col-span-5">
+            <div className="flex items-center gap-3">
+              <img src="/assets/brand/app-icon-512.png" alt="" className="h-8 w-8 opacity-80" />
+              <div>
+                <div className="font-display text-base font-bold uppercase tracking-[0.2em] text-ink">
+                  Apex<span className="text-ember">Nexus</span>
+                </div>
+                <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+                  20 队 · 60 席 · 一个指挥中枢
+                </p>
+              </div>
+            </div>
+            <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted">
+              为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。原子名额、自动签到、房间码保险箱与 ALGS
+              计分引擎，一套流程跑完整个赛季。
+            </p>
+            <p className="mt-3 text-[11px] text-muted/80">
+              社区驱动 · 非官方粉丝项目 · 与 EA / Respawn 无隶属关系
+            </p>
+          </div>
+
+          {FOOTER_LINKS.map((group) => (
+            <div key={group.title} className="md:col-span-3 lg:col-span-2">
+              <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ember/80">
+                {group.title}
+              </div>
+              <ul className="mt-3 space-y-2">
+                {group.links.map((link) => (
+                  <li key={`${group.title}-${link.label}`}>
+                    <Link
+                      to={link.to}
+                      className="font-display text-[13px] tracking-[0.08em] text-muted transition-colors hover:text-ink"
+                    >
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+
+          <div className="md:col-span-12 lg:col-span-3">
+            <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ion/80">系统状态</div>
+            <FooterStatusList className="mt-3" />
+          </div>
+        </div>
+
+        <div className="mt-8 flex flex-col gap-2 border-t border-line/60 pt-5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted sm:flex-row sm:items-center sm:justify-between">
+          <span>© {new Date().getFullYear()} ApexNexus · Community Ops System</span>
+          <span>Build for the drop · 20 teams / 60 seats</span>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+/** EMBER：居中品牌 + 缎带分隔 + 两列链接 + 暖色大圆角 */
+function EmberFooter() {
+  return (
+    <footer className="relative mt-6 overflow-hidden border-t border-line/70 bg-panel [border-top-left-radius:var(--radius-lg)] [border-top-right-radius:var(--radius-lg)]">
+      <div className="ember-divider h-[3px] w-full opacity-80" />
+      <div className="mx-auto w-full max-w-[1100px] px-4 py-14 text-center sm:px-6 lg:px-10">
+        <div className="flex flex-col items-center gap-3">
+          <img src="/assets/brand/app-icon-512.png" alt="" className="h-11 w-11 opacity-90" />
+          <div className="font-display text-xl font-bold uppercase tracking-[0.3em] text-ink">
+            Apex<span className="text-ember">Nexus</span>
+          </div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-muted">
+            20 队 · 60 席 · 一个指挥中枢
+          </p>
+        </div>
+
+        <div className="ember-divider mx-auto my-8 h-px w-full max-w-lg opacity-60" />
+
+        <p className="mx-auto max-w-xl text-[13px] leading-relaxed text-muted">
+          为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。原子名额、自动签到、房间码保险箱与 ALGS
+          计分引擎，一套流程跑完整个赛季。
+        </p>
+
+        <div className="mx-auto mt-8 grid max-w-xl gap-8 text-left sm:grid-cols-2 sm:gap-6">
+          {FOOTER_LINKS.map((group) => (
+            <div key={group.title} className="[border-radius:var(--radius-lg)] bg-panel-2 px-5 py-5">
+              <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ember">
+                {group.title}
+              </div>
+              <ul className="mt-3.5 space-y-2.5">
+                {group.links.map((link) => (
+                  <li key={`${group.title}-${link.label}`}>
+                    <Link
+                      to={link.to}
+                      className="font-display text-sm tracking-[0.06em] text-muted transition-colors hover:text-ink"
+                    >
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
+          {[
+            { icon: Radio, text: "SSE 实时积分", tone: "text-ion" },
+            { icon: ShieldHalf, text: "房间码保险箱", tone: "text-flare" },
+            { icon: Trophy, text: "ALGS 计分引擎", tone: "text-ember" },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <span
+                key={item.text}
+                className="inline-flex items-center gap-2 bg-panel-2 px-4 py-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted [border-radius:999px]"
+              >
+                <Icon className={cn("h-3 w-3", item.tone)} /> {item.text}
+              </span>
+            );
+          })}
+        </div>
+
+        <p className="mt-8 text-[11px] leading-relaxed text-muted/80">
+          社区驱动 · 非官方粉丝项目 · 与 EA / Respawn 无隶属关系
+        </p>
+        <div className="mt-3 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+          © {new Date().getFullYear()} ApexNexus · Community Ops System
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+/** EVO：黑 / 白 / 蓝 三平面横条，0 圆角、左对齐大字号 */
+function EvoFooter() {
+  return (
+    <footer className="relative border-t border-line/70">
+      <div className="mx-auto w-full max-w-[1680px] border-x border-line/60">
+        <div className="grid grid-cols-12">
+          {/* 平面一 · 黑（亮色模式下自动反转为白底黑字） */}
+          <div className="evo-plane-ink col-span-12 border-b border-line/60 px-4 py-10 sm:px-6 lg:col-span-5 lg:border-b-0 lg:border-r lg:px-10">
+            <div className="flex items-center gap-3">
+              <img src="/assets/brand/app-icon-512.png" alt="" className="h-9 w-9" />
+              <div className="font-display text-3xl font-bold uppercase leading-none tracking-[0.08em] sm:text-4xl">
+                ApexNexus
+              </div>
+            </div>
+            <p className="mt-5 max-w-md text-[13px] leading-relaxed opacity-75">
+              为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。原子名额、自动签到、房间码保险箱与 ALGS
+              计分引擎，一套流程跑完整个赛季。
+            </p>
+            <div className="evo-hairline mt-6 inline-flex items-center gap-2 border px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.24em] opacity-80">
+              20 TEAMS / 60 SEATS
+            </div>
+          </div>
+
+          {/* 平面二 · 白（0 圆角纸面，链接与状态左对齐） */}
+          <div className="evo-plane-paper col-span-12 px-4 py-10 sm:px-6 lg:col-span-4 lg:px-8">
+            <div className="grid grid-cols-2 gap-6">
+              {FOOTER_LINKS.map((group) => (
+                <div key={group.title}>
+                  <div className="font-mono text-[10px] uppercase tracking-[0.28em] opacity-70">
+                    {group.title}
+                  </div>
+                  <ul className="mt-3.5 space-y-2.5">
+                    {group.links.map((link) => (
+                      <li key={`${group.title}-${link.label}`}>
+                        <Link
+                          to={link.to}
+                          className="font-display text-sm tracking-[0.04em] opacity-80 transition-opacity hover:opacity-100"
+                        >
+                          {link.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            <p className="evo-hairline mt-6 border-t pt-4 font-mono text-[10px] uppercase leading-relaxed tracking-[0.16em] opacity-70">
+              社区驱动 · 非官方粉丝项目 · 与 EA / Respawn 无隶属关系
+            </p>
+          </div>
+
+          {/* 平面三 · EVO 蓝 */}
+          <div className="evo-plane-blue col-span-12 px-4 py-10 sm:px-6 lg:col-span-3 lg:px-8">
+            <div className="font-mono text-[10px] uppercase tracking-[0.3em] opacity-80">SYS / STATUS</div>
+            <div className="mt-4 font-display text-2xl font-bold uppercase leading-[0.95]">
+              Community
+              <br />
+              Ops System
+            </div>
+            <ul className="mt-6 space-y-2 font-mono text-[10px] uppercase tracking-[0.14em] opacity-90">
+              <li>SSE · 实时跳分</li>
+              <li>ALGS · 名次分 + 击杀分</li>
+              <li>20 队 · 原子名额</li>
+            </ul>
+            <div className="mt-6 font-mono text-[10px] uppercase tracking-[0.2em] opacity-90">
+              © {new Date().getFullYear()} ApexNexus
+            </div>
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
 function NavItem({ to, label, end }: { to: string; label: string; end?: boolean }) {
   return (
     <NavLink
@@ -98,6 +330,7 @@ export function AppShell() {
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
+  const skin = usePreferencesStore((state) => state.skin);
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -125,7 +358,7 @@ export function AppShell() {
             <Link to="/" className="group flex shrink-0 items-center gap-3" aria-label="ApexNexus 首页">
               <span className="relative flex h-10 w-10 items-center justify-center">
                 <span className="absolute inset-0 bg-ember/25 blur-lg opacity-60 transition-opacity duration-300 group-hover:opacity-100" />
-                <img src="/assets/brand/logo-mark.svg" alt="" className="relative h-9 w-9" />
+                <img src="/assets/brand/app-icon-512.png" alt="" className="relative h-9 w-9" />
               </span>
               <span className="leading-none">
                 <span className="block font-display text-lg font-bold uppercase tracking-[0.18em] text-white">
@@ -285,73 +518,7 @@ export function AppShell() {
         <Outlet />
       </main>
 
-      <footer className="relative border-t border-line/70 bg-panel/50">
-        <div className="fx-tel-line h-px w-full opacity-50" />
-        <div className="mx-auto w-full max-w-[1680px] px-4 py-10 sm:px-6 lg:px-10">
-          <div className="grid gap-8 md:grid-cols-12">
-            <div className="md:col-span-6 lg:col-span-5">
-              <div className="flex items-center gap-3">
-                <img src="/assets/brand/logo-mark.svg" alt="" className="h-8 w-8 opacity-80" />
-                <div>
-                  <div className="font-display text-base font-bold uppercase tracking-[0.2em] text-ink">
-                    Apex<span className="text-ember">Nexus</span>
-                  </div>
-                  <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
-                    20 队 · 60 席 · 一个指挥中枢
-                  </p>
-                </div>
-              </div>
-              <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted">
-                为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。原子名额、自动签到、房间码保险箱与 ALGS
-                计分引擎，一套流程跑完整个赛季。
-              </p>
-              <p className="mt-3 text-[11px] text-muted/80">
-                社区驱动 · 非官方粉丝项目 · 与 EA / Respawn 无隶属关系
-              </p>
-            </div>
-
-            {FOOTER_LINKS.map((group) => (
-              <div key={group.title} className="md:col-span-3 lg:col-span-2">
-                <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ember/80">
-                  {group.title}
-                </div>
-                <ul className="mt-3 space-y-2">
-                  {group.links.map((link) => (
-                    <li key={`${group.title}-${link.label}`}>
-                      <Link
-                        to={link.to}
-                        className="font-display text-[13px] tracking-[0.08em] text-muted transition-colors hover:text-ink"
-                      >
-                        {link.label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-
-            <div className="md:col-span-12 lg:col-span-3">
-              <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ion/80">系统状态</div>
-              <ul className="mt-3 space-y-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
-                <li className="flex items-center gap-2">
-                  <Radio className="h-3 w-3 text-ion" /> SSE 实时积分 · 免刷新跳分
-                </li>
-                <li className="flex items-center gap-2">
-                  <ShieldHalf className="h-3 w-3 text-flare" /> 房间码仅对已签到队伍可见
-                </li>
-                <li className="flex items-center gap-2">
-                  <Trophy className="h-3 w-3 text-ember" /> ALGS 名次分 + 击杀分 + 赛点制
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="mt-8 flex flex-col gap-2 border-t border-line/60 pt-5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted sm:flex-row sm:items-center sm:justify-between">
-            <span>© {new Date().getFullYear()} ApexNexus · Community Ops System</span>
-            <span>Build for the drop · 20 teams / 60 seats</span>
-          </div>
-        </div>
-      </footer>
+      {skin === "ember" ? <EmberFooter /> : skin === "evo" ? <EvoFooter /> : <ApexFooter />}
     </div>
   );
 }

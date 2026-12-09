@@ -582,3 +582,173 @@
 [data-skin="ember"] .hero-dark img {
   filter: sepia(0.22) saturate(1.08) hue-rotate(-6deg) brightness(0.95);
 }
+
+/* ==========================================================================
+ * 三皮肤布局层（文件末尾追加，只加皮肤布局样式，不改上面的 token 与既有规则）
+ *   · EMBER：暖黑舞台 / ribbon-field 主视觉 / 大圆角浮层 / 杂志式双栏
+ *   · EVO  ：黑-白-蓝三平面 / 0 圆角 / 0 阴影 / 0.571 斜切
+ * ========================================================================== */
+
+/* -------------------------------------------------------------------------- */
+/* EMBER                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/* 居中编辑式首屏的暖色舞台底 */
+.ember-stage {
+  background-image:
+    radial-gradient(52% 58% at 50% 10%, color-mix(in srgb, var(--accent-2) 24%, transparent), transparent 68%),
+    radial-gradient(44% 48% at 12% 78%, color-mix(in srgb, var(--accent-3) 20%, transparent), transparent 70%),
+    radial-gradient(46% 52% at 88% 66%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%),
+    linear-gradient(180deg, var(--bg) 0%, var(--bg) 62%, color-mix(in srgb, var(--bg) 82%, #000) 100%);
+}
+
+/* ribbon-field 提到主视觉位置：更高、更宽、更亮 */
+[data-skin="ember"] .ember-ribbon-hero {
+  inset: -18% -8% auto -8%;
+  height: 112%;
+  opacity: 0.72;
+  filter: blur(46px) saturate(1.12);
+}
+
+/* 浮层：大圆角 + 暖色光晕投影 */
+.ember-float-panel {
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  background-color: color-mix(in srgb, var(--panel) 92%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.1);
+  backdrop-filter: blur(20px) saturate(1.1);
+  box-shadow:
+    0 44px 120px -56px color-mix(in srgb, var(--accent) 42%, #000),
+    0 1px 0 0 color-mix(in srgb, var(--fg) 10%, transparent) inset;
+}
+[data-mode="light"] .ember-float-panel {
+  box-shadow:
+    0 40px 110px -62px rgba(120, 62, 20, 0.42),
+    0 1px 0 0 color-mix(in srgb, var(--fg) 8%, transparent) inset;
+}
+
+/* 杂志式两栏容器 */
+.ember-glass {
+  border-radius: var(--radius-lg);
+  box-shadow: 0 30px 90px -70px color-mix(in srgb, var(--accent) 45%, #000);
+}
+
+/* 大图杂志卡 */
+.ember-showcase {
+  min-height: 420px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  background-color: var(--panel);
+  box-shadow: 0 46px 120px -74px color-mix(in srgb, var(--accent-3) 42%, #000);
+}
+
+/* 缎带分隔线（页脚 / 分栏） */
+.ember-divider {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--accent-3) 16%,
+    var(--accent-2) 50%,
+    var(--accent) 82%,
+    transparent 100%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+/* -------------------------------------------------------------------------- */
+/* EVO · 三平面                                                               */
+/* -------------------------------------------------------------------------- */
+
+/* 平面一：黑（暗色）/ 白（亮色）—— 跟随 --bg，始终是页面的“底色平面” */
+.evo-plane-ink {
+  background-color: var(--bg);
+  color: var(--fg);
+  --evo-hairline: color-mix(in srgb, var(--fg) 22%, transparent);
+}
+
+/* 平面二：白（暗色）/ 黑（亮色）—— 与底色互相反转，保证任何模式下都是黑白对置 */
+.evo-plane-paper {
+  background-color: var(--fg);
+  color: var(--bg);
+  --evo-hairline: color-mix(in srgb, var(--bg) 24%, transparent);
+}
+
+/* 平面三：EVO 蓝 */
+.evo-plane-blue {
+  background-color: var(--accent);
+  color: var(--bg);
+  --evo-hairline: color-mix(in srgb, var(--bg) 34%, transparent);
+}
+
+/* 平面内部的分隔线：永远用当前平面的对置色，不会在纸上画出看不见的线 */
+.evo-hairline {
+  border-color: var(--evo-hairline, var(--line));
+}
+
+/* CountUp 的单位后缀自带 text-muted，在纸面平面上要换成对置色，否则白底浅灰看不清 */
+.evo-plane-paper .tabular-nums > .text-muted {
+  color: color-mix(in srgb, var(--bg) 62%, transparent);
+}
+
+/* 0.571 斜切：竖向倒角 34px → 横向 34 × 0.571 ≈ 19.4px */
+.evo-slant-right {
+  --evo-bevel: 26px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--evo-bevel)),
+    calc(100% - var(--evo-bevel) * 0.571) 100%,
+    0 100%
+  );
+}
+
+.evo-slant-left {
+  --evo-bevel: 26px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 100%,
+    calc(var(--evo-bevel) * 0.571) 100%,
+    0 calc(100% - var(--evo-bevel))
+  );
+}
+
+/* EVO 下所有平面一律 0 圆角 / 0 阴影（兜底，和皮肤规则保持一致） */
+[data-skin="evo"] .ember-float-panel,
+[data-skin="evo"] .ember-glass,
+[data-skin="evo"] .ember-showcase {
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 页脚：亮色模式只允许 bg-panel / bg-panel-2 / 纯色平面                      */
+/* -------------------------------------------------------------------------- */
+[data-mode="light"] footer {
+  background-color: var(--panel);
+}
+
+/* -------------------------------------------------------------------------- */
+/* 小屏字号下限（<640px 生效，桌面完全不受影响）                              */
+/*   text-[7px] / [8px] / [9px] / [10px] → 11px                              */
+/*   text-[11px] → 12px，text-[12px] 与正文 text-xs → 13px                    */
+/* -------------------------------------------------------------------------- */
+@media (max-width: 639px) {
+  .text-\[7px\],
+  .text-\[8px\],
+  .text-\[9px\],
+  .text-\[10px\] {
+    font-size: 11px !important;
+  }
+
+  .text-\[11px\] {
+    font-size: 12px !important;
+  }
+
+  .text-\[12px\],
+  .text-xs {
+    font-size: 13px !important;
+  }
+}
