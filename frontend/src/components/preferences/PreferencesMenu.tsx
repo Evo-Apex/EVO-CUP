@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { Check, Languages, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -25,6 +25,7 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
   const setMode = usePreferencesStore((s) => s.setMode);
   const setLanguage = usePreferencesStore((s) => s.setLanguage);
   const [open, setOpen] = useState(false);
+  const [curtain, setCurtain] = useState(() => (typeof window === "undefined" ? true : window.localStorage.getItem("apexnexus.curtain") !== "false"));
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -169,6 +170,18 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
               </button>
             </div>
           </div>
+          <label className="mt-3 flex items-center justify-between border-t border-line/70 pt-3 text-[11px] text-muted">
+            <span>{t("theme.curtain", "开场幕布")}</span>
+            <input
+              type="checkbox"
+              checked={curtain}
+              onChange={(event) => {
+                setCurtain(event.target.checked);
+                window.localStorage.setItem("apexnexus.curtain", String(event.target.checked));
+              }}
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+          </label>
         </div>
       ) : null}
     </div>
