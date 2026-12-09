@@ -96,4 +96,6 @@ export const qk = {
   newsDetail: (slug: string) => ["news", "detail", slug] as const,
   points: (division: string, tab: string) => ["points", division, tab] as const,
   admin: (resource: string, params?: string) => ["admin", resource, params ?? ""] as const,
+  notifications: () => ["notifications"] as const,
+  adminAudit: (limit?: number) => ["admin", "audit", String(limit ?? 50)] as const,
 };

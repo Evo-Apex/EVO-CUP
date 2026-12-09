@@ -270,6 +270,9 @@ func (s *Service) SubmitResults(adminID, matchID string, inputs []ResultInput) (
 			s.publish(t.ID, "tournament", view)
 		}
 	}
+
+	// 单局结算通知：给所有已确认队伍的队长发「第 N 局已结算」。
+	s.notifyMatchSettled(&t, match.MatchNumber)
 	return standings, nil
 }
 

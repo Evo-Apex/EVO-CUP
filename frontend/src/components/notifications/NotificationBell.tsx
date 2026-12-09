@@ -1,0 +1,238 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, CheckCheck, Inbox, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+
+import { api, qk } from "@/lib/api";
+import { fromNow } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import type { Notification, NotificationList } from "@/lib/types";
+import { useAuthStore } from "@/store/auth";
+
+const NOTIFICATION_LIMIT = 20;
+const POLL_INTERVAL_MS = 30_000;
+
+/** 通知类型的中文标签，后端 type 保持不变，只在这里翻译。 */
+const TYPE_LABELS: Record<string, string> = {
+  registration: "报名成功",
+  registration_waitlist: "候补",
+  registration_promoted: "候补转正",
+  checkin_disqualified: "未签到判负",
+  match_settled: "已结算",
+};
+
+function typeLabel(type: string): string {
+  return TYPE_LABELS[type] ?? type;
+}
+
+/** 按通知类型给一个轻量标记色，三皮肤下都只借 token，不写死颜色。 */
+function typeAccent(type: string): string {
+  switch (type) {
+    case "registration_promoted":
+      return "text-flare";
+    case "checkin_disqualified":
+      return "text-ember";
+    case "match_settled":
+      return "text-ion";
+    default:
+      return "text-ember";
+  }
+}
+
+/**
+ * NotificationBell：顶栏铃铛 + 未读角标 + 下拉通知列表。
+ * 每 30 秒轮询一次；点击条目标记已读并跳到 link，底部可一键全部已读。
+ */
+export function NotificationBell() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const token = useAuthStore((state) => state.token);
+  const user = useAuthStore((state) => state.user);
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  const signedIn = Boolean(token && user);
+
+  const listQuery = useQuery({
+    queryKey: qk.notifications(),
+    queryFn: () => api.get<NotificationList>(`/notifications?limit=${NOTIFICATION_LIMIT}`),
+    enabled: signedIn,
+    refetchInterval: signedIn ? POLL_INTERVAL_MS : false,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+  });
+
+  const readMutation = useMutation({
+    mutationFn: (id: string) => api.post<void>(`/notifications/${id}/read`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.notifications() });
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
+  const readAllMutation = useMutation({
+    mutationFn: () => api.post<void>("/notifications/read-all"),
+    onSuccess: () => {
+      toast.success("全部通知已标记为已读");
+      void queryClient.invalidateQueries({ queryKey: qk.notifications() });
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const onClick = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (!signedIn) return null;
+
+  const items = listQuery.data?.items ?? [];
+  const unread = listQuery.data?.unread ?? 0;
+  const badge = unread > 99 ? "99+" : String(unread);
+
+  const openItem = (item: Notification) => {
+    if (!item.isRead) readMutation.mutate(item.id);
+    setOpen(false);
+    if (item.link) navigate(item.link);
+  };
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-label={unread > 0 ? `通知中心（${unread} 条未读）` : "通知中心"}
+        aria-expanded={open}
+        className="relative flex h-9 w-9 items-center justify-center border border-line/80 bg-panel/60 text-muted transition-colors hover:border-ember/50 hover:text-ink"
+      >
+        <Bell className="h-4 w-4" />
+        {unread > 0 ? (
+          <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center bg-ember px-1 font-mono text-[9px] leading-none tabular-nums text-[color:var(--on-accent)]">
+            {badge}
+          </span>
+        ) : null}
+      </button>
+
+      {open ? (
+        <div className="fixed inset-x-3 top-[4.25rem] z-50 border border-line bg-panel shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[22rem]">
+          <div className="flex items-center justify-between border-b border-line/70 px-4 py-3">
+            <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-ink">
+              通知中心
+            </span>
+            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+              {unread > 0 ? `${badge} 条未读` : "全部已读"}
+            </span>
+          </div>
+
+          {listQuery.isError ? (
+            <div className="px-4 py-6 text-center">
+              <p className="break-words font-mono text-[11px] leading-relaxed text-muted">
+                通知加载失败：{(listQuery.error as Error)?.message ?? "未知错误"}
+              </p>
+              <button
+                type="button"
+                onClick={() => void listQuery.refetch()}
+                className="mt-3 inline-flex items-center gap-1.5 border border-line px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-muted transition-colors hover:border-ember/50 hover:text-ink"
+              >
+                <RefreshCw className={cn("h-3 w-3", listQuery.isFetching && "animate-spin")} />
+                重试
+              </button>
+            </div>
+          ) : listQuery.isLoading ? (
+            <div className="space-y-1.5 p-3">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <div key={index} className="h-14 w-full animate-pulse bg-line/50" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
+            <div className="px-4 py-10 text-center">
+              <Inbox className="mx-auto h-5 w-5 text-muted/70" />
+              <p className="mt-2 font-display text-sm tracking-wide text-ink">暂无通知</p>
+              <p className="mt-1 text-xs text-muted">报名、递补、判负与单局结算都会推到这里。</p>
+            </div>
+          ) : (
+            <ul className="max-h-[22rem] divide-y divide-line/50 overflow-y-auto">
+              {items.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => openItem(item)}
+                    className={cn(
+                      "flex w-full flex-col gap-1 px-4 py-3 text-left transition-colors hover:bg-panel-2/70",
+                      item.isRead && "opacity-70",
+                    )}
+                  >
+                    <span className="flex items-start gap-2">
+                      <span
+                        className={cn(
+                          "mt-1.5 h-1.5 w-1.5 shrink-0",
+                          item.isRead ? "bg-line" : "bg-ember",
+                        )}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={cn(
+                            "block truncate font-display text-[13px] font-semibold tracking-[0.02em]",
+                            item.isRead ? "text-muted" : "text-ink",
+                          )}
+                        >
+                          {item.title}
+                        </span>
+                        {item.body ? (
+                          <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                            {item.body}
+                          </span>
+                        ) : null}
+                        <span className="mt-1 flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                          <span className={typeAccent(item.type)}>{typeLabel(item.type)}</span>
+                          <span className="text-line">/</span>
+                          <span>{fromNow(item.createdAt)}</span>
+                          {item.link ? (
+                            <>
+                              <span className="text-line">/</span>
+                              <span className="truncate normal-case text-muted/80" title={item.link}>
+                                {item.link.startsWith("/tournaments/") ? "前往赛事页 →" : item.link}
+                              </span>
+                            </>
+                          ) : null}
+                        </span>
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="border-t border-line/70 px-4 py-2.5">
+            <button
+              type="button"
+              onClick={() => readAllMutation.mutate()}
+              disabled={unread === 0 || readAllMutation.isPending}
+              className="flex w-full items-center justify-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <CheckCheck className={cn("h-3.5 w-3.5", readAllMutation.isPending && "animate-pulse")} />
+              {readAllMutation.isPending ? "处理中…" : "全部已读"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

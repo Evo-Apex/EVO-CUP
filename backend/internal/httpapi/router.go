@@ -24,6 +24,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	news := &newsHandler{svc: svc}
 	points := &pointsHandler{svc: svc}
 	adminMgr := &adminHandler{svc: svc}
+	notices := &notificationHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -90,6 +91,12 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.POST("/tournaments/:id/checkin", authRequired(svc), tournaments.checkin)
 	api.GET("/tournaments/:id/room-code", authRequired(svc), tournaments.roomCode)
 
+	// 通知中心（需登录）
+	notifications := api.Group("/notifications", authRequired(svc))
+	notifications.GET("", notices.list)
+	notifications.POST("/read-all", notices.markAllRead)
+	notifications.POST("/:id/read", notices.markRead)
+
 	// 管理员
 	admin := api.Group("/admin", authRequired(svc), adminOnly())
 	admin.POST("/tournaments", tournaments.create)
@@ -105,6 +112,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	admin.PATCH("/users/:id", adminMgr.updateUserRole)
 	admin.GET("/teams", adminMgr.teams)
 	admin.GET("/registrations", adminMgr.registrations)
+	admin.GET("/audit", notices.audit)
 
 	// 管理员：资讯增删改（含草稿）
 	admin.GET("/news", news.adminList)

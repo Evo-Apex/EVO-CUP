@@ -59,6 +59,7 @@ func (h *newsHandler) create(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	h.svc.RecordAudit(currentUser(c), "news.create", "news", view.ID, "新建资讯："+view.Title)
 	respondOK(c, http.StatusCreated, view)
 }
 
@@ -78,6 +79,7 @@ func (h *newsHandler) update(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	h.svc.RecordAudit(currentUser(c), "news.update", "news", view.ID, "更新资讯："+view.Title)
 	respondOK(c, http.StatusOK, view)
 }
 
@@ -91,5 +93,6 @@ func (h *newsHandler) remove(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	h.svc.RecordAudit(currentUser(c), "news.delete", "news", id, "删除资讯 id="+id)
 	noContent(c)
 }

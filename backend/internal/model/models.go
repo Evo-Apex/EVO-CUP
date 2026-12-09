@@ -338,6 +338,31 @@ type MatchResult struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
+// Notification 是站内通知：报名/候补/判负/结算等关键节点写给队长看的一条消息。
+// 只保留最近记录即可，历史通知不做归档。
+type Notification struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID    string    `gorm:"type:uuid;index;not null" json:"userId"`
+	Type      string    `gorm:"size:32;not null" json:"type"`
+	Title     string    `gorm:"size:120;not null" json:"title"`
+	Body      string    `gorm:"size:280" json:"body"`
+	Link      string    `gorm:"size:256" json:"link"`
+	IsRead    bool      `gorm:"not null;default:false" json:"isRead"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// AuditLog 是管理员关键操作的审计流水：谁、在什么时候、对什么东西做了什么。
+type AuditLog struct {
+	ID         string    `gorm:"type:uuid;primaryKey" json:"id"`
+	ActorID    string    `gorm:"type:uuid;index" json:"actorId"`
+	ActorName  string    `gorm:"size:64" json:"actorName"`
+	Action     string    `gorm:"size:64;not null" json:"action"`
+	TargetType string    `gorm:"size:32" json:"targetType"`
+	TargetID   string    `gorm:"size:64" json:"targetId"`
+	Detail     string    `gorm:"size:500" json:"detail"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。
 func (User) TableName() string         { return "users" }
 func (Team) TableName() string         { return "teams" }
@@ -349,5 +374,8 @@ func (NewsPost) TableName() string     { return "news_posts" }
 func (Registration) TableName() string { return "registrations" }
 func (Match) TableName() string        { return "matches" }
 func (MatchResult) TableName() string  { return "match_results" }
+
+func (Notification) TableName() string { return "notifications" }
+func (AuditLog) TableName() string     { return "audit_logs" }
 
 var ErrNotFound = errors.New("not found")

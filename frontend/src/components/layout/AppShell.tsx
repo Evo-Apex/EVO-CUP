@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -26,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { isAdmin, useAuthStore } from "@/store/auth";
 import { usePreferencesStore } from "@/store/preferences";
 import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 
 interface NavEntry {
   to: string;
@@ -390,6 +391,7 @@ export function AppShell() {
                 <span>ALGS</span>
               </div>
 
+              <NotificationBell />
               <PreferencesMenu />
 
               {user ? (

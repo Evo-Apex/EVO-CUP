@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -152,6 +154,8 @@ func (h *tournamentHandler) create(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	h.svc.RecordAudit(currentUser(c), "tournament.create", "tournament", tournament.ID,
+		"创建赛事："+tournament.Title+"（"+tournament.Division+" / "+tournament.Status+"）")
 	respondOK(c, http.StatusCreated, tournament)
 }
 
@@ -169,6 +173,16 @@ func (h *tournamentHandler) update(c *gin.Context) {
 	if err != nil {
 		respondError(c, err)
 		return
+	}
+	changes := describeTournamentPatch(in)
+	if changes == "" {
+		changes = "无字段变更"
+	}
+	h.svc.RecordAudit(currentUser(c), "tournament.update", "tournament", tournament.ID,
+		"更新赛事："+tournament.Title+"；"+changes)
+	if in.RoomCode != nil {
+		h.svc.RecordAudit(currentUser(c), "tournament.room_code", "tournament", tournament.ID,
+			"房间码改为「"+strings.TrimSpace(*in.RoomCode)+"」")
 	}
 	respondOK(c, http.StatusOK, tournament)
 }
@@ -313,4 +327,25 @@ func mustJSON(v any) json.RawMessage {
 		return json.RawMessage("null")
 	}
 	return raw
+}
+
+// describeTournamentPatch 把 PATCH 请求里出现的字段拼成一句可读的审计摘要。
+func describeTournamentPatch(in service.TournamentPatch) string {
+	parts := make([]string, 0, 5)
+	if in.Status != nil {
+		parts = append(parts, "状态→"+*in.Status)
+	}
+	if in.Division != nil {
+		parts = append(parts, "组别→"+*in.Division)
+	}
+	if in.RoomCode != nil {
+		parts = append(parts, "房间码已更新")
+	}
+	if in.TotalMatches != nil {
+		parts = append(parts, fmt.Sprintf("总局数→%d", *in.TotalMatches))
+	}
+	if in.MatchPointThreshold != nil {
+		parts = append(parts, fmt.Sprintf("赛点门槛→%d", *in.MatchPointThreshold))
+	}
+	return strings.Join(parts, "，")
 }

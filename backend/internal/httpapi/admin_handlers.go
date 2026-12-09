@@ -53,6 +53,8 @@ func (h *adminHandler) updateUserRole(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	h.svc.RecordAudit(currentUser(c), "user.role", "user", user.ID,
+		"角色改为 "+string(user.Role)+"："+user.Username)
 	respondOK(c, http.StatusOK, user)
 }
 

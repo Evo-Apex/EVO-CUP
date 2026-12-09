@@ -44,5 +44,7 @@ func Migrate(db *gorm.DB) error {
 		&model.Registration{},
 		&model.Match{},
 		&model.MatchResult{},
+		&model.Notification{},
+		&model.AuditLog{},
 	)
 }

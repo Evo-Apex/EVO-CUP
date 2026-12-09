@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -92,6 +93,10 @@ func (s *Service) closeCheckIn(ctx context.Context, t *model.Tournament, now tim
 			continue
 		}
 		changed = true
+		// 未签到判负通知：只提示队长本人，避免全队刷屏。
+		s.notify(s.teamCaptainID(regs[i].TeamID), NotifyCheckinDisqualified, "未签到判负",
+			fmt.Sprintf("「%s」签到截止时未完成签到，本场判负并释放正选名额。", t.Title),
+			"/tournaments/"+t.ID)
 		s.publish(t.ID, "registration", map[string]any{
 			"tournamentId": t.ID,
 			"teamId":       regs[i].TeamID,

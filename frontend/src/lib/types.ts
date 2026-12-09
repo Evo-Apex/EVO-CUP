@@ -324,3 +324,32 @@ export interface AdminStats {
   }[];
   statusBreakdown: { status: string; count: number }[];
 }
+
+/** 站内通知：报名/候补/判负/结算等节点写给队长的一条消息。 */
+export interface Notification {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface NotificationList {
+  items: Notification[];
+  unread: number;
+}
+
+/** 管理操作审计流水：谁在什么时候对什么做了什么。 */
+export interface AuditLog {
+  id: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  detail: string;
+  createdAt: string;
+}

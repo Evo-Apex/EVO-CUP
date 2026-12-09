@@ -705,6 +705,17 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	s.syncWaitlistPositions(t.ID)
 	reg.Team = &team
 
+	// 报名结果通知：给队长（提交人）留一条站内消息，失败不影响报名。
+	if status == model.RegWaitlist {
+		s.notify(user.ID, NotifyWaitlist, "已进入候补",
+			fmt.Sprintf("「%s」当前候补第 %d 位，有人退赛或未签到将自动递补。", t.Title, outcome.WaitlistPos),
+			"/tournaments/"+t.ID)
+	} else {
+		s.notify(user.ID, NotifyRegistration, "报名成功",
+			fmt.Sprintf("「%s」名额已确认，请在签到窗口内完成签到。", t.Title),
+			"/tournaments/"+t.ID)
+	}
+
 	s.publish(t.ID, "registration", s.registrationView(reg, false))
 	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
 		s.publish(t.ID, "tournament", view)
@@ -1057,6 +1068,8 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 	if reg.Status == model.RegConfirmed && reg.IsCheckedIn {
 		return
 	}
+	// 只有真正从候补转正才发通知，重复递补不会刷屏。
+	wasWaitlist := reg.Status != model.RegConfirmed
 	if err := s.DB.Model(&reg).Updates(map[string]any{
 		"status":        model.RegConfirmed,
 		"waitlist_pos":  0,
@@ -1073,6 +1086,13 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 	rv := s.registrationView(&reg, false)
 	rv.Status = string(model.RegConfirmed)
 	s.publish(tournamentID, "registration", rv)
+
+	// 候补转正通知：递补成功后提醒队长尽快签到。
+	if wasWaitlist {
+		s.notify(s.teamCaptainID(teamID), NotifyPromoted, "候补转正",
+			"有正选队伍退赛或未签到，你的队伍已自动递补进入正选，请尽快完成签到。",
+			"/tournaments/"+tournamentID)
+	}
 }
 
 func (s *Service) syncWaitlistPositions(tournamentID string) {
