@@ -1,5 +1,5 @@
-# ---- build ----
-FROM golang:1.23-alpine AS build
+﻿# ---- build ----
+FROM golang:1.25-alpine AS build
 WORKDIR /src
 RUN apk add --no-cache git ca-certificates
 COPY go.mod go.sum* ./
@@ -16,3 +16,4 @@ USER apex
 ENV PORT=8080
 EXPOSE 8080
 ENTRYPOINT ["/app/apexnexus-api"]
+

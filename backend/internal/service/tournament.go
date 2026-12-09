@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"sort"
 	"strings"
 	"time"
 
@@ -761,7 +762,43 @@ func (s *Service) Registrations(tournamentID string) ([]*RegistrationView, error
 		view.Rank = rankByTeam[regs[i].TeamID]
 		views = append(views, view)
 	}
+	// 已确认队伍按积分榜名次排序，候补按位次排序，便于裁判一眼看清阵容。
+	sort.SliceStable(views, func(i, j int) bool {
+		a, b := views[i], views[j]
+		pa, pb := regPriority(a.Status), regPriority(b.Status)
+		if pa != pb {
+			return pa < pb
+		}
+		if a.Status == string(model.RegConfirmed) && b.Status == string(model.RegConfirmed) {
+			ra, rb := a.Rank, b.Rank
+			if ra == 0 {
+				ra = 999
+			}
+			if rb == 0 {
+				rb = 999
+			}
+			if ra != rb {
+				return ra < rb
+			}
+		}
+		if a.Status == string(model.RegWaitlist) && b.Status == string(model.RegWaitlist) &&
+			a.WaitlistPos != b.WaitlistPos {
+			return a.WaitlistPos < b.WaitlistPos
+		}
+		return a.CreatedAt.Before(b.CreatedAt)
+	})
 	return views, nil
+}
+
+func regPriority(status string) int {
+	switch status {
+	case string(model.RegConfirmed):
+		return 0
+	case string(model.RegWaitlist):
+		return 1
+	default:
+		return 2
+	}
 }
 
 func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {

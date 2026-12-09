@@ -1,4 +1,4 @@
-# ApexNexus · Apex 社区赛指挥中枢
+﻿# ApexNexus · Apex 社区赛指挥中枢
 
 > 面向《Apex 英雄》玩家的社区赛报名、三人小队集结与自动化赛事组织平台。
 
@@ -22,7 +22,7 @@
 
 | 前端 | 后端 | 基础设施 |
 | --- | --- | --- |
-| React 19 · TypeScript · Vite 6 · Tailwind CSS 4 | Go 1.23 · Gin · GORM | PostgreSQL 16（JSONB） |
+| React 19 · TypeScript · Vite 6 · Tailwind CSS 4 | Go 1.25 · Gin · GORM | PostgreSQL 16（JSONB） |
 | TanStack Query · Zustand · RHF + Zod | JWT · bcrypt · SSE Hub · 状态机 ticker | Redis 7（Lua 原子名额） |
 | html-to-image · qrcode.react | 原生 `database/sql` 连接池 | Docker Compose |
 
@@ -124,3 +124,4 @@ cd frontend && npm run build   # tsc --noEmit + vite build
 ## 许可
 
 见 [LICENSE](LICENSE)。本项目为社区粉丝项目，与 EA / Respawn Entertainment 无隶属关系；Apex Legends 及相关素材版权归其权利人所有。
+

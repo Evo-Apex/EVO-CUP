@@ -1,11 +1,11 @@
-# ApexNexus 项目立项与技术规格书
+﻿# ApexNexus 项目立项与技术规格书
 
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（Apex 枢纽） |
 | 文档版本 | v1.0 / 随代码同步 |
 | 状态 | MVP 已落地（前后端可运行，含演示数据） |
-| 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.23 + Gin + GORM / PostgreSQL 16 + Redis 7 |
+| 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis），全部使用冷门高位端口 |
 
 ---
@@ -90,7 +90,7 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 
 | 层 | 选型 | 理由 |
 | --- | --- | --- |
-| 语言/框架 | Go 1.23 + Gin | 高并发、部署简单、SSE 支持直接 |
+| 语言/框架 | Go 1.25 + Gin | 高并发、部署简单、SSE 支持直接 |
 | ORM | GORM + PostgreSQL 16 | 快速建模；JSONB 承载自定义分表与扩展字段 |
 | 缓存/并发 | Redis 7 + Lua | 名额判断与落位在 Redis 侧原子完成，避免多实例超卖 |
 | 实时 | SSE（Server-Sent Events） | 单向广播足够、比 WebSocket 省心跳与网关改造 |
@@ -473,3 +473,4 @@ draft ──► registering ──► checkin ──► ongoing ──► finish
 - `checkin → ongoing`：到达 `starts_at`（T-0），未签到者判负并锁定名单。
 - `ongoing → finished`：赛点冠军产生，或积分制打满 `total_matches`；管理员也可手动结束。
 - 任意阶段可 `cancelled`（管理员二次确认）。
+
