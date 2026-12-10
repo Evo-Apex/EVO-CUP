@@ -46,6 +46,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
 
+  if (response.status === 401 && authToken && !path.startsWith("/auth/")) {
+    authToken = null;
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("apexnexus.auth");
+      window.dispatchEvent(new Event("apexnexus:unauthorized"));
+      if (!window.location.pathname.startsWith("/login")) window.location.assign("/login");
+    }
+  }
+
   if (!response.ok) {
     const err = (payload as ApiErrorEnvelope | null)?.error;
     throw new ApiError(
