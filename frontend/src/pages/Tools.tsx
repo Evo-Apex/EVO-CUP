@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+﻿import { useCallback, useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Crosshair, Database, Globe2, MonitorCog, Rocket, ShieldAlert, Wrench } from "lucide-react";
 
@@ -73,7 +73,7 @@ export default function Tools() {
   const activeModule = TOOL_MODULES.find((item) => item.value === tab) ?? TOOL_MODULES[0];
 
   return (
-    <div className="space-y-6">
+    <div className="tools-page space-y-6">
       <Seo
         title="工具箱"
         description="Apex 工具箱：画质配置生成 videoconfig.txt 参考文本、启动项命令行、20 把武器数据库、封禁申诉入口与地图服务器参考，全部本地计算。"

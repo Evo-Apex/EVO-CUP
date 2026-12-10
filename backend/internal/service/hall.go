@@ -141,9 +141,20 @@ func (s *Service) ListHallPosts(q HallQuery, viewerID string) ([]*HallPostView, 
 	return s.buildHallViews(posts, viewerID)
 }
 
+func hallPostID(id string) error {
+	id = strings.TrimSpace(id)
+	if _, err := uuid.Parse(id); err != nil {
+		return NotFound("帖子不存在")
+	}
+	return nil
+}
+
 // HallPostDetail 返回单个帖子与评论（评论按时间正序，最多 100 条）。
 func (s *Service) HallPostDetail(postID, viewerID string) (*HallPostView, []*HallCommentView, error) {
 	postID = strings.TrimSpace(postID)
+	if err := hallPostID(postID); err != nil {
+		return nil, nil, err
+	}
 	var post model.HallPost
 	err := s.DB.First(&post, "id = ?", postID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -266,6 +277,9 @@ func (s *Service) ToggleHallLike(user *model.User, postID string) (bool, int, er
 		return false, 0, Unauthorized("请先登录")
 	}
 	postID = strings.TrimSpace(postID)
+	if err := hallPostID(postID); err != nil {
+		return false, 0, err
+	}
 	var post model.HallPost
 	err := s.DB.First(&post, "id = ?", postID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -313,6 +327,9 @@ func (s *Service) AddHallComment(user *model.User, postID, body string) (*HallCo
 		return nil, Unauthorized("请先登录")
 	}
 	postID = strings.TrimSpace(postID)
+	if err := hallPostID(postID); err != nil {
+		return nil, err
+	}
 	text, err := normalizeHallText(body, hallCommentBodyMax, "评论内容", true)
 	if err != nil {
 		return nil, err
@@ -363,6 +380,9 @@ func (s *Service) DeleteHallPost(actor *model.User, postID string) error {
 		return Unauthorized("请先登录")
 	}
 	postID = strings.TrimSpace(postID)
+	if err := hallPostID(postID); err != nil {
+		return err
+	}
 	var post model.HallPost
 	err := s.DB.Select("id, author_id").First(&post, "id = ?", postID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

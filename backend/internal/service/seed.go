@@ -221,7 +221,7 @@ func SeedDemo(svc *Service) error {
 		Slug:                "apexnexus-community-cup-s1",
 		Title:               "ApexNexus 社区杯 S1 · 赛点制",
 		Description:         "20 队上限的社区赛，赛点门槛 50 分，达标后吃鸡即夺冠。",
-		CoverURL:            "/assets/covers/community-cup.jpg",
+		CoverURL:            "/assets/covers/community-cup.webp",
 		StartsAt:            now.Add(-40 * time.Minute),
 		CheckinOpensAt:      now.Add(-70 * time.Minute),
 		CheckinClosesAt:     now.Add(-45 * time.Minute),
@@ -306,7 +306,7 @@ func SeedDemo(svc *Service) error {
 		Slug:             "apexnexus-rookie-ladder",
 		Title:            "ApexNexus 新人阶梯赛 · 积分制",
 		Description:      "面向钻石以下玩家的 6 局积分赛，前 20 队锁定名额，其余进入候补队列。",
-		CoverURL:         "/assets/covers/rookie-ladder.jpg",
+		CoverURL:         "/assets/covers/rookie-ladder.webp",
 		StartsAt:         now.Add(26 * time.Hour),
 		CheckinOpensAt:   now.Add(26*time.Hour - checkinLead),
 		CheckinClosesAt:  now.Add(26*time.Hour - checkinCutoff),
@@ -349,10 +349,10 @@ func SeedDemo(svc *Service) error {
 		status    model.TournamentStatus
 		teams     int
 	}{
-		{"霓虹突袭杯 · 夜场", "neon-blitz-night", "夜场快节奏积分赛，6 局定胜负。", "/assets/covers/community-cup.jpg", 72 * time.Hour, model.FormatPoints, model.DivisionChallenger, 20, 6, 0, "AXN-NB-3341", model.TStatusRegistering, 4},
-		{"峡谷邀请赛 · 大师组", "canyon-invitational", "面向大师段位的邀请赛，赛点门槛 55。", "/assets/covers/legends-lineup.jpg", 8 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionElite, 20, 8, 55, "AXN-CI-7719", model.TStatusRegistering, 3},
-		{"赛点之夜 #07", "matchpoint-night-07", "8 局赛点制，达标吃鸡即夺冠。", "/assets/covers/community-cup.jpg", 12 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionChallenger, 16, 8, 50, "AXN-MP-0712", model.TStatusRegistering, 2},
-		{"周末闪击战 · 已结束", "weekend-blitz-finished", "上周末的 4 局积分赛，冠军已产生。", "/assets/covers/rookie-ladder.jpg", -5 * 24 * time.Hour, model.FormatPoints, model.DivisionRookie, 8, 4, 0, "AXN-WB-5508", model.TStatusFinished, 4},
+		{"霓虹突袭杯 · 夜场", "neon-blitz-night", "夜场快节奏积分赛，6 局定胜负。", "/assets/covers/community-cup.webp", 72 * time.Hour, model.FormatPoints, model.DivisionChallenger, 20, 6, 0, "AXN-NB-3341", model.TStatusRegistering, 4},
+		{"峡谷邀请赛 · 大师组", "canyon-invitational", "面向大师段位的邀请赛，赛点门槛 55。", "/assets/covers/legends-lineup.webp", 8 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionElite, 20, 8, 55, "AXN-CI-7719", model.TStatusRegistering, 3},
+		{"赛点之夜 #07", "matchpoint-night-07", "8 局赛点制，达标吃鸡即夺冠。", "/assets/covers/community-cup.webp", 12 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionChallenger, 16, 8, 50, "AXN-MP-0712", model.TStatusRegistering, 2},
+		{"周末闪击战 · 已结束", "weekend-blitz-finished", "上周末的 4 局积分赛，冠军已产生。", "/assets/covers/rookie-ladder.webp", -5 * 24 * time.Hour, model.FormatPoints, model.DivisionRookie, 8, 4, 0, "AXN-WB-5508", model.TStatusFinished, 4},
 	}
 	for _, spec := range extras {
 		start := now.Add(spec.offset)
@@ -476,7 +476,7 @@ func seedNews(svc *Service, adminID string, now time.Time) error {
 				"赛制：8 局赛点制，赛点门槛 50 分。队伍总分达到 50 分后，在后续任意一局吃鸡即夺冠，积分榜当场冻结。\n\n" +
 				"地图轮换：World's Edge → Storm Point → Olympus 循环。\n\n" +
 				"观赛：赛事页的实时积分榜会随裁判录分自动更新，无需刷新。",
-			cover:  "/assets/covers/community-cup.jpg",
+			cover:  "/assets/covers/community-cup.webp",
 			tags:   model.StringList{"赛事预告", "赛点制", "社区杯"},
 			pinned: true,
 			status: model.NewsPublished,
@@ -490,7 +490,7 @@ func seedNews(svc *Service, adminID string, now time.Time) error {
 				"一、赛事组别：每场赛事都会归属到 elite（精英）、challenger（挑战者）、rookie（新人）之一，默认 challenger；赛事列表支持按组别筛选。\n\n" +
 				"二、积分中心：按组别把多场赛事的成绩加总，输出战队榜与选手榜。选手数据按所在战队的赛事成绩归属，同队成员共享同一份战队数据。\n\n" +
 				"其它：后台新增数据看板、用户与战队检索、跨赛事报名总览。",
-			cover:  "/assets/covers/legends-lineup.jpg",
+			cover:  "/assets/covers/legends-lineup.webp",
 			tags:   model.StringList{"版本说明", "产品"},
 			status: model.NewsPublished,
 			age:    26 * time.Hour,
@@ -504,7 +504,7 @@ func seedNews(svc *Service, adminID string, now time.Time) error {
 				"签到：开赛前 30 分钟开放，开赛前 5 分钟关闭。未签到的已确认队伍会被候补按顺序递补。\n\n" +
 				"房间码：仅已确认且已签到的队伍成员可见，开赛前 5 分钟解锁。\n\n" +
 				"录分与申诉：单局结束后 10 分钟内在赛事群提交录像，裁判以录分结果为准。",
-			cover:  "/assets/covers/rookie-ladder.jpg",
+			cover:  "/assets/covers/rookie-ladder.webp",
 			tags:   model.StringList{"规则", "社区"},
 			status: model.NewsPublished,
 			age:    72 * time.Hour,

@@ -1,4 +1,4 @@
-import { ExternalLink, Globe2, MapPin, Radio } from "lucide-react";
+﻿import { ExternalLink, Globe2, MapPin, Radio } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -30,7 +30,7 @@ export function MapServerPanel() {
       <ToolPanel
         eyebrow="MAPS"
         title="地图与落点提示"
-        hint="三张主流地图的静态落点建议，坐标与热区数据来自站内的跳点地图配置。"
+        hint="三张主流地图的静态资料与落点参考，坐标仅用于地图展示。"
         actions={
           <Badge tone="muted" className="h-6">
             3 张地图

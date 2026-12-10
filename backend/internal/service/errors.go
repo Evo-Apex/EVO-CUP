@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 
 	"gorm.io/gorm"
@@ -55,5 +56,6 @@ func AsAppError(err error) *AppError {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return NotFound("记录不存在")
 	}
-	return E(http.StatusInternalServerError, "internal", "服务器开小差了：%v", err)
+	log.Printf("internal error: %v", err)
+	return E(http.StatusInternalServerError, "internal", "服务器开小差了，请稍后重试")
 }

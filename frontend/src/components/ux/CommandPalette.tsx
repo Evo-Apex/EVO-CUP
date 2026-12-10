@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+﻿import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -12,7 +12,10 @@ import {
   Newspaper,
   Search,
   ShieldHalf,
+  MessageSquare,
   Swords,
+  UsersRound,
+  Wrench,
   Trophy,
   Users,
   type LucideIcon,
@@ -52,7 +55,9 @@ const PAGES: PageEntry[] = [
   { to: "/news", labelKey: "nav.news", icon: Newspaper, extra: "news posts 资讯 新闻 公告" },
   { to: "/points", labelKey: "nav.points", icon: BarChart3, extra: "points standings ranking 积分 排名 榜单" },
   { to: "/teams", labelKey: "nav.teams", icon: Users, extra: "teams squad 战队 小队 队伍" },
-  { to: "/lft", labelKey: "nav.lft", icon: Swords, extra: "lft free agent 自由人 招募" },
+  { to: "/hall", labelKey: "nav.hall", icon: UsersRound, extra: "hall squad lfg 组队 大厅 自由人 招募 求组" },
+  { to: "/tools", labelKey: "nav.tools", icon: Wrench, extra: "tools loadout config weapon 工具箱 武器 画质 启动项" },
+  { to: "/feedback", labelKey: "nav.feedback", icon: MessageSquare, extra: "feedback bug feature 反馈 建议 bug" },
   { to: "/admin", labelKey: "nav.admin", icon: ShieldHalf, extra: "admin dashboard backend 后台 管理 运营" },
 ];
 
