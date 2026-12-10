@@ -107,7 +107,6 @@ export const qk = {
   admin: (resource: string, params?: string) => ["admin", resource, params ?? ""] as const,
   hall: (type?: string) => ["hall", type ?? "all"] as const,
   hallDetail: (id: string) => ["hall", "detail", id] as const,
-  dropBoard: (tournamentId: string) => ["drop-board", tournamentId] as const,
   feedback: () => ["feedback"] as const,
   adminAnalytics: (days: number) => ["admin", "analytics", String(days)] as const,
   notifications: () => ["notifications"] as const,

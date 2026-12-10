@@ -1,4 +1,4 @@
-export type UserRole = "player" | "admin";
+﻿export type UserRole = "player" | "admin";
 
 export type Position = "assault" | "skirmisher" | "recon" | "controller" | "support";
 
@@ -389,28 +389,6 @@ export interface HallComment {
   avatarUrl: string;
   body: string;
   createdAt: string;
-}
-
-export interface DropTeam {
-  order: number;
-  teamId: string;
-  name: string;
-  tag: string;
-  logoUrl: string;
-  poi?: string | null;
-  pickedAt?: string | null;
-}
-
-export interface DropBoard {
-  tournamentId: string;
-  map: string;
-  mapName: string;
-  phase: string;
-  currentOrder: number;
-  currentTeamId?: string | null;
-  myTeamId?: string | null;
-  canPick: boolean;
-  teams: DropTeam[];
 }
 
 export interface FeedbackItem {

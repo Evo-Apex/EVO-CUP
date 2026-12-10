@@ -1,4 +1,4 @@
-package httpapi
+﻿package httpapi
 
 import (
 	"net/http"
@@ -27,7 +27,6 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	notices := &notificationHandler{svc: svc}
 	hall := &hallHandler{svc: svc}
 	feedback := &feedbackHandler{svc: svc}
-	drop := &dropHandler{svc: svc}
 	analytics := &analyticsHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
@@ -75,8 +74,6 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.POST("/analytics/track", authOptional(svc), analytics.track)
 
 	// 跳点板：查看公开，选点需队长登录
-	api.GET("/tournaments/:id/drop-board", authOptional(svc), drop.board)
-	api.POST("/tournaments/:id/drop-pick", authRequired(svc), drop.pick)
 
 	// 认证
 	api.POST("/auth/register", auth.register)
@@ -144,7 +141,6 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	admin.GET("/feedback", feedback.adminList)
 	admin.PATCH("/feedback/:id", feedback.adminUpdateStatus)
 	admin.GET("/analytics", analytics.report)
-	admin.POST("/tournaments/:id/drop-reset", drop.reset)
 
 	return router
 }

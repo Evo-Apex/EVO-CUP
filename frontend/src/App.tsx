@@ -14,7 +14,6 @@ import { ThemeEntry } from "@/components/theme/ThemeEntry";
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
-const DropMap = lazy(() => import("@/pages/DropMap"));
 const Feedback = lazy(() => import("@/pages/Feedback"));
 const Hall = lazy(() => import("@/pages/Hall"));
 const Home = lazy(() => import("@/pages/Home"));
@@ -70,7 +69,6 @@ export default function App() {
             <Route path="hall" element={<Hall />} />
             <Route path="tools" element={<Tools />} />
             <Route path="feedback" element={<Feedback />} />
-            <Route path="tournaments/:id/drop" element={<DropMap />} />
             <Route
               path="profile"
               element={
