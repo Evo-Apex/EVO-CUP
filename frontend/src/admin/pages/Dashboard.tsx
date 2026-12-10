@@ -1,67 +1,86 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
+  Activity,
+  ArrowDownRight,
   ArrowUpRight,
-  BarChart3,
   ClipboardCheck,
+  Database,
+  ExternalLink,
   FileText,
-  HeartPulse,
   Inbox,
   MessageSquareWarning,
+  Radio,
   RefreshCw,
+  ScrollText,
+  Server,
+  ShieldCheck,
   Trophy,
   Users,
+  Zap,
+  type LucideIcon,
 } from "lucide-react";
 
 import { CountUp } from "@/components/fx/CountUp";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { TournamentStatusBadge } from "@/components/hud";
 import { api, qk } from "@/lib/api";
-import { formatTime, fromNow, regStatusLabel } from "@/lib/format";
+import { fromNow, regStatusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AdminStats, AnalyticsSummary, FeedbackItem, TournamentView } from "@/lib/types";
+import type {
+  AdminStats,
+  AnalyticsSummary,
+  AuditLog,
+  FeedbackItem,
+  TournamentView,
+} from "@/lib/types";
 
 import {
   EmptyBlock,
   ErrorBlock,
   Meta,
-  Metric,
   MiniBar,
+  PageHeader,
   Panel,
   PanelHead,
-  PageHeader,
   SkeletonRows,
-  SkeletonTiles,
   TD,
   TH,
   THead,
   TR,
   TableWrap,
-  Toolbar,
 } from "../components/AdminKit";
-import { MiniTrend } from "../components/MiniTrend";
+import { AreaTrend } from "../components/AreaTrend";
 
-/** 后端 TournamentView 带 division，前端公共类型还没同步 —— 只在后台本地补。 */
+/* -------------------------------------------------------------------------- */
+/* Dashboard：运营控制台                                                       */
+/*   · 顶部：PageHeader / 7-14-30 天 / 刷新 / 查看前台                          */
+/*   · KPI 连排导轨（非独立四卡）→ 8/4 趋势 + 健康 → 6/6 待办/报名 → 5/4/3     */
+/*   · 仅消费现有只读接口，不引入任何图表依赖                                   */
+/* -------------------------------------------------------------------------- */
+
 type AdminTournamentRow = TournamentView & { division?: string };
 
 interface TournamentListPayload {
   items?: AdminTournamentRow[];
 }
 
-async function fetchAdminTournaments(): Promise<AdminTournamentRow[]> {
-  const payload = await api.get<TournamentListPayload | AdminTournamentRow[]>("/admin/tournaments");
-  if (Array.isArray(payload)) return payload;
-  return payload?.items ?? [];
+interface FeedbackListPayload {
+  items?: FeedbackItem[];
 }
 
-const REG_BAR_TONE: Record<string, "ember" | "flare" | "ink" | "muted"> = {
-  confirmed: "ember",
-  waitlist: "flare",
-  pending: "ink",
-  disqualified: "muted",
-  withdrawn: "muted",
+interface AuditListPayload {
+  items?: AuditLog[];
+}
+
+const RANGES = [7, 14, 30] as const;
+type RangeDays = (typeof RANGES)[number];
+
+const RANGE_LABEL: Record<RangeDays, string> = {
+  7: "近 7 天",
+  14: "近 14 天",
+  30: "近 30 天",
 };
 
 const FEEDBACK_TYPE_LABELS: Record<FeedbackItem["type"], string> = {
@@ -70,49 +89,214 @@ const FEEDBACK_TYPE_LABELS: Record<FeedbackItem["type"], string> = {
   other: "其他",
 };
 
-const QUICK_LINKS = [
-  { label: "新建资讯", hint: "/admin/news", icon: FileText, to: "/admin/news", external: false },
-  { label: "赛事录分", hint: "/admin/tournaments", icon: Trophy, to: "/admin/tournaments", external: false },
-  { label: "查看前台", hint: "/", icon: ArrowUpRight, to: "/", external: true },
-  { label: "健康检查", hint: "/api/health", icon: HeartPulse, to: "/api/health", external: true },
-];
+const FEEDBACK_TYPE_TONES: Record<FeedbackItem["type"], "ember" | "flare" | "muted"> = {
+  bug: "ember",
+  feature: "flare",
+  other: "muted",
+};
+
+/** 审计动作中文名；未登记的动作原样展示，避免新写入点被藏起来。 */
+const AUDIT_LABELS: Record<string, string> = {
+  "news.create": "新建资讯",
+  "news.update": "更新资讯",
+  "news.delete": "删除资讯",
+  "tournament.create": "创建赛事",
+  "tournament.update": "更新赛事",
+  "tournament.room_code": "修改房间码",
+  "user.role": "修改角色",
+  "application.review": "审核办赛申请",
+  "feedback.status": "反馈状态流转",
+  "drop.reset": "重置空投",
+  "hall.delete": "删除大厅帖",
+};
+
+function auditLabel(action: string): string {
+  return AUDIT_LABELS[action] ?? action;
+}
+
+function compact(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  if (value >= 10_000) return `${Math.round(value / 100) / 10}k`;
+  return value.toLocaleString("en-US");
+}
+
+function pct(value: number, total: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(total) || total <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((value / total) * 100)));
+}
+
+/** 用区间后半程 vs 前半程做环比，避免引入新的时间窗口接口。 */
+function halfDelta(
+  points: AnalyticsSummary["daily"],
+  key: "pageviews" | "sessions",
+): number | null {
+  if (points.length < 4) return null;
+  const half = Math.floor(points.length / 2);
+  const prev = points.slice(0, half).reduce((sum, item) => sum + item[key], 0);
+  const next = points.slice(points.length - half).reduce((sum, item) => sum + item[key], 0);
+  if (prev <= 0) return null;
+  return Math.round(((next - prev) / prev) * 1000) / 10;
+}
+
+type HealthState = "ok" | "down" | "bypass" | "standby";
+
+const HEALTH_META: Record<HealthState, { label: string; dot: string; text: string }> = {
+  ok: { label: "正常", dot: "bg-ion", text: "text-ion" },
+  down: { label: "异常", dot: "bg-ember", text: "text-ember" },
+  bypass: { label: "旁路", dot: "bg-muted/60", text: "text-muted" },
+  standby: { label: "待命", dot: "bg-flare", text: "text-flare" },
+};
+
+function HealthRow({
+  icon: Icon,
+  label,
+  sub,
+  state,
+  value,
+}: {
+  icon: LucideIcon;
+  label: string;
+  sub: string;
+  state: HealthState;
+  value: string;
+}) {
+  const meta = HEALTH_META[state];
+  return (
+    <div className="flex items-center gap-2.5 px-3.5 py-2">
+      <span className="grid h-6 w-6 shrink-0 place-items-center border border-line bg-void/40">
+        <Icon className="h-3 w-3 text-muted" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-[11px] text-ink">{label}</span>
+          <span className={cn("h-1.5 w-1.5 shrink-0", meta.dot)} />
+        </div>
+        <div className="mt-0.5 truncate font-mono text-[8px] tracking-[0.06em] text-muted">
+          {sub}
+        </div>
+      </div>
+      <div className="shrink-0 text-right">
+        <div className={cn("font-mono text-[9px] uppercase tracking-[0.16em]", meta.text)}>
+          {meta.label}
+        </div>
+        <div className="mt-0.5 font-mono text-[9px] tabular-nums text-muted">{value}</div>
+      </div>
+    </div>
+  );
+}
+
+function DeltaChip({ value, label }: { value: number | null; label: string }) {
+  if (value === null) {
+    return (
+      <span className="inline-flex items-center gap-1 border border-line bg-void/40 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] text-muted/70">
+        {label} —
+      </span>
+    );
+  }
+  const up = value >= 0;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[9px] tabular-nums tracking-[0.06em]",
+        up
+          ? "border-ion/30 bg-ion/[0.06] text-ion"
+          : "border-ember/30 bg-ember/[0.06] text-ember",
+      )}
+    >
+      {up ? <ArrowUpRight className="h-2.5 w-2.5" /> : <ArrowDownRight className="h-2.5 w-2.5" />}
+      {label} {Math.abs(value).toFixed(1)}%
+    </span>
+  );
+}
+
+function SplitBar({ segments }: { segments: { value: number; tone: string }[] }) {
+  const total = segments.reduce((sum, item) => sum + Math.max(0, item.value), 0);
+  return (
+    <div className="mt-2 flex h-[3px] w-full gap-px overflow-hidden bg-line/35">
+      {total <= 0 ? (
+        <span className="h-full w-full bg-line/50" />
+      ) : (
+        segments
+          .filter((item) => item.value > 0)
+          .map((item, index) => (
+            <span
+              key={`${item.tone}-${index}`}
+              className={cn("h-full", item.tone)}
+              style={{ width: `${(Math.max(0, item.value) / total) * 100}%` }}
+            />
+          ))
+      )}
+    </div>
+  );
+}
 
 export default function Dashboard() {
+  const [range, setRange] = useState<RangeDays>(14);
+  const [statsLatency, setStatsLatency] = useState<number | null>(null);
+
   const statsQuery = useQuery({
     queryKey: qk.admin("stats"),
-    queryFn: () => api.get<AdminStats>("/admin/stats"),
+    queryFn: async () => {
+      const started = performance.now();
+      const payload = await api.get<AdminStats>("/admin/stats");
+      setStatsLatency(Math.max(1, Math.round(performance.now() - started)));
+      return payload;
+    },
   });
 
-  const trendQuery = useQuery({
-    queryKey: qk.adminAnalytics(14),
-    queryFn: () => api.get<AnalyticsSummary>("/admin/analytics?days=14"),
+  const analyticsQuery = useQuery({
+    queryKey: qk.adminAnalytics(range),
+    queryFn: () => api.get<AnalyticsSummary>(`/admin/analytics?days=${range}`),
+    placeholderData: keepPreviousData,
     retry: false,
     staleTime: 60_000,
   });
 
   const feedbackQuery = useQuery({
     queryKey: qk.admin("feedback", "new"),
-    queryFn: () => api.get<{ items: FeedbackItem[] }>("/admin/feedback?status=new"),
+    queryFn: () => api.get<FeedbackListPayload>("/admin/feedback?status=new&limit=50"),
     retry: false,
   });
 
   const tournamentsQuery = useQuery({
     queryKey: qk.admin("tournaments"),
-    queryFn: fetchAdminTournaments,
+    queryFn: async () => {
+      const payload = await api.get<TournamentListPayload | AdminTournamentRow[]>(
+        "/admin/tournaments",
+      );
+      return Array.isArray(payload) ? payload : payload.items ?? [];
+    },
+    retry: false,
+  });
+
+  const auditQuery = useQuery({
+    queryKey: qk.adminAudit(4),
+    queryFn: () => api.get<AuditListPayload>("/admin/audit?limit=4"),
     retry: false,
   });
 
   const stats = statsQuery.data;
-  const daily = trendQuery.data?.daily ?? [];
+  const analytics = analyticsQuery.data;
+  const daily = analytics?.daily ?? [];
+  const totals = analytics?.totals;
   const feedback = feedbackQuery.data?.items ?? [];
   const tournaments = tournamentsQuery.data ?? [];
-  const loading = statsQuery.isLoading;
+  const auditLogs = auditQuery.data?.items ?? [];
 
   const breakdown = stats?.statusBreakdown ?? [];
   const breakdownTotal = breakdown.reduce((sum, row) => sum + row.count, 0);
-  const breakdownMax = breakdown.reduce((max, row) => Math.max(max, row.count), 0);
   const pendingRegs = breakdown.find((row) => row.status === "pending")?.count ?? 0;
+  const confirmedRegs = breakdown.find((row) => row.status === "confirmed")?.count ?? 0;
   const recent = stats?.recentRegistrations ?? [];
+
+  const feedbackByType = useMemo(
+    () => ({
+      bug: feedback.filter((item) => item.type === "bug").length,
+      feature: feedback.filter((item) => item.type === "feature").length,
+      other: feedback.filter((item) => item.type === "other").length,
+    }),
+    [feedback],
+  );
 
   const todayEvents = useMemo(() => {
     const now = new Date();
@@ -123,212 +307,556 @@ export default function Dashboard() {
     };
     return tournaments
       .filter((row) => isToday(row.startsAt) || row.status === "checkin" || row.status === "ongoing")
-      .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
-      .slice(0, 4);
+      .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
   }, [tournaments]);
+
+  const pvTotal = totals?.pageviews ?? daily.reduce((sum, item) => sum + item.pageviews, 0);
+  const sessionTotal = totals?.sessions ?? daily.reduce((sum, item) => sum + item.sessions, 0);
+  const avgPv = daily.length > 0 ? Math.round(pvTotal / daily.length) : 0;
+  const peak = daily.reduce(
+    (best, item) => (item.pageviews > best.value ? { date: item.date, value: item.pageviews } : best),
+    { date: "", value: 0 },
+  );
+  const sessionRatio = pvTotal > 0 ? Math.round((sessionTotal / pvTotal) * 100) : 0;
+  const pvDelta = halfDelta(daily, "pageviews");
+  const sessionDelta = halfDelta(daily, "sessions");
+
+  const confirmRate = pct(confirmedRegs, stats?.registrations ?? 0);
+  const newUsers = analyticsQuery.isPlaceholderData ? null : totals?.registrations ?? null;
+
+  const metrics: {
+    key: string;
+    label: string;
+    value: number;
+    unit: string;
+    icon: LucideIcon;
+    aux: string;
+    delta: { text: string; tone: "up" | "warn" | "neutral" };
+    split: { value: number; tone: string }[];
+  }[] = [
+    {
+      key: "users",
+      label: "注册用户",
+      value: stats?.users ?? 0,
+      unit: "人",
+      icon: Users,
+      aux: `战队 ${stats?.teams ?? 0} 支${newUsers !== null ? ` · ${range} 天新增 ${newUsers}` : ""}`,
+      delta: { text: newUsers !== null ? `+${newUsers}` : "—", tone: newUsers && newUsers > 0 ? "up" : "neutral" },
+      split: [
+        { value: newUsers ?? 0, tone: "bg-ion" },
+        { value: Math.max(0, (stats?.users ?? 0) - (newUsers ?? 0)), tone: "bg-line" },
+      ],
+    },
+    {
+      key: "registrations",
+      label: "赛事报名",
+      value: stats?.registrations ?? 0,
+      unit: "条",
+      icon: ClipboardCheck,
+      aux: `待审 ${pendingRegs} · 候补 ${stats?.waitlist ?? 0}`,
+      delta: { text: `${confirmRate}% 确认`, tone: confirmRate >= 60 ? "up" : "warn" },
+      split: [
+        { value: confirmedRegs, tone: "bg-ember" },
+        { value: stats?.waitlist ?? 0, tone: "bg-flare" },
+        { value: pendingRegs, tone: "bg-muted/50" },
+      ],
+    },
+    {
+      key: "ongoing",
+      label: "进行中赛事",
+      value: stats?.ongoing ?? 0,
+      unit: "场",
+      icon: Trophy,
+      aux: `赛程总数 ${stats?.tournaments ?? 0} · 今日 ${todayEvents.length}`,
+      delta: { text: `${stats?.ongoing ?? 0} LIVE`, tone: (stats?.ongoing ?? 0) > 0 ? "up" : "neutral" },
+      split: [
+        { value: stats?.ongoing ?? 0, tone: "bg-ember" },
+        { value: Math.max(0, (stats?.tournaments ?? 0) - (stats?.ongoing ?? 0)), tone: "bg-line" },
+      ],
+    },
+    {
+      key: "feedback",
+      label: "待处理反馈",
+      value: feedback.length,
+      unit: "条",
+      icon: MessageSquareWarning,
+      aux: `缺陷 ${feedbackByType.bug} · 需求 ${feedbackByType.feature}`,
+      delta: { text: `${feedback.length} NEW`, tone: feedback.length > 0 ? "warn" : "up" },
+      split: [
+        { value: feedbackByType.bug, tone: "bg-ember" },
+        { value: feedbackByType.feature, tone: "bg-flare" },
+        { value: feedbackByType.other, tone: "bg-muted/50" },
+      ],
+    },
+  ];
 
   const todoItems = [
     {
       key: "feedback",
-      label: "反馈待分诊",
+      label: "反馈分诊",
       count: feedback.length,
-      hint: feedback.length > 0 ? `最新：${feedback[0].title || "无标题"}` : "收件箱已清空",
+      hint: feedback[0]?.title || "收件箱已清空",
       to: "/admin/analytics",
-      tone: "flare" as const,
     },
     {
       key: "pending",
-      label: "报名待审核",
+      label: "报名审核",
       count: pendingRegs,
       hint: pendingRegs > 0 ? "确认名单或转入候补" : "没有待审核报名",
       to: "/admin/tournaments",
-      tone: "ember" as const,
     },
     {
       key: "waitlist",
-      label: "候补待转正",
+      label: "候补转正",
       count: stats?.waitlist ?? 0,
-      hint: "有空位时按顺序转正",
+      hint: "有空位时按提交顺序递补",
       to: "/admin/tournaments",
-      tone: "ember" as const,
     },
     {
-      key: "live",
-      label: "今日赛事",
+      key: "today",
+      label: "今日排期",
       count: todayEvents.length,
-      hint: todayEvents.length > 0 ? `最近：${todayEvents[0].title}` : "今天没有排期",
+      hint: todayEvents[0]?.title || "今天没有签到或进行中的赛事",
       to: "/admin/tournaments",
-      tone: "ink" as const,
+    },
+  ];
+  const todoMax = Math.max(1, ...todoItems.map((item) => item.count));
+
+  const topTournaments = useMemo(
+    () =>
+      [...tournaments]
+        .sort((a, b) => (b.registeredCount ?? 0) - (a.registeredCount ?? 0))
+        .slice(0, 5),
+    [tournaments],
+  );
+
+  const quickActions: { label: string; meta: string; desc: string; icon: LucideIcon; to: string }[] = [
+    { label: "新建资讯", meta: "publish", desc: "公告与赛事前瞻", icon: FileText, to: "/admin/news" },
+    { label: "新建赛事", meta: "create", desc: "赛程、房间码、规则", icon: Trophy, to: "/admin/tournaments" },
+    { label: "审核申请", meta: "review", desc: "办赛资质与档期", icon: ClipboardCheck, to: "/admin/applications" },
+    { label: "审计日志", meta: "audit", desc: "全量操作留痕", icon: ScrollText, to: "/admin/audit" },
+  ];
+
+  const probes = [
+    statsQuery,
+    analyticsQuery,
+    feedbackQuery,
+    tournamentsQuery,
+    auditQuery,
+  ];
+  const probeOk = probes.filter((query) => query.isSuccess).length;
+  const failedProbes = probes.length - probeOk;
+  const statsLoading = statsQuery.isLoading;
+
+  const overall =
+    statsLoading && probeOk < probes.length
+      ? "探测中"
+      : failedProbes === 0
+        ? "运行正常"
+        : failedProbes <= 2
+          ? "部分降级"
+          : "链路异常";
+  const overallTone =
+    overall === "运行正常" ? "text-ion" : overall === "探测中" ? "text-muted" : "text-ember";
+
+  const dbFailed = statsQuery.isError || tournamentsQuery.isError || auditQuery.isError;
+
+  const healthRows: {
+    key: string;
+    icon: LucideIcon;
+    label: string;
+    sub: string;
+    state: HealthState;
+    value: string;
+  }[] = [
+    {
+      key: "api",
+      icon: Server,
+      label: "API 网关",
+      sub: "REST · 只读探针",
+      state: statsQuery.isError ? "down" : statsQuery.isSuccess ? "ok" : "standby",
+      value: `${probeOk}/5`,
+    },
+    {
+      key: "db",
+      icon: Database,
+      label: "PostgreSQL",
+      sub: "读链路 · stats / audit",
+      state: dbFailed ? "down" : statsQuery.isSuccess ? "ok" : "standby",
+      value: `${stats?.tournaments ?? 0} 场赛事`,
+    },
+    {
+      key: "redis",
+      icon: Zap,
+      label: "Redis 缓存",
+      sub: "后台接口直读 DB",
+      state: "bypass",
+      value: "BYPASS",
+    },
+    {
+      key: "sse",
+      icon: Radio,
+      label: "SSE 推送",
+      sub: "赛事页 /stream",
+      state: "standby",
+      value: `${stats?.ongoing ?? 0} 场进行中`,
     },
   ];
 
-  const metrics = [
-    {
-      label: "注册用户",
-      value: stats?.users ?? 0,
-      hint: stats ? `战队 ${stats.teams} 支` : "全部注册账号",
-      icon: Users,
-      tone: "ember" as const,
-    },
-    {
-      label: "赛事报名",
-      value: stats?.registrations ?? 0,
-      hint: stats ? `候补 ${stats.waitlist} 条` : "全部报名记录",
-      icon: ClipboardCheck,
-      tone: "ember" as const,
-    },
-    {
-      label: "进行中赛事",
-      value: stats?.ongoing ?? 0,
-      hint: stats ? `赛事总数 ${stats.tournaments} 场` : "签到 + 进行中",
-      icon: Trophy,
-      tone: "flare" as const,
-    },
-    {
-      label: "待分诊反馈",
-      value: feedback.length,
-      hint: stats ? `资讯 ${stats.news} 篇` : "new 状态",
-      icon: MessageSquareWarning,
-      tone: "flare" as const,
-    },
-  ];
-
-  const refreshing =
-    statsQuery.isFetching ||
-    trendQuery.isFetching ||
-    feedbackQuery.isFetching ||
-    tournamentsQuery.isFetching;
+  const refreshing = probes.some((query) => query.isFetching);
+  const lastSyncAt = Math.max(
+    statsQuery.dataUpdatedAt,
+    analyticsQuery.dataUpdatedAt,
+    feedbackQuery.dataUpdatedAt,
+    tournamentsQuery.dataUpdatedAt,
+    auditQuery.dataUpdatedAt,
+  );
 
   const refreshAll = () => {
     void statsQuery.refetch();
-    void trendQuery.refetch();
+    void analyticsQuery.refetch();
     void feedbackQuery.refetch();
     void tournamentsQuery.refetch();
+    void auditQuery.refetch();
   };
+
+  const kpiCellClass = (index: number) =>
+    cn(
+      "min-w-0 px-3.5 py-3",
+      index > 0 && "border-t border-line",
+      index % 2 === 1 && "sm:border-l sm:border-line",
+      index === 1 && "sm:border-t-0",
+      index >= 2 && "sm:border-t sm:border-line",
+      index > 0 && "xl:border-t-0 xl:border-l xl:border-line",
+    );
 
   return (
     <div className="space-y-3">
       <PageHeader
-        eyebrow="admin / dashboard"
+        eyebrow="admin / control room"
         title="运营总览"
-        description="全站计数、14 天流量趋势、今日待办与队列状态；数据来自 /api/admin/stats、/api/admin/analytics、/api/admin/feedback。"
+        description="账号、赛事、报名与反馈的实时视图；流量按所选窗口聚合，健康面板只做只读链路自检。"
         actions={
           <>
-            <Meta className="hidden sm:inline">
-              更新{" "}
-              <span className="text-ink">
-                {statsQuery.dataUpdatedAt
-                  ? new Date(statsQuery.dataUpdatedAt).toLocaleTimeString("zh-CN", { hour12: false })
+            <div className="flex items-center border border-line bg-panel" role="group" aria-label="统计时间范围">
+              {RANGES.map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  aria-pressed={range === days}
+                  onClick={() => setRange(days)}
+                  className={cn(
+                    "h-8 border-l border-line px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] transition-colors first:border-l-0",
+                    range === days
+                      ? "bg-ember/10 text-ember"
+                      : "text-muted hover:bg-panel-2 hover:text-ink",
+                  )}
+                  title={`按${days}天窗口聚合流量`}
+                >
+                  {days}D
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={refreshAll}
+              disabled={refreshing}
+              className="inline-flex h-8 items-center gap-1.5 border border-line bg-panel px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted transition-colors hover:border-ember/50 hover:text-ember disabled:opacity-50"
+            >
+              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+              {refreshing ? "同步中" : "刷新"}
+            </button>
+            <a
+              href="/"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 border border-line bg-panel px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] text-ink transition-colors hover:border-ember/50 hover:text-ember"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              查看前台
+            </a>
+          </>
+        }
+        meta={
+          <>
+            <Meta>
+              最后同步{" "}
+              <span className="text-ink tabular-nums">
+                {lastSyncAt > 0
+                  ? new Date(lastSyncAt).toLocaleTimeString("zh-CN", { hour12: false })
                   : "--:--:--"}
               </span>
             </Meta>
-            <Button variant="outline" size="sm" onClick={refreshAll} disabled={refreshing}>
-              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
-              {refreshing ? "刷新中" : "刷新"}
-            </Button>
+            <Meta>
+              窗口 <span className="text-ink">{RANGE_LABEL[range]}</span>
+            </Meta>
+            <Meta>
+              探针 <span className="text-ink">{probeOk}/5</span>
+            </Meta>
+            <Meta className="hidden sm:inline">只读接口 · 无新增依赖</Meta>
           </>
         }
       />
 
       {statsQuery.isError ? (
         <ErrorBlock
-          title="总览数据加载失败"
+          title="总览计数加载失败"
           message={(statsQuery.error as Error)?.message ?? "未知错误"}
           onRetry={() => void statsQuery.refetch()}
         />
       ) : null}
 
-      {/* 核心指标 */}
-      {loading ? (
-        <SkeletonTiles count={4} />
-      ) : (
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {metrics.map((metric) => (
-            <Metric
-              key={metric.label}
-              label={metric.label}
-              hint={metric.hint}
-              icon={metric.icon}
-              tone={metric.tone}
-              value={<CountUp to={metric.value} duration={700} />}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* 14 天趋势 mini chart */}
-      <Panel>
-        <PanelHead
-          title="流量趋势"
-          hint="14 天 · PV / 会话"
-          icon={BarChart3}
-          actions={
-            <>
-              <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
-                <span className="inline-block h-1.5 w-3" style={{ background: "var(--accent)" }} />
-                PV
-              </span>
-              <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
-                <span className="inline-block h-1.5 w-3" style={{ background: "var(--accent-2)" }} />
-                会话
-              </span>
-              <Link
-                to="/admin/analytics"
-                className="ml-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
-              >
-                站点分析 →
-              </Link>
-            </>
-          }
-        />
-        <div className="px-3 pb-1 pt-2.5">
-          {trendQuery.isLoading ? (
-            <div className="h-[140px] animate-pulse bg-line/30" />
-          ) : trendQuery.isError ? (
-            <div className="flex h-[140px] items-center justify-center border border-dashed border-line bg-void/30 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
-              趋势数据不可用 · GET /api/admin/analytics
-            </div>
-          ) : (
-            <MiniTrend points={daily} height={140} />
-          )}
-        </div>
-
-        {/* 报名状态分布：压成一条横向条带 */}
-        <Toolbar className="items-center gap-x-4 gap-y-1.5 border-b-0 border-t">
-          <Meta>报名状态</Meta>
-          {breakdown.length === 0 ? (
-            <span className="font-mono text-[10px] text-muted">暂无报名数据</span>
-          ) : (
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5">
-              {breakdown.map((row) => {
-                const share = breakdownTotal > 0 ? Math.round((row.count / breakdownTotal) * 100) : 0;
-                const width = breakdownMax > 0 ? Math.max(4, (row.count / breakdownMax) * 100) : 0;
-                return (
-                  <div
-                    key={row.status}
-                    className="flex min-w-[8.5rem] flex-1 basis-[8.5rem] items-center gap-2"
-                  >
-                    <span className="w-[3.75rem] shrink-0 truncate text-[10px] text-muted">
-                      {regStatusLabel(row.status)}
+      {/* KPI：一条连排导轨，四个量级共享边框 */}
+      <section aria-label="核心指标" className="grid grid-cols-1 border border-line bg-panel sm:grid-cols-2 xl:grid-cols-4">
+        {statsLoading
+          ? Array.from({ length: 4 }).map((_, index) => (
+              <div key={`kpi-skeleton-${index}`} className={kpiCellClass(index)}>
+                <div className="h-2 w-20 animate-pulse bg-line/50" />
+                <div className="mt-3 h-7 w-24 animate-pulse bg-line/50" />
+                <div className="mt-3 h-1.5 w-full animate-pulse bg-line/40" />
+              </div>
+            ))
+          : metrics.map((metric, index) => {
+              const Icon = metric.icon;
+              return (
+                <div key={metric.key} className={kpiCellClass(index)}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-mono text-[9px] uppercase tracking-[0.22em] text-muted">
+                      <span className="text-ember/80">0{index + 1}</span>
+                      <span className="ml-1.5">{metric.label}</span>
                     </span>
-                    <MiniBar value={width} tone={REG_BAR_TONE[row.status] ?? "muted"} className="flex-1" />
-                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink">
-                      {row.count}
+                    <Icon className="h-3.5 w-3.5 shrink-0 text-muted/60" />
+                  </div>
+                  <div className="mt-2 flex items-end gap-1.5">
+                    <span className="font-display text-[30px] font-bold leading-none tracking-[0.01em] text-ink">
+                      <CountUp to={metric.value} duration={650} />
                     </span>
-                    <span className="w-8 shrink-0 text-right font-mono text-[9px] tabular-nums text-muted">
-                      {share}%
+                    <span className="pb-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                      {metric.unit}
+                    </span>
+                    <span
+                      className={cn(
+                        "ml-auto inline-flex shrink-0 items-center border px-1.5 py-0.5 font-mono text-[9px] tabular-nums tracking-[0.04em]",
+                        metric.delta.tone === "up"
+                          ? "border-ion/30 bg-ion/[0.06] text-ion"
+                          : metric.delta.tone === "warn"
+                            ? "border-ember/30 bg-ember/[0.06] text-ember"
+                            : "border-line bg-void/40 text-muted",
+                      )}
+                    >
+                      {metric.delta.text}
                     </span>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </Toolbar>
-      </Panel>
+                  <div className="mt-1.5 truncate font-mono text-[9px] tracking-[0.04em] text-muted">
+                    {metric.aux}
+                  </div>
+                  <SplitBar segments={metric.split} />
+                </div>
+              );
+            })}
+      </section>
 
-      {/* 三栏：今日待办 / 最近报名 / 反馈队列 */}
-      <div className="grid gap-2.5 lg:grid-cols-2 xl:grid-cols-3">
-        <Panel className="flex flex-col">
+      {/* 主区 8/4：流量趋势 + 系统健康 */}
+      <div className="grid gap-3 xl:grid-cols-12">
+        <Panel className="flex min-w-0 flex-col xl:col-span-8">
+          <PanelHead
+            title="流量趋势"
+            hint={`${range} 天 · PV / 会话`}
+            icon={Activity}
+            actions={
+              <>
+                <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                  <span className="inline-block h-1.5 w-3 bg-ember" />
+                  PV
+                </span>
+                <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                  <span className="inline-block h-1.5 w-3 bg-flare" />
+                  会话
+                </span>
+                <Link
+                  to="/admin/analytics"
+                  className="ml-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+                >
+                  明细 →
+                </Link>
+              </>
+            }
+          />
+
+          <div className="grid grid-cols-2 divide-x divide-y divide-line border-b border-line sm:grid-cols-4 sm:divide-y-0">
+            {[
+              { label: "PV 总量", value: compact(pvTotal), sub: RANGE_LABEL[range] },
+              { label: "会话", value: compact(sessionTotal), sub: `会话/PV ${sessionRatio}%` },
+              { label: "日均 PV", value: compact(avgPv), sub: `${daily.length} 个自然日` },
+              {
+                label: "峰值日",
+                value: peak.date ? peak.date.slice(5) : "—",
+                sub: `${compact(peak.value)} PV`,
+              },
+            ].map((item) => (
+              <div key={item.label} className="min-w-0 px-3 py-2">
+                <div className="font-mono text-[8px] uppercase tracking-[0.22em] text-muted">
+                  {item.label}
+                </div>
+                <div className="mt-1 truncate font-display text-[17px] font-semibold leading-none tracking-[0.02em] text-ink tabular-nums">
+                  {analyticsQuery.isLoading ? "—" : item.value}
+                </div>
+                <div className="mt-1 truncate font-mono text-[8px] tracking-[0.04em] text-muted">
+                  {item.sub}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="min-h-[268px] flex-1 px-3 pb-1 pt-3">
+            {analyticsQuery.isError ? (
+              <div className="flex h-[268px] items-center justify-center">
+                <div className="w-full max-w-md">
+                  <ErrorBlock
+                    title="趋势数据加载失败"
+                    message={(analyticsQuery.error as Error)?.message ?? "未知错误"}
+                    onRetry={() => void analyticsQuery.refetch()}
+                  />
+                </div>
+              </div>
+            ) : analyticsQuery.isLoading ? (
+              <div className="h-[268px] animate-pulse bg-line/25" />
+            ) : (
+              <AreaTrend
+                points={daily}
+                fill
+                height={268}
+                ariaLabel={`${range} 天 PV 与会话趋势`}
+              />
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Meta>后半程环比</Meta>
+              <DeltaChip value={pvDelta} label="PV" />
+              <DeltaChip value={sessionDelta} label="会话" />
+            </div>
+            <Meta className="tabular-nums">
+              峰值 <span className="text-ink">{peak.date ? peak.date.slice(5) : "—"}</span> · 数据
+              /api/admin/analytics?days={range}
+            </Meta>
+          </div>
+        </Panel>
+
+        <Panel className="flex min-w-0 flex-col xl:col-span-4">
+          <PanelHead
+            title="系统健康"
+            hint="read-only probes"
+            icon={ShieldCheck}
+            actions={
+              <span className="inline-flex items-center gap-1.5 border border-line bg-void/40 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5",
+                    overall === "运行正常"
+                      ? "bg-ion"
+                      : overall === "探测中"
+                        ? "bg-flare"
+                        : "bg-ember",
+                  )}
+                />
+                {overall}
+              </span>
+            }
+          />
+
+          <div className="flex items-end justify-between gap-3 border-b border-line px-3.5 py-3">
+            <div className="min-w-0">
+              <div className="font-mono text-[8px] uppercase tracking-[0.24em] text-muted">
+                probe status
+              </div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className={cn("font-display text-[25px] font-bold uppercase leading-none tracking-[0.04em]", overallTone)}>
+                  {overall}
+                </span>
+                <span className="font-mono text-[9px] tabular-nums text-muted">
+                  {probeOk}/{probes.length}
+                </span>
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <div className="font-mono text-[8px] uppercase tracking-[0.2em] text-muted">
+                API 往返
+              </div>
+              <div className="mt-1 font-display text-[19px] font-semibold leading-none text-ink tabular-nums">
+                {statsLatency !== null ? statsLatency : "—"}
+                <span className="ml-1 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+                  ms
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="divide-y divide-line/60">
+            {healthRows.map((row) => (
+              <HealthRow {...row} key={row.key} />
+            ))}
+          </div>
+
+          <div className="mt-auto border-t border-line">
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2">
+              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+                最近审计
+              </span>
+              <Link
+                to="/admin/audit"
+                className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+              >
+                全部 →
+              </Link>
+            </div>
+            {auditQuery.isLoading ? (
+              <SkeletonRows rows={3} className="pt-0" />
+            ) : auditQuery.isError ? (
+              <div className="px-3.5 pb-3">
+                <ErrorBlock
+                  title="审计流水加载失败"
+                  message={(auditQuery.error as Error)?.message ?? "未知错误"}
+                  onRetry={() => void auditQuery.refetch()}
+                />
+              </div>
+            ) : auditLogs.length === 0 ? (
+              <p className="border-t border-line/60 px-3.5 py-3 font-mono text-[10px] text-muted">
+                暂无管理操作记录
+              </p>
+            ) : (
+              <ul className="divide-y divide-line/50 border-t border-line/60">
+                {auditLogs.map((log) => (
+                  <li key={log.id} className="flex items-start gap-2.5 px-3.5 py-2">
+                    <span className="mt-1 h-1.5 w-1.5 shrink-0 bg-ember/70" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline gap-2">
+                        <span className="truncate text-[11px] text-ink">
+                          {auditLabel(log.action)}
+                        </span>
+                        <span className="ml-auto shrink-0 font-mono text-[9px] tabular-nums text-muted">
+                          {fromNow(log.createdAt)}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[8px] tracking-[0.04em] text-muted">
+                        {log.actorName || "系统"} · {log.detail || log.targetType || "—"}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="border-t border-line/60 px-3.5 py-1.5">
+              <Meta>GET /api/admin/audit?limit=4</Meta>
+            </div>
+          </div>
+        </Panel>
+      </div>
+
+      {/* 第二行 6/6：今日待办 / 最近报名 */}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel className="flex min-w-0 flex-col">
           <PanelHead
             title="今日待办"
             hint="队列与排期"
@@ -336,9 +864,8 @@ export default function Dashboard() {
             actions={
               <Meta>
                 合计{" "}
-                <span className="text-ink">
-                  {todoItems.reduce((sum, item) => sum + item.count, 0)}
-                </span>
+                <span className="text-ink">{todoItems.reduce((sum, item) => sum + item.count, 0)}</span>{" "}
+                项
               </Meta>
             }
           />
@@ -349,66 +876,54 @@ export default function Dashboard() {
                 <Link
                   key={item.key}
                   to={item.to}
-                  className="group flex items-center gap-2.5 px-3 py-2 transition-colors hover:bg-panel-2/50"
+                  className="group flex items-start gap-2.5 px-3 py-2.5 transition-colors hover:bg-panel-2/40"
                 >
                   <span
                     className={cn(
-                      "grid h-6 w-6 shrink-0 place-items-center border font-mono text-[9px] tabular-nums",
+                      "mt-0.5 grid h-5 w-5 shrink-0 place-items-center border font-mono text-[9px] tabular-nums",
                       idle
-                        ? "border-line bg-void/40 text-muted/60"
-                        : item.tone === "flare"
-                          ? "border-flare/40 bg-flare/10 text-flare"
-                          : "border-ember/40 bg-ember/10 text-ember",
+                        ? "border-line bg-void/30 text-muted/60"
+                        : "border-ember/45 bg-ember/[0.07] text-ember",
                     )}
                   >
-                    {idle ? "✓" : String(item.count).padStart(2, "0")}
+                    {idle ? "✓" : item.count}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11px] font-medium text-ink">
-                      {item.label}
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[11px] font-medium text-ink">{item.label}</span>
+                      <span
+                        className={cn(
+                          "shrink-0 font-mono text-[8px] uppercase tracking-[0.16em]",
+                          idle ? "text-muted/60" : "text-ember",
+                        )}
+                      >
+                        {idle ? "done" : "pending"}
+                      </span>
                     </span>
-                    <span className="mt-0.5 block truncate font-mono text-[9px] tracking-[0.06em] text-muted">
+                    <span className="mt-0.5 block truncate font-mono text-[9px] tracking-[0.04em] text-muted">
                       {item.hint}
                     </span>
+                    <span className="mt-1.5 block">
+                      <MiniBar value={(item.count / todoMax) * 100} tone={idle ? "muted" : "ember"} />
+                    </span>
                   </span>
-                  <ArrowUpRight className="h-3 w-3 shrink-0 text-muted/60 transition-colors group-hover:text-ember" />
+                  <ArrowUpRight className="mt-0.5 h-3 w-3 shrink-0 text-muted/50 transition-colors group-hover:text-ember" />
                 </Link>
               );
             })}
           </div>
-
-          <div className="mt-auto border-t border-line px-3 py-2">
-            <div className="flex items-center justify-between gap-2">
-              <Meta>今日排期</Meta>
-              <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
-                {tournamentsQuery.isLoading ? "…" : `${todayEvents.length} 场`}
-              </span>
-            </div>
-            {todayEvents.length === 0 ? (
-              <p className="mt-1.5 font-mono text-[10px] tracking-[0.06em] text-muted">
-                今天没有签到或进行中的赛事。
-              </p>
-            ) : (
-              <ul className="mt-1 space-y-1">
-                {todayEvents.map((event) => (
-                  <li key={event.id} className="flex items-center gap-2">
-                    <span className="w-9 shrink-0 font-mono text-[10px] tabular-nums text-ink">
-                      {formatTime(event.startsAt)}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
-                      {event.title}
-                    </span>
-                    <span className="shrink-0">
-                      <TournamentStatusBadge status={event.status} />
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+            <Meta>提醒 · 反馈与报名按时间倒序进入队列</Meta>
+            <Link
+              to="/admin/tournaments"
+              className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+            >
+              去处理 →
+            </Link>
           </div>
         </Panel>
 
-        <Panel className="flex flex-col">
+        <Panel className="flex min-w-0 flex-col">
           <PanelHead
             title="最近报名"
             hint={stats ? `共 ${breakdownTotal} 条` : undefined}
@@ -422,22 +937,25 @@ export default function Dashboard() {
               </Link>
             }
           />
-          {loading ? (
-            <SkeletonRows rows={7} />
+          <p className="border-b border-line px-3 py-1.5 font-mono text-[8px] uppercase tracking-[0.14em] text-muted sm:hidden">
+            左右滑动查看状态与时间
+          </p>
+          {statsLoading ? (
+            <SkeletonRows rows={6} />
           ) : recent.length === 0 ? (
             <div className="p-3">
               <EmptyBlock title="还没有报名记录" hint="队伍报名赛事后会出现在这里。" />
             </div>
           ) : (
-            <TableWrap minWidth="min-w-[520px]">
+            <TableWrap minWidth="min-w-[540px]">
               <THead>
-                <TH className="w-[34%]">战队</TH>
+                <TH className="w-[32%]">战队</TH>
                 <TH>赛事</TH>
                 <TH className="w-20">状态</TH>
                 <TH className="w-20 text-right">时间</TH>
               </THead>
               <tbody>
-                {recent.slice(0, 7).map((row, index) => (
+                {recent.slice(0, 6).map((row, index) => (
                   <TR key={`${row.teamName}-${row.createdAt}-${index}`}>
                     <TD className="max-w-[11rem] truncate text-ink">
                       {row.teamName || "未命名战队"}
@@ -446,7 +964,15 @@ export default function Dashboard() {
                       {row.tournamentTitle || "——"}
                     </TD>
                     <TD>
-                      <Badge tone={row.status === "confirmed" ? "success" : row.status === "waitlist" ? "flare" : "muted"}>
+                      <Badge
+                        tone={
+                          row.status === "confirmed"
+                            ? "success"
+                            : row.status === "waitlist"
+                              ? "flare"
+                              : "muted"
+                        }
+                      >
                         {regStatusLabel(row.status)}
                       </Badge>
                     </TD>
@@ -458,9 +984,98 @@ export default function Dashboard() {
               </tbody>
             </TableWrap>
           )}
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+            <Meta>
+              报名 = 已确认 <span className="text-ink">{confirmedRegs}</span> + 候补{" "}
+              <span className="text-ink">{stats?.waitlist ?? 0}</span>
+            </Meta>
+            <Meta>GET /api/admin/stats</Meta>
+          </div>
+        </Panel>
+      </div>
+
+      {/* 第三行 5/4/3：Top 赛事 / 反馈队列 / 快捷操作 */}
+      <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-12">
+        <Panel className="flex min-w-0 flex-col lg:col-span-2 xl:col-span-5">
+          <PanelHead
+            title="Top 赛事"
+            hint="按报名数"
+            icon={Trophy}
+            actions={
+              <Link
+                to="/admin/tournaments"
+                className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+              >
+                赛事台 →
+              </Link>
+            }
+          />
+          {tournamentsQuery.isLoading ? (
+            <SkeletonRows rows={5} />
+          ) : tournamentsQuery.isError ? (
+            <div className="p-3">
+              <ErrorBlock
+                title="赛事列表加载失败"
+                message={(tournamentsQuery.error as Error)?.message ?? "未知错误"}
+                onRetry={() => void tournamentsQuery.refetch()}
+              />
+            </div>
+          ) : topTournaments.length === 0 ? (
+            <div className="p-3">
+              <EmptyBlock title="还没有赛事" hint="创建赛事后，报名情况会在这里排序。" />
+            </div>
+          ) : (
+            <div className="divide-y divide-line/50">
+              {topTournaments.map((tournament, index) => {
+                const capacity = pct(
+                  tournament.confirmedCount ?? 0,
+                  tournament.maxTeams ?? 0,
+                );
+                return (
+                  <Link
+                    key={tournament.id}
+                    to="/admin/tournaments"
+                    className="group block px-3 py-2 transition-colors hover:bg-panel-2/40"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          "w-5 shrink-0 font-mono text-[10px] tabular-nums",
+                          index === 0 ? "text-ember" : "text-muted",
+                        )}
+                      >
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-ink">
+                        {tournament.title}
+                      </span>
+                      <TournamentStatusBadge status={tournament.status} />
+                    </div>
+                    <div className="mt-1.5 flex items-center gap-2 pl-7">
+                      <MiniBar
+                        value={capacity}
+                        tone={index === 0 ? "ember" : "flare"}
+                        className="flex-1"
+                      />
+                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink">
+                        {tournament.confirmedCount ?? 0}/{tournament.maxTeams || "∞"}
+                      </span>
+                      <span className="shrink-0 font-mono text-[9px] tabular-nums text-muted">
+                        · {tournament.registeredCount ?? 0} 报名
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+            <Meta>席位 = 已确认 / 上限 · 右侧为报名总数</Meta>
+            <Meta>GET /api/admin/tournaments</Meta>
+          </div>
         </Panel>
 
-        <Panel className="flex flex-col">
+        <Panel className="flex min-w-0 flex-col xl:col-span-4">
           <PanelHead
             title="反馈队列"
             hint="status = new"
@@ -474,13 +1089,13 @@ export default function Dashboard() {
                   to="/admin/analytics"
                   className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
                 >
-                  处理 →
+                  去分诊 →
                 </Link>
               </>
             }
           />
           {feedbackQuery.isLoading ? (
-            <SkeletonRows rows={6} />
+            <SkeletonRows rows={5} />
           ) : feedbackQuery.isError ? (
             <div className="p-3">
               <ErrorBlock
@@ -495,19 +1110,16 @@ export default function Dashboard() {
             </div>
           ) : (
             <ul className="divide-y divide-line/50">
-              {feedback.slice(0, 6).map((item) => (
+              {feedback.slice(0, 5).map((item) => (
                 <li key={item.id} className="flex items-start gap-2 px-3 py-2">
-                  <Badge
-                    tone={item.type === "bug" ? "ember" : item.type === "feature" ? "ion" : "muted"}
-                    className="mt-0.5 shrink-0"
-                  >
+                  <Badge tone={FEEDBACK_TYPE_TONES[item.type] ?? "muted"} className="mt-0.5 shrink-0">
                     {FEEDBACK_TYPE_LABELS[item.type] ?? item.type}
                   </Badge>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[11px] text-ink" title={item.title}>
                       {item.title || "（无标题）"}
                     </span>
-                    <span className="mt-0.5 block truncate font-mono text-[9px] tracking-[0.06em] text-muted">
+                    <span className="mt-0.5 block truncate font-mono text-[9px] tracking-[0.04em] text-muted">
                       {item.page || item.contact || "——"}
                     </span>
                   </span>
@@ -518,46 +1130,55 @@ export default function Dashboard() {
               ))}
             </ul>
           )}
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+            <Meta>GET /api/admin/feedback?status=new</Meta>
+            <Meta>共 {feedback.length} 条</Meta>
+          </div>
+        </Panel>
+
+        <Panel className="flex min-w-0 flex-col lg:col-span-2 xl:col-span-3">
+          <PanelHead title="快捷操作" hint="常用入口" icon={Zap} />
+          <div className="grid flex-1 grid-cols-1 gap-px bg-line sm:grid-cols-2">
+            {quickActions.map((action) => {
+              const Icon = action.icon;
+              return (
+                <Link
+                  key={action.label}
+                  to={action.to}
+                  className="group flex min-h-[5.5rem] flex-col justify-between bg-panel px-3 py-2.5 transition-colors hover:bg-panel-2"
+                >
+                  <span className="flex items-center justify-between">
+                    <Icon className="h-4 w-4 text-muted transition-colors group-hover:text-ember" />
+                    <ArrowUpRight className="h-3 w-3 text-muted/50 transition-colors group-hover:text-ember" />
+                  </span>
+                  <span className="mt-3 block">
+                    <span className="block font-display text-[12px] font-semibold tracking-[0.06em] text-ink">
+                      {action.label}
+                    </span>
+                    <span className="mt-0.5 block font-mono text-[8px] uppercase tracking-[0.16em] text-muted">
+                      {action.meta}
+                    </span>
+                    <span className="mt-1 block truncate text-[9px] leading-relaxed text-muted/80">
+                      {action.desc}
+                    </span>
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+          <div className="mt-auto border-t border-line px-3 py-2">
+            <Meta>全部后台页面 · 含草稿与只读视图</Meta>
+          </div>
         </Panel>
       </div>
 
-      {/* 快捷入口：一行 4 格 */}
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        {QUICK_LINKS.map((item) => {
-          const Icon = item.icon;
-          const body = (
-            <>
-              <span className="grid h-6 w-6 shrink-0 place-items-center border border-line bg-void/40 text-ember transition-colors group-hover:border-ember/50">
-                <Icon className="h-3 w-3" />
-              </span>
-              <span className="min-w-0 flex-1 truncate font-display text-[12px] font-semibold tracking-[0.06em] text-ink">
-                {item.label}
-              </span>
-              <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.14em] text-muted/70">
-                {item.hint}
-              </span>
-              <ArrowUpRight className="h-3 w-3 shrink-0 text-muted/60 transition-colors group-hover:text-ember" />
-            </>
-          );
-          const className =
-            "group flex items-center gap-2 border border-line bg-panel px-2.5 py-2 transition-colors hover:border-ember/40 hover:bg-panel-2/50";
-
-          return item.external ? (
-            <a key={item.label} href={item.to} target="_blank" rel="noreferrer" className={className}>
-              {body}
-            </a>
-          ) : (
-            <Link key={item.label} to={item.to} className={className}>
-              {body}
-            </Link>
-          );
-        })}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+        <span>
+          GET /api/admin/stats · /analytics?days={range} · /feedback?status=new · /audit?limit=4 ·
+          /tournaments
+        </span>
+        <span className="tabular-nums">后台控制台 · 单皮肤深色 · 只读聚合</span>
       </div>
-
-      <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
-        GET /api/admin/stats · GET /api/admin/analytics?days=14 · GET
-        /api/admin/feedback?status=new · 进行中计数含「签到中」赛事
-      </p>
     </div>
   );
 }

@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 
+import "./admin.css";
 import Dashboard from "./pages/Dashboard";
 import Applications from "./pages/Applications";
 import News from "./pages/News";
