@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+﻿import { useMemo, useState } from "react";
 import { Search, Swords } from "lucide-react";
 
 import { EmptyState } from "@/components/hud";
@@ -41,6 +41,37 @@ function summaryOf(weapon: Weapon) {
   return `${weapon.name}｜${WEAPON_CATEGORY_LABELS[weapon.category]}｜${weapon.ammo}弹药｜伤害 ${weapon.damage}｜射速 ${weapon.fireRate} rpm｜弹匣 ${mag}｜${weapon.verdict}`;
 }
 
+const WEAPON_ICONS: Record<string, string> = {
+  r301: "r301",
+  flatline: "flatline",
+  hemlok: "hemlok",
+  havoc: "havoc",
+  r99: "r99",
+  alternator: "alternator",
+  prowler: "prowler",
+  devotion: "devotion",
+  spitfire: "spitfire",
+  wingman: "wingman",
+  re45: "re45",
+  peacekeeper: "peacekeeper",
+  eva8: "eva8",
+  mastiff: "mastiff",
+  longbow: "longbow",
+  kraber: "kraber",
+  g7: "g7scout",
+  tripletake: "tripletake",
+  mozambique: "mozambique",
+  p2020: "p2020",
+};
+
+function weaponIcon(weapon: { id: string; category: string }): string {
+  const known = WEAPON_ICONS[weapon.id];
+  if (known) return `/assets/weapons/${known}.png`;
+  const fallback = ["ar", "smg", "lmg", "shotgun", "pistol"].includes(weapon.category)
+    ? weapon.category
+    : "sniper";
+  return `/assets/weapons/${fallback}.png`;
+}
 export function WeaponDatabase() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<WeaponCategory | "all">("all");
@@ -155,6 +186,12 @@ export function WeaponDatabase() {
                 >
                   <header className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
+                      <img
+                        src={weaponIcon(weapon)}
+                        alt=""
+                        loading="lazy"
+                        className="mb-2 h-10 w-24 object-contain object-left opacity-90"
+                      />
                       <h3 className="font-display text-base font-semibold leading-tight text-ink">
                         {weapon.name}
                       </h3>
