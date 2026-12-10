@@ -206,7 +206,7 @@ export default function TeamDetail() {
       {/* 队头大横幅 */}
       <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <img
-          src="/assets/hero-arena.jpg"
+          src="/assets/hero-arena.webp"
           alt=""
           className="absolute inset-0 h-full w-full object-cover opacity-30 [[data-mode=light]_&]:opacity-18"
           loading="eager"

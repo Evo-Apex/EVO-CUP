@@ -278,7 +278,7 @@ export default function Lft() {
       {/* 页头 */}
       <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <img
-          src="/assets/covers/rookie-ladder.jpg"
+          src="/assets/covers/rookie-ladder.webp"
           alt=""
           className="absolute inset-0 h-full w-full object-cover opacity-20"
           onError={(event) => {

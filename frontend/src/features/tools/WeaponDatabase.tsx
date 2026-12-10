@@ -66,11 +66,11 @@ const WEAPON_ICONS: Record<string, string> = {
 
 function weaponIcon(weapon: { id: string; category: string }): string {
   const known = WEAPON_ICONS[weapon.id];
-  if (known) return `/assets/weapons/${known}.png`;
+  if (known) return `/assets/weapons/${known}.webp`;
   const fallback = ["ar", "smg", "lmg", "shotgun", "pistol"].includes(weapon.category)
     ? weapon.category
     : "sniper";
-  return `/assets/weapons/${fallback}.png`;
+  return `/assets/weapons/${fallback}.webp`;
 }
 export function WeaponDatabase() {
   const [query, setQuery] = useState("");

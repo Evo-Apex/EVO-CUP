@@ -14,11 +14,11 @@ import type { TournamentView } from "@/lib/types";
 
 /** 赛事没有封面时，按阶段挑一张同批素材，保证卡片永远有真实画面。 */
 function fallbackCover(tournament: TournamentView): string {
-  if (tournament.status === "finished") return "/assets/covers/legends-lineup.jpg";
+  if (tournament.status === "finished") return "/assets/covers/legends-lineup.webp";
   if (tournament.status === "checkin" || tournament.status === "ongoing") {
-    return "/assets/covers/community-cup.jpg";
+    return "/assets/covers/community-cup.webp";
   }
-  return "/assets/covers/rookie-ladder.jpg";
+  return "/assets/covers/rookie-ladder.webp";
 }
 
 export function TournamentCard({ tournament, className }: { tournament: TournamentView; className?: string }) {

@@ -144,7 +144,7 @@ export default function Calendar() {
       <section className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <div className="absolute inset-0">
           <img
-            src="/assets/covers/legends-lineup.jpg"
+            src="/assets/covers/legends-lineup.webp"
             alt=""
             className="h-full w-full object-cover object-right opacity-35"
             onError={(event) => {

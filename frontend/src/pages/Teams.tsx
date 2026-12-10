@@ -44,21 +44,21 @@ const FLOW_STEPS = [
 
 const PROMO = [
   {
-    src: "/assets/covers/legends-lineup.jpg",
+    src: "/assets/covers/legends-lineup.webp",
     to: "/teams",
     kicker: "LEGENDS LINEUP",
     title: "五名传奇列队",
     text: "队徽、席位与段位同屏展示，主力与替补一眼可辨。",
   },
   {
-    src: "/assets/covers/rookie-ladder.jpg",
+    src: "/assets/covers/rookie-ladder.webp",
     to: "/lft",
     kicker: "ROOKIE LADDER",
     title: "训练场阶梯",
     text: "先在自由人市场挂牌，再被队长捞进固定编制。",
   },
   {
-    src: "/assets/covers/community-cup.jpg",
+    src: "/assets/covers/community-cup.webp",
     to: "/tournaments",
     kicker: "COMMUNITY CUP",
     title: "社区赛奖杯",
@@ -117,7 +117,7 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
   return (
     <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
       <img
-        src="/assets/covers/legends-lineup.jpg"
+        src="/assets/covers/legends-lineup.webp"
         alt=""
         className="absolute inset-0 h-full w-full object-cover opacity-20 [[data-mode=light]_&]:opacity-12"
         loading="eager"
@@ -613,7 +613,7 @@ export default function Teams() {
 
       <section className="relative overflow-hidden border border-line/70">
         <img
-          src="/assets/covers/legends-lineup.jpg"
+          src="/assets/covers/legends-lineup.webp"
           alt=""
           className="absolute inset-0 h-full w-full object-cover opacity-25 [[data-mode=light]_&]:opacity-15"
           loading="lazy"

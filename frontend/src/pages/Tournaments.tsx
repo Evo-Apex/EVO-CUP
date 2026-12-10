@@ -37,9 +37,9 @@ const FILTERS = [
 ];
 
 const HERO_COVERS = [
-  "/assets/covers/community-cup.jpg",
-  "/assets/covers/legends-lineup.jpg",
-  "/assets/covers/rookie-ladder.jpg",
+  "/assets/covers/community-cup.webp",
+  "/assets/covers/legends-lineup.webp",
+  "/assets/covers/rookie-ladder.webp",
 ];
 
 const BRIEF_ITEMS = [

@@ -34,7 +34,7 @@ export default function Feedback() {
       {/* 页头：频道标识 + 通道状态 */}
       <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <img
-          src="/assets/covers/community-cup.jpg"
+          src="/assets/covers/community-cup.webp"
           alt=""
           className="absolute inset-0 h-full w-full object-cover opacity-[0.14]"
           onError={(event) => {

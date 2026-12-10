@@ -109,11 +109,11 @@ const STEPS = [
 ];
 
 const LEGEND_ICONS: Record<string, string> = {
-  assault: "/assets/legends/bangaloreIcon.png",
-  skirmisher: "/assets/legends/wraithIcon.png",
-  recon: "/assets/legends/bloodhoundIcon.png",
-  controller: "/assets/legends/causticIcon.png",
-  support: "/assets/legends/lifelineIcon.png",
+  assault: "/assets/legends/bangaloreIcon.webp",
+  skirmisher: "/assets/legends/wraithIcon.webp",
+  recon: "/assets/legends/bloodhoundIcon.webp",
+  controller: "/assets/legends/causticIcon.webp",
+  support: "/assets/legends/lifelineIcon.webp",
 };
 
 const POSITIONS = [
@@ -206,7 +206,7 @@ function ApexHero({ live }: { live: LiveProps }) {
       <div className="absolute inset-0">
         <div className="ribbon-field" />
         <img
-          src="/assets/algs/stage.jpg"
+          src="/assets/algs/stage.webp"
           alt="ALGS 电竞舞台"
           className="h-full w-full object-cover opacity-55"
           loading="eager"
@@ -215,13 +215,13 @@ function ApexHero({ live }: { live: LiveProps }) {
           onError={hideImage}
         />
         <img
-          src="/assets/algs/left-legend.png"
+          src="/assets/algs/left-legend.webp"
           alt=""
           aria-hidden="true"
           className="algs-legend algs-legend-left"
         />
         <img
-          src="/assets/algs/right-legend.png"
+          src="/assets/algs/right-legend.webp"
           alt=""
           aria-hidden="true"
           className="algs-legend algs-legend-right"
@@ -331,7 +331,7 @@ function ApexHero({ live }: { live: LiveProps }) {
 
                   <div className="relative mt-4 h-32 overflow-hidden border border-line/60">
                     <img
-                      src={ongoing?.coverUrl || open?.coverUrl || "/assets/covers/community-cup.jpg"}
+                      src={ongoing?.coverUrl || open?.coverUrl || "/assets/covers/community-cup.webp"}
                       alt=""
                       className="h-full w-full object-cover opacity-80"
                       loading="lazy"
@@ -482,7 +482,7 @@ function EmberHero({ live }: { live: LiveProps }) {
         <div className="ember-stage absolute inset-0" />
         <div className="ribbon-field ember-ribbon-hero" />
         <img
-          src={ongoing?.coverUrl || "/assets/hero-arena.jpg"}
+          src={ongoing?.coverUrl || "/assets/hero-arena.webp"}
           alt="三名传奇俯瞰峡谷竞技场"
           className="absolute inset-0 h-full w-full object-cover opacity-25 [filter:sepia(0.2)_saturate(1.06)]"
           loading="eager"
@@ -807,7 +807,7 @@ function EvoHero({ live }: { live: LiveProps }) {
       {/* 平面三 · 通栏条带 + 蓝色横条 */}
       <div className="relative mt-8 h-[200px] overflow-hidden border-y border-line/70 sm:h-[240px]">
         <img
-          src={ongoing?.coverUrl || "/assets/hero-arena.jpg"}
+          src={ongoing?.coverUrl || "/assets/hero-arena.webp"}
           alt="三名传奇俯瞰峡谷竞技场"
           className="h-full w-full object-cover opacity-80 grayscale-[0.4]"
           loading="eager"
@@ -872,7 +872,7 @@ function ApexLiveOps({ live }: { live: LiveProps }) {
               className="group relative block h-full min-h-[460px] overflow-hidden border border-line/80 bg-panel"
             >
               <img
-                src={ongoing.coverUrl || "/assets/covers/community-cup.jpg"}
+                src={ongoing.coverUrl || "/assets/covers/community-cup.webp"}
                 alt=""
                 className="absolute inset-0 h-full w-full object-cover opacity-70 transition-transform duration-[900ms] group-hover:scale-[1.04]"
                 loading="lazy"
@@ -1035,7 +1035,7 @@ function EmberLiveOps({ live }: { live: LiveProps }) {
               className="group relative block h-full min-h-[420px] overflow-hidden"
             >
               <img
-                src={ongoing.coverUrl || "/assets/covers/community-cup.jpg"}
+                src={ongoing.coverUrl || "/assets/covers/community-cup.webp"}
                 alt=""
                 className="absolute inset-0 h-full w-full object-cover opacity-75 transition-transform duration-[900ms] group-hover:scale-[1.04]"
                 loading="lazy"
@@ -1177,7 +1177,7 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
           ) : ongoing ? (
             <Link to={`/tournaments/${ongoing.id}`} className="group relative block h-full min-h-[380px]">
               <img
-                src={ongoing.coverUrl || "/assets/covers/community-cup.jpg"}
+                src={ongoing.coverUrl || "/assets/covers/community-cup.webp"}
                 alt=""
                 className="absolute inset-0 h-full w-full object-cover opacity-70 grayscale-[0.35] transition-transform duration-[900ms] group-hover:scale-[1.03]"
                 loading="lazy"
@@ -1581,7 +1581,7 @@ export default function Home() {
       {/* 05 · LEGENDS */}
       <section className=" relative -mx-4 overflow-hidden border-y border-line/60 sm:-mx-6 lg:-mx-10">
         <img
-          src="/assets/covers/legends-lineup.jpg"
+          src="/assets/covers/legends-lineup.webp"
           alt="五名传奇列队"
           className="absolute inset-0 h-full w-full object-cover object-center opacity-45 [[data-mode=light]_&]:opacity-30"
           loading="lazy"

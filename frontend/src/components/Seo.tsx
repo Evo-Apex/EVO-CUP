@@ -38,7 +38,7 @@ function upsertLink(rel: string, href: string) {
 export function Seo({
   title,
   description = FALLBACK_DESCRIPTION,
-  image = "/assets/hero-arena.jpg",
+  image = "/assets/hero-arena.webp",
   type = "website",
   canonicalPath,
   jsonLd,

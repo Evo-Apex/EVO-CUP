@@ -327,7 +327,7 @@ export default function Profile() {
           >
             <div className="relative h-24 overflow-hidden border-b border-line/70">
               <img
-                src="/assets/covers/legends-lineup.jpg"
+                src="/assets/covers/legends-lineup.webp"
                 alt=""
                 className="h-full w-full object-cover opacity-45"
                 onError={(event) => {

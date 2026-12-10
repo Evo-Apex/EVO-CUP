@@ -18,9 +18,9 @@ export interface NewsListResponse {
 
 /** 没有封面时按 slug 稳定挑一张同批素材，保证每张卡片都有真实画面。 */
 const FALLBACK_COVERS = [
-  "/assets/covers/community-cup.jpg",
-  "/assets/covers/legends-lineup.jpg",
-  "/assets/covers/rookie-ladder.jpg",
+  "/assets/covers/community-cup.webp",
+  "/assets/covers/legends-lineup.webp",
+  "/assets/covers/rookie-ladder.webp",
 ] as const;
 
 function coverHash(slug: string): number {
