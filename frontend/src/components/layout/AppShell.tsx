@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -451,7 +451,7 @@ export function AppShell() {
               ) : null}
             </nav>
 
-            <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
+            <div className={cn("ml-auto flex shrink-0 items-center gap-2", !isApex && "lg:ml-0")}>
               <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[10px] uppercase tracking-[0.2em] text-muted 2xl:flex">
                 <LiveDot label="SSE LIVE" />
                 <span className="text-line">/</span>
