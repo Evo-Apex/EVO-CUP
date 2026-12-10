@@ -53,6 +53,7 @@ func Migrate(db *gorm.DB) error {
 		&model.DropPick{},
 		&model.AnalyticsEvent{},
 		&model.TournamentApplication{},
+		&model.SpectatorApplication{},
 	); err != nil {
 		return err
 	}

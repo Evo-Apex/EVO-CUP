@@ -95,6 +95,7 @@ export const qk = {
   tournament: (idOrSlug: string) => ["tournament", idOrSlug] as const,
   standings: (idOrSlug: string) => ["standings", idOrSlug] as const,
   matches: (idOrSlug: string) => ["matches", idOrSlug] as const,
+  spectator: (idOrSlug: string) => ["spectator", idOrSlug] as const,
   myTeams: () => ["my-teams"] as const,
   myLft: () => ["my-lft"] as const,
   lft: (role?: string, tier?: string) => ["lft", role ?? "", tier ?? ""] as const,

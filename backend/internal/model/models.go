@@ -476,6 +476,38 @@ type TournamentApplication struct {
 	UpdatedAt   time.Time         `json:"updatedAt"`
 }
 
+// SpectatorStatus 是观战申请的审核状态。
+// 观战走自动通过，因此正常流程只产出 approved；rejected / withdrawn 供后台留痕与用户撤回。
+type SpectatorStatus string
+
+const (
+	SpectatorApproved  SpectatorStatus = "approved"  // 已通过（可查看房间码）
+	SpectatorRejected  SpectatorStatus = "rejected"  // 已拒绝
+	SpectatorWithdrawn SpectatorStatus = "withdrawn" // 用户已撤回
+)
+
+// Valid 判断观战状态取值是否合法。
+func (s SpectatorStatus) Valid() bool {
+	switch s {
+	case SpectatorApproved, SpectatorRejected, SpectatorWithdrawn:
+		return true
+	default:
+		return false
+	}
+}
+
+// SpectatorApplication 是「观战」申请：与报名参赛完全分流，不占队伍名额。
+// 同一用户在同一赛事只有一条记录（tournament_id + user_id 唯一），撤回后可重新激活。
+type SpectatorApplication struct {
+	ID           string          `gorm:"type:uuid;primaryKey" json:"id"`
+	TournamentID string          `gorm:"type:uuid;uniqueIndex:idx_spectator_tournament_user,priority:1;index:idx_spectator_tournament_status,priority:1;not null" json:"tournamentId"`
+	UserID       string          `gorm:"type:uuid;uniqueIndex:idx_spectator_tournament_user,priority:2;index;not null" json:"userId"`
+	Status       SpectatorStatus `gorm:"size:16;not null;default:approved;index:idx_spectator_tournament_status,priority:2" json:"status"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	UpdatedAt    time.Time       `json:"updatedAt"`
+	User         *User           `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。
 func (User) TableName() string         { return "users" }
 func (Team) TableName() string         { return "teams" }
@@ -499,5 +531,7 @@ func (DropPick) TableName() string       { return "drop_picks" }
 func (AnalyticsEvent) TableName() string { return "analytics_events" }
 
 func (TournamentApplication) TableName() string { return "tournament_applications" }
+
+func (SpectatorApplication) TableName() string { return "spectator_applications" }
 
 var ErrNotFound = errors.New("not found")

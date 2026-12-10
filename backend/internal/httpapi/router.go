@@ -29,6 +29,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	feedback := &feedbackHandler{svc: svc}
 	analytics := &analyticsHandler{svc: svc}
 	applications := &applicationHandler{svc: svc}
+	spectators := &spectatorHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -113,6 +114,11 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.POST("/tournaments/:id/checkin", authRequired(svc), tournaments.checkin)
 	api.GET("/tournaments/:id/room-code", authRequired(svc), tournaments.roomCode)
 
+	// 观战：与报名参赛分流；申请自动通过，房间码仅对已通过者下发
+	api.POST("/tournaments/:id/spectate", authRequired(svc), spectators.apply)
+	api.GET("/tournaments/:id/spectate", authRequired(svc), spectators.status)
+	api.DELETE("/tournaments/:id/spectate", authRequired(svc), spectators.withdraw)
+
 	// 通知中心（需登录）
 	notifications := api.Group("/notifications", authRequired(svc))
 	notifications.GET("", notices.list)
@@ -129,6 +135,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 
 	// 管理员：后台联动
 	admin.GET("/tournaments", adminMgr.tournaments)
+	admin.GET("/tournaments/:id/spectators", spectators.adminList)
 	admin.GET("/stats", adminMgr.stats)
 	admin.GET("/users", adminMgr.users)
 	admin.PATCH("/users/:id", adminMgr.updateUserRole)

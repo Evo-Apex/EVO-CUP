@@ -205,6 +205,39 @@ export interface TournamentDetailResponse {
   registrations: RegistrationView[];
 }
 
+/** 观战申请状态：申请自动通过，撤回 / 拒绝后仍保留记录。 */
+export type SpectatorStatus = "approved" | "rejected" | "withdrawn";
+
+/** 接口里的观战状态：none 表示当前用户还没申请过（不是数据库取值）。 */
+export type SpectatorStateStatus = SpectatorStatus | "none";
+
+/** GET /api/tournaments/:id/spectate 的响应。房间码只对 approved 下发。 */
+export interface SpectatorView {
+  status: SpectatorStateStatus;
+  spectatorCount: number;
+  roomCodeUnlocked: boolean;
+  roomCode: string;
+  roomCodeMessage: string;
+}
+
+/** POST /api/tournaments/:id/spectate 的响应。 */
+export interface SpectatorApplyResult {
+  status: SpectatorStatus;
+  spectatorCount: number;
+}
+
+/** 后台观战名单的一行（不含邮箱等敏感信息）。 */
+export interface SpectatorAdminItem {
+  id: string;
+  userId: string;
+  username: string;
+  eaId: string;
+  avatarUrl: string;
+  status: SpectatorStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type CalendarEventType = "checkin_open" | "checkin_close" | "start" | "match" | "my_checkin";
 
 export interface CalendarEvent {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -29,6 +29,7 @@ import { Aurora } from "@/components/fx/Aurora";
 import { Seo } from "@/components/Seo";
 import { ShareMenu } from "@/components/share/ShareMenu";
 import { DetailErrorState } from "@/components/ux/DetailErrorState";
+import SpectatorPanel from "@/features/spectator/SpectatorPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
@@ -675,6 +676,9 @@ export default function TournamentDetail() {
 
         <aside className="min-w-0 space-y-4 lg:col-span-4 lg:sticky lg:top-20">
           <RegistrationPanel tournament={tournament} />
+
+          {/* 观战与参赛分流：已报名参赛的队伍成员不再展示观战入口 */}
+          {tournament.myRegistration ? null : <SpectatorPanel tournament={tournament} />}
 
           <Card className="p-4">
             <div className="flex items-center justify-between border-b border-line/60 pb-2">
