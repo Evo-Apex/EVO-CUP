@@ -18,7 +18,6 @@ const Feedback = lazy(() => import("@/pages/Feedback"));
 const Hall = lazy(() => import("@/pages/Hall"));
 const Home = lazy(() => import("@/pages/Home"));
 const Tools = lazy(() => import("@/pages/Tools"));
-const Lft = lazy(() => import("@/pages/Lft"));
 const News = lazy(() => import("@/pages/News"));
 const NewsDetail = lazy(() => import("@/pages/NewsDetail"));
 const Points = lazy(() => import("@/pages/Points"));
@@ -65,7 +64,7 @@ export default function App() {
             <Route path="points" element={<Points />} />
             <Route path="teams" element={<Teams />} />
             <Route path="teams/:id" element={<TeamDetail />} />
-            <Route path="lft" element={<Lft />} />
+            <Route path="lft" element={<Navigate to="/hall?type=lfg" replace />} />
             <Route path="hall" element={<Hall />} />
             <Route path="tools" element={<Tools />} />
             <Route path="feedback" element={<Feedback />} />

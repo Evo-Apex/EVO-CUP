@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { CreatePostDialog } from "@/features/hall/CreatePostDialog";
 import { HallCard, HallCardSkeleton } from "@/features/hall/HallCard";
 import { EMPTY_FILTER, HallFilters, isFilterDirty, type HallFilterState } from "@/features/hall/HallFilters";
+import { LftStrip } from "@/features/hall/LftStrip";
 import { hallBoardUrl, shareLink } from "@/features/hall/HallShare";
 import { POST_TYPES, postTypeMeta } from "@/features/hall/meta";
 import { PostDetailDialog } from "@/features/hall/PostDetailDialog";
@@ -38,7 +39,10 @@ export default function Hall() {
   const user = useAuthStore((state) => state.user);
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const [type, setType] = useState<HallPostType>("recruit");
+  const initialType = searchParams.get("type");
+  const [type, setType] = useState<HallPostType>(
+    initialType === "lfg" || initialType === "clip" || initialType === "recruit" ? initialType : "recruit",
+  );
   const [filters, setFilters] = useState<HallFilterState>(EMPTY_FILTER);
   const [rankTerm, setRankTerm] = useState("");
   const [queryTerm, setQueryTerm] = useState("");
@@ -271,6 +275,8 @@ export default function Hall() {
       />
 
       {/* 列表 */}
+      {type === "lfg" ? <LftStrip /> : null}
+
       <section aria-label={`${meta.label}帖列表`}>
         {listQuery.isLoading ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
