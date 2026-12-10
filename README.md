@@ -8,7 +8,7 @@
 
 社区赛最脏最累的活，交给系统：
 
-- **三人小队**：6 位邀请码入队，3 主力 + 1 替补，自由人（LFT）大厅按定位/段位筛选。
+- **三人小队**：6 位邀请码入队，3 主力 + 1 替补；自由人挂牌已并入组队大厅。
 - **20 队原子名额**：Redis Lua 一次算完「查重 + 判容量 + 落位」，高并发抢位不超卖；第 21 队自动进候补并显示实时位次。
 - **自动化赛前**：T-30 自动开签到，T-5 未签到正选判负并自动递补，T-0 锁定名单开赛。
 - **房间码保险箱**：自定义房间密码只对 `CONFIRMED + CHECKED_IN` 的队伍成员可见，开赛前 5 分钟解锁。
@@ -24,13 +24,15 @@
 - **系统化体验**：跟随系统明暗（手动切换后记住选择）、EVO 风格欢迎幕布、⌘K 命令面板、路由骨架屏、三皮肤独立首页/页脚布局。
 - **报名资料**：昵称、QQ、上赛季段位截图、全赛季徽章、EA ID 与阵容快照，公开列表不泄露联系方式。
 - **通知与审计**：报名/递补/判负/对局结算站内通知；管理操作审计日志（资讯、赛事、房间码、角色）。
-- **ALGS 主皮肤**：参考 ALGS 官网的 Teko 字标、黑白红转播气质、官方舞台与传奇素材。
+- **ALGS 主皮肤**：参考 ALGS 官网的左侧栏 + 顶部赛程条 + Teko 大字号 + 黑白红转播气质，官方舞台/传奇素材。
 - **主题分发**：默认域名走主皮肤，`/evo` 与 `/ember` 入口强制对应皮肤并持久化，适合多品牌分发。
 - **组队大厅**：招募 / 求组 / 素材分享，点赞、评论、筛选与外链集锦。
-- **跳点作战板**：20 队随机顺位、队长按序在地图 POI 上选点，实时顺位与占用展示。
-- **Apex 工具箱**：画质配置生成、启动项、武器数据库、封禁追踪、地图与服务器参考。
+- **跳点作战板**：真实 Apex 地图、20 队随机顺位、队长按序在地图 POI 上选点。
+- **Apex 工具箱**：画质配置生成、启动项、带真实武器图标的数据库、封禁追踪、地图与服务器参考。
 - **反馈中心**：Bug / 功能建议 / 体验问题，后台分诊与状态流转。
 - **站点分析**：PV/UV、会话、Top 页面与来源、反馈队列，后台独立看板。
+- **设计库**：`design/ALGS_DESIGN` 与 `design/EVO_DESIGN` 固化两套主题规范，附 tokens.css 与组件样例。
+- **测试数据**：20 支战队 / 65 名用户 / 3 个管理员账号，24 小时可复现演示。
 - **战绩海报**：一键生成 1080×1350 竖版海报，含排名、总分、击杀与二维码。
 
 完整立项与技术规格：[`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) · API 契约：[`docs/API.md`](docs/API.md)
@@ -79,9 +81,12 @@ npm run dev                               # :48773，/api 代理到 48880
 | 账号 | 密码 | 身份 |
 | --- | --- | --- |
 | `referee` | `apexnexus2026` | 管理员 / 裁判 |
+| `ops` / `ops2` | `apexnexus2026` | 运营管理员 |
 | `wraith_king` | `apexnexus2026` | Neon Wraiths 队长 |
 | `catalyst_main` | `apexnexus2026` | Iron Protocol 队长 |
 | `octane_rush` | `apexnexus2026` | Solstice Squad 队长 |
+
+> 演示库已补齐 20 支战队 / 65 名用户，所有测试账号统一密码 `apexnexus2026`；新环境启动时由 seed 自动生成。
 
 ## 仓库结构
 
@@ -102,7 +107,7 @@ ApexNexus/
 │   ├── public/assets/           # 品牌 Logo / 主视觉 / 赛事封面 / 战队徽章
 │   └── src/
 │       ├── admin/               # 后台壳、看板、资讯/赛事/用户/战队/设置
-│       ├── pages/               # 首页/赛事/详情/日历/资讯/积分/战队/LFT/档案/认证
+│       ├── pages/               # 首页/赛事/详情/日历/资讯/积分/战队/大厅/工具箱/反馈/档案/认证
 │       ├── components/fx/       # Aurora / Particles / Spotlight / Tilt / CountUp / GradientText
 │       ├── i18n/ + locales/     # 8 语言资源与 i18next 初始化
 │       ├── features/tournament/ # 实时榜、报名面板、对局、海报、SSE hook
@@ -161,6 +166,12 @@ cd frontend && npm run build   # tsc --noEmit + vite build
 
 ![赛事详情](docs/screenshots/detail.png)
 
+## 设计库
+
+两套可执行规范：`design/ALGS_DESIGN`（侧栏 + 赛程条 + Teko 字标 + 黑白红）与 `design/EVO_DESIGN`（三平面 + 斜切）。每个目录含 README、`tokens.css` 与可打开的 `components.html`。
+
+![ALGS DESIGN](docs/screenshots/design-algs.png)
+
 ## 管理后台
 
 React 路由 `/admin`，与前台共享登录态与设计 token，通过懒加载独立成 chunk，不进入前台首屏包。
@@ -183,5 +194,5 @@ React 路由 `/admin`，与前台共享登录态与设计 token，通过懒加�
 
 ## 许可
 
-见 [LICENSE](LICENSE)。本项目为社区粉丝项目，与 EA / Respawn Entertainment 无隶属关系；Apex Legends、ALGS 及相关官方素材版权归其权利人所有，本站仅作社区展示与学习用途，素材来源包括 algs.ea.com 与 EA CDN。
+见 [LICENSE](LICENSE)。本项目为社区粉丝项目，与 EA / Respawn Entertainment 无隶属关系；Apex Legends、ALGS 及相关官方素材版权归其权利人所有，本站仅作社区展示与学习用途，素材来源包括 algs.ea.com、EA CDN、GameMaps 公开地图缩略图与 GitHub ApexLegendsImages 武器/角色图标；仅作社区展示与学习用途。
 
