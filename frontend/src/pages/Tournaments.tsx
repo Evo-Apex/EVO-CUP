@@ -166,7 +166,7 @@ export default function Tournaments() {
         <div className="relative px-4 pb-8 pt-9 sm:px-6 sm:pb-10 sm:pt-12 lg:px-10">
           <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
             <div className="lg:col-span-8">
-              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.35em] text-ember">
+              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.35em] text-ember">
                 <span className="h-px w-8 bg-ember" />
                 TOURNAMENT BOARD / 赛事矩阵
               </div>
@@ -180,10 +180,10 @@ export default function Tournaments() {
               <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
                 {stats.map((stat) => (
                   <div key={stat.label} className="bg-void/60 px-3.5 py-3">
-                    <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">{stat.label}</div>
+                    <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">{stat.label}</div>
                     <div className={cn("mt-1.5 flex items-baseline gap-1 font-display text-2xl font-bold leading-none tabular-nums", stat.accent)}>
                       {overviewReady ? <CountUp to={stat.value} duration={900} /> : <span>—</span>}
-                      <span className="text-[10px] font-medium text-muted">{stat.suffix}</span>
+                      <span className="text-[12px] font-medium text-muted">{stat.suffix}</span>
                     </div>
                   </div>
                 ))}
@@ -217,8 +217,8 @@ export default function Tournaments() {
             <div className="lg:col-span-4">
               <div className="hud-frame clip-notch-sm border border-line/70 bg-void/70 p-4 backdrop-blur-sm">
                 <div className="flex items-center justify-between border-b border-line/60 pb-2">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.28em] text-muted">OPS BRIEF</span>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.18em] text-ion">
+                  <span className="font-mono text-[12px] uppercase tracking-[0.28em] text-muted">OPS BRIEF</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-ion">
                     <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ion" />
                     ONLINE
                   </span>
@@ -229,7 +229,7 @@ export default function Tournaments() {
                     return (
                       <li key={item.label} className="flex items-center gap-2.5 py-2">
                         <Icon className="h-3.5 w-3.5 shrink-0 text-ember" />
-                        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                        <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                           {item.label}
                         </span>
                         <span className="ml-auto font-display text-xs tracking-[0.06em] text-ink">
@@ -258,13 +258,13 @@ export default function Tournaments() {
                 type="button"
                 onClick={() => changeStatus(filter.key)}
                 className={cn(
-                  "px-2.5 py-1 font-display text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
+                  "px-2.5 py-1 font-display text-[13px] font-semibold uppercase tracking-[0.14em] transition-colors",
                   status === filter.key ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:bg-white/5 hover:text-ink",
                 )}
               >
                 {filter.label}
                 {filter.key && counts[filter.key] ? (
-                  <span className="ml-1 font-mono text-[9px] opacity-70">{counts[filter.key]}</span>
+                  <span className="ml-1 font-mono text-[11px] opacity-70">{counts[filter.key]}</span>
                 ) : null}
               </button>
             ))}
@@ -281,7 +281,7 @@ export default function Tournaments() {
             />
           </div>
 
-          <div className="hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted lg:flex">
+          <div className="hidden items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.18em] text-muted lg:flex">
             <Filter className="h-3 w-3" />
             {status ? TOURNAMENT_STATUS_LABELS[status] ?? statusLabel(status) : "全部赛事"} ·{" "}
             <span className="tabular-nums text-ink">{filtered.length}</span> 场
@@ -348,14 +348,14 @@ export default function Tournaments() {
           <SpotlightCard className="h-full lg:col-span-5">
             <div className="hud-frame h-full p-5">
               <div className="flex items-center justify-between gap-2">
-                <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">FORMAT 01</div>
-                <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">固定局数</span>
+                <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ion">FORMAT 01</div>
+                <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">固定局数</span>
               </div>
               <div className="mt-2 font-display text-xl font-bold tracking-wide text-ink">常规积分制</div>
               <p className="mt-2 text-xs leading-relaxed text-muted">
                 固定局数内累计排名分与击杀分，总分最高者夺冠。同分依次比较单局最高分、单局最高击杀、最近一局排名。
               </p>
-              <ul className="mt-4 space-y-1.5 border-t border-line/60 pt-3 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+              <ul className="mt-4 space-y-1.5 border-t border-line/60 pt-3 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                 <li className="flex justify-between"><span>排名分</span><span className="text-ink">第 1 名 12 分</span></li>
                 <li className="flex justify-between"><span>击杀分</span><span className="text-ink">1 杀 = 1 分</span></li>
                 <li className="flex justify-between"><span>冠军判定</span><span className="text-ink">总积分最高</span></li>
@@ -366,8 +366,8 @@ export default function Tournaments() {
           <SpotlightCard className="h-full lg:col-span-4">
             <div className="hud-frame h-full p-5">
               <div className="flex items-center justify-between gap-2">
-                <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-flare">FORMAT 02</div>
-                <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">ALGS</span>
+                <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-flare">FORMAT 02</div>
+                <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">ALGS</span>
               </div>
               <div className="mt-2 font-display text-xl font-bold tracking-wide text-flare">ALGS 赛点制</div>
               <p className="mt-2 text-xs leading-relaxed text-muted">
@@ -375,7 +375,7 @@ export default function Tournaments() {
               </p>
               <div className="mt-4 flex items-center gap-2 border-t border-line/60 pt-3">
                 <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-flare" />
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                   达标 → 吃鸡 → 冻结榜单
                 </span>
               </div>
@@ -383,19 +383,19 @@ export default function Tournaments() {
           </SpotlightCard>
 
           <div className="hud-frame clip-notch-sm border border-line/80 bg-panel/70 p-4 lg:col-span-3">
-            <div className="font-mono text-[10px] uppercase tracking-[0.26em] text-muted">名次分 / ALGS</div>
+            <div className="font-mono text-[12px] uppercase tracking-[0.26em] text-muted">名次分 / ALGS</div>
             <div className="mt-2 grid grid-cols-2 gap-1">
               {PLACEMENT_POINTS.slice(0, 10).map((points, index) => (
                 <div
                   key={index}
-                  className="flex items-center justify-between border border-line/60 bg-white/[0.02] px-1.5 py-0.5 font-mono text-[10px]"
+                  className="flex items-center justify-between border border-line/60 bg-white/[0.02] px-1.5 py-0.5 font-mono text-[12px]"
                 >
                   <span className="text-muted">#{index + 1}</span>
                   <span className={points > 0 ? "tabular-nums text-ember" : "tabular-nums text-muted/60"}>{points}</span>
                 </div>
               ))}
             </div>
-            <p className="mt-2 font-mono text-[9px] leading-relaxed tracking-[0.1em] text-muted">
+            <p className="mt-2 font-mono text-[11px] leading-relaxed tracking-[0.1em] text-muted">
               #11-15 各 1 分，#16-20 仅击杀分入账。
             </p>
           </div>

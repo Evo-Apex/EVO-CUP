@@ -102,7 +102,7 @@ export function VideoConfigPanel() {
                     </option>
                   ))}
                 </Select>
-                <p className="mt-1 font-mono text-[10px] text-muted">
+                <p className="mt-1 font-mono text-[12px] text-muted">
                   {resolution.ratio} · {megapixels} MP
                   {resolution.hint ? ` · ${resolution.hint}` : ""}
                 </p>
@@ -124,7 +124,7 @@ export function VideoConfigPanel() {
                       patch({ fpsMax: Math.min(300, Math.max(30, Math.round(next))) });
                     }}
                   />
-                  <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">fps</span>
+                  <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">fps</span>
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {FPS_OPTIONS.map((fps) => (
@@ -153,7 +153,7 @@ export function VideoConfigPanel() {
                   onChange={(event) => patch({ fov: Number(event.target.value) })}
                   className="w-full accent-ember"
                 />
-                <p className="mt-1 font-mono text-[10px] text-muted">
+                <p className="mt-1 font-mono text-[12px] text-muted">
                   cl_fovScale ≈ {built.meta.fovScale} · 视野越大目标越小
                 </p>
               </div>
@@ -173,7 +173,7 @@ export function VideoConfigPanel() {
                   onChange={(event) => patch({ brightness: Number(event.target.value) })}
                   className="w-full accent-ember"
                 />
-                <p className="mt-1 font-mono text-[10px] text-muted">
+                <p className="mt-1 font-mono text-[12px] text-muted">
                   gamma ≈ {built.meta.gamma} · 过高容易丢失暗部层次
                 </p>
               </div>
@@ -201,7 +201,7 @@ export function VideoConfigPanel() {
                       <div className={cn("font-display text-xs font-semibold", active ? "text-ember" : "text-ink")}>
                         {option.label}
                       </div>
-                      <div className="mt-0.5 text-[10px] leading-snug text-muted">{option.desc}</div>
+                      <div className="mt-0.5 text-[12px] leading-snug text-muted">{option.desc}</div>
                     </button>
                   );
                 })}
@@ -230,7 +230,7 @@ export function VideoConfigPanel() {
                       <div className={cn("font-display text-xs font-semibold", active ? "text-ember" : "text-ink")}>
                         {option.label}
                       </div>
-                      <div className="mt-0.5 text-[10px] leading-snug text-muted">{option.desc}</div>
+                      <div className="mt-0.5 text-[12px] leading-snug text-muted">{option.desc}</div>
                     </button>
                   );
                 })}
@@ -296,7 +296,7 @@ export function VideoConfigPanel() {
             title="videoconfig.txt（参考模板）"
             hint="复制或下载后按提示覆盖；右侧参数与左侧表单完全对应。"
             actions={
-              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                 <Gauge className="h-3.5 w-3.5 text-ember" />
                 {state.fpsMax} fps cap
               </span>
@@ -318,13 +318,13 @@ export function VideoConfigPanel() {
               <div className="flex items-start gap-2 border border-line/70 bg-void/40 px-3 py-2">
                 <MonitorCog className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
                 <div className="min-w-0 flex-1">
-                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">覆盖路径</div>
-                  <p className="mt-0.5 break-all font-mono text-[11px] text-ink">{VIDEOCONFIG_PATH}</p>
+                  <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">覆盖路径</div>
+                  <p className="mt-0.5 break-all font-mono text-[12px] text-ink">{VIDEOCONFIG_PATH}</p>
                 </div>
                 <CopyButton value={VIDEOCONFIG_PATH} size="sm" variant="ghost" label="复制路径" iconOnly />
               </div>
 
-              <ul className="space-y-1.5 text-[11px] leading-relaxed text-muted">
+              <ul className="space-y-1.5 text-[12px] leading-relaxed text-muted">
                 <li>1. 先关游戏，把原来的 videoconfig.txt 改名备份（例如 .bak）。</li>
                 <li>2. 删除生成文本顶部所有以 ; 开头的说明行，再整段覆盖保存。</li>
                 <li>3. 如果想锁死设置，可以把文件设为只读；记得留一条回滚路。</li>

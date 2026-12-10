@@ -40,14 +40,14 @@ export function EventChip({
         className={cn("h-1.5 w-1.5 shrink-0 rotate-45", style.dot, style.pulse && "animate-hud-pulse")}
       />
       {showTime ? (
-        <span className="shrink-0 font-mono text-[9px] tabular-nums leading-4 opacity-80">
+        <span className="shrink-0 font-mono text-[11px] tabular-nums leading-4 opacity-80">
           {formatTime(event.startsAt)}
         </span>
       ) : null}
       <span
         className={cn(
           "min-w-0 flex-1 truncate font-display font-semibold leading-4",
-          dense ? "text-[10px]" : "text-[11px]",
+          dense ? "text-[12px]" : "text-[12px]",
         )}
       >
         {event.title}

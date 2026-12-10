@@ -55,7 +55,7 @@ function NewsRail({
           <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-white">
             {t("news.latest", "最新发布")}
           </span>
-          <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">LATEST</span>
+          <span className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">LATEST</span>
         </div>
         <ul className="mt-1 divide-y divide-line/40">
           {latest.length === 0 ? (
@@ -65,11 +65,11 @@ function NewsRail({
               <li key={post.id}>
                 <Link to={`/news/${post.slug}`} className="group block py-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-[9px] tracking-[0.14em] text-ember/80">
+                    <span className="font-mono text-[11px] tracking-[0.14em] text-ember/80">
                       {formatNewsDay(post.publishedAt ?? post.createdAt)}
                     </span>
                     <span className="h-px flex-1 bg-line/60" />
-                    <span className="font-mono text-[9px] tracking-[0.12em] text-muted/70">
+                    <span className="font-mono text-[11px] tracking-[0.12em] text-muted/70">
                       {formatNewsTime(post.publishedAt ?? post.createdAt)}
                     </span>
                   </div>
@@ -107,7 +107,7 @@ function NewsRail({
                     active ? "text-ember" : "text-muted hover:text-ink",
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] tracking-[0.12em]">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[12px] tracking-[0.12em]">
                     <span className="truncate">{item.tag}</span>
                     <span className={cn("shrink-0 tabular-nums", active ? "text-ember" : "text-muted/70")}>
                       {item.count}
@@ -370,7 +370,7 @@ export default function News() {
                       : `共 ${rest.length} 条 · 置顶优先，其余按发布时间倒序`
                 }
                 action={
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                     <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ember" />
                     {activeTag || t("common.all", "全部")}
                   </span>
@@ -404,21 +404,21 @@ export default function News() {
               )}
             </section>
 
-            <div className="flex items-center gap-3 pt-1 font-mono text-[10px] uppercase tracking-[0.28em] text-muted/70">
+            <div className="flex items-center gap-3 pt-1 font-mono text-[12px] uppercase tracking-[0.28em] text-muted/70">
               <span className="h-px flex-1 bg-line/60" />
               <Pin className="h-3 w-3" />
               ARCHIVE END · 归档结束
               <span className="h-px flex-1 bg-line/60" />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-3 text-[11px] text-muted">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-3 text-[12px] text-muted">
               <span className="inline-flex items-center gap-1.5">
                 <ChevronRight className="h-3 w-3 text-ember" />
                 想第一时间拿到赛程与版本情报？
               </span>
               <Link
                 to="/calendar"
-                className="inline-flex items-center gap-1 font-display text-[11px] uppercase tracking-[0.18em] text-ember transition-colors hover:text-flare"
+                className="inline-flex items-center gap-1 font-display text-[12px] uppercase tracking-[0.18em] text-ember transition-colors hover:text-flare"
               >
                 查看作战日历
                 <ChevronRight className="h-3 w-3" />

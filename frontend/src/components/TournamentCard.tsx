@@ -92,7 +92,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
           </div>
 
           <div className="absolute inset-x-2.5 bottom-2 z-10 flex items-end justify-between gap-2">
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+            <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
               {formatDateTime(tournament.startsAt)}
             </span>
             <ArrowUpRight className="h-4 w-4 shrink-0 text-muted transition-all duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ember" />
@@ -104,13 +104,13 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
             <h3 className="line-clamp-1 font-display text-lg font-bold leading-tight text-ink transition-colors group-hover:text-ember">
               {tournament.title}
             </h3>
-            <p className="mt-1 line-clamp-2 min-h-[2.1rem] text-[11px] leading-relaxed text-muted">
+            <p className="mt-1 line-clamp-2 min-h-[2.1rem] text-[13px] leading-relaxed text-muted">
               {tournament.description || `${formatLabel(tournament.format)} · ${tournament.maxTeams} 队上限 · ${tournament.totalMatches} 局赛程`}
             </p>
           </div>
 
           <div>
-            <div className="mb-1 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.14em]">
+            <div className="mb-1 flex items-center justify-between gap-2 font-mono text-[12px] uppercase tracking-[0.14em]">
               <span className="inline-flex items-center gap-1.5 text-muted">
                 <Users className="h-3 w-3 text-ember" />
                 名额
@@ -121,7 +121,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
               </span>
             </div>
             <Progress value={slotPct} className="h-1" />
-            <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[10px] tracking-[0.1em]">
+            <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[12px] tracking-[0.1em]">
               <span className={full ? "text-flare" : "text-muted"}>
                 {full ? "名额已满 · 进候补队列" : `剩余 ${remainingSeats} 席`}
               </span>
@@ -133,20 +133,20 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
 
           <dl className="grid grid-cols-3 gap-px border border-line/60 bg-line/40">
             <div className="bg-void/75 px-1 py-1.5 text-center">
-              <dt className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted">局数</dt>
+              <dt className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">局数</dt>
               <dd className="mt-0.5 font-display text-sm font-bold leading-none tabular-nums text-ink">
                 {tournament.roundsPlayed}
-                <span className="text-[10px] font-medium text-muted">/{tournament.totalMatches}</span>
+                <span className="text-[12px] font-medium text-muted">/{tournament.totalMatches}</span>
               </dd>
             </div>
             <div className="bg-void/75 px-1 py-1.5 text-center">
-              <dt className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted">赛制</dt>
+              <dt className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">赛制</dt>
               <dd className="mt-0.5 font-display text-sm font-bold leading-none text-ink">
                 {tournament.format === "match_point" ? "赛点" : "积分"}
               </dd>
             </div>
             <div className="bg-void/75 px-1 py-1.5 text-center">
-              <dt className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted">{thirdCellLabel}</dt>
+              <dt className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">{thirdCellLabel}</dt>
               <dd className="mt-0.5 font-display text-sm font-bold leading-none tabular-nums text-ink">
                 {thirdCellValue}
               </dd>
@@ -156,7 +156,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
           {tournament.champion ? (
             <div className="flex items-center gap-1.5 border border-ember/30 bg-ember/[0.07] px-2 py-1.5">
               <Trophy className="h-3 w-3 shrink-0 text-ember" />
-              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-ember/80">CHAMPION</span>
+              <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ember/80">CHAMPION</span>
               <span className="truncate font-display text-xs font-semibold tracking-wide text-ink">
                 {tournament.champion.name}
               </span>
@@ -164,7 +164,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
           ) : null}
 
           <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/60 pt-2.5">
-            <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em]">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.14em]">
               {started ? (
                 <>
                   <Flame className="h-3 w-3 text-ember" />
@@ -177,7 +177,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
                 </>
               )}
             </span>
-            <span className="shrink-0 font-display text-[10px] uppercase tracking-[0.2em] text-muted transition-colors group-hover:text-ember">
+            <span className="shrink-0 font-display text-[12px] uppercase tracking-[0.2em] text-muted transition-colors group-hover:text-ember">
               进入赛场 →
             </span>
           </div>

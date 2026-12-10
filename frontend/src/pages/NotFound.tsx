@@ -55,7 +55,7 @@ export default function NotFound() {
         <div className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 animate-scan bg-gradient-to-r from-transparent via-ember/10 to-transparent" />
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(30rem_22rem_at_50%_0%,color-mix(in_srgb,var(--accent)_14%,transparent),transparent_62%)]" />
 
-        <div className="relative flex items-center justify-between gap-3 border-b border-line/70 px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.26em]">
+        <div className="relative flex items-center justify-between gap-3 border-b border-line/70 px-4 py-2.5 font-mono text-[12px] uppercase tracking-[0.26em]">
           <span className="inline-flex items-center gap-2 text-ember">
             <SignalZero className="h-3 w-3" />
             信号丢失
@@ -78,7 +78,7 @@ export default function NotFound() {
           <h1 className="mt-5 text-center font-display text-2xl font-bold uppercase tracking-[0.16em] text-ink sm:text-3xl">
             信号丢失 · 该扇区不存在
           </h1>
-          <p className="mt-2 text-center font-mono text-[10px] uppercase tracking-[0.34em] text-ember">
+          <p className="mt-2 text-center font-mono text-[12px] uppercase tracking-[0.34em] text-ember">
             SECTOR NOT FOUND
           </p>
           <p className="mt-4 max-w-lg text-center text-sm leading-relaxed text-muted">
@@ -104,23 +104,23 @@ export default function NotFound() {
           <div className="mt-10 grid w-full max-w-xl grid-cols-3 divide-x divide-line/60 border border-line/70 bg-void/45">
             {DIAGNOSTICS.map((item) => (
               <div key={item.label} className="px-3 py-3 text-center">
-                <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+                <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
                   {item.label}
                 </div>
-                <div className={cn("mt-1 font-mono text-[11px] tabular-nums", TONE_CLASS[item.tone])}>
+                <div className={cn("mt-1 font-mono text-[12px] tabular-nums", TONE_CLASS[item.tone])}>
                   {item.value}
                 </div>
               </div>
             ))}
           </div>
 
-          <p className="mt-5 inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-muted/60">
+          <p className="mt-5 inline-flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.24em] text-muted/60">
             <Crosshair className="h-3 w-3 text-ember/70" />
             建议重新扫描 / 使用站内导航
           </p>
         </div>
 
-        <div className="relative flex items-center justify-between gap-3 border-t border-line/70 px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.26em] text-muted/60">
+        <div className="relative flex items-center justify-between gap-3 border-t border-line/70 px-4 py-2.5 font-mono text-[12px] uppercase tracking-[0.26em] text-muted/60">
           <span>SCAN · 0 HIT</span>
           <span className="inline-flex items-center gap-1.5">
             <MapPinOff className="h-3 w-3" />

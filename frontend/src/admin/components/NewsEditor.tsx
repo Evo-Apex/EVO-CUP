@@ -168,7 +168,7 @@ export function NewsEditor({ open, post, onOpenChange }: NewsEditorProps) {
     >
       <form id="news-editor-form" className="space-y-4" onSubmit={onSubmit} noValidate>
         {post ? (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border border-line/70 bg-panel-2/50 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border border-line/70 bg-panel-2/50 px-4 py-2.5 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Hash className="h-3 w-3 text-ember" />
               {post.slug}
@@ -194,7 +194,7 @@ export function NewsEditor({ open, post, onOpenChange }: NewsEditorProps) {
           />
           <div className="mt-1 flex items-center justify-between gap-2">
             <FieldError>{errors.title?.message}</FieldError>
-            <span className="ml-auto font-mono text-[10px] tabular-nums text-muted">{title.length}/80</span>
+            <span className="ml-auto font-mono text-[12px] tabular-nums text-muted">{title.length}/80</span>
           </div>
         </Field>
 
@@ -224,7 +224,7 @@ export function NewsEditor({ open, post, onOpenChange }: NewsEditorProps) {
           />
           <div className="mt-1 flex items-center justify-between gap-2">
             <FieldError>{errors.body?.message}</FieldError>
-            <span className="ml-auto font-mono text-[10px] tabular-nums text-muted">
+            <span className="ml-auto font-mono text-[12px] tabular-nums text-muted">
               {body.length} 字 · {body.split("\n").filter((line) => line.trim()).length} 行
             </span>
           </div>
@@ -240,7 +240,7 @@ export function NewsEditor({ open, post, onOpenChange }: NewsEditorProps) {
           <Field>
             <Label htmlFor="news-tags">标签（逗号分隔）</Label>
             <Input id="news-tags" placeholder="赛事, 公告, 版本" maxLength={400} {...register("tags")} />
-            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+            <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
               最多 {TAGS_MAX} 个 · 单个 {TAG_LEN_MAX} 字内
             </p>
             <FieldError>{errors.tags?.message}</FieldError>
@@ -269,7 +269,7 @@ export function NewsEditor({ open, post, onOpenChange }: NewsEditorProps) {
                 className="h-3.5 w-3.5 accent-[var(--accent)]"
                 {...register("pinned")}
               />
-              <span className="inline-flex items-center gap-1.5 text-[12px]">
+              <span className="inline-flex items-center gap-1.5 text-[13px]">
                 <Pin className="h-3.5 w-3.5 text-ember" />
                 列表置顶显示
               </span>
@@ -277,7 +277,7 @@ export function NewsEditor({ open, post, onOpenChange }: NewsEditorProps) {
           </div>
         </div>
 
-        <div className="space-y-1 border border-line/70 bg-panel-2/40 px-3 py-2 text-[11px] leading-relaxed text-muted">
+        <div className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <p>
             slug 由标题自动生成并保证唯一；修改标题不会改动已发布的链接。
           </p>

@@ -72,7 +72,7 @@ function DayCell({ cell, month, selectedDate, events, onSelectDate }: DayCellPro
           {format(cell, "d")}
         </span>
         {events.length > 0 ? (
-          <span className="font-mono text-[9px] tabular-nums text-muted/70">{events.length}</span>
+          <span className="font-mono text-[11px] tabular-nums text-muted/70">{events.length}</span>
         ) : null}
       </div>
 
@@ -81,7 +81,7 @@ function DayCell({ cell, month, selectedDate, events, onSelectDate }: DayCellPro
           <EventChip key={event.id} event={event} dimmed={!inMonth} />
         ))}
         {overflow > 0 ? (
-          <span className="px-1 font-mono text-[9px] tracking-[0.1em] text-ember/80">
+          <span className="px-1 font-mono text-[11px] tracking-[0.1em] text-ember/80">
             +{overflow} 更多
           </span>
         ) : null}
@@ -138,10 +138,10 @@ export function MonthGrid({ month, selectedDate, eventsByDay, onSelectDate, isLo
                 weekday === 0 || weekday === 6 ? "text-flare/80" : "text-muted",
               )}
             >
-              <span className="font-display text-[11px] font-semibold uppercase tracking-[0.16em]">
+              <span className="font-display text-[12px] font-semibold uppercase tracking-[0.16em]">
                 {WEEKDAY_LABELS[weekday]}
               </span>
-              <span className="font-mono text-[9px] tracking-[0.18em] text-muted/50">
+              <span className="font-mono text-[11px] tracking-[0.18em] text-muted/50">
                 {WEEKDAY_EN[weekday]}
               </span>
             </div>
@@ -196,7 +196,7 @@ export function MonthGrid({ month, selectedDate, eventsByDay, onSelectDate, isLo
                   >
                     <span
                       className={cn(
-                        "font-mono text-[9px] uppercase tracking-[0.12em]",
+                        "font-mono text-[11px] uppercase tracking-[0.12em]",
                         today ? "text-ember" : "text-muted",
                       )}
                     >
@@ -214,12 +214,12 @@ export function MonthGrid({ month, selectedDate, eventsByDay, onSelectDate, isLo
 
                   <span className="min-w-0 flex-1 space-y-1">
                     {events.length === 0 ? (
-                      <span className="block text-[11px] text-muted/60">今天没有安排</span>
+                      <span className="block text-[12px] text-muted/60">今天没有安排</span>
                     ) : (
                       events.slice(0, MAX_CHIPS).map((event) => <EventChip key={event.id} event={event} dense />)
                     )}
                     {events.length > MAX_CHIPS ? (
-                      <span className="block font-mono text-[10px] text-ember/80">
+                      <span className="block font-mono text-[12px] text-ember/80">
                         还有 {events.length - MAX_CHIPS} 个节点
                       </span>
                     ) : null}

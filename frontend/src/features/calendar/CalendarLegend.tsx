@@ -22,7 +22,7 @@ export function CalendarLegend({ className, counts, withHint = false }: Calendar
           <span
             key={type}
             title={style.hint}
-            className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em]"
+            className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.12em]"
           >
             <span
               aria-hidden
@@ -36,7 +36,7 @@ export function CalendarLegend({ className, counts, withHint = false }: Calendar
         );
       })}
       {withHint ? (
-        <span className="hidden font-mono text-[10px] uppercase tracking-[0.12em] text-muted/60 xl:inline">
+        <span className="hidden font-mono text-[12px] uppercase tracking-[0.12em] text-muted/60 xl:inline">
           · 红框 = 选中日期
         </span>
       ) : null}

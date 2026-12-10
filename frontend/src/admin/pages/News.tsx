@@ -171,7 +171,7 @@ export default function News() {
   const error = newsQuery.isError ? (newsQuery.error as Error) : null;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="admin / newsroom"
         title="资讯管理"
@@ -201,7 +201,7 @@ export default function News() {
                 value={keyword}
                 onChange={(event) => setKeyword(event.target.value)}
                 placeholder="标题 / 摘要 / 标签 / 作者"
-                className="h-8 pl-8 text-[12px]"
+                className="h-9 pl-8 text-[13px]"
               />
             </div>
           </ToolbarField>
@@ -211,7 +211,7 @@ export default function News() {
               id="news-status-filter"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-              className="h-8 text-[12px]"
+              className="h-9 text-[13px]"
             >
               <option value="all">全部</option>
               <option value="published">已发布</option>
@@ -235,7 +235,7 @@ export default function News() {
             </Button>
           ) : null}
 
-          <div className="ml-auto flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+          <div className="ml-auto flex items-center gap-4 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
             <span>
               命中 <span className="text-ink">{filtered.length}</span> / {posts.length}
             </span>
@@ -290,12 +290,12 @@ export default function News() {
                             <span className="max-w-[26rem] truncate font-display text-[13px] font-semibold text-ink">
                               {post.title}
                             </span>
-                            <span className="shrink-0 font-mono text-[9px] lowercase tracking-[0.08em] text-muted">
+                            <span className="shrink-0 font-mono text-[11px] lowercase tracking-[0.08em] text-muted">
                               /{post.slug}
                             </span>
                           </div>
                           {post.summary ? (
-                            <p className="mt-0.5 max-w-[34rem] truncate text-[10px] leading-relaxed text-muted">
+                            <p className="mt-0.5 max-w-[34rem] truncate text-[13px] leading-relaxed text-muted">
                               {post.summary}
                             </p>
                           ) : null}
@@ -304,13 +304,13 @@ export default function News() {
                               {post.tags.slice(0, 5).map((tag) => (
                                 <span
                                   key={tag}
-                                  className="border border-line bg-void/40 px-1.5 py-px font-mono text-[9px] uppercase tracking-[0.12em] text-muted"
+                                  className="border border-line bg-void/40 px-1.5 py-px font-mono text-[11px] uppercase tracking-[0.12em] text-muted"
                                 >
                                   {tag}
                                 </span>
                               ))}
                               {post.tags.length > 5 ? (
-                                <span className="font-mono text-[9px] text-muted">
+                                <span className="font-mono text-[11px] text-muted">
                                   +{post.tags.length - 5}
                                 </span>
                               ) : null}
@@ -322,14 +322,14 @@ export default function News() {
                     <TD>
                       <StatusBadge status={post.status} />
                     </TD>
-                    <TD className="whitespace-nowrap font-mono text-[10px] tabular-nums text-muted">
+                    <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
                       {post.publishedAt ? (
                         formatDateTime(post.publishedAt)
                       ) : (
                         <span className="text-muted/70">未发布</span>
                       )}
                     </TD>
-                    <TD className="text-[11px] text-muted">
+                    <TD className="text-[12px] text-muted">
                       <span className="block max-w-[7rem] truncate">{post.authorName || "—"}</span>
                     </TD>
                     <TD>
@@ -337,7 +337,7 @@ export default function News() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7"
+                          className="h-8 w-8"
                           title="编辑"
                           aria-label={`编辑《${post.title}》`}
                           onClick={() => openEdit(post)}
@@ -348,7 +348,7 @@ export default function News() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7"
+                          className="h-8 w-8"
                           title={published ? "转为草稿" : "立即发布"}
                           aria-label={published ? `把《${post.title}》转为草稿` : `发布《${post.title}》`}
                           onClick={() => toggleStatus(post)}
@@ -365,7 +365,7 @@ export default function News() {
                         <Button
                           variant="danger"
                           size="icon"
-                          className="h-7 w-7"
+                          className="h-8 w-8"
                           title="删除"
                           aria-label={`删除《${post.title}》`}
                           onClick={() => setDeleting(post)}
@@ -411,7 +411,7 @@ export default function News() {
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>
             显示 {filtered.length} 条 · 共 {posts.length} 条（接口上限 100）
           </Meta>
@@ -454,12 +454,12 @@ export default function News() {
         }
       >
         {deleting ? (
-          <div className="space-y-3">
-            <div className="flex items-start gap-2.5 border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-[12px] leading-relaxed text-red-400 [[data-mode=light]_&]:text-red-700">
+          <div className="space-y-4">
+            <div className="flex items-start gap-2.5 border border-red-500/40 bg-red-500/10 px-4 py-3 text-[13px] leading-relaxed text-red-400 [[data-mode=light]_&]:text-red-700">
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
               <span>即将永久删除《{deleting.title}》，该操作不可撤销。</span>
             </div>
-            <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 border border-line bg-panel-2/40 px-3 py-2.5 font-mono text-[11px] text-muted">
+            <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 border border-line bg-panel-2/40 px-4 py-3 font-mono text-[12px] text-muted">
               <dt className="uppercase tracking-[0.16em]">slug</dt>
               <dd className="truncate text-ink">{deleting.slug}</dd>
               <dt className="uppercase tracking-[0.16em]">状态</dt>

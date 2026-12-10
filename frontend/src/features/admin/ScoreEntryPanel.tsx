@@ -296,13 +296,13 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
               </Field>
               <div className="grid grid-cols-2 gap-3">
                 <div className="border border-line/80 bg-black/30 px-3 py-2">
-                  <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted">待录分局</div>
+                  <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">待录分局</div>
                   <div className="mt-1 font-display text-lg font-bold tabular-nums text-ion">
                     {recordableMatches.length}
                   </div>
                 </div>
                 <div className="border border-line/80 bg-black/30 px-3 py-2">
-                  <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted">参赛队伍</div>
+                  <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">参赛队伍</div>
                   <div className="mt-1 font-display text-lg font-bold tabular-nums text-ember">
                     {teams.length}
                   </div>
@@ -313,10 +313,10 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
 
           {currentMatch && currentMatch.results && currentMatch.results.length > 0 ? (
             <div className="border border-line/70 bg-black/25 px-3 py-2">
-              <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-flare">
+              <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-flare">
                 本局已有结果（重新提交会覆盖）
               </div>
-              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted">
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[12px] text-muted">
                 {currentMatch.results.slice(0, 6).map((result) => (
                   <span key={result.teamId}>
                     P{result.placement} {result.teamTag} · {result.points} 分
@@ -355,7 +355,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-line/70 text-left font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                    <tr className="border-b border-line/70 text-left font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                       <th className="w-16 py-2 pr-2 font-medium">名次</th>
                       <th className="py-2 pr-2 font-medium">队伍</th>
                       <th className="w-24 py-2 pr-2 font-medium">击杀</th>
@@ -370,7 +370,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
                         className="border-b border-line/40 transition-colors last:border-0 hover:bg-white/[0.03]"
                       >
                         <td className="py-1.5 pr-2">
-                          <span className="clip-notch-sm inline-flex h-7 w-10 items-center justify-center border border-line bg-black/40 font-mono text-[11px] tabular-nums text-ember">
+                          <span className="clip-notch-sm inline-flex h-7 w-10 items-center justify-center border border-line bg-black/40 font-mono text-[12px] tabular-nums text-ember">
                             P{row.placement}
                           </span>
                         </td>
@@ -378,7 +378,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
                           <Select
                             value={row.teamId}
                             aria-label={`第 ${row.placement} 名队伍`}
-                            className="h-9 text-[12px]"
+                            className="h-9 text-[13px]"
                             onChange={(event) => updateRow(index, { teamId: event.target.value })}
                           >
                             <option value="">— 未选择 —</option>
@@ -404,11 +404,11 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
                             inputMode="numeric"
                             aria-label={`第 ${row.placement} 名击杀数`}
                             value={row.kills}
-                            className="h-9 font-mono text-[12px] tabular-nums"
+                            className="h-9 font-mono text-[13px] tabular-nums"
                             onChange={(event) => updateRow(index, { kills: event.target.value })}
                           />
                         </td>
-                        <td className="py-1.5 pr-2 font-mono text-[11px] tabular-nums text-muted">
+                        <td className="py-1.5 pr-2 font-mono text-[12px] tabular-nums text-muted">
                           {placementPoints(row.placement)} 分
                         </td>
                         <td className="py-1.5 text-right">
@@ -429,7 +429,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-3">
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-[11px] tabular-nums text-muted">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-[12px] tabular-nums text-muted">
                   <span>
                     本局总击杀 <span className="text-ink">{previewKills}</span>
                   </span>
@@ -486,7 +486,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
         </CardHeader>
         <CardContent className="space-y-3">
           {pushedAt ? (
-            <div className="flex items-center gap-2 border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-300">
+            <div className="flex items-center gap-2 border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-300">
               <ListOrdered className="h-3.5 w-3.5" />
               积分榜已于 {formatDateTime(pushedAt)} 更新，SSE 已推送到所有前端。
             </div>
@@ -500,7 +500,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-line/70 text-left font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                  <tr className="border-b border-line/70 text-left font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                     <th className="w-12 py-2 pr-2 font-medium">名次</th>
                     <th className="py-2 pr-2 font-medium">队伍</th>
                     <th className="w-16 py-2 pr-2 text-right font-medium">击杀</th>
@@ -513,14 +513,14 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
                       key={row.teamId}
                       className="border-b border-line/40 transition-colors last:border-0 hover:bg-white/[0.03]"
                     >
-                      <td className="py-1.5 pr-2 font-mono text-[11px] tabular-nums text-muted">
+                      <td className="py-1.5 pr-2 font-mono text-[12px] tabular-nums text-muted">
                         {String(row.rank).padStart(2, "0")}
                       </td>
                       <td className="py-1.5 pr-2">
                         <div className="flex items-center gap-2">
                           <TeamLogo src={row.logoUrl} name={row.name} size="xs" />
-                          <span className="truncate text-[12px] text-ink">{row.name}</span>
-                          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                          <span className="truncate text-[13px] text-ink">{row.name}</span>
+                          <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                             {row.tag}
                           </span>
                           {row.champion ? (
@@ -530,7 +530,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
                           ) : null}
                         </div>
                       </td>
-                      <td className="py-1.5 pr-2 text-right font-mono text-[11px] tabular-nums text-muted">
+                      <td className="py-1.5 pr-2 text-right font-mono text-[12px] tabular-nums text-muted">
                         {row.totalKills}
                       </td>
                       <td className="py-1.5 text-right font-display text-sm font-bold tabular-nums text-ember">
@@ -541,7 +541,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
                 </tbody>
               </table>
               {standingsRows.length > 10 ? (
-                <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                <p className="mt-2 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                   仅显示前 10 名 · 共 {standingsRows.length} 支队伍
                 </p>
               ) : null}

@@ -123,7 +123,7 @@ export function NotificationBell() {
       >
         <Bell className="h-4 w-4" />
         {unread > 0 ? (
-          <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center bg-ember px-1 font-mono text-[9px] leading-none tabular-nums text-[color:var(--on-accent)]">
+          <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center bg-ember px-1 font-mono text-[11px] leading-none tabular-nums text-[color:var(--on-accent)]">
             {badge}
           </span>
         ) : null}
@@ -135,20 +135,20 @@ export function NotificationBell() {
             <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-ink">
               通知中心
             </span>
-            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
               {unread > 0 ? `${badge} 条未读` : "全部已读"}
             </span>
           </div>
 
           {listQuery.isError ? (
             <div className="px-4 py-6 text-center">
-              <p className="break-words font-mono text-[11px] leading-relaxed text-muted">
+              <p className="break-words font-mono text-[12px] leading-relaxed text-muted">
                 通知加载失败：{(listQuery.error as Error)?.message ?? "未知错误"}
               </p>
               <button
                 type="button"
                 onClick={() => void listQuery.refetch()}
-                className="mt-3 inline-flex items-center gap-1.5 border border-line px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-muted transition-colors hover:border-ember/50 hover:text-ink"
+                className="mt-3 inline-flex items-center gap-1.5 border border-line px-2.5 py-1 font-mono text-[13px] uppercase tracking-[0.16em] text-muted transition-colors hover:border-ember/50 hover:text-ink"
               >
                 <RefreshCw className={cn("h-3 w-3", listQuery.isFetching && "animate-spin")} />
                 重试
@@ -195,11 +195,11 @@ export function NotificationBell() {
                           {item.title}
                         </span>
                         {item.body ? (
-                          <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                          <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
                             {item.body}
                           </span>
                         ) : null}
-                        <span className="mt-1 flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                        <span className="mt-1 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                           <span className={typeAccent(item.type)}>{typeLabel(item.type)}</span>
                           <span className="text-line">/</span>
                           <span>{fromNow(item.createdAt)}</span>
@@ -225,7 +225,7 @@ export function NotificationBell() {
               type="button"
               onClick={() => readAllMutation.mutate()}
               disabled={unread === 0 || readAllMutation.isPending}
-              className="flex w-full items-center justify-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex w-full items-center justify-center gap-1.5 font-mono text-[13px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember disabled:cursor-not-allowed disabled:opacity-40"
             >
               <CheckCheck className={cn("h-3.5 w-3.5", readAllMutation.isPending && "animate-pulse")} />
               {readAllMutation.isPending ? "处理中…" : "全部已读"}

@@ -93,7 +93,7 @@ export function SharePoster({
           分享海报
         </Button>
         {!registration ? (
-          <span className="font-mono text-[9px] tracking-[0.14em] text-muted">
+          <span className="font-mono text-[11px] tracking-[0.14em] text-muted">
             尚无报名记录
           </span>
         ) : null}

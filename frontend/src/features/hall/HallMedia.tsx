@@ -59,11 +59,11 @@ export function HallMediaPanel({
 
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-void via-void/35 to-transparent" />
 
-        <span className="absolute left-2 top-2 inline-flex items-center gap-1 border border-ember/40 bg-ember/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-ember backdrop-blur-sm">
+        <span className="absolute left-2 top-2 inline-flex items-center gap-1 border border-ember/40 bg-ember/15 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.14em] text-ember backdrop-blur-sm">
           <Play className="h-2.5 w-2.5" />
           {video.label}
         </span>
-        <span className="absolute right-2 top-2 border border-line/70 bg-void/70 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted backdrop-blur-sm">
+        <span className="absolute right-2 top-2 border border-line/70 bg-void/70 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted backdrop-blur-sm">
           外链
         </span>
 
@@ -73,7 +73,7 @@ export function HallMediaPanel({
           </span>
         </span>
 
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+        <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
           <span className="truncate">{video.id ? `ID ${video.id}` : "外部素材"}</span>
           <span className="inline-flex shrink-0 items-center gap-1 text-ember">
             新窗口观看
@@ -114,7 +114,7 @@ export function HallMediaPanel({
         <span className="font-display text-2xl leading-none text-ember/70" aria-hidden="true">
           {meta.glyph}
         </span>
-        <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-muted">
+        <span className="font-mono text-[12px] uppercase tracking-[0.26em] text-muted">
           {meta.en}
         </span>
       </div>

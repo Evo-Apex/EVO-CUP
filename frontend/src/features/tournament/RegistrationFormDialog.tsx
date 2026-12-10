@@ -204,10 +204,10 @@ export function RegistrationFormDialog({
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+            <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
               主力阵容（{roster.fields.length}/3）
             </span>
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+            <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
               EA ID 与段位取自账号
             </span>
           </div>
@@ -224,7 +224,7 @@ export function RegistrationFormDialog({
                 className="space-y-2 border border-line/70 bg-panel-2/40 p-3"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ember">
+                  <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-ember">
                     主力 {index + 1}
                   </span>
                   <Badge tone="default">{item.rankTier || "未定级"}</Badge>
@@ -243,7 +243,7 @@ export function RegistrationFormDialog({
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="border border-line/60 bg-void/40 px-3 py-2">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                    <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                       EA ID
                     </div>
                     <div className="mt-0.5 truncate text-xs text-ink">
@@ -251,7 +251,7 @@ export function RegistrationFormDialog({
                     </div>
                   </div>
                   <div className="border border-line/60 bg-void/40 px-3 py-2">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                    <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                       段位
                     </div>
                     <div className="mt-0.5 truncate text-xs text-ink">
@@ -281,7 +281,7 @@ export function RegistrationFormDialog({
           })}
         </div>
 
-        <p className="flex items-start gap-2 border border-line/70 bg-panel-2/40 px-3 py-2 font-mono text-[10px] leading-relaxed tracking-[0.1em] text-muted">
+        <p className="flex items-start gap-2 border border-line/70 bg-panel-2/40 px-3 py-2 font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
           <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
           QQ、段位截图与阵容只保存在报名记录里，公开报名列表仅展示战队与状态。
         </p>

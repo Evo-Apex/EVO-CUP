@@ -122,7 +122,7 @@ export function WeaponDatabase() {
         title="武器数据库"
         hint="20 把常用枪的弹药、伤害、射速、弹匣与一句话评价；搜索框同时匹配名称、弹药与类型。"
         actions={
-          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
             <Swords className="h-3.5 w-3.5 text-ember" />
             {filtered.length} / {WEAPONS.length}
           </span>
@@ -198,7 +198,7 @@ export function WeaponDatabase() {
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <Badge tone="muted">{WEAPON_CATEGORY_LABELS[weapon.category]}</Badge>
                         <Badge tone={TIER_TONE[weapon.tier]}>{weapon.tier} 档</Badge>
-                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                        <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                           {weapon.ammo}弹药
                         </span>
                       </div>
@@ -224,15 +224,15 @@ export function WeaponDatabase() {
                     />
                   </div>
 
-                  <p className="mt-3 flex-1 text-[11px] leading-relaxed text-ink/90">{weapon.verdict}</p>
+                  <p className="mt-3 flex-1 text-[13px] leading-relaxed text-ink/90">{weapon.verdict}</p>
 
                   {weapon.note ? (
-                    <p className="mt-2 border-l border-ember/40 pl-2 text-[10px] leading-relaxed text-muted">
+                    <p className="mt-2 border-l border-ember/40 pl-2 text-[13px] leading-relaxed text-muted">
                       {weapon.note}
                     </p>
                   ) : null}
 
-                  <footer className="mt-3 flex items-center justify-between border-t border-line/60 pt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                  <footer className="mt-3 flex items-center justify-between border-t border-line/60 pt-2 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                     <span>
                       {weapon.category === "shotgun" ? "整发伤害" : `DPS ≈ ${dpsOf(weapon)}`}
                     </span>

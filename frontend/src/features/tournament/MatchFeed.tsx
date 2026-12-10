@@ -42,10 +42,10 @@ function ResultRow({ result }: { result: MatchResultView }) {
       <span className="min-w-0 flex-1 truncate font-display text-sm font-semibold tracking-wide text-ink">
         {result.teamName}
       </span>
-      <span className="hidden w-14 shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-muted sm:block">
+      <span className="hidden w-14 shrink-0 font-mono text-[12px] uppercase tracking-[0.18em] text-muted sm:block">
         {result.teamTag}
       </span>
-      <span className="w-14 shrink-0 text-right font-mono text-[11px] tabular-nums text-flare">
+      <span className="w-14 shrink-0 text-right font-mono text-[12px] tabular-nums text-flare">
         {result.kills} 杀
       </span>
       <span className="w-14 shrink-0 text-right font-display text-sm font-bold tabular-nums text-ember">
@@ -100,13 +100,13 @@ export function MatchFeed({ matches, className }: { matches: MatchView[]; classN
                     <span className="font-display text-xl font-bold uppercase leading-none tracking-[0.06em] text-white">
                       M{match.matchNumber}
                     </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted">
+                    <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">
                       {match.mapName || "地图待定"}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
                     {match.finishedAt ? (
-                      <span className="font-mono text-[10px] tracking-[0.14em] text-muted">
+                      <span className="font-mono text-[12px] tracking-[0.14em] text-muted">
                         {formatTime(match.finishedAt)}
                       </span>
                     ) : null}
@@ -120,7 +120,7 @@ export function MatchFeed({ matches, className }: { matches: MatchView[]; classN
                   </p>
                 ) : (
                   <>
-                    <div className="flex items-center justify-between border-b border-line/50 bg-black/20 px-4 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                    <div className="flex items-center justify-between border-b border-line/50 bg-black/20 px-4 py-1.5 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                       <span>名次 / 队伍</span>
                       <span className="tabular-nums">本局合计 {totalKills} 击杀</span>
                     </div>

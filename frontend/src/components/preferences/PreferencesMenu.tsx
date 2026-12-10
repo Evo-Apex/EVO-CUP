@@ -128,7 +128,7 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
         className="flex h-9 items-center gap-2 border border-line-strong bg-panel/70 px-2.5 text-muted transition-colors hover:border-ember/50 hover:text-ink"
       >
         <Palette className="h-4 w-4" />
-        <span className="font-mono text-[10px] uppercase tracking-[0.16em]">{currentLang?.short ?? "中"}</span>
+        <span className="font-mono text-[12px] uppercase tracking-[0.16em]">{currentLang?.short ?? "中"}</span>
         {mode === "system" ? (
           <Monitor className="h-3.5 w-3.5" />
         ) : mode === "dark" ? (
@@ -149,13 +149,13 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
             <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-ink">
               {t("theme.title")}
             </span>
-            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
               {skin} · {resolvedMode}
             </span>
           </div>
 
           <div className="mt-3">
-            <div className="mb-2 flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+            <div className="mb-2 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
               <Languages className="h-3 w-3" /> {t("theme.language")}
             </div>
             <div className="grid grid-cols-4 gap-1">
@@ -165,7 +165,7 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
                   type="button"
                   onClick={() => setLanguage(item.value)}
                   className={cn(
-                    "border px-1 py-1.5 text-[11px] transition-colors",
+                    "border px-1 py-1.5 text-[13px] transition-colors",
                     language === item.value
                       ? "border-ember bg-ember/10 text-ember"
                       : "border-line/70 text-muted hover:border-line hover:text-ink",
@@ -178,11 +178,11 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
           </div>
 
           <div className="mt-4">
-            <div className="mb-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+            <div className="mb-2 flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
               <span className="flex items-center gap-1.5">
                 <Palette className="h-3 w-3" /> {t("theme.skin")}
               </span>
-              <span className="text-[8px] tracking-[0.18em]">3 × 2 = 6 THEMES</span>
+              <span className="text-[11px] tracking-[0.18em]">3 × 2 = 6 THEMES</span>
             </div>
             <div className="space-y-2">
               {SKINS.map((item) => {
@@ -205,11 +205,11 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
                       <span className="min-w-0">
                         <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                           <span className="font-display text-sm font-semibold text-ink">{item.label}</span>
-                          <span className="font-mono text-[8px] uppercase tracking-[0.16em] text-muted">
+                          <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                             {item.value}
                           </span>
                         </span>
-                        <span className="mt-0.5 block truncate text-[10px] text-muted">{item.hint}</span>
+                        <span className="mt-0.5 block truncate text-[12px] text-muted">{item.hint}</span>
                       </span>
                       <span
                         className={cn(
@@ -234,7 +234,7 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
                             style={{ backgroundColor: palette.bg, borderColor: palette.panel2 }}
                           >
                             <span
-                              className="flex items-center justify-between gap-1 font-mono text-[8px] uppercase tracking-[0.12em]"
+                              className="flex items-center justify-between gap-1 font-mono text-[11px] uppercase tracking-[0.12em]"
                               style={{ color: palette.muted }}
                             >
                               <span>{themeMode === "dark" ? t("theme.dark") : t("theme.light")}</span>
@@ -278,13 +278,13 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
           </div>
 
           <div className="mt-4 flex items-center justify-between border-t border-line/70 pt-3">
-            <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">{t("theme.mode")}</span>
+            <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">{t("theme.mode")}</span>
             <div className="flex border border-line-strong">
               <button
                 type="button"
                 onClick={() => setMode("system")}
                 className={cn(
-                  "flex items-center gap-1.5 px-2.5 py-1.5 text-[11px]",
+                  "flex items-center gap-1.5 px-2.5 py-1.5 text-[13px]",
                   mode === "system" ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:text-ink",
                 )}
               >
@@ -294,7 +294,7 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
                 type="button"
                 onClick={() => setMode("dark")}
                 className={cn(
-                  "flex items-center gap-1.5 px-2.5 py-1.5 text-[11px]",
+                  "flex items-center gap-1.5 px-2.5 py-1.5 text-[13px]",
                   mode === "dark" ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:text-ink",
                 )}
               >
@@ -304,7 +304,7 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
                 type="button"
                 onClick={() => setMode("light")}
                 className={cn(
-                  "flex items-center gap-1.5 px-2.5 py-1.5 text-[11px]",
+                  "flex items-center gap-1.5 px-2.5 py-1.5 text-[13px]",
                   mode === "light" ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:text-ink",
                 )}
               >
@@ -312,7 +312,7 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
               </button>
             </div>
           </div>
-          <label className="mt-3 flex items-center justify-between border-t border-line/70 pt-3 text-[11px] text-muted">
+          <label className="mt-3 flex items-center justify-between border-t border-line/70 pt-3 text-[12px] text-muted">
             <span>{t("theme.curtain", "开场幕布")}</span>
             <input
               type="checkbox"

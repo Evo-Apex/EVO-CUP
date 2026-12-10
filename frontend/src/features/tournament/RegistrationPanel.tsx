@@ -25,7 +25,7 @@ function mainRosterCount(team: TeamView): number {
 function InfoCell({ label, value, accent }: { label: string; value: string; accent?: string }) {
   return (
     <div className="border border-line/70 bg-white/[0.02] p-2.5">
-      <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{label}</div>
+      <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">{label}</div>
       <div
         className={cn(
           "mt-1 font-display text-lg font-bold leading-none tabular-nums",
@@ -41,6 +41,7 @@ function InfoCell({ label, value, accent }: { label: string; value: string; acce
 export function RegistrationPanel({ tournament }: { tournament: TournamentView }) {
   const queryClient = useQueryClient();
   const token = useAuthStore((state) => state.token);
+  const user = useAuthStore((state) => state.user);
   const registration = tournament.myRegistration ?? null;
   useSecondTick();
 
@@ -54,16 +55,19 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   const teamsQuery = useQuery({
     queryKey: qk.myTeams(),
     queryFn: () => api.get<{ items: TeamView[] }>("/me/teams"),
-    enabled: Boolean(token) && !registration,
+    enabled: Boolean(token),
   });
 
   const teams = teamsQuery.data?.items ?? [];
+  const myTeam = registration?.team ? teams.find((item) => item.id === registration.team?.id) : null;
+  const isCaptain = myTeam?.captainId === user?.id;
+  const captainTeams = teams.filter((team) => team.captainId === user?.id);
 
   useEffect(() => {
-    if (teams.length === 1 && !selectedTeamId) {
-      setSelectedTeamId(teams[0].id);
+    if (captainTeams.length === 1 && !selectedTeamId) {
+      setSelectedTeamId(captainTeams[0].id);
     }
-  }, [teams, selectedTeamId]);
+  }, [captainTeams, selectedTeamId]);
 
   /**
    * 路由里的赛事标识可能是 slug 也可能是 UUID，缓存 key 因此不唯一；
@@ -144,6 +148,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   if (registration) {
     const team = registration.team;
     const canCheckin =
+      isCaptain &&
       registration.status === "confirmed" &&
       tournament.status === "checkin" &&
       !registration.isCheckedIn;
@@ -181,7 +186,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               <div className="truncate font-display text-sm font-semibold tracking-wide text-ink">
                 {team?.name ?? "未知战队"}
               </div>
-              <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+              <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                 {team?.tag ?? "—"} · 阵容 {registration.teamSize} 人
               </div>
             </div>
@@ -203,7 +208,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           {hasProfile ? (
             <div className="space-y-2.5 border border-line/70 bg-panel-2/50 p-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                   报名资料
                 </span>
                 <Badge tone="muted">仅本人与裁判可见</Badge>
@@ -211,7 +216,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                  <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                     联系 QQ
                   </div>
                   <div className="mt-0.5 truncate font-mono tabular-nums text-ink">
@@ -219,7 +224,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                  <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                     上赛季段位截图
                   </div>
                   {registration.lastRankScreenshotUrl ? (
@@ -257,7 +262,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                       <span className="min-w-0 truncate text-xs text-ink">
                         {entry.nickname || "—"}
                       </span>
-                      <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                      <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                         {entry.eaId || "—"} · {entry.rankTier || "未定级"}
                       </span>
                       {entry.rankScreenshotUrl ? (
@@ -265,7 +270,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                           href={entry.rankScreenshotUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] text-ember underline-offset-2 hover:underline"
+                          className="shrink-0 font-mono text-[12px] uppercase tracking-[0.14em] text-ember underline-offset-2 hover:underline"
                         >
                           截图
                         </a>
@@ -279,7 +284,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
 
           <div className="space-y-2 border border-line/70 bg-black/25 p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                 房间码
               </span>
               {tournament.roomCodeUnlocked ? (
@@ -292,7 +297,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             {canFetchRoomCode ? (
               roomCode ? (
                 <div className="border border-ion/40 bg-ion/[0.08] p-3">
-                  <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ion">
+                  <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ion">
                     房间码
                   </div>
                   <div className="mt-1 flex items-center justify-between gap-2">
@@ -349,8 +354,12 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             </Button>
           ) : null}
 
+          {!isCaptain ? (
+            <p className="text-xs leading-relaxed text-muted">仅队长可执行签到与退赛；你可以查看报名与房间码。</p>
+          ) : null}
+
           {registration.status === "confirmed" && tournament.status === "checkin" && registration.isCheckedIn ? (
-            <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-emerald-300">
+            <p className="flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.18em] text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" /> 签到已完成
             </p>
           ) : null}
@@ -364,7 +373,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             </div>
           ) : null}
 
-          {tournament.status === "registering" ? (
+          {tournament.status === "registering" && isCaptain ? (
             <Button
               variant="outline"
               className="w-full"
@@ -375,7 +384,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             </Button>
           ) : null}
 
-          <p className="font-mono text-[10px] leading-relaxed tracking-[0.1em] text-muted">
+          <p className="font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
             房间码仅对已确认且已签到队伍可见；退出报名仅限报名阶段，由队长操作。
           </p>
         </CardContent>
@@ -412,7 +421,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   }
 
   /* ---------- 未报名 ---------- */
-  const selectedTeam = teams.find((team) => team.id === selectedTeamId) ?? null;
+  const selectedTeam = captainTeams.find((team) => team.id === selectedTeamId) ?? null;
   const selectedMains = selectedTeam ? mainRosterCount(selectedTeam) : 0;
   const canRegister =
     tournament.status === "registering" &&
@@ -444,6 +453,18 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               </Button>
             </Link>
           </div>
+        ) : captainTeams.length === 0 ? (
+          <div className="border border-line/70 bg-black/25 px-4 py-5 text-center">
+            <ShieldCheck className="mx-auto h-6 w-6 text-muted" />
+            <p className="mt-2 text-xs leading-relaxed text-muted">
+              你当前是队员身份，仅队长可以代表战队提交报名。请让队长操作，或前往战队页确认队内角色。
+            </p>
+            <Link to="/teams" className="mt-3 block">
+              <Button variant="secondary" size="sm" className="w-full">
+                查看我的战队
+              </Button>
+            </Link>
+          </div>
         ) : (
           <>
             <div>
@@ -455,7 +476,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                 disabled={tournament.status !== "registering"}
               >
                 <option value="">— 请选择战队 —</option>
-                {teams.map((team) => (
+                {captainTeams.map((team) => (
                   <option key={team.id} value={team.id}>
                     {team.name} · {team.tag} · 主力 {mainRosterCount(team)}/3
                   </option>
@@ -470,7 +491,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                   <div className="truncate font-display text-sm font-semibold tracking-wide text-ink">
                     {selectedTeam.name}
                   </div>
-                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                  <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                     {selectedTeam.tag} · 主力 {selectedMains}/3 · 全队 {selectedTeam.memberCount} 人
                   </div>
                 </div>
@@ -495,7 +516,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               {tournament.status === "registering" ? "提交报名" : "报名已关闭"}
             </Button>
 
-            <p className="text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+            <p className="text-center font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
               下一步填写 QQ / 段位截图 / 赛季徽章与阵容
             </p>
 
@@ -509,7 +530,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           </>
         )}
 
-        <p className="border-t border-line/60 pt-3 font-mono text-[10px] leading-relaxed tracking-[0.1em] text-muted">
+        <p className="border-t border-line/60 pt-3 font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
           仅队长可代队报名；名额上限 {tournament.maxTeams} 队，满员后自动进入候补。
           房间码仅对已确认且已签到队伍可见。
         </p>

@@ -229,12 +229,12 @@ export default function TeamDetail() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link
               to="/teams"
-              className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-muted transition-colors hover:text-ember"
+              className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.22em] text-muted transition-colors hover:text-ember"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               全部战队
             </Link>
-            <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-muted/80">
+            <span className="font-mono text-[12px] uppercase tracking-[0.3em] text-muted/80">
               squad dossier · 战队档案 · {team.tag}
             </span>
           </div>
@@ -263,7 +263,7 @@ export default function TeamDetail() {
                 <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-muted">
                   {team.description ? team.description : "队长还没有填写战术简介。"}
                 </p>
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                   <span>队长 {captain ? captain.username : "待指定"}</span>
                   <span className="text-line">|</span>
                   <span>建立于 {formatFullDateTime(team.createdAt)}</span>
@@ -275,7 +275,7 @@ export default function TeamDetail() {
               {isCaptain && team.inviteCode ? (
                 <InviteCodeChip code={team.inviteCode} />
               ) : (
-                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted/70">
+                <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted/70">
                   {isCaptain ? "邀请码生成中" : "邀请码仅队长可见"}
                 </span>
               )}
@@ -300,19 +300,19 @@ export default function TeamDetail() {
           <div className="mt-6 grid gap-4 border-t border-line/60 pt-5 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex items-baseline gap-2">
               <CountUp to={team.memberCount} className="font-display text-3xl font-bold leading-none text-ink tabular-nums" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">阵容 / 4</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">阵容 / 4</span>
             </div>
             <div className="flex items-baseline gap-2">
               <CountUp to={starters.length} className="font-display text-3xl font-bold leading-none text-ember tabular-nums" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">主力 / 3</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">主力 / 3</span>
             </div>
             <div className="flex items-baseline gap-2">
               <CountUp to={subs.length} className="font-display text-3xl font-bold leading-none text-flare tabular-nums" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">替补 / 1</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">替补 / 1</span>
             </div>
             <div className="flex items-baseline gap-2">
               <CountUp to={totalRp} className="font-display text-3xl font-bold leading-none text-ion tabular-nums" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">队伍总 RP</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">队伍总 RP</span>
             </div>
           </div>
         </div>
@@ -325,14 +325,14 @@ export default function TeamDetail() {
             <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[10px] tracking-[0.3em] text-ember/80">01 / SLOTS</span>
+                  <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">01 / SLOTS</span>
                   <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
                 </div>
                 <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
                   席位编制
                 </h2>
               </div>
-              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">3 主力 + 1 替补</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">3 主力 + 1 替补</span>
             </div>
             <TeamSlotGrid members={team.members} />
           </section>
@@ -341,7 +341,7 @@ export default function TeamDetail() {
             <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[10px] tracking-[0.3em] text-ember/80">02 / MEMBERS</span>
+                  <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">02 / MEMBERS</span>
                   <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
                 </div>
                 <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
@@ -349,7 +349,7 @@ export default function TeamDetail() {
                 </h2>
               </div>
               {isCaptain ? (
-                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                   队长可调整角色与移除成员
                 </span>
               ) : null}
@@ -384,20 +384,20 @@ export default function TeamDetail() {
                             </span>
                             <RoleBadge role={member.role} />
                             {isTeamCaptain ? (
-                              <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.18em] text-ember">
+                              <span className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.18em] text-ember">
                                 <Crown className="h-3 w-3" />
                                 掌队
                               </span>
                             ) : null}
                             {isSelf ? (
-                              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">本人</span>
+                              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">本人</span>
                             ) : null}
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <span className="font-mono text-[11px] text-muted">
+                            <span className="font-mono text-[12px] text-muted">
                               EA ID：{member.eaId.length > 0 ? member.eaId : "未填写"}
                             </span>
-                            <RankTag tier={member.rankTier} rp={member.rankRp} className="text-[11px]" />
+                            <RankTag tier={member.rankTier} rp={member.rankRp} className="text-[12px]" />
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             {member.preferredRoles && member.preferredRoles.length > 0 ? (
@@ -405,11 +405,11 @@ export default function TeamDetail() {
                                 <PositionBadge key={role} role={role} />
                               ))
                             ) : (
-                              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/60">
+                              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">
                                 未填写定位
                               </span>
                             )}
-                            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/60">
+                            <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">
                               入队 {fromNow(member.joinedAt)}
                             </span>
                           </div>
@@ -485,8 +485,8 @@ export default function TeamDetail() {
           <div className="grid gap-3 sm:grid-cols-3">
             {BRIEFS.map((brief) => (
               <div key={brief.title} className="border border-line/70 bg-panel/50 p-4">
-                <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-ember/80">{brief.title}</div>
-                <p className="mt-2 text-[11px] leading-relaxed text-muted">{brief.text}</p>
+                <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-ember/80">{brief.title}</div>
+                <p className="mt-2 text-[13px] leading-relaxed text-muted">{brief.text}</p>
               </div>
             ))}
           </div>
@@ -506,16 +506,16 @@ export default function TeamDetail() {
 
               <div className="mt-4 space-y-3">
                 <div className="flex items-center justify-between gap-3 border-b border-line/60 pb-2.5">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted">邀请码</span>
+                  <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">邀请码</span>
                   {isCaptain && team.inviteCode ? (
                     <InviteCodeChip code={team.inviteCode} label="code" />
                   ) : (
-                    <span className="text-[11px] text-muted/70">仅队长可见</span>
+                    <span className="text-[12px] text-muted/70">仅队长可见</span>
                   )}
                 </div>
 
                 <div className="flex items-center justify-between gap-3 border-b border-line/60 pb-2.5">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted">队长</span>
+                  <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">队长</span>
                   <span className="inline-flex items-center gap-1.5 text-xs text-ink">
                     <Crown className="h-3 w-3 text-ember" />
                     {captain ? captain.username : "待指定"}
@@ -523,19 +523,19 @@ export default function TeamDetail() {
                 </div>
 
                 <div className="flex items-start justify-between gap-3 border-b border-line/60 pb-2.5">
-                  <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.22em] text-muted">创建时间</span>
-                  <span className="text-right text-[11px] leading-relaxed text-ink">{formatFullDateTime(team.createdAt)}</span>
+                  <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.22em] text-muted">创建时间</span>
+                  <span className="text-right text-[12px] leading-relaxed text-ink">{formatFullDateTime(team.createdAt)}</span>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                  <div className="flex items-center justify-between font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                     <span>主力席位</span>
                     <span className="text-ember">
                       {starters.length} / 3
                     </span>
                   </div>
                   <Progress value={(starters.length / 3) * 100} className="mt-1.5 h-1" />
-                  <div className="mt-3 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                  <div className="mt-3 flex items-center justify-between font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                     <span>替补席位</span>
                     <span className="text-flare">{subs.length} / 1</span>
                   </div>
@@ -547,7 +547,7 @@ export default function TeamDetail() {
 
           <Card className="p-5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-ember">战绩入口</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-ember">战绩入口</span>
               <ListOrdered className="h-4 w-4 text-muted" />
             </div>
             <div className="mt-3 space-y-1.5">
@@ -572,7 +572,7 @@ export default function TeamDetail() {
                 <ChevronRight className="h-3.5 w-3.5 text-muted transition-colors group-hover:text-ember" />
               </Link>
             </div>
-            <p className="mt-3 text-[11px] leading-relaxed text-muted">
+            <p className="mt-3 text-[13px] leading-relaxed text-muted">
               队伍战绩随赛事积分同步，比赛结束后可在积分榜查看每局名次与击杀。
             </p>
           </Card>
@@ -585,7 +585,7 @@ export default function TeamDetail() {
               <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-ink">
                 阵容齐整？立刻进入赛道
               </h3>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
                 {qualified
                   ? "已满 3 名主力，队长可直接在赛事页报名并锁定参赛名额。"
                   : "补满 3 名主力后即可报名赛事，替补不占用主力名额。"}

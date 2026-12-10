@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
 /* Alibaba PuHuiTi 3.0 —— 免费商用中文字体（本地子集，按站点字符集裁剪）。 */
 @font-face {
@@ -59,6 +59,15 @@
   --font-display: var(--font-display-family);
   --font-sans: var(--font-sans-family);
   --font-mono: var(--font-mono-family);
+
+  /*
+   * 字号基线（全站可读性下限）：
+   *   text-xs 由 12px 抬到 13px —— 正文、表格单元格、说明文字的最小档；
+   *   再小的信息一律走显式的 text-[11px]/text-[12px]（mono 标签、表头、单位），
+   *   全站不再出现 9px / 10px 这种“看得见但读不动”的尺寸。
+   */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.4;
 }
 
 /*
@@ -867,24 +876,21 @@
 
 /* -------------------------------------------------------------------------- */
 /* 小屏字号下限（<640px 生效，桌面完全不受影响）                              */
-/*   text-[7px] / [8px] / [9px] / [10px] → 11px                              */
-/*   text-[11px] → 12px，text-[12px] 与正文 text-xs → 13px                    */
+/*   桌面基线已经是 11/12/13：text-[11px]→12px、text-[12px]→13px、text-xs→14px */
+/*   手机上再抬一档，保证 320–390px 宽度下不用凑近屏幕                          */
 /* -------------------------------------------------------------------------- */
 @media (max-width: 639px) {
-  .text-\[7px\],
-  .text-\[8px\],
-  .text-\[9px\],
-  .text-\[10px\] {
-    font-size: 11px !important;
-  }
-
   .text-\[11px\] {
     font-size: 12px !important;
   }
 
   .text-\[12px\],
-  .text-xs {
+  .text-\[13px\] {
     font-size: 13px !important;
+  }
+
+  .text-xs {
+    font-size: 14px !important;
   }
 }
 
@@ -934,7 +940,7 @@
 /* ALGS 字标 */
 .algs-kicker {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.32em;
   text-transform: uppercase;
   color: var(--accent-2);
@@ -953,7 +959,7 @@
 .algs-subline {
   margin-top: 4px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.24em;
   text-transform: uppercase;
   color: var(--muted);
@@ -1015,7 +1021,7 @@
   background-color: #101318;
   border-bottom: 1px solid rgba(233, 231, 223, 0.14);
   font-family: var(--font-mono-family);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.26em;
   text-transform: uppercase;
   color: #9aa0aa;
@@ -1098,7 +1104,7 @@
 .algs-side-group-title {
   padding: 0 1rem 0.45rem;
   font-family: var(--font-mono-family);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.4;
   letter-spacing: 0.3em;
   text-transform: uppercase;
@@ -1151,8 +1157,8 @@
   gap: 0.4rem;
   padding: 0.32rem 0.75rem 0.32rem 0.7rem;
   font-family: var(--font-mono-family);
-  font-size: 10px;
-  letter-spacing: 0.16em;
+  font-size: 13px;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--muted);
   transition: color 160ms ease, background-color 160ms ease;
@@ -1400,7 +1406,7 @@
   padding: 0.6rem 0.85rem;
   border-bottom: 1px solid var(--line);
   font-family: var(--font-mono-family);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.26em;
   text-transform: uppercase;
@@ -1444,7 +1450,7 @@
 }
 .algs-eyebrow {
   font-family: var(--font-mono-family);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.34em;
   text-transform: uppercase;
   color: var(--accent-text);

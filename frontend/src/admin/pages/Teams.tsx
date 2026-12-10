@@ -61,7 +61,7 @@ export default function Teams() {
   const memberTotal = teams.reduce((sum, team) => sum + (team.memberCount ?? 0), 0);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="admin / teams"
         title="战队管理"
@@ -96,7 +96,7 @@ export default function Teams() {
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="搜索队名 / 缩写"
                 aria-label="搜索战队"
-                className="h-8 pl-8 text-[12px]"
+                className="h-9 pl-8 text-[13px]"
               />
             </div>
           </ToolbarField>
@@ -164,7 +164,7 @@ export default function Teams() {
                             <ExternalLink className="h-3 w-3 shrink-0 text-muted transition-colors group-hover:text-ember" />
                           </a>
                           {team.description ? (
-                            <div className="max-w-[16rem] truncate text-[10px] text-muted">
+                            <div className="max-w-[16rem] truncate text-[12px] text-muted">
                               {team.description}
                             </div>
                           ) : null}
@@ -172,13 +172,13 @@ export default function Teams() {
                       </div>
                     </TD>
                     <TD>
-                      <span className="border border-line bg-void/50 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                      <span className="border border-line bg-void/50 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                         {team.tag || "——"}
                       </span>
                     </TD>
-                    <TD className="whitespace-nowrap font-mono text-[11px] tabular-nums text-ink">
+                    <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-ink">
                       {team.memberCount}
-                      <span className="ml-1 text-[9px] text-muted">人</span>
+                      <span className="ml-1 text-[11px] text-muted">人</span>
                     </TD>
                     <TD>
                       {captain ? (
@@ -186,7 +186,7 @@ export default function Teams() {
                           <ShieldHalf className="h-3 w-3 shrink-0 text-flare" />
                           <span className="truncate text-ink">{captain.username}</span>
                           {captain.eaId ? (
-                            <span className="truncate font-mono text-[9px] text-muted">
+                            <span className="truncate font-mono text-[11px] text-muted">
                               {captain.eaId}
                             </span>
                           ) : null}
@@ -195,7 +195,7 @@ export default function Teams() {
                         <span className="text-muted">未指派</span>
                       )}
                     </TD>
-                    <TD className="whitespace-nowrap font-mono text-[10px] tabular-nums text-muted">
+                    <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
                       {formatDateTime(team.createdAt)}
                     </TD>
                   </TR>
@@ -205,7 +205,7 @@ export default function Teams() {
           </TableWrap>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>GET /api/admin/teams?q= · 队名链接到前台 /teams/:id</Meta>
           <Meta className="tabular-nums">
             显示 {teams.length} 支 · 成员合计 {memberTotal} 人

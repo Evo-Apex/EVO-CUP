@@ -43,7 +43,7 @@ export function DayPanel({ date, events, isLoading, className }: DayPanelProps) 
       <div className="relative flex items-start justify-between gap-3 border-b border-line/70 px-4 py-3">
         <div className="hud-grid pointer-events-none absolute inset-0 opacity-30" />
         <div className="relative">
-          <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ember">
+          <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
             SELECTED DAY / 当日计划
           </div>
           <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
@@ -59,7 +59,7 @@ export function DayPanel({ date, events, isLoading, className }: DayPanelProps) 
           <div className="font-display text-2xl font-bold leading-none text-ember tabular-nums">
             <CountUp to={events.length} duration={500} />
           </div>
-          <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">个节点</div>
+          <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.2em] text-muted">个节点</div>
         </div>
       </div>
 
@@ -74,7 +74,7 @@ export function DayPanel({ date, events, isLoading, className }: DayPanelProps) 
           <div className="flex h-full min-h-56 flex-col items-center justify-center gap-3 px-2 text-center">
             <CalendarOff className="h-9 w-9 text-muted/50" />
             <p className="font-display text-base tracking-wide text-ink">今天没有安排，去赛事矩阵看看</p>
-            <p className="max-w-56 text-[11px] leading-relaxed text-muted">
+            <p className="max-w-56 text-[13px] leading-relaxed text-muted">
               换个日期，或者直接报名下一场社区赛，把空白填满。
             </p>
             <Link to="/tournaments">
@@ -105,12 +105,12 @@ export function DayPanel({ date, events, isLoading, className }: DayPanelProps) 
                     className="group block -mx-2 px-2 py-1 transition-colors hover:bg-white/[0.035]"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
+                      <span className="font-mono text-[12px] font-semibold tabular-nums text-ink">
                         {formatTime(event.startsAt)}
                       </span>
                       <span
                         className={cn(
-                          "inline-flex items-center border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em]",
+                          "inline-flex items-center border px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.14em]",
                           style.badge,
                         )}
                       >
@@ -122,7 +122,7 @@ export function DayPanel({ date, events, isLoading, className }: DayPanelProps) 
                     <div className="mt-1 font-display text-sm font-semibold leading-snug text-white transition-colors group-hover:text-ember">
                       {event.title}
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted">
+                    <div className="mt-0.5 flex items-center gap-1 truncate text-[12px] text-muted">
                       <Swords className="h-3 w-3 shrink-0 text-muted/70" />
                       <span className="truncate">{metaLine(event)}</span>
                     </div>
@@ -130,22 +130,22 @@ export function DayPanel({ date, events, isLoading, className }: DayPanelProps) 
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       {event.myStatus ? <RegStatusBadge status={event.myStatus} /> : null}
                       {event.teamName ? (
-                        <span className="inline-flex items-center gap-1 border border-line/80 bg-black/30 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+                        <span className="inline-flex items-center gap-1 border border-line/80 bg-black/30 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                           <Users className="h-2.5 w-2.5" />
                           {event.teamName}
                         </span>
                       ) : null}
-                      <span className="inline-flex items-center gap-1 border border-line/80 bg-black/30 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+                      <span className="inline-flex items-center gap-1 border border-line/80 bg-black/30 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                         {formatLabel(event.format)}
                       </span>
                       {event.roomCodeReady ? (
-                        <span className="inline-flex items-center gap-1 border border-ion/40 bg-ion/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-ion">
+                        <span className="inline-flex items-center gap-1 border border-ion/40 bg-ion/10 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.12em] text-ion">
                           <KeyRound className="h-2.5 w-2.5" />
                           房间码已解锁
                         </span>
                       ) : null}
                       {event.mapName ? (
-                        <span className="inline-flex items-center gap-1 border border-line/80 bg-black/30 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+                        <span className="inline-flex items-center gap-1 border border-line/80 bg-black/30 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                           <MapPin className="h-2.5 w-2.5" />
                           {event.mapName}
                         </span>
@@ -159,7 +159,7 @@ export function DayPanel({ date, events, isLoading, className }: DayPanelProps) 
         )}
       </div>
 
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/70 px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em]">
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/70 px-4 py-2.5 font-mono text-[12px] uppercase tracking-[0.16em]">
         <span className="truncate text-muted">
           {reminderCount > 0 ? `含 ${reminderCount} 条我的签到提醒` : "点击节点进入赛事详情"}
         </span>

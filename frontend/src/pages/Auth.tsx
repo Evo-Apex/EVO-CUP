@@ -172,7 +172,7 @@ function Wordmark({ compact = false }: { compact?: boolean }) {
       <div
         className={cn(
           "mt-1 font-mono uppercase text-muted",
-          compact ? "text-[9px] tracking-[0.3em]" : "text-[9px] tracking-[0.34em]",
+          compact ? "text-[11px] tracking-[0.3em]" : "text-[11px] tracking-[0.34em]",
         )}
       >
         tournament ops console
@@ -195,7 +195,7 @@ function BrandPanel() {
         </div>
 
         <div className="mt-12">
-          <span className="inline-flex items-center gap-2 border border-ion/30 bg-ion/5 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.24em] text-ion">
+          <span className="inline-flex items-center gap-2 border border-ion/30 bg-ion/5 px-2.5 py-1 font-mono text-[12px] uppercase tracking-[0.24em] text-ion">
             <Radar className="h-3 w-3" />
             战术频道已就绪
           </span>
@@ -218,7 +218,7 @@ function BrandPanel() {
               </span>
               <span className="min-w-0">
                 <span className="flex items-baseline gap-2">
-                  <span className="font-mono text-[10px] tracking-[0.24em] text-ember/70">
+                  <span className="font-mono text-[12px] tracking-[0.24em] text-ember/70">
                     {point.index}
                   </span>
                   <span className="font-display text-sm font-semibold uppercase tracking-[0.1em] text-ink">
@@ -232,7 +232,7 @@ function BrandPanel() {
         </ul>
       </div>
 
-      <div className="relative mt-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line/70 pt-5 font-mono text-[10px] uppercase tracking-[0.22em] text-muted">
+      <div className="relative mt-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line/70 pt-5 font-mono text-[12px] uppercase tracking-[0.22em] text-muted">
         <span className="inline-flex items-center gap-2">
           <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ion" />
           SSE 链路在线
@@ -396,7 +396,7 @@ function LoginForm() {
 
       <div className="border border-line/80 bg-void/50 p-3">
         <div className="flex items-center justify-between">
-          <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+          <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
             演示账号 · 点击填充
           </span>
           <KeyRound className="h-3.5 w-3.5 text-ion" />
@@ -413,16 +413,16 @@ function LoginForm() {
               )}
             >
               <span className="min-w-0">
-                <span className="block truncate font-mono text-[11px] text-ink">{account.login}</span>
-                <span className="mt-0.5 block truncate text-[10px] text-muted">{account.note}</span>
+                <span className="block truncate font-mono text-[12px] text-ink">{account.login}</span>
+                <span className="mt-0.5 block truncate text-[12px] text-muted">{account.note}</span>
               </span>
-              <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.18em] text-ember/70 transition-colors group-hover:text-ember">
+              <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.18em] text-ember/70 transition-colors group-hover:text-ember">
                 {account.role}
               </span>
             </button>
           ))}
         </div>
-        <p className="mt-2 font-mono text-[10px] text-muted/70">统一密码 · {DEMO_PASSWORD}</p>
+        <p className="mt-2 font-mono text-[12px] text-muted/70">统一密码 · {DEMO_PASSWORD}</p>
       </div>
     </form>
   );
@@ -477,7 +477,7 @@ function RegisterForm() {
           />
         </IconField>
         <FieldError>{errors.username?.message}</FieldError>
-        <p className="mt-1 font-mono text-[10px] text-muted/60">3-20 位 · 字母、数字、下划线</p>
+        <p className="mt-1 font-mono text-[12px] text-muted/60">3-20 位 · 字母、数字、下划线</p>
       </Field>
 
       <Field>
@@ -518,7 +518,7 @@ function RegisterForm() {
           </button>
         </IconField>
         <FieldError>{errors.password?.message}</FieldError>
-        <p className="mt-1 font-mono text-[10px] text-muted/60">建议混合大小写与数字，长度 8-72 位</p>
+        <p className="mt-1 font-mono text-[12px] text-muted/60">建议混合大小写与数字，长度 8-72 位</p>
       </Field>
 
       <Field>
@@ -561,7 +561,7 @@ function RegisterForm() {
         )}
       </Button>
 
-      <div className="flex items-start gap-2 border border-line/70 bg-void/45 px-3 py-2.5 text-[11px] leading-relaxed text-muted">
+      <div className="flex items-start gap-2 border border-line/70 bg-void/45 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
         <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ion/80" />
         <span>
           只想先看看界面？演示账号{" "}
@@ -595,7 +595,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
             </div>
             <Link
               to="/"
-              className="ml-auto inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-muted transition-colors hover:text-ember"
+              className="ml-auto inline-flex shrink-0 items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.22em] text-muted transition-colors hover:text-ember"
             >
               <ArrowLeft className="h-3 w-3" />
               返回指挥中心
@@ -608,7 +608,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                 <ModeTabs mode={mode} state={parentState} />
 
                 <div className="px-5 pb-5 pt-6 sm:px-7">
-                  <div className="flex items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.28em]">
+                  <div className="flex items-center justify-between gap-3 font-mono text-[12px] uppercase tracking-[0.28em]">
                     <span className="text-ember">
                       {mode === "login" ? "SEC-01" : "SEC-02"} · 身份校验
                     </span>
@@ -657,14 +657,14 @@ export default function AuthPage({ mode }: AuthPageProps) {
                 </div>
               </Card>
 
-              <p className="mt-5 flex items-center justify-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-muted/60">
+              <p className="mt-5 flex items-center justify-center gap-2 font-mono text-[12px] uppercase tracking-[0.22em] text-muted/60">
                 <ShieldCheck className="h-3 w-3 text-ion/70" />
                 JWT 本地存储 · 仅用于本次会话
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-4 font-mono text-[10px] uppercase tracking-[0.22em] text-muted/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-4 font-mono text-[12px] uppercase tracking-[0.22em] text-muted/60">
             <span>© 2026 ApexNexus · 社区驱动</span>
             <span>与 EA / Respawn 无隶属关系</span>
           </div>

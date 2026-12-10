@@ -25,7 +25,7 @@ export function Label({ className, ...props }: ComponentProps<"label">) {
   return (
     <label
       className={cn(
-        "mb-1.5 block text-[11px] font-medium uppercase tracking-[0.22em] text-muted",
+        "mb-1.5 block text-[12px] font-medium uppercase tracking-[0.22em] text-muted",
         className,
       )}
       {...props}

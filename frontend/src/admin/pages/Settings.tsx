@@ -64,15 +64,15 @@ const TOKENS = [
 
 function InfoRow({ label, value, mono = true }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-line/50 py-1.5 last:border-0">
-      <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+    <div className="flex items-baseline justify-between gap-4 border-b border-line/50 py-1.5 last:border-0">
+      <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
         {label}
       </span>
       <span
         className={
           mono
-            ? "min-w-0 break-all text-right font-mono text-[10px] text-ink"
-            : "min-w-0 break-all text-right text-[11px] text-ink"
+            ? "min-w-0 break-all text-right font-mono text-[12px] text-ink"
+            : "min-w-0 break-all text-right text-[12px] text-ink"
         }
       >
         {value}
@@ -100,8 +100,8 @@ function LinkRow({
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[11px] font-medium text-ink">{title}</span>
-        <span className="block truncate font-mono text-[9px] text-muted">{hint}</span>
+        <span className="block truncate text-[12px] font-medium text-ink">{title}</span>
+        <span className="block truncate font-mono text-[11px] text-muted">{hint}</span>
       </span>
       <ExternalLink className="h-3 w-3 shrink-0 text-muted" />
     </>
@@ -138,7 +138,7 @@ export default function Settings() {
   const apiBase = typeof window === "undefined" ? "/api" : `${window.location.origin}/api`;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="admin / settings"
         title="系统设置"
@@ -154,7 +154,7 @@ export default function Settings() {
       <div className="grid gap-2.5 lg:grid-cols-12">
         <Panel className="lg:col-span-5">
           <PanelHead title="运行环境" hint="build / api" icon={Info} />
-          <div className="px-3 py-2">
+          <div className="px-4 py-2.5">
             <InfoRow label="前端版本" value={`v${APP_VERSION}`} />
             <InfoRow label="API 地址" value={apiBase} />
             <InfoRow label="外观" value="apex · 深色（固定，不可切换）" />
@@ -166,13 +166,13 @@ export default function Settings() {
             />
           </div>
 
-          <div className="border-t border-line px-3 py-2">
+          <div className="border-t border-line px-4 py-2.5">
             <Meta>设计 token</Meta>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {TOKENS.map((token) => (
                 <span
                   key={token.name}
-                  className="inline-flex items-center gap-1.5 border border-line bg-void/40 px-1.5 py-1 font-mono text-[8px] uppercase tracking-[0.12em] text-muted"
+                  className="inline-flex items-center gap-1.5 border border-line bg-void/40 px-1.5 py-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted"
                 >
                   <span
                     className="inline-block h-2.5 w-2.5 border border-line"
@@ -182,7 +182,7 @@ export default function Settings() {
                 </span>
               ))}
             </div>
-            <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
               所有后台页面只消费 bg-void / panel / panel-2、text-ink / muted / ember 与 border-line，
               没有写死色值，也不提供皮肤或明暗切换入口。
             </p>
@@ -202,7 +202,7 @@ export default function Settings() {
               {PERMISSIONS.map((row) => (
                 <TR key={row.capability}>
                   <TD className="whitespace-nowrap font-medium text-ink">{row.capability}</TD>
-                  <TD className="text-[10px] text-muted">{row.hint}</TD>
+                  <TD className="text-[12px] text-muted">{row.hint}</TD>
                   <TD className="text-center">
                     {row.player ? (
                       <Check className="mx-auto h-3.5 w-3.5 text-flare" />
@@ -221,7 +221,7 @@ export default function Settings() {
               ))}
             </tbody>
           </TableWrap>
-          <div className="border-t border-line px-3 py-1.5">
+          <div className="border-t border-line px-4 py-2">
             <Meta>玩家只做前台动作；管理员额外拿到比分、资讯与用户管理权限。</Meta>
           </div>
         </Panel>
@@ -242,16 +242,16 @@ export default function Settings() {
               </button>
             }
           />
-          <div className="px-3 py-2">
+          <div className="px-4 py-2.5">
             {healthQuery.isLoading ? (
-              <span className="flex items-center gap-1.5 font-mono text-[10px] text-muted">
+              <span className="flex items-center gap-1.5 font-mono text-[12px] text-muted">
                 <Spinner className="h-3 w-3" />
                 检测中
               </span>
             ) : healthQuery.isError ? (
               <span className="flex items-center gap-2">
                 <Badge tone="ember">失败</Badge>
-                <span className="max-w-[14rem] truncate font-mono text-[10px] text-muted">
+                <span className="max-w-[14rem] truncate font-mono text-[12px] text-muted">
                   {(healthQuery.error as Error)?.message ?? "连接失败"}
                 </span>
               </span>
@@ -261,7 +261,7 @@ export default function Settings() {
                   <span className="h-1.5 w-1.5 rounded-full bg-current" />
                   正常
                 </Badge>
-                <span className="font-mono text-[10px] tabular-nums text-muted">
+                <span className="font-mono text-[12px] tabular-nums text-muted">
                   {healthQuery.data?.latency ?? 0}ms
                 </span>
               </span>
@@ -271,7 +271,7 @@ export default function Settings() {
 
         <Panel className="lg:col-span-7">
           <PanelHead title="快捷出口" hint="site / api / docs" icon={Gauge} />
-          <div className="grid gap-1.5 px-3 py-2 sm:grid-cols-2">
+          <div className="grid gap-1.5 px-4 py-2.5 sm:grid-cols-2">
             <LinkRow icon={<Home className="h-3 w-3" />} title="前台首页" hint="/" href="/" />
             <LinkRow
               icon={<HeartPulse className="h-3 w-3" />}
@@ -292,7 +292,7 @@ export default function Settings() {
               href="https://github.com/YtMour/ApexNexus/blob/main/docs/PROJECT_SPEC.md"
             />
           </div>
-          <div className="border-t border-line px-3 py-1.5">
+          <div className="border-t border-line px-4 py-2">
             <Separator className="mb-1.5" />
             <Meta>前台入口 / · 后台入口 /admin · 所有管理接口需 Bearer Token</Meta>
           </div>

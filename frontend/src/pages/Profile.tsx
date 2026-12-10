@@ -110,7 +110,7 @@ function ProfileForm({ user }: { user: User }) {
       <div className="pointer-events-none absolute inset-0 hud-grid opacity-[0.12]" />
       <div className="relative flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="font-mono text-[10px] tracking-[0.3em] text-ember/80">01 / IDENTITY</div>
+          <div className="font-mono text-[12px] tracking-[0.3em] text-ember/80">01 / IDENTITY</div>
           <h2 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.08em] text-ink">编辑档案</h2>
           <p className="mt-1 text-xs text-muted">这些信息会展示在战队阵容页与自由人市场，请保持真实可用。</p>
         </div>
@@ -183,7 +183,7 @@ function ProfileForm({ user }: { user: User }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-void/50 p-2.5">
               <MemberAvatar name={user.username} avatarUrl={avatarPreview} className="h-10 w-10" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">头像预览</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">头像预览</span>
             </div>
             <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-void/50 p-2.5">
               {screenshotPreview ? (
@@ -197,7 +197,7 @@ function ProfileForm({ user }: { user: User }) {
                   <ImageOff className="h-3.5 w-3.5" />
                 </span>
               )}
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">段位截图预览</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">段位截图预览</span>
             </div>
           </div>
         ) : null}
@@ -214,7 +214,7 @@ function ProfileForm({ user }: { user: User }) {
         </Field>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-4">
-          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+          <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
             上次更新 {fromNow(user.updatedAt)}
           </span>
           <Button type="submit" disabled={mutation.isPending}>
@@ -266,7 +266,7 @@ export default function Profile() {
         <div className="relative px-4 pb-8 pt-8 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10">
           <div className="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.32em] text-ember">
+              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.32em] text-ember">
                 <span className="h-px w-8 bg-ember" />
                 OPERATOR DOSSIER · 作战档案
               </div>
@@ -287,27 +287,27 @@ export default function Profile() {
 
             <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4 lg:max-w-2xl">
               <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">当前段位</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">当前段位</div>
                 <div className="mt-1 truncate font-display text-2xl font-bold leading-none text-ink">
                   {user.rankTier.length > 0 ? user.rankTier : "未定级"}
                 </div>
               </div>
               <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">段位 RP</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">段位 RP</div>
                 <CountUp
                   to={user.rankRp}
                   className="mt-1 block font-display text-2xl font-bold leading-none text-ember tabular-nums"
                 />
               </div>
               <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">所属战队</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">所属战队</div>
                 <CountUp
                   to={teams.length}
                   className="mt-1 block font-display text-2xl font-bold leading-none text-ion tabular-nums"
                 />
               </div>
               <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">主力席位</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">主力席位</div>
                 <CountUp
                   to={starterCount}
                   className="mt-1 block font-display text-2xl font-bold leading-none text-flare tabular-nums"
@@ -335,7 +335,7 @@ export default function Profile() {
                 }}
               />
               <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/50 to-transparent" />
-              <div className="absolute left-4 top-3 font-mono text-[9px] uppercase tracking-[0.3em] text-muted">
+              <div className="absolute left-4 top-3 font-mono text-[11px] uppercase tracking-[0.3em] text-muted">
                 identity card · 身份档案
               </div>
             </div>
@@ -351,7 +351,7 @@ export default function Profile() {
                   <h2 className="truncate font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
                     {user.username}
                   </h2>
-                  <p className="truncate font-mono text-[10px] text-muted">{user.email}</p>
+                  <p className="truncate font-mono text-[12px] text-muted">{user.email}</p>
                 </div>
               </div>
 
@@ -364,7 +364,7 @@ export default function Profile() {
                 {user.preferredRoles && user.preferredRoles.length > 0 ? (
                   user.preferredRoles.map((role) => <PositionBadge key={role} role={role} />)
                 ) : (
-                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/60">
+                  <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">
                     尚未填写常用定位
                   </span>
                 )}
@@ -376,23 +376,23 @@ export default function Profile() {
 
               <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line/70 pt-3">
                 <div>
-                  <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">EA ID</div>
+                  <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">EA ID</div>
                   <div className="mt-1 truncate font-mono text-xs text-ink">
                     {user.eaId.length > 0 ? user.eaId : "未填写"}
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">Steam ID</div>
+                  <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">Steam ID</div>
                   <div className="mt-1 truncate font-mono text-xs text-ink">
                     {user.steamId.length > 0 ? user.steamId : "未填写"}
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">入列时间</div>
+                  <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">入列时间</div>
                   <div className="mt-1 font-mono text-xs text-ink">{fromNow(user.createdAt)}</div>
                 </div>
                 <div>
-                  <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">账号角色</div>
+                  <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">账号角色</div>
                   <div className="mt-1 font-mono text-xs text-ink">{isAdmin(user) ? "赛事裁判" : "注册玩家"}</div>
                 </div>
               </div>
@@ -401,7 +401,7 @@ export default function Profile() {
 
           <Card className="p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-ember">段位凭证</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-ember">段位凭证</span>
               <Badge tone={user.rankScreenshotUrl ? "success" : "muted"}>
                 {user.rankScreenshotUrl ? "已上传" : "未上传"}
               </Badge>
@@ -416,7 +416,7 @@ export default function Profile() {
             ) : (
               <div className="mt-3 flex h-28 flex-col items-center justify-center border border-dashed border-line/80 bg-void/40 text-center">
                 <ImageOff className="h-5 w-5 text-muted/60" />
-                <span className="mt-2 text-[11px] text-muted/70">还没有上传段位截图</span>
+                <span className="mt-2 text-[12px] text-muted/70">还没有上传段位截图</span>
               </div>
             )}
           </Card>
@@ -475,7 +475,7 @@ export default function Profile() {
                         </span>
                         <Badge tone="ember">{team.tag}</Badge>
                       </div>
-                      <div className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                      <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                         {team.memberCount}/4 人 · {team.captainId === user.id ? "你是队长" : "队员"}
                       </div>
                     </div>
@@ -502,7 +502,7 @@ export default function Profile() {
                       <div className="font-display text-sm font-semibold uppercase tracking-[0.08em] text-ink">
                         {link.title}
                       </div>
-                      <p className="mt-0.5 truncate text-[11px] text-muted">{link.text}</p>
+                      <p className="mt-0.5 truncate text-[12px] text-muted">{link.text}</p>
                     </div>
                     <ArrowUpRight className="h-4 w-4 shrink-0 text-muted transition-colors group-hover:text-ember" />
                   </Card>

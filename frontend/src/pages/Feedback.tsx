@@ -61,7 +61,7 @@ export default function Feedback() {
         <div className="relative px-4 pb-9 pt-8 sm:px-6 sm:pb-11 sm:pt-10 lg:px-10">
           <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0 lg:max-w-2xl">
-              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.32em] text-ember">
+              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.32em] text-ember">
                 <span className="h-px w-8 bg-ember" />
                 SIGNAL CHANNEL · 反馈中心
               </div>
@@ -72,7 +72,7 @@ export default function Feedback() {
                 功能建议、Bug、体验问题都收。说清你在哪一页、想做什么、实际发生了什么，剩下的交给「提交 →
                 分诊 → 处理」。
               </p>
-              <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted/70">
+              <p className="mt-2 font-mono text-[12px] uppercase tracking-[0.18em] text-muted/70">
                 无需登录 · 登录后附账号，回访更快
               </p>
 
@@ -90,31 +90,31 @@ export default function Feedback() {
 
             <div className="grid w-full grid-cols-3 gap-px border border-line/60 bg-line/40 lg:max-w-md">
               <div className="bg-void/80 px-3 py-3.5 sm:px-4">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">通道状态</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">通道状态</div>
                 <div className="mt-1.5">
                   <LiveDot label="OPEN" />
                 </div>
-                <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted/70">
+                <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
                   全天候接收
                 </div>
               </div>
               <div className="bg-void/80 px-3 py-3.5 sm:px-4">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">分诊时效</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">分诊时效</div>
                 <div className="mt-1 font-display text-3xl font-bold leading-none tabular-nums text-ink">
                   1-2
                 </div>
-                <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted/70">
+                <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
                   工作日
                 </div>
               </div>
               <div className="bg-void/80 px-3 py-3.5 sm:px-4">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">提交方式</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">提交方式</div>
                 <div className="mt-1 font-display text-base font-bold leading-tight text-ink sm:text-lg">
                   登录
                   <span className="mx-1 text-muted/50">/</span>
                   匿名
                 </div>
-                <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted/70">
+                <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
                   同一队列
                 </div>
               </div>
@@ -136,7 +136,7 @@ export default function Feedback() {
         </aside>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-4 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-4 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
         <span>SIGNAL CHANNEL · 反馈直达分诊队列</span>
         <span>建议 / Bug / 体验 · 一视同仁</span>
       </div>

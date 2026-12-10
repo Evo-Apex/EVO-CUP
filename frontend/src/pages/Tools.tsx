@@ -104,7 +104,7 @@ export default function Tools() {
       <section className="grid gap-2 sm:grid-cols-3">
         {BRIEF_ITEMS.map((item) => (
           <div key={item.label} className="border border-line/60 bg-panel/40 px-3 py-2.5">
-            <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">{item.label}</div>
+            <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">{item.label}</div>
             <p className="mt-1 text-xs leading-relaxed text-ink">{item.value}</p>
           </div>
         ))}
@@ -125,7 +125,7 @@ export default function Tools() {
                 );
               })}
             </TabsList>
-            <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
               <span className="flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ember" />
                 本地生成
@@ -157,19 +157,19 @@ export default function Tools() {
       {/* 收尾说明：口径 / 边界 / 反馈 */}
       <section className="grid gap-2 border border-line/60 bg-panel/40 p-4 sm:grid-cols-3">
         <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">数据更新</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">数据更新</div>
           <p className="mt-1 text-xs leading-relaxed text-ink">
             随站点发版更新，不做定时抓取；版本对不上时以游戏内数值为准。
           </p>
         </div>
         <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">免责范围</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">免责范围</div>
           <p className="mt-1 text-xs leading-relaxed text-ink">
             本页与 EA / Respawn 无隶属关系；封禁判定、服务器状态与地图轮换均由官方决定。
           </p>
         </div>
         <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">反馈</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">反馈</div>
           <p className="mt-1 text-xs leading-relaxed text-ink">
             发现数值过时或链接失效，去
             <Link to="/feedback" className="mx-1 text-ember underline-offset-4 hover:underline">

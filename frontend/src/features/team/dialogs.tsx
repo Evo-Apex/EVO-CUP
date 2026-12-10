@@ -217,17 +217,17 @@ export function JoinTeamDialog({ open, onOpenChange }: DialogControl) {
           )}
         >
           {!ready ? (
-            <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
+            <p className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
               <Radio className="h-3.5 w-3.5" />
               输入完整邀请码后自动预览战队
             </p>
           ) : preview.isLoading ? (
-            <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
+            <p className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               正在校验邀请码
             </p>
           ) : previewError ? (
-            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-ember">
+            <p className="font-mono text-[12px] uppercase tracking-[0.2em] text-ember">
               {previewError}
             </p>
           ) : preview.data ? (
@@ -236,7 +236,7 @@ export function JoinTeamDialog({ open, onOpenChange }: DialogControl) {
                 <span className="font-display text-lg font-bold uppercase tracking-[0.08em] text-white">
                   {preview.data.name}
                 </span>
-                <span className="border border-ember/40 bg-ember/10 px-1.5 font-mono text-[10px] tracking-[0.2em] text-ember">
+                <span className="border border-ember/40 bg-ember/10 px-1.5 font-mono text-[12px] tracking-[0.2em] text-ember">
                   {preview.data.tag}
                 </span>
               </div>
@@ -245,12 +245,12 @@ export function JoinTeamDialog({ open, onOpenChange }: DialogControl) {
                   ? preview.data.description
                   : "队长还没有填写战术简介。"}
               </p>
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+              <p className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                 当前阵容 {preview.data.memberCount}/4 人
               </p>
             </div>
           ) : (
-            <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
+            <p className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
               <ArrowRight className="h-3.5 w-3.5" />
               邀请码有效即可加入
             </p>

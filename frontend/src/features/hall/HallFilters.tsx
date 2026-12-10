@@ -45,9 +45,9 @@ export function HallFilters({
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Filter className="h-3.5 w-3.5 text-ember" />
-          <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">筛选条件</span>
+          <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">筛选条件</span>
         </div>
-        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+        <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
           命中 <span className="text-ink tabular-nums">{hitCount}</span> 条
         </span>
       </div>
@@ -111,7 +111,7 @@ export function HallFilters({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-3">
-        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/80">
+        <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/80">
           常见段位
         </span>
         {RANK_PRESETS.map((rank) => {
@@ -123,7 +123,7 @@ export function HallFilters({
               aria-pressed={active}
               onClick={() => onChange({ rank: active ? "" : rank })}
               className={cn(
-                "clip-notch-sm border px-2 py-0.5 font-mono text-[10px] tracking-[0.12em] transition-colors",
+                "clip-notch-sm border px-2 py-0.5 font-mono text-[13px] tracking-[0.12em] transition-colors",
                 active
                   ? "border-ember/60 bg-ember/15 text-ember"
                   : "border-line bg-white/[0.03] text-muted hover:border-line/80 hover:text-ink",
@@ -135,7 +135,7 @@ export function HallFilters({
         })}
       </div>
 
-      <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted/70">
+      <div className="mt-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted/70">
         role={value.role === "all" ? "any" : positionLabel(value.role)} · rank=
         {value.rank.trim().length > 0 ? value.rank.trim() : "any"} · q=
         {value.q.trim().length > 0 ? value.q.trim() : "any"}

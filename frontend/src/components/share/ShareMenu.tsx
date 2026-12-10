@@ -75,7 +75,7 @@ export function ShareMenu({
         aria-label={`分享：${title}`}
       >
         <Share2 className="h-3.5 w-3.5" />
-        {compact ? null : <span className="font-display text-[11px] uppercase tracking-[0.16em]">分享</span>}
+        {compact ? null : <span className="font-display text-[12px] uppercase tracking-[0.16em]">分享</span>}
       </button>
 
       {open ? (

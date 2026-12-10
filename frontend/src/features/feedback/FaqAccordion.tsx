@@ -30,7 +30,7 @@ export function FaqAccordion({
             常见问题
           </h2>
         </div>
-        <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+        <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
           {items.length} 条 · 自助排查
         </span>
       </div>
@@ -48,7 +48,7 @@ export function FaqAccordion({
                 onClick={() => setOpenId(open ? null : item.id)}
                 className="flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-panel-2/70"
               >
-                <span className="clip-notch-sm flex h-5 w-5 shrink-0 items-center justify-center border border-line/80 bg-void/50 font-mono text-[9px] tabular-nums text-muted">
+                <span className="clip-notch-sm flex h-5 w-5 shrink-0 items-center justify-center border border-line/80 bg-void/50 font-mono text-[11px] tabular-nums text-muted">
                   {String(index + 1).padStart(2, "0")}
                 </span>
                 <span
@@ -69,10 +69,10 @@ export function FaqAccordion({
 
               {open ? (
                 <div id={panelId} role="region" className="border-t border-line/70 px-3 py-3">
-                  <p className="text-[11px] leading-relaxed text-muted">{item.answer}</p>
+                  <p className="text-[13px] leading-relaxed text-muted">{item.answer}</p>
                   <ul className="mt-2 space-y-1.5">
                     {item.tips.map((tip) => (
-                      <li key={tip} className="flex items-start gap-2 text-[11px] leading-relaxed text-muted">
+                      <li key={tip} className="flex items-start gap-2 text-[12px] leading-relaxed text-muted">
                         <span aria-hidden="true" className="mt-[7px] h-1 w-1 shrink-0 bg-ember" />
                         <span>{tip}</span>
                       </li>
@@ -86,14 +86,14 @@ export function FaqAccordion({
       </ul>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-3">
-        <span className="font-mono text-[10px] leading-relaxed tracking-[0.06em] text-muted">
+        <span className="font-mono text-[12px] leading-relaxed tracking-[0.06em] text-muted">
           没对上号？那就是信号要补的地方。
         </span>
         {onAsk ? (
           <button
             type="button"
             onClick={onAsk}
-            className="font-mono text-[10px] uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft"
+            className="font-mono text-[13px] uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft"
           >
             提一条反馈 →
           </button>

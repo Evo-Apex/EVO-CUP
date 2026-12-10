@@ -56,10 +56,10 @@ function spectatorUnlockAt(startsAt: string): string | null {
 function Metric({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="border border-line/70 bg-white/[0.02] p-2.5">
-      <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{label}</div>
+      <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">{label}</div>
       <div className="mt-1 font-display text-lg font-bold leading-none tabular-nums text-white">
         {value}
-        {hint ? <span className="ml-1 font-mono text-[10px] font-normal text-muted">{hint}</span> : null}
+        {hint ? <span className="ml-1 font-mono text-[12px] font-normal text-muted">{hint}</span> : null}
       </div>
     </div>
   );
@@ -184,7 +184,7 @@ export function SpectatorPanel({ tournament }: { tournament: TournamentView }) {
               <>
                 <div className="space-y-2 border border-line/70 bg-black/25 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                    <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                       房间码
                     </span>
                     {unlocked ? <Badge tone="ion">已解锁</Badge> : <Badge tone="muted">未解锁</Badge>}
@@ -192,7 +192,7 @@ export function SpectatorPanel({ tournament }: { tournament: TournamentView }) {
 
                   {state?.roomCode ? (
                     <div className="border border-ion/40 bg-ion/[0.08] p-3">
-                      <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ion">
+                      <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ion">
                         观战房间号
                       </div>
                       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
@@ -273,13 +273,13 @@ export function SpectatorPanel({ tournament }: { tournament: TournamentView }) {
                   {apply.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
                   {full ? "观战名额已满" : "申请观战"}
                 </Button>
-                <p className="text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                <p className="text-center font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                   开赛后同步房间号 · 不占参赛名额
                 </p>
               </>
             )}
 
-            <p className="border-t border-line/60 pt-3 font-mono text-[10px] leading-relaxed tracking-[0.1em] text-muted">
+            <p className="border-t border-line/60 pt-3 font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
               观战名额上限 {SPECTATOR_CAPACITY} 人；房间码仅对已通过观战的用户、在开赛前 5
               分钟解锁后可见。撤回后名额立即释放。
             </p>

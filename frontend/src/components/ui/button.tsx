@@ -20,10 +20,10 @@ const buttonVariants = cva(
         ion: "border border-ion/40 bg-ion/10 text-ion hover:bg-ion/20",
       },
       size: {
-        sm: "h-8 px-3 text-[11px]",
+        sm: "h-9 px-3.5 text-[13px]",
         md: "h-10 px-4",
         lg: "h-12 px-6 text-base",
-        icon: "h-9 w-9 px-0",
+        icon: "h-10 w-10 px-0",
       },
     },
     defaultVariants: {

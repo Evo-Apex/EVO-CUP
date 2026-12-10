@@ -31,12 +31,12 @@ export function ToolPanel({
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-line/60 pb-3">
         <div className="min-w-0">
           {eyebrow ? (
-            <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ember/90">{eyebrow}</div>
+            <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember/90">{eyebrow}</div>
           ) : null}
           <h2 className="mt-0.5 font-display text-lg font-semibold uppercase tracking-[0.05em] text-ink">
             {title}
           </h2>
-          {hint ? <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-muted">{hint}</p> : null}
+          {hint ? <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-muted">{hint}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
@@ -50,7 +50,7 @@ export function StaticNote({ children, className }: { children: ReactNode; class
   return (
     <div
       className={cn(
-        "flex items-start gap-2 border border-line/70 bg-panel-2/50 px-3 py-2 text-[11px] leading-relaxed text-muted",
+        "flex items-start gap-2 border border-line/70 bg-panel-2/50 px-3 py-2 text-[12px] leading-relaxed text-muted",
         className,
       )}
     >
@@ -171,7 +171,7 @@ export function CodeBlock({
   return (
     <div className={cn("border border-line/70 bg-void/70", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 px-3 py-2">
-        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{filename}</span>
+        <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">{filename}</span>
         <div className="flex items-center gap-1.5">
           <CopyButton value={value} size="sm" variant="ghost" label={copyLabel} successMessage={`已复制 ${filename}`} />
           {downloadable ? (
@@ -184,11 +184,11 @@ export function CodeBlock({
           ) : null}
         </div>
       </div>
-      <pre className={cn("overflow-auto p-3 font-mono text-[11px] leading-relaxed text-ink", maxHeight)}>
+      <pre className={cn("overflow-auto p-3 font-mono text-[12px] leading-relaxed text-ink", maxHeight)}>
         <code>{value}</code>
       </pre>
       {caption ? (
-        <div className="border-t border-line/60 px-3 py-2 text-[10px] leading-relaxed text-muted">{caption}</div>
+        <div className="border-t border-line/60 px-3 py-2 text-[12px] leading-relaxed text-muted">{caption}</div>
       ) : null}
     </div>
   );
@@ -218,7 +218,7 @@ export function Chip({
       title={title}
       onClick={onClick}
       className={cn(
-        "border px-2.5 py-1 font-display text-[11px] uppercase tracking-[0.12em] transition-colors",
+        "border px-2.5 py-1 font-display text-[13px] uppercase tracking-[0.12em] transition-colors",
         active
           ? "border-ember/60 bg-ember/10 text-ember"
           : "border-line/70 bg-void/40 text-muted hover:border-ember/40 hover:text-ink",
@@ -253,7 +253,7 @@ export function LinkRow({
           <span className="font-display text-sm font-semibold text-ink group-hover:text-ember">{title}</span>
           {badge}
         </div>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-muted">{desc}</p>
+        <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{desc}</p>
       </div>
       <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted group-hover:text-ember" />
     </a>
@@ -276,10 +276,10 @@ export function MiniStat({
     tone === "ember" ? "text-ember" : tone === "flare" ? "text-flare" : tone === "ion" ? "text-ion" : "text-ink";
   return (
     <div className="border-l border-line/70 pl-2.5">
-      <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">{label}</div>
+      <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">{label}</div>
       <div className={cn("mt-0.5 font-display text-sm font-semibold tabular-nums", color)}>
         {value}
-        {suffix ? <span className="ml-0.5 text-[10px] font-normal text-muted">{suffix}</span> : null}
+        {suffix ? <span className="ml-0.5 text-[12px] font-normal text-muted">{suffix}</span> : null}
       </div>
     </div>
   );
@@ -290,7 +290,7 @@ export function SubHeading({ children, hint }: { children: ReactNode; hint?: str
   return (
     <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
       <h3 className="font-display text-xs font-semibold uppercase tracking-[0.2em] text-ink">{children}</h3>
-      {hint ? <span className="text-[10px] text-muted">{hint}</span> : null}
+      {hint ? <span className="text-[12px] text-muted">{hint}</span> : null}
     </div>
   );
 }

@@ -48,7 +48,7 @@ export function FeedbackProcess() {
             处理流程
           </h2>
         </div>
-        <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+        <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
           提交 → 分诊 → 处理
         </span>
       </div>
@@ -62,7 +62,7 @@ export function FeedbackProcess() {
                 className="absolute bottom-0 left-[13px] top-7 w-px bg-gradient-to-b from-ember/50 via-ember/20 to-line/50"
               />
             ) : null}
-            <span className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center border border-ember/40 bg-void font-mono text-[10px] tabular-nums text-ember">
+            <span className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center border border-ember/40 bg-void font-mono text-[12px] tabular-nums text-ember">
               {String(index + 1).padStart(2, "0")}
             </span>
             <div className="min-w-0 flex-1">
@@ -70,20 +70,20 @@ export function FeedbackProcess() {
                 <span className="font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-ink">
                   {step.title}
                 </span>
-                <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted/60">
+                <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted/60">
                   {step.code}
                 </span>
                 <Badge tone="muted" className="ml-auto">
                   {step.tag}
                 </Badge>
               </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted">{step.desc}</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">{step.desc}</p>
             </div>
           </li>
         ))}
       </ol>
 
-      <p className="mt-4 flex items-start gap-2 border border-line/70 bg-panel-2/50 px-3 py-2 text-[10px] leading-relaxed text-muted">
+      <p className="mt-4 flex items-start gap-2 border border-line/70 bg-panel-2/50 px-3 py-2 text-[13px] leading-relaxed text-muted">
         <ShieldHalf className="mt-0.5 h-3 w-3 shrink-0 text-ember" />
         比赛进行中的紧急问题（房间码、签到）请直接找当日裁判；从这里提交仍然会留下完整记录。
       </p>

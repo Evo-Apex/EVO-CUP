@@ -169,14 +169,14 @@ export default function Hall() {
         <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-30 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
         <div className="relative flex flex-wrap items-end justify-between gap-5">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.32em] text-ember">
+            <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.32em] text-ember">
               <span className="h-px w-8 bg-ember" />
               SQUAD HALL · 组队大厅
             </div>
             <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.03em] text-ink sm:text-5xl">
               <GradientText>组队大厅</GradientText>
             </h1>
-            <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.3em] text-muted">
+            <p className="mt-2 font-mono text-[12px] uppercase tracking-[0.3em] text-muted">
               SQUAD HALL
             </p>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
@@ -226,22 +226,22 @@ export default function Hall() {
 
         <div className="relative mt-5 grid gap-px border border-line/60 bg-line/40 sm:grid-cols-3">
           <div className="bg-void/80 px-4 py-3">
-            <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">当前分类</div>
+            <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">当前分类</div>
             <div className="mt-1 font-display text-lg font-semibold tracking-[0.06em] text-ink">
               {meta.label}
-              <span className="ml-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+              <span className="ml-2 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                 {meta.en}
               </span>
             </div>
           </div>
           <div className="bg-void/80 px-4 py-3">
-            <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">命中</div>
+            <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">命中</div>
             <div className="mt-1 font-display text-lg font-semibold tabular-nums text-ember">
               {listQuery.isLoading ? "—" : `${list.length} 条`}
             </div>
           </div>
           <div className="bg-void/80 px-4 py-3">
-            <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">合计点赞</div>
+            <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">合计点赞</div>
             <div className="mt-1 font-display text-lg font-semibold tabular-nums text-ion">
               {listQuery.isLoading ? "—" : totalLikes}
             </div>
@@ -297,11 +297,11 @@ export default function Hall() {
                   >
                     {item.label}
                   </span>
-                  <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted/70">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted/70">
                     {item.en}
                   </span>
                 </span>
-                <span className="mt-0.5 block truncate text-[10px] leading-relaxed text-muted">
+                <span className="mt-0.5 block truncate text-[12px] leading-relaxed text-muted">
                   {item.hint}
                 </span>
               </span>
@@ -375,7 +375,7 @@ export default function Hall() {
         ) : (
           <>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-muted">
+              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.22em] text-muted">
                 <span className="h-px w-6 bg-ember/70" />
                 {meta.en} · 共 {list.length} 条
                 {listQuery.isFetching ? (
@@ -385,7 +385,7 @@ export default function Hall() {
                   </span>
                 ) : null}
               </div>
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/70">
+              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/70">
                 点击卡片查看详情与评论
               </span>
             </div>

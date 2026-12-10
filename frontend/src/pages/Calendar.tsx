@@ -65,9 +65,9 @@ function HeroStat({
           duration={900}
           className={cn("font-display text-2xl font-bold leading-none tabular-nums", tone)}
         />
-        <span className="font-mono text-[10px] text-muted">{unit}</span>
+        <span className="font-mono text-[12px] text-muted">{unit}</span>
       </div>
-      <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">{label}</div>
+      <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.2em] text-muted">{label}</div>
     </div>
   );
 }
@@ -166,7 +166,7 @@ export default function Calendar() {
 
             <h1 className="mt-4 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-ink sm:text-5xl lg:text-6xl">
               <GradientText>作战日历</GradientText>
-              <span className="mt-2 block font-mono text-[11px] font-normal uppercase tracking-[0.4em] text-muted">
+              <span className="mt-2 block font-mono text-[12px] font-normal uppercase tracking-[0.4em] text-muted">
                 OPERATION CALENDAR
               </span>
             </h1>
@@ -200,7 +200,7 @@ export default function Calendar() {
               <HeroStat label="对局节点 / 局" value={stats.matches} unit="局" tone="text-ember" />
               <HeroStat label="我的提醒 / 条" value={stats.reminders} unit="条" tone="text-amber-600 [[data-mode=dark]_&]:text-amber-300" />
             </div>
-            <div className="mt-2 flex items-center justify-between border border-line/60 bg-void/60 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+            <div className="mt-2 flex items-center justify-between border border-line/60 bg-void/60 px-3 py-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
               <span>
                 数据窗口 {format(new Date(from), "yyyy-MM-dd")} → {format(new Date(to), "yyyy-MM-dd")}
               </span>
@@ -210,7 +210,7 @@ export default function Calendar() {
                   void refetch();
                   void upcoming.refetch();
                 }}
-                className="inline-flex items-center gap-1 text-muted transition-colors hover:text-ember"
+                className="inline-flex items-center gap-1 text-[13px] text-muted transition-colors hover:text-ember"
               >
                 <RefreshCw className={cn("h-3 w-3", refreshing && "animate-spin")} />
                 刷新
@@ -227,7 +227,7 @@ export default function Calendar() {
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-36">
-            <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-ember">
+            <div className="font-mono text-[11px] uppercase tracking-[0.3em] text-ember">
               {format(month, "yyyy")} · OPERATION WINDOW
             </div>
             <div className="font-display text-2xl font-bold leading-tight tracking-[0.04em] text-ink">
@@ -250,7 +250,7 @@ export default function Calendar() {
                 title={option.hint}
                 onClick={() => setFilter(option.key)}
                 className={cn(
-                  "px-2.5 py-1 font-display text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
+                  "px-2.5 py-1 font-display text-[13px] font-semibold uppercase tracking-[0.14em] transition-colors",
                   filter === option.key
                     ? "bg-ember text-[color:var(--on-accent)]"
                     : "text-muted hover:bg-white/5 hover:text-ink",
@@ -260,7 +260,7 @@ export default function Calendar() {
               </button>
             ))}
           </div>
-          <span className="hidden items-center gap-1 font-mono text-[10px] uppercase tracking-[0.16em] text-muted xl:inline-flex">
+          <span className="hidden items-center gap-1 font-mono text-[12px] uppercase tracking-[0.16em] text-muted xl:inline-flex">
             <Filter className="h-3 w-3" />
             {filteredItems.length} 个节点
           </span>
@@ -276,12 +276,12 @@ export default function Calendar() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border border-line/70 bg-void/50 px-3 py-2 xl:hidden">
-        <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">图例</span>
+        <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">图例</span>
         <CalendarLegend />
       </div>
 
       {!token ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-400/30 bg-amber-400/[0.06] px-3 py-2 text-[11px] text-amber-800 [[data-mode=dark]_&]:text-amber-200/90">
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-400/30 bg-amber-400/[0.06] px-3 py-2 text-[12px] text-amber-800 [[data-mode=dark]_&]:text-amber-200/90">
           <span className="inline-flex items-center gap-2">
             <LogIn className="h-3.5 w-3.5" />
             当前为访客视图：只看得到公开赛事节点。
@@ -293,7 +293,7 @@ export default function Calendar() {
       ) : null}
 
       {error ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border border-ember/40 bg-ember/10 px-3 py-2 text-[11px] text-ember">
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-ember/40 bg-ember/10 px-3 py-2 text-[12px] text-ember">
           <span>作战日历接口暂时不可用：{error.message}</span>
           <Button size="sm" variant="ghost" onClick={() => void refetch()}>
             重试
@@ -310,11 +310,11 @@ export default function Calendar() {
               <span className="font-display text-sm font-semibold uppercase tracking-[0.18em] text-ink">
                 月视图
               </span>
-              <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+              <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
                 MONTH GRID · 周一开头
               </span>
             </div>
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+            <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
               每格最多 3 条 · 超出折叠
             </span>
           </div>
@@ -342,7 +342,7 @@ export default function Calendar() {
           action={
             <Link
               to="/tournaments"
-              className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
+              className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
             >
               全部赛事 <ArrowRight className="h-3 w-3" />
             </Link>
@@ -373,7 +373,7 @@ export default function Calendar() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                      <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                         {weekdayLabel(day.date)}
                         {today ? " · 今天" : ""}
                       </div>
@@ -386,25 +386,25 @@ export default function Calendar() {
                         {format(day.date, "MM/dd")}
                       </div>
                     </div>
-                    <span className="border border-line/70 bg-void/50 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                    <span className="border border-line/70 bg-void/50 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                       {day.events.length} 节点
                     </span>
                   </div>
 
                   <div className="min-h-14 space-y-1">
                     {day.events.length === 0 ? (
-                      <span className="text-[11px] text-muted/60">待排期 · 无赛事节点</span>
+                      <span className="text-[12px] text-muted/60">待排期 · 无赛事节点</span>
                     ) : (
                       day.events.slice(0, 3).map((event) => <EventChip key={event.id} event={event} dense />)
                     )}
                     {day.events.length > 3 ? (
-                      <span className="block font-mono text-[10px] text-ember/80">
+                      <span className="block font-mono text-[12px] text-ember/80">
                         +{day.events.length - 3} 个节点
                       </span>
                     ) : null}
                   </div>
 
-                  <div className="mt-auto flex items-center justify-between border-t border-line/60 pt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                  <div className="mt-auto flex items-center justify-between border-t border-line/60 pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                     <span className="truncate">
                       {day.events[0]?.tournamentTitle ?? "暂无赛事"}
                     </span>
@@ -424,14 +424,14 @@ export default function Calendar() {
         <div className="hud-grid pointer-events-none absolute inset-0 opacity-20" />
         <div className="relative grid gap-6 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-4">
-            <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">NODE DISTRIBUTION</div>
+            <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ion">NODE DISTRIBUTION</div>
             <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.04em] text-ink">
               本月节点分布
             </h2>
             <p className="mt-2 text-xs leading-relaxed text-muted">
               按类型拆解 {format(month, "yyyy 年 MM 月")} 的作战节点。切换上方筛选会同步刷新这组数字。
             </p>
-            <div className="mt-3 flex flex-wrap items-center gap-3 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+            <div className="mt-3 flex flex-wrap items-center gap-3 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
               <span className="inline-flex items-center gap-1">
                 <Target className="h-3 w-3 text-ember" /> {stats.total} 个节点
               </span>
@@ -464,10 +464,10 @@ export default function Calendar() {
                       className={cn("font-display text-2xl font-bold leading-none tabular-nums", style.accent)}
                     />
                   </div>
-                  <div className="mt-2 font-display text-[11px] font-semibold uppercase tracking-[0.12em] text-ink/85">
+                  <div className="mt-2 font-display text-[12px] font-semibold uppercase tracking-[0.12em] text-ink/85">
                     {style.label}
                   </div>
-                  <p className="mt-1 text-[10px] leading-relaxed text-muted/80">{style.hint}</p>
+                  <p className="mt-1 text-[13px] leading-relaxed text-muted/80">{style.hint}</p>
                 </div>
               );
             })}

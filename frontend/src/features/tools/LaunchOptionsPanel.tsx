@@ -131,11 +131,11 @@ export function LaunchOptionsPanel() {
                                 htmlFor={`launch-${option.id}`}
                                 className="flex cursor-pointer flex-wrap items-center gap-2"
                               >
-                                <code className="font-mono text-[11px] text-ember">{option.arg}</code>
+                                <code className="font-mono text-[12px] text-ember">{option.arg}</code>
                                 <span className="font-display text-xs font-semibold text-ink">{option.label}</span>
                                 {option.risky ? <Badge tone="flare">谨慎</Badge> : null}
                               </label>
-                              <p className="mt-0.5 text-[11px] leading-relaxed text-muted">{option.desc}</p>
+                              <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{option.desc}</p>
 
                               {option.value && on ? (
                                 <div className="mt-1.5 flex items-center gap-1.5">
@@ -147,12 +147,12 @@ export function LaunchOptionsPanel() {
                                     value={values[option.id] ?? option.value.def}
                                     onChange={(event) => setValue(option, Number(event.target.value))}
                                     aria-label={`${option.label} 数值`}
-                                    className="h-7 w-20 border border-line bg-void/60 px-2 font-mono text-[11px] text-ink focus:border-ember/70 focus:outline-none"
+                                    className="h-7 w-20 border border-line bg-void/60 px-2 font-mono text-[12px] text-ink focus:border-ember/70 focus:outline-none"
                                   />
-                                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                                  <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                                     {option.value.unit}
                                   </span>
-                                  <span className="font-mono text-[10px] text-muted/80">
+                                  <span className="font-mono text-[12px] text-muted/80">
                                     {option.value.min}–{option.value.max}
                                   </span>
                                 </div>
@@ -176,7 +176,7 @@ export function LaunchOptionsPanel() {
             title="启动命令行"
             hint="整段复制，粘到客户端的启动选项输入框里。"
             actions={
-              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                 <Terminal className="h-3.5 w-3.5 text-ember" />
                 {selectedIds.length} 项
               </span>
@@ -194,25 +194,25 @@ export function LaunchOptionsPanel() {
               <div className="border border-dashed border-line/80 bg-void/40 px-4 py-8 text-center">
                 <Rocket className="mx-auto h-5 w-5 text-muted/70" />
                 <p className="mt-2 font-display text-sm text-ink">还没有勾选任何启动项</p>
-                <p className="mt-1 text-[11px] text-muted">左侧勾选后，这里会出现可直接粘贴的命令行。</p>
+                <p className="mt-1 text-[12px] text-muted">左侧勾选后，这里会出现可直接粘贴的命令行。</p>
               </div>
             )}
 
             <div className="mt-3 space-y-2">
               <SubHeading hint="Steam / EA App 通用">怎么用</SubHeading>
-              <ol className="space-y-1.5 text-[11px] leading-relaxed text-muted">
+              <ol className="space-y-1.5 text-[12px] leading-relaxed text-muted">
                 <li>1. Steam：库 → 右键 Apex → 属性 → 启动选项，粘贴命令行。</li>
                 <li>2. EA App：我的游戏库 → Apex → 管理 → 属性 → 进阶启动选项。</li>
                 <li>3. 改完先打一局训练场，确认没有闪退再进排位。</li>
               </ol>
             </div>
 
-            <div className="mt-3 border border-line/70 bg-panel-2/50 px-3 py-2 text-[11px] leading-relaxed text-muted">
+            <div className="mt-3 border border-line/70 bg-panel-2/50 px-3 py-2 text-[12px] leading-relaxed text-muted">
               <span className="font-display text-xs uppercase tracking-[0.16em] text-ember">注意</span>
               <p className="mt-1">
-                <code className="font-mono text-[11px] text-ink">-dx12</code>、{" "}
-                <code className="font-mono text-[11px] text-ink">-threads</code>、{" "}
-                <code className="font-mono text-[11px] text-ink">-dev</code>{" "}
+                <code className="font-mono text-[12px] text-ink">-dx12</code>、{" "}
+                <code className="font-mono text-[12px] text-ink">-threads</code>、{" "}
+                <code className="font-mono text-[12px] text-ink">-dev</code>{" "}
                 属于「看机器吃饭」的参数：可能提升帧率，也可能引发闪退或被反作弊误判，务必先小局验证并保留回滚方案。
               </p>
             </div>

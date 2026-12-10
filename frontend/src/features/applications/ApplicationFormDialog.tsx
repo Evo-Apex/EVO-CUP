@@ -184,7 +184,7 @@ export function ApplicationFormDialog({
           </Field>
         </div>
 
-        <p className="flex items-start gap-2 border border-line/70 bg-panel-2/40 px-3 py-2 font-mono text-[10px] leading-relaxed tracking-[0.1em] text-muted">
+        <p className="flex items-start gap-2 border border-line/70 bg-panel-2/40 px-3 py-2 font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
           每人最多同时挂 3 条待审申请；审核结果与驳回理由会显示在页面顶部的状态条里。
         </p>

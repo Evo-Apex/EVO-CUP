@@ -97,10 +97,10 @@ function HeroStat({
 }) {
   return (
     <div className="bg-void/80 px-4 py-3.5">
-      <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted">{label}</div>
+      <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">{label}</div>
       <div className="mt-1 flex items-baseline gap-1">
         <CountUp to={value} duration={900} className={`font-display text-3xl font-bold leading-none tabular-nums ${accent}`} />
-        {suffix ? <span className="font-mono text-[10px] text-muted">{suffix}</span> : null}
+        {suffix ? <span className="font-mono text-[12px] text-muted">{suffix}</span> : null}
       </div>
     </div>
   );
@@ -132,7 +132,7 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
       <div className="relative px-4 pb-8 pt-8 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0 lg:max-w-2xl">
-            <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.32em] text-ember">
+            <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.32em] text-ember">
               <span className="h-px w-8 bg-ember" />
               SQUAD REGISTRY · 战队编制处
             </div>
@@ -186,7 +186,7 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
               {staticTiles.map(([value, label]) => (
                 <div key={label} className="bg-void/80 px-4 py-3.5">
                   <div className="font-display text-2xl font-bold leading-none text-ink">{value}</div>
-                  <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{label}</div>
+                  <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">{label}</div>
                 </div>
               ))}
             </div>
@@ -231,7 +231,7 @@ function TeamCard({ team }: { team: TeamView }) {
         </div>
 
         <div className="relative mt-4">
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+          <div className="flex items-center justify-between font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
             <span className="text-ion">席位占用</span>
             <span>
               主力 {starters.length}/3 · 替补 {subs.length}/1
@@ -243,14 +243,14 @@ function TeamCard({ team }: { team: TeamView }) {
         <ul className="relative mt-4 space-y-1.5">
           {team.members.slice(0, 4).map((member) => (
             <li key={member.userId} className="flex items-center gap-2">
-              <MemberAvatar name={member.username} avatarUrl={member.avatarUrl} className="h-6 w-6 text-[9px]" />
+              <MemberAvatar name={member.username} avatarUrl={member.avatarUrl} className="h-6 w-6 text-[11px]" />
               <span className="truncate text-xs text-ink">{member.username}</span>
-              <RankTag tier={member.rankTier} rp={null} className="ml-auto text-[10px]" />
+              <RankTag tier={member.rankTier} rp={null} className="ml-auto text-[12px]" />
               <RoleBadge role={member.role} />
             </li>
           ))}
           {emptySeats > 0 ? (
-            <li className="flex items-center gap-2 border-t border-dashed border-line/70 pt-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted/70">
+            <li className="flex items-center gap-2 border-t border-dashed border-line/70 pt-1.5 font-mono text-[12px] uppercase tracking-[0.18em] text-muted/70">
               <UserRoundPlus className="h-3.5 w-3.5" />
               还有 {emptySeats} 个席位待招募
             </li>
@@ -261,7 +261,7 @@ function TeamCard({ team }: { team: TeamView }) {
           {team.inviteCode ? (
             <InviteCodeChip code={team.inviteCode} />
           ) : (
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/70">仅队长可见邀请码</span>
+            <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/70">仅队长可见邀请码</span>
           )}
           <Link to={`/teams/${team.id}`}>
             <Button variant="secondary" size="sm">
@@ -307,7 +307,7 @@ function GuestPanel() {
           <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-25" />
           <div className="relative flex h-full flex-col justify-between gap-6 p-6 sm:p-8">
             <div className="space-y-4">
-              <span className="font-mono text-[10px] uppercase tracking-[0.35em] text-ember">squad ops · 需要登录</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.35em] text-ember">squad ops · 需要登录</span>
               <h2 className="font-display text-3xl font-bold uppercase leading-tight tracking-[0.04em] text-ink sm:text-4xl">
                 先建立你的战术小队
               </h2>
@@ -371,9 +371,9 @@ function GuestPanel() {
             />
             <div className="absolute inset-0 bg-gradient-to-t from-void via-void/50 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 p-4">
-              <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ember">{item.kicker}</div>
+              <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ember">{item.kicker}</div>
               <div className="mt-1 font-display text-lg font-bold uppercase tracking-[0.06em] text-ink">{item.title}</div>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted">{item.text}</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">{item.text}</p>
             </div>
           </Link>
         ))}
@@ -531,11 +531,11 @@ export default function Teams() {
                   <div className="truncate font-display text-sm font-semibold text-ink">
                     {team.name}
                   </div>
-                  <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                  <div className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                     {team.tag} · {team.memberCount}/4 人
                   </div>
                 </div>
-                <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-ember opacity-0 transition-opacity group-hover:opacity-100">
+                <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-ember opacity-0 transition-opacity group-hover:opacity-100">
                   查看
                 </span>
               </Link>
@@ -551,7 +551,7 @@ export default function Teams() {
             {FLOW_STEPS.map((step) => (
               <div key={step.index} className="bg-void/90 p-5">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[10px] tracking-[0.3em] text-ember">{step.index}</span>
+                  <span className="font-mono text-[12px] tracking-[0.3em] text-ember">{step.index}</span>
                   <span className="h-px flex-1 bg-line/70" />
                 </div>
                 <div className="mt-2 font-display text-lg font-bold tracking-[0.1em] text-ink">{step.title}</div>
@@ -567,14 +567,14 @@ export default function Teams() {
         >
           <div className="relative flex h-full flex-col justify-between gap-4 p-5">
             <div>
-              <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ember">席位缺口</div>
+              <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ember">席位缺口</div>
               <div className="mt-2 flex items-baseline gap-2">
                 <CountUp
                   to={token ? seatsTotal : 0}
                   duration={800}
                   className="font-display text-4xl font-bold leading-none text-ink tabular-nums"
                 />
-                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">个空席位</span>
+                <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">个空席位</span>
               </div>
               <p className="mt-3 text-xs leading-relaxed text-muted">
                 {token

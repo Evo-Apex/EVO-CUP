@@ -70,7 +70,7 @@ export function StandingsBoard({
           </h3>
           <Badge tone={meta.tone}>{t(meta.labelKey, meta.labelFallback)}</Badge>
         </div>
-        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+        <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
           {rows.length} {t("points.teams", "战队")} · TOP 50
         </span>
       </div>
@@ -108,25 +108,25 @@ export function StandingsBoard({
           <table className="w-full min-w-[760px] border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-line/80 bg-black/20">
-                <th className="w-14 px-2 py-2 text-left font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-14 px-2 py-2 text-left font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.rank", "排名")}
                 </th>
-                <th className="px-2 py-2 text-left font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="px-2 py-2 text-left font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.team", "战队")}
                 </th>
-                <th className="w-20 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-20 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.points", "积分")}
                 </th>
-                <th className="w-16 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-16 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.tournaments", "赛事")}
                 </th>
-                <th className="w-16 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-16 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.wins", "吃鸡")}
                 </th>
-                <th className="w-16 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-16 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.kills", "击杀")}
                 </th>
-                <th className="w-20 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-20 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.best", "最佳名次")}
                 </th>
               </tr>
@@ -169,7 +169,7 @@ export function StandingsBoard({
                         >
                           {row.name}
                         </Link>
-                        <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+                        <div className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
                           {row.tag || "—"}
                         </div>
                       </div>
@@ -178,16 +178,16 @@ export function StandingsBoard({
                   <td className="px-2 py-2 text-right font-display text-[15px] font-bold tabular-nums text-ember">
                     {row.points}
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums text-ink">
+                  <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums text-ink">
                     {row.tournaments}
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums text-flare">
+                  <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums text-flare">
                     {row.wins}
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums text-ink">
+                  <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums text-ink">
                     {row.kills}
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums">
+                  <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums">
                     {row.bestRank > 0 ? (
                       <span className={row.bestRank === 1 ? "text-ember" : "text-muted"}>
                         #{row.bestRank}
@@ -203,7 +203,7 @@ export function StandingsBoard({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 px-4 py-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
         <span>点击任意行进入战队主页</span>
         <span>同分顺位：积分 → 吃鸡数 → 击杀数 → 最佳名次</span>
       </div>

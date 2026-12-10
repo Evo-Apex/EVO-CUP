@@ -67,7 +67,7 @@ function PanelHead({
           {title}
         </h3>
       </div>
-      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">{meta}</span>
+      <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">{meta}</span>
     </div>
   );
 }
@@ -151,7 +151,7 @@ export function PointsOverview({
                 />
                 <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted/70" />
               </div>
-              <div className="mt-2.5 flex items-center gap-1.5 border-t border-line/50 pt-2 font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+              <div className="mt-2.5 flex items-center gap-1.5 border-t border-line/50 pt-2 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
                 <span className="h-1 w-1 rounded-full bg-ember" />
                 {metric.hint}
               </div>
@@ -192,7 +192,7 @@ export function PointsOverview({
                     <div className="truncate font-display text-[13px] font-semibold tracking-wide text-ink transition-colors group-hover:text-ember">
                       {team.name}
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+                    <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
                       <span>{team.tag || "—"}</span>
                       <span className="text-line">/</span>
                       <span className="inline-flex items-center gap-1">
@@ -205,7 +205,7 @@ export function PointsOverview({
                     <div className="font-display text-base font-bold leading-none tabular-nums text-ember">
                       <CountUp to={team.points} duration={800} />
                     </div>
-                    <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+                    <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
                       {t("points.points", "积分")}
                     </div>
                   </div>
@@ -219,7 +219,7 @@ export function PointsOverview({
             ))}
           </ul>
         )}
-        <div className="mt-auto flex items-center justify-between border-t border-line/60 px-4 py-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+        <div className="mt-auto flex items-center justify-between border-t border-line/60 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
           <span>ALGS 名次分 + 击杀分累计</span>
           <Link to="/points?tab=standings" className="text-ember/80 transition-colors hover:text-ember">
             {t("points.standings", "排名榜")} →
@@ -257,7 +257,7 @@ export function PointsOverview({
                   <div className="truncate font-display text-[13px] font-semibold tracking-wide text-ink">
                     {player.username}
                   </div>
-                  <div className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+                  <div className="mt-0.5 truncate font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
                     {player.teamName || "—"}
                   </div>
                 </div>
@@ -265,7 +265,7 @@ export function PointsOverview({
                   <div className="font-display text-base font-bold leading-none tabular-nums text-flare">
                     <CountUp to={player.kills} duration={800} />
                   </div>
-                  <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                  <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                     {player.matches} {t("points.matches", "对局")} · {t("points.best", "最佳名次")} #
                     {player.bestPlacement}
                   </div>
@@ -274,7 +274,7 @@ export function PointsOverview({
             ))}
           </ul>
         )}
-        <div className="mt-auto flex items-center justify-between border-t border-line/60 px-4 py-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+        <div className="mt-auto flex items-center justify-between border-t border-line/60 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
           <span>选手数据归属所在战队</span>
           <Link to="/points?tab=players" className="text-ember/80 transition-colors hover:text-ember">
             {t("points.players", "选手数据")} →
@@ -285,7 +285,7 @@ export function PointsOverview({
       {/* 04 · 组别分布说明 */}
       <Panel className="col-span-12 grid gap-4 p-4 sm:p-5 lg:grid-cols-12">
         <div className="lg:col-span-4">
-          <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ember">
+          <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
             DIVISION SPLIT
           </div>
           <h3 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.04em] text-white">
@@ -311,17 +311,17 @@ export function PointsOverview({
                 >
                   {t(option.labelKey, option.labelFallback)}
                 </span>
-                <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-muted">
+                <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
                   {option.code}
                 </span>
               </div>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
                 {t(option.descKey, option.descFallback)}
               </p>
             </div>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line/60 pt-3 font-mono text-[9px] uppercase tracking-[0.16em] text-muted lg:col-span-12">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line/60 pt-3 font-mono text-[11px] uppercase tracking-[0.16em] text-muted lg:col-span-12">
           <span className="flex items-center gap-1.5">
             <span className="h-1 w-1 rounded-full bg-ember" />
             同分顺位：积分 → 吃鸡数 → 击杀数 → 最佳名次

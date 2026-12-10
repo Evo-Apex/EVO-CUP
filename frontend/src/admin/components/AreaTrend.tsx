@@ -190,7 +190,7 @@ export function AreaTrend({
     return (
       <div
         className={cn(
-          "flex items-center justify-center border border-dashed border-line bg-void/30 font-mono text-[10px] uppercase tracking-[0.18em] text-muted",
+          "flex items-center justify-center border border-dashed border-line bg-void/30 font-mono text-[12px] uppercase tracking-[0.18em] text-muted",
           className,
         )}
         style={{ height: fill ? "100%" : height }}
@@ -371,36 +371,36 @@ export function AreaTrend({
             transform: tooltipBelow ? "translate(-50%, 0)" : "translate(-50%, -100%)",
           }}
         >
-          <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
             {active.date}
           </div>
           <div className="mt-1.5 space-y-1">
-            <div className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+            <div className="flex items-center justify-between gap-4">
+              <span className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                 <span className="inline-block h-1.5 w-3" style={{ background: "var(--accent)" }} />
                 PV
               </span>
-              <span className="font-mono text-[11px] tabular-nums text-ink">
+              <span className="font-mono text-[12px] tabular-nums text-ink">
                 {active.pageviews.toLocaleString("en-US")}
               </span>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+            <div className="flex items-center justify-between gap-4">
+              <span className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                 <span
                   className="inline-block h-1.5 w-3"
                   style={{ background: "var(--accent-2)" }}
                 />
                 会话
               </span>
-              <span className="font-mono text-[11px] tabular-nums text-ink">
+              <span className="font-mono text-[12px] tabular-nums text-ink">
                 {active.sessions.toLocaleString("en-US")}
               </span>
             </div>
-            <div className="flex items-center justify-between gap-3 border-t border-line/70 pt-1">
-              <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+            <div className="flex items-center justify-between gap-4 border-t border-line/70 pt-1">
+              <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                 会话/PV
               </span>
-              <span className="font-mono text-[10px] tabular-nums text-muted">
+              <span className="font-mono text-[12px] tabular-nums text-muted">
                 {active.pageviews > 0
                   ? `${Math.round((active.sessions / active.pageviews) * 100)}%`
                   : "—"}

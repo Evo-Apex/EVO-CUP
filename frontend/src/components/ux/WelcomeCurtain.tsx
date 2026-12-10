@@ -117,7 +117,7 @@ export function WelcomeCurtain() {
           {/* 四角读数 */}
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-5 py-4 font-mono text-[9px] uppercase tracking-[0.32em] text-muted/70 sm:px-8"
+            className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-5 py-4 font-mono text-[11px] uppercase tracking-[0.32em] text-muted/70 sm:px-8"
           >
             <span>APEXNEXUS // BOOT SEQUENCE</span>
             <span className="hidden sm:inline">20 TEAMS · 60 SEATS</span>
@@ -172,7 +172,7 @@ export function WelcomeCurtain() {
                   transition={{ duration: HOLD_MS / 1000, ease: "linear" }}
                 />
               </div>
-              <div className="mt-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.28em] text-muted">
+              <div className="mt-2 flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.28em] text-muted">
                 <span>initializing nexus</span>
                 <span className="text-ember">ready</span>
               </div>
@@ -182,12 +182,12 @@ export function WelcomeCurtain() {
           <button
             type="button"
             onClick={() => setVisible(false)}
-            className="absolute bottom-5 right-5 z-10 inline-flex items-center gap-1.5 border border-line/70 bg-panel/60 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-muted transition-colors hover:border-ember/50 hover:text-ink sm:bottom-7 sm:right-8"
+            className="absolute bottom-5 right-5 z-10 inline-flex items-center gap-1.5 border border-line/70 bg-panel/60 px-2.5 py-1.5 font-mono text-[13px] uppercase tracking-[0.22em] text-muted transition-colors hover:border-ember/50 hover:text-ink sm:bottom-7 sm:right-8"
           >
             跳过
             <span className="text-line">/</span>
             SKIP
-            <kbd className="border border-line/70 px-1 text-[9px] leading-4">esc</kbd>
+            <kbd className="border border-line/70 px-1 text-[11px] leading-4">esc</kbd>
           </button>
         </motion.div>
       ) : null}

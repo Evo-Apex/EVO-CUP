@@ -1,10 +1,10 @@
-﻿import { cva, type VariantProps } from "class-variance-authority";
+import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
 
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] leading-5",
+  "inline-flex items-center gap-1.5 whitespace-nowrap border px-2 py-0.5 font-mono text-[12px] uppercase tracking-[0.14em] leading-5",
   {
     variants: {
       tone: {

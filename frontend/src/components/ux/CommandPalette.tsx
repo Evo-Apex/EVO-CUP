@@ -69,7 +69,7 @@ const MAX_TEAMS = 5;
 
 function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-flex h-5 min-w-[1.25rem] items-center justify-center border border-line/80 bg-white/[0.04] px-1 font-mono text-[10px] leading-none text-muted">
+    <kbd className="inline-flex h-5 min-w-[1.25rem] items-center justify-center border border-line/80 bg-white/[0.04] px-1 font-mono text-[12px] leading-none text-muted">
       {children}
     </kbd>
   );
@@ -103,7 +103,7 @@ function Row({
       <Icon className="h-4 w-4 shrink-0 text-muted/70 group-data-[selected=true]:text-ember" />
       <span className="min-w-0 flex-1 truncate font-display tracking-wide">{label}</span>
       {meta ? (
-        <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.16em] text-muted/60">{meta}</span>
+        <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.16em] text-muted/60">{meta}</span>
       ) : null}
       <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition-opacity group-data-[selected=true]:opacity-80" />
     </CommandItem>
@@ -129,7 +129,7 @@ function PaletteLoading({ label }: { label: string }) {
           style={{ animationDelay: `${index * 90}ms` }}
         />
       ))}
-      <div className="pt-1 font-mono text-[10px] uppercase tracking-[0.22em] text-muted/60">{label}…</div>
+      <div className="pt-1 font-mono text-[12px] uppercase tracking-[0.22em] text-muted/60">{label}…</div>
     </div>
   );
 }
@@ -140,7 +140,7 @@ function PaletteFooter({ isMac }: { isMac: boolean }) {
   const search = useCommandState((state) => state.search);
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/70 bg-void/50 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/70 bg-void/50 px-3 py-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
       <span className="flex items-center gap-1.5">
         <Kbd>
           <ArrowUp className="h-2.5 w-2.5" />
@@ -243,7 +243,7 @@ export function CommandPalette() {
         onClick={() => setOpen(true)}
         aria-label={t("common.search")}
         className={cn(
-          "fixed bottom-5 right-5 z-[60] hidden items-center gap-2 border border-line/80 bg-panel/90 px-3 py-2 font-mono text-[11px] uppercase tracking-[0.18em] text-muted backdrop-blur transition-colors md:inline-flex",
+          "fixed bottom-5 right-5 z-[60] hidden items-center gap-2 border border-line/80 bg-panel/90 px-3 py-2 font-mono text-[13px] uppercase tracking-[0.18em] text-muted backdrop-blur transition-colors md:inline-flex",
           "shadow-[0_18px_40px_-22px_rgba(0,0,0,0.9)] hover:border-ember/50 hover:text-ink",
         )}
       >
@@ -278,7 +278,7 @@ export function CommandPalette() {
           className={cn(
             "max-h-[min(56vh,24rem)] overflow-y-auto overscroll-contain p-1.5",
             "[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2",
-            "[&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:uppercase",
+            "[&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:uppercase",
             "[&_[cmdk-group-heading]]:tracking-[0.24em] [&_[cmdk-group-heading]]:text-muted/70",
           )}
         >
@@ -289,7 +289,7 @@ export function CommandPalette() {
               <div className="mx-auto flex max-w-xs flex-col items-center gap-2">
                 <Search className="h-6 w-6 text-muted/60" />
                 <p className="font-display text-sm tracking-wide text-ink">{t("common.empty")}</p>
-                <p className="text-[11px] leading-relaxed text-muted">
+                <p className="text-[13px] leading-relaxed text-muted">
                   没有匹配的页面、赛事、资讯或战队。试试战队标签、赛事名或页面别名。
                 </p>
               </div>

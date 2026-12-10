@@ -42,26 +42,26 @@ export function PageHeader({
   meta?: ReactNode;
 }) {
   return (
-    <header className="border-b border-line pb-2.5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+    <header className="border-b border-line pb-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-[3px] shrink-0 bg-ember" />
-            <span className="font-mono text-[9px] uppercase tracking-[0.3em] text-ember/90">
+            <span className="h-3 w-[3px] shrink-0 bg-ember" />
+            <span className="font-mono text-[11px] uppercase tracking-[0.3em] text-ember/90">
               {eyebrow}
             </span>
           </div>
-          <h1 className="mt-1.5 font-display text-xl font-bold uppercase leading-none tracking-[0.05em] text-ink sm:text-[26px]">
+          <h1 className="mt-2 font-display text-[28px] font-bold uppercase leading-[1.04] tracking-[0.04em] text-ink sm:text-[34px]">
             {title}
           </h1>
           {description ? (
-            <p className="mt-1.5 max-w-3xl text-[11px] leading-relaxed text-muted">{description}</p>
+            <p className="mt-2 max-w-3xl text-[14px] leading-relaxed text-muted">{description}</p>
           ) : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
       {meta ? (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
           {meta}
         </div>
       ) : null}
@@ -91,17 +91,17 @@ export function PanelHead({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line bg-panel-2/50 px-3 py-2",
+        "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line bg-panel-2/50 px-4 py-2.5",
         className,
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
-        {Icon ? <Icon className="h-3.5 w-3.5 shrink-0 text-ember" /> : null}
-        <h2 className="truncate font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-ink">
+        {Icon ? <Icon className="h-4 w-4 shrink-0 text-ember" /> : null}
+        <h2 className="truncate font-display text-[14px] font-semibold uppercase tracking-[0.1em] text-ink">
           {title}
         </h2>
         {hint ? (
-          <span className="truncate font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+          <span className="truncate font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
             {hint}
           </span>
         ) : null}
@@ -130,7 +130,7 @@ export function Metric({
   return (
     <div
       className={cn(
-        "group relative min-w-0 border border-line bg-panel px-3 py-2.5 transition-colors hover:bg-panel-2/40",
+        "group relative min-w-0 border border-line bg-panel px-4 py-3.5 transition-colors hover:bg-panel-2/40",
         className,
       )}
     >
@@ -142,25 +142,25 @@ export function Metric({
       />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="truncate font-mono text-[9px] uppercase tracking-[0.22em] text-muted">
+          <div className="truncate font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
             {label}
           </div>
-          <div className="mt-1 font-display text-[26px] font-bold leading-none text-ink sm:text-[30px]">
+          <div className="mt-1.5 font-display text-[34px] font-bold leading-none tracking-[-0.01em] text-ink sm:text-[40px]">
             {value}
           </div>
         </div>
         {Icon ? (
           <span
             className={cn(
-              "grid h-7 w-7 shrink-0 place-items-center border border-line bg-void/40",
+              "grid h-8 w-8 shrink-0 place-items-center border border-line bg-void/40",
               TONE_TEXT[tone === "ink" || tone === "muted" ? "muted" : tone],
             )}
           >
-            <Icon className="h-3.5 w-3.5" />
+            <Icon className="h-4 w-4" />
           </span>
         ) : null}
       </div>
-      {hint ? <div className="mt-1.5 truncate text-[10px] text-muted">{hint}</div> : null}
+      {hint ? <div className="mt-2 truncate text-[12px] text-muted">{hint}</div> : null}
     </div>
   );
 }
@@ -170,7 +170,7 @@ export function Toolbar({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex flex-wrap items-end gap-x-2 gap-y-2 border-b border-line bg-panel-2/30 px-3 py-2",
+        "flex flex-wrap items-end gap-x-3 gap-y-2.5 border-b border-line bg-panel-2/30 px-4 py-3",
         className,
       )}
       {...props}
@@ -194,7 +194,7 @@ export function ToolbarField({
     <div className={cn("min-w-0", className)}>
       <label
         htmlFor={htmlFor}
-        className="mb-1 block font-mono text-[9px] uppercase tracking-[0.2em] text-muted"
+        className="mb-1 block font-mono text-[11px] uppercase tracking-[0.2em] text-muted"
       >
         {label}
       </label>
@@ -215,7 +215,7 @@ export function TableWrap({
 }) {
   return (
     <div className={cn("w-full overflow-x-auto", className)}>
-      <table className={cn("w-full border-collapse text-xs", minWidth)}>{children}</table>
+      <table className={cn("w-full border-collapse text-[13px]", minWidth)}>{children}</table>
     </div>
   );
 }
@@ -223,7 +223,7 @@ export function TableWrap({
 export function THead({ children }: { children: ReactNode }) {
   return (
     <thead>
-      <tr className="border-b border-line bg-panel-2/60 text-left font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+      <tr className="border-b border-line bg-panel-2/60 text-left font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
         {children}
       </tr>
     </thead>
@@ -231,7 +231,7 @@ export function THead({ children }: { children: ReactNode }) {
 }
 
 export function TH({ className, ...props }: ComponentProps<"th">) {
-  return <th className={cn("whitespace-nowrap px-3 py-1.5 font-medium", className)} {...props} />;
+  return <th className={cn("whitespace-nowrap px-3 py-2.5 font-medium", className)} {...props} />;
 }
 
 export function TR({ className, ...props }: ComponentProps<"tr">) {
@@ -247,7 +247,7 @@ export function TR({ className, ...props }: ComponentProps<"tr">) {
 }
 
 export function TD({ className, ...props }: ComponentProps<"td">) {
-  return <td className={cn("px-3 py-1.5 align-middle", className)} {...props} />;
+  return <td className={cn("px-3 py-2.5 align-middle", className)} {...props} />;
 }
 
 /** 面板内空态。 */
@@ -273,7 +273,7 @@ export function EmptyBlock({
     >
       {Icon ? <Icon className="mx-auto h-5 w-5 text-muted/70" /> : null}
       <p className="mt-2 font-display text-[13px] tracking-[0.06em] text-ink">{title}</p>
-      {hint ? <p className="mt-1 text-[11px] leading-relaxed text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-[13px] leading-relaxed text-muted">{hint}</p> : null}
       {action ? <div className="mt-3 flex justify-center">{action}</div> : null}
     </div>
   );
@@ -297,7 +297,7 @@ export function ErrorBlock({
         <div className="font-display text-[13px] font-semibold tracking-[0.06em] text-ink">
           {title}
         </div>
-        <p className="mt-0.5 break-words font-mono text-[10px] leading-relaxed text-muted">
+        <p className="mt-0.5 break-words font-mono text-[12px] leading-relaxed text-muted">
           {message}
         </p>
       </div>
@@ -360,7 +360,7 @@ export function MiniBar({
 export function Meta({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
-      className={cn("font-mono text-[9px] uppercase tracking-[0.18em] text-muted", className)}
+      className={cn("font-mono text-[11px] uppercase tracking-[0.18em] text-muted", className)}
       {...props}
     />
   );
@@ -370,7 +370,7 @@ export function Meta({ className, ...props }: ComponentProps<"span">) {
 export function Num({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
-      className={cn("font-mono text-[11px] tabular-nums text-ink", className)}
+      className={cn("font-mono text-[12px] tabular-nums text-ink", className)}
       {...props}
     />
   );

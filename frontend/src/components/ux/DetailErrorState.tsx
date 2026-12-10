@@ -44,7 +44,7 @@ export function DetailErrorState({
       <div className="mb-3 flex h-12 w-12 items-center justify-center border border-flare/40 bg-flare/10 text-flare">
         {icon ?? <AlertTriangle className="h-6 w-6" />}
       </div>
-      <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-ember">{eyebrow}</p>
+      <p className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember">{eyebrow}</p>
       <h1
         id="detail-error-title"
         className="mt-2 font-display text-2xl font-bold uppercase leading-tight tracking-[0.04em] text-ink sm:text-3xl"

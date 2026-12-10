@@ -160,14 +160,14 @@ export function PostDetailDialog({
               <PositionBadge key={`${position}-${index}`} role={position} />
             ))}
             {post.type === "recruit" && (post.slots ?? 0) > 0 ? (
-              <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-flare">
+              <span className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.14em] text-flare">
                 <Users className="h-3 w-3" />
                 空缺 {post.slots} 位
               </span>
             ) : null}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-line/70 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-line/70 py-2 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
             <span>地区 {regionLabel(post.region)}</span>
             <span className="inline-flex items-center gap-1">
               联系 {contactLabel(post.contact)}
@@ -205,12 +205,12 @@ export function PostDetailDialog({
               onLike={handleLike}
               pending={likeMutation.isPending && likeMutation.variables?.id === post.id}
             />
-            <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+            <span className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
               <MessageSquare className="h-3 w-3" />
               {post.commentCount ?? comments.length} 条评论
             </span>
             <div className="ml-auto flex items-center gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+              <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                 作者 {post.authorName || "未知玩家"}
               </span>
               <HallShareButton post={post} />
@@ -223,7 +223,7 @@ export function PostDetailDialog({
             </h3>
 
             {comments.length === 0 ? (
-              <p className="border border-dashed border-line/80 bg-void/40 px-3 py-6 text-center text-[11px] text-muted">
+              <p className="border border-dashed border-line/80 bg-void/40 px-3 py-6 text-center text-[12px] text-muted">
                 还没有人评论，抢个沙发把需求聊清楚。
               </p>
             ) : (
@@ -236,18 +236,18 @@ export function PostDetailDialog({
                     <MemberAvatar
                       name={comment.username || "玩家"}
                       avatarUrl={comment.avatarUrl}
-                      className="h-7 w-7 text-[10px]"
+                      className="h-7 w-7 text-[12px]"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-display text-[11px] font-semibold uppercase tracking-[0.08em] text-ink">
+                        <span className="truncate font-display text-[12px] font-semibold uppercase tracking-[0.08em] text-ink">
                           {comment.username || "玩家"}
                         </span>
-                        <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                        <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                           {fromNow(comment.createdAt)}
                         </span>
                       </div>
-                      <p className="mt-1 whitespace-pre-wrap break-words text-[11px] leading-relaxed text-muted">
+                      <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-muted">
                         {comment.body}
                       </p>
                     </div>
@@ -268,7 +268,7 @@ export function PostDetailDialog({
                 aria-label="评论内容"
               />
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                   {draft.trim().length} / {COMMENT_MAX}
                 </span>
                 <Button
@@ -289,7 +289,7 @@ export function PostDetailDialog({
           ) : (
             <div className="flex flex-wrap items-center gap-2 border border-line/70 bg-void/40 p-2.5">
               <LogIn className="h-3.5 w-3.5 text-ember" />
-              <p className="text-[11px] text-muted">登录后才能点赞和评论</p>
+              <p className="text-[12px] text-muted">登录后才能点赞和评论</p>
               <Link to="/login" className="ml-auto" onClick={() => onOpenChange(false)}>
                 <Button size="sm" variant="secondary">
                   去登录

@@ -84,13 +84,13 @@ export function HallCard({
           <Badge tone={meta.tone}>{meta.label}</Badge>
           <div className="flex flex-wrap items-center gap-1.5">
             {meta.value === "recruit" && (post.slots ?? 0) > 0 ? (
-              <span className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.14em] text-flare">
+              <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.14em] text-flare">
                 <Users className="h-2.5 w-2.5" />
                 空缺 {post.slots} 位
               </span>
             ) : null}
             {post.region ? (
-              <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+              <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                 {post.region}
               </span>
             ) : null}
@@ -105,13 +105,13 @@ export function HallCard({
           <MemberAvatar
             name={post.authorName || "未知玩家"}
             avatarUrl={post.authorAvatar}
-            className="h-7 w-7 text-[10px]"
+            className="h-7 w-7 text-[12px]"
           />
           <div className="min-w-0">
-            <div className="truncate font-display text-[11px] font-semibold uppercase tracking-[0.1em] text-ink">
+            <div className="truncate font-display text-[12px] font-semibold uppercase tracking-[0.1em] text-ink">
               {post.authorName || "未知玩家"}
             </div>
-            <div className="truncate font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+            <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
               {post.teamName
                 ? `${post.teamName}${post.teamTag ? ` · ${post.teamTag}` : ""}`
                 : "个人发布"}
@@ -125,13 +125,13 @@ export function HallCard({
             <PositionBadge key={`${position}-${index}`} role={position} />
           ))}
           {positions.length === 0 ? (
-            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted/60">
+            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted/60">
               未标注位置
             </span>
           ) : null}
         </div>
 
-        <p className="line-clamp-3 min-h-[2.4rem] text-[11px] leading-relaxed text-muted">
+        <p className="line-clamp-3 min-h-[2.4rem] text-[13px] leading-relaxed text-muted">
           {summary || "作者还没写正文，点开详情看看。"}
         </p>
 
@@ -141,14 +141,14 @@ export function HallCard({
             target="_blank"
             rel="noopener noreferrer"
             onClick={(event) => event.stopPropagation()}
-            className="inline-flex max-w-full items-center gap-1 self-start border border-ion/40 bg-ion/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-ion transition-colors hover:bg-ion/20"
+            className="inline-flex max-w-full items-center gap-1 self-start border border-ion/40 bg-ion/10 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.12em] text-ion transition-colors hover:bg-ion/20"
           >
             <Link2 className="h-2.5 w-2.5 shrink-0" />
             <span className="truncate">素材外链</span>
           </a>
         ) : null}
 
-        <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2.5 font-mono text-[10px] text-muted">
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2.5 font-mono text-[12px] text-muted">
           <LikeButton post={post} onLike={onLike} pending={likePending} />
 
           <span className="inline-flex items-center gap-1" aria-label={`${post.commentCount ?? 0} 条评论`}>

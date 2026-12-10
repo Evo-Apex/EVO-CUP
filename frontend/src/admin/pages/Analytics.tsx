@@ -391,10 +391,10 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
             transform: "translate(-50%, calc(-100% - 12px))",
           }}
         >
-          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+          <div className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
             {point.date}
           </div>
-          <div className="mt-1.5 space-y-1 text-[11px]">
+          <div className="mt-1.5 space-y-1 text-[12px]">
             <div className="flex items-center justify-between gap-4">
               <span className="flex items-center gap-1.5 text-muted">
                 <span
@@ -582,7 +582,7 @@ export default function Analytics() {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="admin / analytics"
         title="站点分析"
@@ -601,7 +601,7 @@ export default function Analytics() {
                   aria-pressed={days === range}
                   onClick={() => setDays(range)}
                   className={cn(
-                    "px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors",
+                    "px-2.5 py-1 font-mono text-[13px] uppercase tracking-[0.16em] transition-colors",
                     days === range
                       ? "bg-ember text-[color:var(--on-accent)]"
                       : "text-muted hover:bg-panel-2 hover:text-ink",
@@ -667,7 +667,7 @@ export default function Analytics() {
           icon={BarChart3}
           actions={
             <>
-              <div className="flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+              <div className="flex items-center gap-4 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                 <span className="flex items-center gap-1.5">
                   <span className="inline-block h-1.5 w-4" style={{ background: COLOR_PV }} />
                   PV
@@ -694,7 +694,7 @@ export default function Analytics() {
                     aria-pressed={mode === option.value}
                     onClick={() => setMode(option.value)}
                     className={cn(
-                      "px-2.5 py-1 font-display text-[11px] font-semibold tracking-[0.12em] transition-colors",
+                      "px-2.5 py-1 font-display text-[13px] font-semibold tracking-[0.12em] transition-colors",
                       mode === option.value
                         ? "bg-ember text-[color:var(--on-accent)]"
                         : "text-muted hover:bg-panel-2 hover:text-ink",
@@ -724,7 +724,7 @@ export default function Analytics() {
         </div>
 
         {summary && daily.length > 0 ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line px-3 py-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line px-4 py-2.5 sm:grid-cols-4">
             {[
               { label: "合计 PV", value: totalPv },
               { label: "合计会话", value: totalSessions },
@@ -732,7 +732,7 @@ export default function Analytics() {
               { label: "单日峰值会话", value: peakSessions },
             ].map((item) => (
               <div key={item.label}>
-                <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+                <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
                   {item.label}
                 </div>
                 <div className="mt-0.5 font-display text-base font-semibold tabular-nums leading-none text-ink">
@@ -770,11 +770,11 @@ export default function Analytics() {
                   return (
                     <TR key={row.path}>
                       <TD className="max-w-[18rem]">
-                        <span className="block truncate font-mono text-[10px] text-ink" title={row.path}>
+                        <span className="block truncate font-mono text-[12px] text-ink" title={row.path}>
                           {row.path || "/"}
                         </span>
                       </TD>
-                      <TD className="whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-ink">
+                      <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-ink">
                         {row.views.toLocaleString("en-US")}
                       </TD>
                       <TD>
@@ -814,13 +814,13 @@ export default function Analytics() {
                     <TR key={row.referrer || "direct"}>
                       <TD className="max-w-[18rem]">
                         <span
-                          className="block truncate font-mono text-[10px] text-ink"
+                          className="block truncate font-mono text-[12px] text-ink"
                           title={row.referrer}
                         >
                           {row.referrer || "（空）"}
                         </span>
                       </TD>
-                      <TD className="whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-ink">
+                      <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-ink">
                         {row.views.toLocaleString("en-US")}
                       </TD>
                       <TD>
@@ -854,7 +854,7 @@ export default function Analytics() {
                     aria-pressed={statusFilter === option.value}
                     onClick={() => setStatusFilter(option.value)}
                     className={cn(
-                      "px-2.5 py-1 font-display text-[11px] font-semibold tracking-[0.12em] transition-colors",
+                      "px-2.5 py-1 font-display text-[13px] font-semibold tracking-[0.12em] transition-colors",
                       statusFilter === option.value
                         ? "bg-ember text-[color:var(--on-accent)]"
                         : "text-muted hover:bg-panel-2 hover:text-ink",
@@ -915,14 +915,14 @@ export default function Analytics() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[1020px]">
+          <TableWrap minWidth="min-w-[900px]">
             <THead>
               <TH className="w-16">类型</TH>
               <TH>标题</TH>
-              <TH className="w-[14%]">联系方式</TH>
-              <TH className="w-[14%]">页面</TH>
+              <TH className="w-[12%]">联系方式</TH>
+              <TH className="w-[12%]">页面</TH>
               <TH className="w-44">状态</TH>
-              <TH className="w-24 text-right">时间</TH>
+              <TH className="w-24 text-right max-[1365px]:hidden">时间</TH>
             </THead>
             <tbody>
               {feedbackItems.map((item) => {
@@ -935,12 +935,12 @@ export default function Analytics() {
                         {FEEDBACK_TYPE_LABELS[item.type] ?? item.type}
                       </Badge>
                     </TD>
-                    <TD className="max-w-[24rem]">
+                    <TD className="max-w-[18rem]">
                       <span className="block truncate text-ink" title={item.title}>
                         {item.title || "（无标题）"}
                       </span>
                       <span
-                        className="mt-0.5 block truncate font-mono text-[9px] text-muted"
+                        className="mt-0.5 block truncate font-mono text-[11px] text-muted"
                         title={item.body}
                       >
                         {item.body || "——"}
@@ -948,7 +948,7 @@ export default function Analytics() {
                     </TD>
                     <TD className="max-w-[11rem]">
                       <span
-                        className="block truncate font-mono text-[10px] text-muted"
+                        className="block truncate font-mono text-[12px] text-muted"
                         title={item.contact}
                       >
                         {item.contact || "——"}
@@ -956,7 +956,7 @@ export default function Analytics() {
                     </TD>
                     <TD className="max-w-[13rem]">
                       <span
-                        className="block truncate font-mono text-[10px] text-muted"
+                        className="block truncate font-mono text-[12px] text-muted"
                         title={item.page}
                       >
                         {item.page || "——"}
@@ -971,7 +971,7 @@ export default function Analytics() {
                           onChange={(event) =>
                             handleStatusChange(item, event.target.value as FeedbackStatus)
                           }
-                          className={cn("h-7 w-[7rem] px-2 text-[11px]", rowPending && "opacity-60")}
+                          className={cn("h-8 w-[7rem] px-2 text-[12px]", rowPending && "opacity-60")}
                         >
                           {FEEDBACK_STATUS_OPTIONS.map((status) => (
                             <option key={status} value={status}>
@@ -989,7 +989,7 @@ export default function Analytics() {
                       </div>
                     </TD>
                     <TD
-                      className="whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-muted"
+                      className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden"
                       title={formatDateTime(item.createdAt)}
                     >
                       {fromNow(item.createdAt)}
@@ -1002,7 +1002,7 @@ export default function Analytics() {
         )}
       </Panel>
 
-      <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+      <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
         GET /api/admin/analytics?days={days} · GET /api/admin/feedback?status=
         {statusFilter === "all" ? "" : statusFilter} · 状态流转 new → triaged → resolved
       </p>

@@ -162,24 +162,24 @@ function HealthRow({
 }) {
   const meta = HEALTH_META[state];
   return (
-    <div className="flex items-center gap-2.5 px-3.5 py-2">
+    <div className="flex items-center gap-2.5 px-4 py-2.5">
       <span className="grid h-6 w-6 shrink-0 place-items-center border border-line bg-void/40">
         <Icon className="h-3 w-3 text-muted" />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-[11px] text-ink">{label}</span>
+          <span className="truncate text-[12px] text-ink">{label}</span>
           <span className={cn("h-1.5 w-1.5 shrink-0", meta.dot)} />
         </div>
-        <div className="mt-0.5 truncate font-mono text-[8px] tracking-[0.06em] text-muted">
+        <div className="mt-0.5 truncate font-mono text-[11px] tracking-[0.06em] text-muted">
           {sub}
         </div>
       </div>
       <div className="shrink-0 text-right">
-        <div className={cn("font-mono text-[9px] uppercase tracking-[0.16em]", meta.text)}>
+        <div className={cn("font-mono text-[11px] uppercase tracking-[0.16em]", meta.text)}>
           {meta.label}
         </div>
-        <div className="mt-0.5 font-mono text-[9px] tabular-nums text-muted">{value}</div>
+        <div className="mt-0.5 font-mono text-[11px] tabular-nums text-muted">{value}</div>
       </div>
     </div>
   );
@@ -188,7 +188,7 @@ function HealthRow({
 function DeltaChip({ value, label }: { value: number | null; label: string }) {
   if (value === null) {
     return (
-      <span className="inline-flex items-center gap-1 border border-line bg-void/40 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] text-muted/70">
+      <span className="inline-flex items-center gap-1 border border-line bg-void/40 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-muted/70">
         {label} —
       </span>
     );
@@ -197,7 +197,7 @@ function DeltaChip({ value, label }: { value: number | null; label: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[9px] tabular-nums tracking-[0.06em]",
+        "inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[11px] tabular-nums tracking-[0.06em]",
         up
           ? "border-ion/30 bg-ion/[0.06] text-ion"
           : "border-ember/30 bg-ember/[0.06] text-ember",
@@ -522,7 +522,7 @@ export default function Dashboard() {
 
   const kpiCellClass = (index: number) =>
     cn(
-      "min-w-0 px-3.5 py-3",
+      "min-w-0 px-4 py-4",
       index > 0 && "border-t border-line",
       index % 2 === 1 && "sm:border-l sm:border-line",
       index === 1 && "sm:border-t-0",
@@ -531,7 +531,7 @@ export default function Dashboard() {
     );
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="admin / control room"
         title="运营总览"
@@ -546,7 +546,7 @@ export default function Dashboard() {
                   aria-pressed={range === days}
                   onClick={() => setRange(days)}
                   className={cn(
-                    "h-8 border-l border-line px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] transition-colors first:border-l-0",
+                    "h-9 border-l border-line px-2.5 font-mono text-[13px] uppercase tracking-[0.12em] transition-colors first:border-l-0",
                     range === days
                       ? "bg-ember/10 text-ember"
                       : "text-muted hover:bg-panel-2 hover:text-ink",
@@ -561,7 +561,7 @@ export default function Dashboard() {
               type="button"
               onClick={refreshAll}
               disabled={refreshing}
-              className="inline-flex h-8 items-center gap-1.5 border border-line bg-panel px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted transition-colors hover:border-ember/50 hover:text-ember disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 border border-line bg-panel px-2.5 font-mono text-[13px] uppercase tracking-[0.12em] text-muted transition-colors hover:border-ember/50 hover:text-ember disabled:opacity-50"
             >
               <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
               {refreshing ? "同步中" : "刷新"}
@@ -570,7 +570,7 @@ export default function Dashboard() {
               href="/"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 border border-line bg-panel px-2.5 font-mono text-[10px] uppercase tracking-[0.12em] text-ink transition-colors hover:border-ember/50 hover:text-ember"
+              className="inline-flex h-9 items-center gap-1.5 border border-line bg-panel px-2.5 font-mono text-[12px] uppercase tracking-[0.12em] text-ink transition-colors hover:border-ember/50 hover:text-ember"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               查看前台
@@ -612,7 +612,7 @@ export default function Dashboard() {
           ? Array.from({ length: 4 }).map((_, index) => (
               <div key={`kpi-skeleton-${index}`} className={kpiCellClass(index)}>
                 <div className="h-2 w-20 animate-pulse bg-line/50" />
-                <div className="mt-3 h-7 w-24 animate-pulse bg-line/50" />
+                <div className="mt-3 h-8 w-24 animate-pulse bg-line/50" />
                 <div className="mt-3 h-1.5 w-full animate-pulse bg-line/40" />
               </div>
             ))
@@ -621,22 +621,22 @@ export default function Dashboard() {
               return (
                 <div key={metric.key} className={kpiCellClass(index)}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-mono text-[9px] uppercase tracking-[0.22em] text-muted">
+                    <span className="truncate font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
                       <span className="text-ember/80">0{index + 1}</span>
                       <span className="ml-1.5">{metric.label}</span>
                     </span>
                     <Icon className="h-3.5 w-3.5 shrink-0 text-muted/60" />
                   </div>
                   <div className="mt-2 flex items-end gap-1.5">
-                    <span className="font-display text-[30px] font-bold leading-none tracking-[0.01em] text-ink">
+                    <span className="font-display text-[34px] font-bold leading-none tracking-[-0.01em] text-ink sm:text-[40px]">
                       <CountUp to={metric.value} duration={650} />
                     </span>
-                    <span className="pb-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                    <span className="pb-0.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                       {metric.unit}
                     </span>
                     <span
                       className={cn(
-                        "ml-auto inline-flex shrink-0 items-center border px-1.5 py-0.5 font-mono text-[9px] tabular-nums tracking-[0.04em]",
+                        "ml-auto inline-flex shrink-0 items-center border px-1.5 py-0.5 font-mono text-[11px] tabular-nums tracking-[0.04em]",
                         metric.delta.tone === "up"
                           ? "border-ion/30 bg-ion/[0.06] text-ion"
                           : metric.delta.tone === "warn"
@@ -647,7 +647,7 @@ export default function Dashboard() {
                       {metric.delta.text}
                     </span>
                   </div>
-                  <div className="mt-1.5 truncate font-mono text-[9px] tracking-[0.04em] text-muted">
+                  <div className="mt-1.5 truncate font-mono text-[11px] tracking-[0.04em] text-muted">
                     {metric.aux}
                   </div>
                   <SplitBar segments={metric.split} />
@@ -657,7 +657,7 @@ export default function Dashboard() {
       </section>
 
       {/* 主区 8/4：流量趋势 + 系统健康 */}
-      <div className="grid gap-3 xl:grid-cols-12">
+      <div className="grid gap-4 xl:grid-cols-12">
         <Panel className="flex min-w-0 flex-col xl:col-span-8">
           <PanelHead
             title="流量趋势"
@@ -665,17 +665,17 @@ export default function Dashboard() {
             icon={Activity}
             actions={
               <>
-                <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                <span className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                   <span className="inline-block h-1.5 w-3 bg-ember" />
                   PV
                 </span>
-                <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                <span className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                   <span className="inline-block h-1.5 w-3 bg-flare" />
                   会话
                 </span>
                 <Link
                   to="/admin/analytics"
-                  className="ml-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+                  className="ml-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
                 >
                   明细 →
                 </Link>
@@ -694,14 +694,14 @@ export default function Dashboard() {
                 sub: `${compact(peak.value)} PV`,
               },
             ].map((item) => (
-              <div key={item.label} className="min-w-0 px-3 py-2">
-                <div className="font-mono text-[8px] uppercase tracking-[0.22em] text-muted">
+              <div key={item.label} className="min-w-0 px-4 py-2.5">
+                <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
                   {item.label}
                 </div>
                 <div className="mt-1 truncate font-display text-[17px] font-semibold leading-none tracking-[0.02em] text-ink tabular-nums">
                   {analyticsQuery.isLoading ? "—" : item.value}
                 </div>
-                <div className="mt-1 truncate font-mono text-[8px] tracking-[0.04em] text-muted">
+                <div className="mt-1 truncate font-mono text-[11px] tracking-[0.04em] text-muted">
                   {item.sub}
                 </div>
               </div>
@@ -731,7 +731,7 @@ export default function Dashboard() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-4 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <Meta>后半程环比</Meta>
               <DeltaChip value={pvDelta} label="PV" />
@@ -750,7 +750,7 @@ export default function Dashboard() {
             hint="read-only probes"
             icon={ShieldCheck}
             actions={
-              <span className="inline-flex items-center gap-1.5 border border-line bg-void/40 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+              <span className="inline-flex items-center gap-1.5 border border-line bg-void/40 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                 <span
                   className={cn(
                     "h-1.5 w-1.5",
@@ -766,27 +766,27 @@ export default function Dashboard() {
             }
           />
 
-          <div className="flex items-end justify-between gap-3 border-b border-line px-3.5 py-3">
+          <div className="flex items-end justify-between gap-4 border-b border-line px-4 py-4">
             <div className="min-w-0">
-              <div className="font-mono text-[8px] uppercase tracking-[0.24em] text-muted">
+              <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">
                 probe status
               </div>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className={cn("font-display text-[25px] font-bold uppercase leading-none tracking-[0.04em]", overallTone)}>
                   {overall}
                 </span>
-                <span className="font-mono text-[9px] tabular-nums text-muted">
+                <span className="font-mono text-[11px] tabular-nums text-muted">
                   {probeOk}/{probes.length}
                 </span>
               </div>
             </div>
             <div className="shrink-0 text-right">
-              <div className="font-mono text-[8px] uppercase tracking-[0.2em] text-muted">
+              <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
                 API 往返
               </div>
               <div className="mt-1 font-display text-[19px] font-semibold leading-none text-ink tabular-nums">
                 {statsLatency !== null ? statsLatency : "—"}
-                <span className="ml-1 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+                <span className="ml-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                   ms
                 </span>
               </div>
@@ -800,13 +800,13 @@ export default function Dashboard() {
           </div>
 
           <div className="mt-auto border-t border-line">
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2">
-              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+            <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+              <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
                 最近审计
               </span>
               <Link
                 to="/admin/audit"
-                className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+                className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
               >
                 全部 →
               </Link>
@@ -814,7 +814,7 @@ export default function Dashboard() {
             {auditQuery.isLoading ? (
               <SkeletonRows rows={3} className="pt-0" />
             ) : auditQuery.isError ? (
-              <div className="px-3.5 pb-3">
+              <div className="px-4 pb-3">
                 <ErrorBlock
                   title="审计流水加载失败"
                   message={(auditQuery.error as Error)?.message ?? "未知错误"}
@@ -822,24 +822,24 @@ export default function Dashboard() {
                 />
               </div>
             ) : auditLogs.length === 0 ? (
-              <p className="border-t border-line/60 px-3.5 py-3 font-mono text-[10px] text-muted">
+              <p className="border-t border-line/60 px-4 py-4 font-mono text-[12px] text-muted">
                 暂无管理操作记录
               </p>
             ) : (
               <ul className="divide-y divide-line/50 border-t border-line/60">
                 {auditLogs.map((log) => (
-                  <li key={log.id} className="flex items-start gap-2.5 px-3.5 py-2">
+                  <li key={log.id} className="flex items-start gap-2.5 px-4 py-2.5">
                     <span className="mt-1 h-1.5 w-1.5 shrink-0 bg-ember/70" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
-                        <span className="truncate text-[11px] text-ink">
+                        <span className="truncate text-[12px] text-ink">
                           {auditLabel(log.action)}
                         </span>
-                        <span className="ml-auto shrink-0 font-mono text-[9px] tabular-nums text-muted">
+                        <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-muted">
                           {fromNow(log.createdAt)}
                         </span>
                       </div>
-                      <div className="mt-0.5 truncate font-mono text-[8px] tracking-[0.04em] text-muted">
+                      <div className="mt-0.5 truncate font-mono text-[11px] tracking-[0.04em] text-muted">
                         {log.actorName || "系统"} · {log.detail || log.targetType || "—"}
                       </div>
                     </div>
@@ -847,7 +847,7 @@ export default function Dashboard() {
                 ))}
               </ul>
             )}
-            <div className="border-t border-line/60 px-3.5 py-1.5">
+            <div className="border-t border-line/60 px-4 py-1.5">
               <Meta>GET /api/admin/audit?limit=4</Meta>
             </div>
           </div>
@@ -855,7 +855,7 @@ export default function Dashboard() {
       </div>
 
       {/* 第二行 6/6：今日待办 / 最近报名 */}
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Panel className="flex min-w-0 flex-col">
           <PanelHead
             title="今日待办"
@@ -876,11 +876,11 @@ export default function Dashboard() {
                 <Link
                   key={item.key}
                   to={item.to}
-                  className="group flex items-start gap-2.5 px-3 py-2.5 transition-colors hover:bg-panel-2/40"
+                  className="group flex items-start gap-2.5 px-4 py-3 transition-colors hover:bg-panel-2/40"
                 >
                   <span
                     className={cn(
-                      "mt-0.5 grid h-5 w-5 shrink-0 place-items-center border font-mono text-[9px] tabular-nums",
+                      "mt-0.5 grid h-5 w-5 shrink-0 place-items-center border font-mono text-[11px] tabular-nums",
                       idle
                         ? "border-line bg-void/30 text-muted/60"
                         : "border-ember/45 bg-ember/[0.07] text-ember",
@@ -890,17 +890,17 @@ export default function Dashboard() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[11px] font-medium text-ink">{item.label}</span>
+                      <span className="truncate text-[12px] font-medium text-ink">{item.label}</span>
                       <span
                         className={cn(
-                          "shrink-0 font-mono text-[8px] uppercase tracking-[0.16em]",
+                          "shrink-0 font-mono text-[11px] uppercase tracking-[0.16em]",
                           idle ? "text-muted/60" : "text-ember",
                         )}
                       >
                         {idle ? "done" : "pending"}
                       </span>
                     </span>
-                    <span className="mt-0.5 block truncate font-mono text-[9px] tracking-[0.04em] text-muted">
+                    <span className="mt-0.5 block truncate font-mono text-[11px] tracking-[0.04em] text-muted">
                       {item.hint}
                     </span>
                     <span className="mt-1.5 block">
@@ -912,11 +912,11 @@ export default function Dashboard() {
               );
             })}
           </div>
-          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
             <Meta>提醒 · 反馈与报名按时间倒序进入队列</Meta>
             <Link
               to="/admin/tournaments"
-              className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+              className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
             >
               去处理 →
             </Link>
@@ -931,13 +931,13 @@ export default function Dashboard() {
             actions={
               <Link
                 to="/admin/tournaments"
-                className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+                className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
               >
                 全部 →
               </Link>
             }
           />
-          <p className="border-b border-line px-3 py-1.5 font-mono text-[8px] uppercase tracking-[0.14em] text-muted sm:hidden">
+          <p className="border-b border-line px-4 py-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted sm:hidden">
             左右滑动查看状态与时间
           </p>
           {statsLoading ? (
@@ -947,20 +947,20 @@ export default function Dashboard() {
               <EmptyBlock title="还没有报名记录" hint="队伍报名赛事后会出现在这里。" />
             </div>
           ) : (
-            <TableWrap minWidth="min-w-[540px]">
+            <TableWrap minWidth="min-w-[460px]">
               <THead>
-                <TH className="w-[32%]">战队</TH>
-                <TH>赛事</TH>
+                <TH className="w-[34%]">战队</TH>
+                <TH className="w-[32%]">赛事</TH>
                 <TH className="w-20">状态</TH>
                 <TH className="w-20 text-right">时间</TH>
               </THead>
               <tbody>
                 {recent.slice(0, 6).map((row, index) => (
                   <TR key={`${row.teamName}-${row.createdAt}-${index}`}>
-                    <TD className="max-w-[11rem] truncate text-ink">
+                    <TD className="max-w-[9rem] truncate text-ink">
                       {row.teamName || "未命名战队"}
                     </TD>
-                    <TD className="max-w-[13rem] truncate text-muted">
+                    <TD className="max-w-[9rem] truncate text-muted">
                       {row.tournamentTitle || "——"}
                     </TD>
                     <TD>
@@ -976,7 +976,7 @@ export default function Dashboard() {
                         {regStatusLabel(row.status)}
                       </Badge>
                     </TD>
-                    <TD className="whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-muted">
+                    <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-muted">
                       {fromNow(row.createdAt)}
                     </TD>
                   </TR>
@@ -984,7 +984,7 @@ export default function Dashboard() {
               </tbody>
             </TableWrap>
           )}
-          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
             <Meta>
               报名 = 已确认 <span className="text-ink">{confirmedRegs}</span> + 候补{" "}
               <span className="text-ink">{stats?.waitlist ?? 0}</span>
@@ -995,7 +995,7 @@ export default function Dashboard() {
       </div>
 
       {/* 第三行 5/4/3：Top 赛事 / 反馈队列 / 快捷操作 */}
-      <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-12">
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-12">
         <Panel className="flex min-w-0 flex-col lg:col-span-2 xl:col-span-5">
           <PanelHead
             title="Top 赛事"
@@ -1004,7 +1004,7 @@ export default function Dashboard() {
             actions={
               <Link
                 to="/admin/tournaments"
-                className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+                className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
               >
                 赛事台 →
               </Link>
@@ -1035,18 +1035,18 @@ export default function Dashboard() {
                   <Link
                     key={tournament.id}
                     to="/admin/tournaments"
-                    className="group block px-3 py-2 transition-colors hover:bg-panel-2/40"
+                    className="group block px-4 py-2.5 transition-colors hover:bg-panel-2/40"
                   >
                     <div className="flex items-center gap-2">
                       <span
                         className={cn(
-                          "w-5 shrink-0 font-mono text-[10px] tabular-nums",
+                          "w-5 shrink-0 font-mono text-[12px] tabular-nums",
                           index === 0 ? "text-ember" : "text-muted",
                         )}
                       >
                         {String(index + 1).padStart(2, "0")}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-[11px] text-ink">
+                      <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
                         {tournament.title}
                       </span>
                       <TournamentStatusBadge status={tournament.status} />
@@ -1057,10 +1057,10 @@ export default function Dashboard() {
                         tone={index === 0 ? "ember" : "flare"}
                         className="flex-1"
                       />
-                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink">
+                      <span className="shrink-0 font-mono text-[12px] tabular-nums text-ink">
                         {tournament.confirmedCount ?? 0}/{tournament.maxTeams || "∞"}
                       </span>
-                      <span className="shrink-0 font-mono text-[9px] tabular-nums text-muted">
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
                         · {tournament.registeredCount ?? 0} 报名
                       </span>
                     </div>
@@ -1069,7 +1069,7 @@ export default function Dashboard() {
               })}
             </div>
           )}
-          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
             <Meta>席位 = 已确认 / 上限 · 右侧为报名总数</Meta>
             <Meta>GET /api/admin/tournaments</Meta>
           </div>
@@ -1087,7 +1087,7 @@ export default function Dashboard() {
                 </Meta>
                 <Link
                   to="/admin/analytics"
-                  className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+                  className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
                 >
                   去分诊 →
                 </Link>
@@ -1111,26 +1111,26 @@ export default function Dashboard() {
           ) : (
             <ul className="divide-y divide-line/50">
               {feedback.slice(0, 5).map((item) => (
-                <li key={item.id} className="flex items-start gap-2 px-3 py-2">
+                <li key={item.id} className="flex items-start gap-2 px-4 py-2.5">
                   <Badge tone={FEEDBACK_TYPE_TONES[item.type] ?? "muted"} className="mt-0.5 shrink-0">
                     {FEEDBACK_TYPE_LABELS[item.type] ?? item.type}
                   </Badge>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11px] text-ink" title={item.title}>
+                    <span className="block truncate text-[12px] text-ink" title={item.title}>
                       {item.title || "（无标题）"}
                     </span>
-                    <span className="mt-0.5 block truncate font-mono text-[9px] tracking-[0.04em] text-muted">
+                    <span className="mt-0.5 block truncate font-mono text-[11px] tracking-[0.04em] text-muted">
                       {item.page || item.contact || "——"}
                     </span>
                   </span>
-                  <span className="shrink-0 font-mono text-[9px] tabular-nums text-muted">
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
                     {fromNow(item.createdAt)}
                   </span>
                 </li>
               ))}
             </ul>
           )}
-          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
             <Meta>GET /api/admin/feedback?status=new</Meta>
             <Meta>共 {feedback.length} 条</Meta>
           </div>
@@ -1145,20 +1145,20 @@ export default function Dashboard() {
                 <Link
                   key={action.label}
                   to={action.to}
-                  className="group flex min-h-[5.5rem] flex-col justify-between bg-panel px-3 py-2.5 transition-colors hover:bg-panel-2"
+                  className="group flex min-h-[5.5rem] flex-col justify-between bg-panel px-4 py-3 transition-colors hover:bg-panel-2"
                 >
                   <span className="flex items-center justify-between">
                     <Icon className="h-4 w-4 text-muted transition-colors group-hover:text-ember" />
                     <ArrowUpRight className="h-3 w-3 text-muted/50 transition-colors group-hover:text-ember" />
                   </span>
                   <span className="mt-3 block">
-                    <span className="block font-display text-[12px] font-semibold tracking-[0.06em] text-ink">
+                    <span className="block font-display text-[13px] font-semibold tracking-[0.06em] text-ink">
                       {action.label}
                     </span>
-                    <span className="mt-0.5 block font-mono text-[8px] uppercase tracking-[0.16em] text-muted">
+                    <span className="mt-0.5 block font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                       {action.meta}
                     </span>
-                    <span className="mt-1 block truncate text-[9px] leading-relaxed text-muted/80">
+                    <span className="mt-1 block truncate text-[11px] leading-relaxed text-muted/80">
                       {action.desc}
                     </span>
                   </span>
@@ -1166,13 +1166,13 @@ export default function Dashboard() {
               );
             })}
           </div>
-          <div className="mt-auto border-t border-line px-3 py-2">
+          <div className="mt-auto border-t border-line px-4 py-2.5">
             <Meta>全部后台页面 · 含草稿与只读视图</Meta>
           </div>
         </Panel>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
         <span>
           GET /api/admin/stats · /analytics?days={range} · /feedback?status=new · /audit?limit=4 ·
           /tournaments

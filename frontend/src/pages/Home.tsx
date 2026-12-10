@@ -275,7 +275,7 @@ function SectionHead({
       <div className="min-w-0">
         <div className="algs-eyebrow">{eyebrow}</div>
         <h2 className="algs-block-title mt-2">{title}</h2>
-        {hint ? <p className="mt-2.5 max-w-xl text-[12px] leading-relaxed text-muted">{hint}</p> : null}
+        {hint ? <p className="mt-2.5 max-w-xl text-[13px] leading-relaxed text-muted">{hint}</p> : null}
       </div>
       {action ? <div className="pb-1">{action}</div> : null}
     </div>
@@ -286,7 +286,7 @@ function SectionHead({
 function SpecRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-2">
-      <dt className="shrink-0 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">{label}</dt>
+      <dt className="shrink-0 font-mono text-[11px] uppercase tracking-[0.2em] text-muted">{label}</dt>
       <dd className="text-right font-display text-[13px] font-semibold text-ink">{value}</dd>
     </div>
   );
@@ -296,7 +296,7 @@ function ArrowLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link
       to={to}
-      className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.24em] text-muted transition-colors hover:text-ember"
+      className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.24em] text-muted transition-colors hover:text-ember"
     >
       {children} <ChevronRight className="h-3 w-3" />
     </Link>
@@ -372,7 +372,7 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
               </Link>
               <Link
                 to="/calendar"
-                className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.24em] text-[#9aa3b2] transition-colors hover:text-white"
+                className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.24em] text-[#9aa3b2] transition-colors hover:text-white"
               >
                 {t("home.openCalendar")} <ChevronRight className="h-3 w-3" />
               </Link>
@@ -393,16 +393,16 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
                 <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent" />
                 <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/85 via-black/40 to-transparent" />
                 <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-3 py-2.5">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.3em] text-white/70">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.3em] text-white/70">
                     FEATURED MATCH
                   </span>
-                  <span className="inline-flex items-center gap-1.5 bg-ember px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.22em] text-white">
+                  <span className="inline-flex items-center gap-1.5 bg-ember px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.22em] text-white">
                     <span className="h-1 w-1 bg-white" aria-hidden="true" />
                     {stage}
                   </span>
                 </div>
                 <div className="absolute inset-x-0 bottom-0 px-3 pb-2.5">
-                  <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-white/60">
+                  <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-white/60">
                     {featured
                       ? featured.format === "match_point"
                         ? `ALGS MATCH POINT · 阈值 ${featured.matchPointThreshold}`
@@ -416,7 +416,7 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
                 <div className="font-display text-2xl font-bold uppercase leading-tight text-white">
                   {featured?.title ?? "等待下一场赛事"}
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] uppercase tracking-[0.16em] text-white/60">
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] uppercase tracking-[0.16em] text-white/60">
                   <span>{featured ? `${featured.confirmedCount}/${featured.maxTeams} SQUADS` : "20 SQUADS"}</span>
                   <span className="text-white/25">/</span>
                   <span className="tabular-nums">
@@ -430,11 +430,11 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
                   <span>{featured ? formatDateTime(featured.startsAt) : "TBA"}</span>
                 </div>
                 <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
-                  <span className="inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.2em] text-white">
+                  <span className="inline-flex items-center gap-1.5 font-display text-[12px] uppercase tracking-[0.2em] text-white">
                     {ongoing ? "查看实时战报" : open ? "立即报名" : "浏览赛事"}
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </span>
-                  <span className={cn("font-mono text-[9px] uppercase tracking-[0.2em]", connected ? "text-white/80" : "text-white/40")}>
+                  <span className={cn("font-mono text-[11px] uppercase tracking-[0.2em]", connected ? "text-white/80" : "text-white/40")}>
                     {connected ? "SSE LIVE" : "POLL 30S"}
                   </span>
                 </div>
@@ -455,16 +455,16 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
                 <span className="font-display text-4xl font-bold leading-none text-white tabular-nums">
                   {item.value}
                 </span>
-                <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-[#9aa3b2]">{item.unit}</span>
+                <span className="font-mono text-[11px] uppercase tracking-[0.24em] text-[#9aa3b2]">{item.unit}</span>
               </div>
-              <div className="mt-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-white/45">{item.label}</div>
+              <div className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.2em] text-white/45">{item.label}</div>
             </div>
           ))}
           <div className="pr-4">
             <div className="whitespace-nowrap font-display text-3xl font-bold leading-none text-white tabular-nums">
               <LiveCountdown iso={nextEventAt} />
             </div>
-            <div className="mt-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-white/45">NEXT DROP · 距下一场</div>
+            <div className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.2em] text-white/45">NEXT DROP · 距下一场</div>
           </div>
         </div>
       </div>
@@ -491,20 +491,20 @@ function ApexCompete({ live }: { live: LiveProps }) {
 
       <div className="algs-divide-x grid grid-cols-1 lg:grid-cols-3">
         <div className="py-6 lg:pr-8">
-          <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-muted">SCHEDULE / 赛程</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.3em] text-muted">SCHEDULE / 赛程</div>
           <dl className="mt-4 space-y-2.5">
             <SpecRow label="签到开启" value="T-30 分钟" />
             <SpecRow label="签到截止" value="T-5 分钟" />
             <SpecRow label="单场局数" value={`${subject?.totalMatches ?? 10} 局`} />
             <SpecRow label="开赛时间" value={subject ? formatDateTime(subject.startsAt) : "待定"} />
           </dl>
-          <p className="mt-3 text-[11px] leading-relaxed text-muted">
+          <p className="mt-3 text-[13px] leading-relaxed text-muted">
             未在截止前签到的正选自动失去资格，候补按顺位实时转正，不需要人工点名单。
           </p>
         </div>
 
         <div className="py-6 lg:px-8">
-          <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-muted">FORMAT / 赛制</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.3em] text-muted">FORMAT / 赛制</div>
           <dl className="mt-4 space-y-2.5">
             <SpecRow label="计分" value="ALGS 名次分 + 击杀分" />
             <SpecRow
@@ -517,13 +517,13 @@ function ApexCompete({ live }: { live: LiveProps }) {
             />
             <SpecRow label="同分判序" value="最佳单局 → 顺位" />
           </dl>
-          <p className="mt-3 text-[11px] leading-relaxed text-muted">
+          <p className="mt-3 text-[13px] leading-relaxed text-muted">
             赛点制达标即亮 MP，吃鸡瞬间冻结积分榜并产出冠军；常规积分制则打完所有局按总分排名。
           </p>
         </div>
 
         <div className="py-6 lg:pl-8">
-          <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-muted">REGISTER / 报名</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.3em] text-muted">REGISTER / 报名</div>
           <dl className="mt-4 space-y-2.5">
             <SpecRow
               label="正选名额"
@@ -533,7 +533,7 @@ function ApexCompete({ live }: { live: LiveProps }) {
             <SpecRow label="队伍规模" value="3 主力 + 1 替补" />
             <SpecRow label="流程" value="建队 → 报名 → 签到 → 进房" />
           </dl>
-          <p className="mt-3 text-[11px] leading-relaxed text-muted">
+          <p className="mt-3 text-[13px] leading-relaxed text-muted">
             房间码只对已确认且已签到的队伍成员可见，外泄路径在源头就被堵死。
           </p>
         </div>
@@ -545,7 +545,7 @@ function ApexCompete({ live }: { live: LiveProps }) {
           <div className="mt-2 font-display text-[clamp(2.6rem,7vw,5rem)] font-bold uppercase leading-[0.84] text-ink">
             REGISTER
           </div>
-          <p className="mt-2 max-w-md text-[12px] leading-relaxed text-muted">
+          <p className="mt-2 max-w-md text-[13px] leading-relaxed text-muted">
             {open
               ? `${open.title} 正在接受报名，${open.confirmedCount}/${open.maxTeams} 个正选名额被占，超出自动进入候补。`
               : "当前没有开放报名的场次，先去赛事矩阵看看即将开赛的场次与规则。"}
@@ -613,7 +613,7 @@ function ApexSchedule({
                       const live = tournament.status === "ongoing" || tournament.status === "checkin";
                       return (
                         <tr key={tournament.id}>
-                          <td className="is-num whitespace-nowrap text-[12px] text-muted">
+                          <td className="is-num whitespace-nowrap text-[13px] text-muted">
                             {formatDateTime(tournament.startsAt)}
                           </td>
                           <td>
@@ -621,7 +621,7 @@ function ApexSchedule({
                               <span className="font-display text-[15px] font-semibold text-ink transition-colors group-hover:text-ember">
                                 {tournament.title}
                               </span>
-                              <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                              <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                                 {formatLabel(tournament.format)}
                               </span>
                             </Link>
@@ -629,7 +629,7 @@ function ApexSchedule({
                           <td>
                             <span
                               className={cn(
-                                "inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em]",
+                                "inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.16em]",
                                 live ? "text-ember" : "text-muted",
                               )}
                             >
@@ -646,7 +646,7 @@ function ApexSchedule({
                     })}
                 {!isLoading && schedule.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-10 text-center text-[12px] text-muted">
+                    <td colSpan={4} className="py-10 text-center text-[13px] text-muted">
                       赛程空仓，管理员正在筹备下一场社区赛。
                     </td>
                   </tr>
@@ -657,7 +657,7 @@ function ApexSchedule({
 
           <div className="mt-7 border-t border-line pt-4">
             <div className="flex items-center justify-between gap-3">
-              <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-muted">最近节点 / NEXT NODES</div>
+              <div className="font-mono text-[11px] uppercase tracking-[0.3em] text-muted">最近节点 / NEXT NODES</div>
               <ArrowLink to="/calendar">全部节点</ArrowLink>
             </div>
             <ul className="mt-3 divide-y divide-line/60">
@@ -678,14 +678,14 @@ function ApexSchedule({
                         >
                           {event.title}
                         </Link>
-                        <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                        <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                           {parts.month} {parts.day} · {event.allDay ? "全天" : parts.time} · {meta.label}
                         </span>
                       </li>
                     );
                   })}
               {!calendarLoading && events.length === 0 ? (
-                <li className="py-6 text-center text-[11px] text-muted">最近窗口内没有排期，打开作战日历切换月份。</li>
+                <li className="py-6 text-center text-[12px] text-muted">最近窗口内没有排期，打开作战日历切换月份。</li>
               ) : null}
             </ul>
           </div>
@@ -703,13 +703,13 @@ function ApexSchedule({
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#050506] via-[#050506]/45 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 p-4">
-              <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-white/60">ALGS STAGE</div>
+              <div className="font-mono text-[11px] uppercase tracking-[0.3em] text-white/60">ALGS STAGE</div>
               <div className="mt-1.5 font-display text-2xl font-bold uppercase leading-none text-white">
                 SPLIT 1
                 <br />
                 DROP ZONE
               </div>
-              <div className="mt-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.18em] text-white/55">
+              <div className="mt-2 flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.18em] text-white/55">
                 <span>20 SQUADS · 60 SEATS</span>
                 <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:-translate-y-0.5" />
               </div>
@@ -736,7 +736,7 @@ function ApexStandings({ live }: { live: LiveProps }) {
         action={<ArrowLink to="/points">积分中心</ArrowLink>}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-3 font-mono text-[9px] uppercase tracking-[0.24em] text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-3 font-mono text-[11px] uppercase tracking-[0.24em] text-muted">
         <span>{ongoing ? `${ongoing.title} · ${ongoing.roundsPlayed}/${ongoing.totalMatches} 局` : "20 队 · ALGS 计分引擎"}</span>
         <span className={connected ? "text-ember" : undefined}>{connected ? "SSE LIVE" : "30S POLL"}</span>
       </div>
@@ -774,7 +774,7 @@ function ApexStandings({ live }: { live: LiveProps }) {
                         >
                           {row.name}
                         </div>
-                        <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">{row.tag}</div>
+                        <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">{row.tag}</div>
                       </div>
                     </div>
                   </td>
@@ -783,7 +783,7 @@ function ApexStandings({ live }: { live: LiveProps }) {
                   <td className="is-num text-right text-[13px] text-muted">{row.bestMatchPoints}</td>
                   <td className="text-right">
                     {row.matchPointEligible ? (
-                      <span className="matchpoint-badge px-1.5 font-mono text-[9px] uppercase tracking-[0.14em]">
+                      <span className="matchpoint-badge px-1.5 font-mono text-[11px] uppercase tracking-[0.14em]">
                         MP
                       </span>
                     ) : (
@@ -796,7 +796,7 @@ function ApexStandings({ live }: { live: LiveProps }) {
             })}
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-10 text-center text-[12px] text-muted">
+                <td colSpan={7} className="py-10 text-center text-[13px] text-muted">
                   {ongoing ? "等待裁判录入第一局战绩…" : "暂无进行中的赛事，先看看报名中的场次。"}
                 </td>
               </tr>
@@ -831,7 +831,7 @@ function ApexNews({ news }: { news: NewsPost[] }) {
           <div>
             <div className="algs-eyebrow">05 / NEWS</div>
             <h2 className="algs-block-title mt-2">NEWS</h2>
-            <p className="mt-2.5 max-w-xl text-[12px] leading-relaxed text-muted">
+            <p className="mt-2.5 max-w-xl text-[13px] leading-relaxed text-muted">
               赛点之夜、新人阶梯与峡谷邀请赛的现场复盘，全部由裁判组与队伍自己写。
             </p>
           </div>
@@ -863,17 +863,17 @@ function ApexNews({ news }: { news: NewsPost[] }) {
                 }
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#050506]/80 via-[#050506]/15 to-transparent" />
-              <span className="algs-on-media absolute left-3 top-3 border border-white/25 bg-black/45 px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.24em] text-white/85">
+              <span className="algs-on-media absolute left-3 top-3 border border-white/25 bg-black/45 px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.24em] text-white/85">
                 {card.tag}
               </span>
             </div>
             <div className="px-4 py-4">
-              <div className="font-mono text-[9px] uppercase tracking-[0.22em] text-ember">{card.day}</div>
+              <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-ember">{card.day}</div>
               <h3 className="mt-2 font-display text-xl font-bold leading-snug text-ink sm:text-[1.4rem]">
                 {card.title}
               </h3>
-              <p className="mt-2 line-clamp-2 text-[12px] leading-relaxed text-muted">{card.summary}</p>
-              <span className="mt-3 inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.2em] text-ember">
+              <p className="mt-2 line-clamp-2 text-[13px] leading-relaxed text-muted">{card.summary}</p>
+              <span className="mt-3 inline-flex items-center gap-1.5 font-display text-[12px] uppercase tracking-[0.2em] text-ember">
                 阅读全文 <ArrowUpRight className="h-3.5 w-3.5" />
               </span>
             </div>
@@ -907,7 +907,7 @@ function ApexWhatIs({ live }: { live: LiveProps }) {
           <ol className="mt-7 grid grid-cols-3 gap-px border-y border-line sm:grid-cols-6">
             {LOOP_NODES.map((node, index) => (
               <li key={node} className="px-2 py-3">
-                <div className="font-mono text-[9px] tracking-[0.2em] text-ember">
+                <div className="font-mono text-[11px] tracking-[0.2em] text-ember">
                   {String(index + 1).padStart(2, "0")}
                 </div>
                 <div className="mt-1 font-display text-[13px] font-semibold uppercase tracking-[0.08em] text-ink">
@@ -916,7 +916,7 @@ function ApexWhatIs({ live }: { live: LiveProps }) {
               </li>
             ))}
           </ol>
-          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
             <span>进行中 {playingCount}</span>
             <span className="text-line">/</span>
             <span>报名中 {registeringCount}</span>
@@ -925,7 +925,7 @@ function ApexWhatIs({ live }: { live: LiveProps }) {
           </div>
           <Link
             to="/tournaments"
-            className="mt-6 inline-flex items-center gap-2 font-display text-[12px] uppercase tracking-[0.2em] text-ember transition-colors hover:text-ember-soft"
+            className="mt-6 inline-flex items-center gap-2 font-display text-[13px] uppercase tracking-[0.2em] text-ember transition-colors hover:text-ember-soft"
           >
             看一场怎么跑完 <ArrowRight className="h-3.5 w-3.5" />
           </Link>
@@ -942,7 +942,7 @@ function ApexWhatIs({ live }: { live: LiveProps }) {
               onError={hideImage}
             />
             <div className="absolute inset-0 bg-gradient-to-tr from-[#050506]/75 via-transparent to-transparent" />
-            <div className="algs-on-media absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 px-4 py-3 font-mono text-[9px] uppercase tracking-[0.22em] text-white/70">
+            <div className="algs-on-media absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 px-4 py-3 font-mono text-[11px] uppercase tracking-[0.22em] text-white/70">
               <span>LEGEND LINEUP · 5 ROLES</span>
               <span>3 ON DROP</span>
             </div>
@@ -972,7 +972,7 @@ function ApexSystem() {
           return (
             <div key={module.title} className="flex gap-4 border-b border-line/70 py-5">
               <div className="flex w-8 shrink-0 flex-col items-start gap-2">
-                <span className="font-mono text-[9px] tracking-[0.2em] text-ember">
+                <span className="font-mono text-[11px] tracking-[0.2em] text-ember">
                   {String(index + 1).padStart(2, "0")}
                 </span>
                 <Icon className="h-4 w-4 text-muted" />
@@ -980,10 +980,10 @@ function ApexSystem() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className="font-display text-[15px] font-semibold text-ink">{module.title}</span>
-                  <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-muted">{module.tag}</span>
+                  <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">{module.tag}</span>
                 </div>
-                <p className="mt-1.5 text-[12px] leading-relaxed text-muted">{module.desc}</p>
-                <div className="mt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-ember/80">{module.meta}</div>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{module.desc}</p>
+                <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-ember/80">{module.meta}</div>
               </div>
             </div>
           );
@@ -992,7 +992,7 @@ function ApexSystem() {
 
       <div className="mt-12 border-t border-line pt-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-muted">LEGEND LINEUP / 五大定位</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.3em] text-muted">LEGEND LINEUP / 五大定位</div>
           <ArrowLink to="/hall?type=lfg">组队大厅</ArrowLink>
         </div>
         <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-5">
@@ -1010,9 +1010,9 @@ function ApexSystem() {
                 <span className="font-display text-[14px] font-semibold text-ink">
                   {POSITION_LABELS[position.key]}
                 </span>
-                <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">{position.en}</span>
+                <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">{position.en}</span>
               </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted">{position.desc}</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">{position.desc}</p>
             </div>
           ))}
         </div>
@@ -1021,10 +1021,10 @@ function ApexSystem() {
       <div className="mt-12 grid grid-cols-1 gap-px border-y border-line sm:grid-cols-2 lg:grid-cols-4">
         {STEPS.map((step) => (
           <div key={step.index} className="px-0 py-4 sm:px-4">
-            <div className="font-mono text-[9px] tracking-[0.3em] text-ember">{step.index}</div>
+            <div className="font-mono text-[11px] tracking-[0.3em] text-ember">{step.index}</div>
             <div className="mt-1.5 font-display text-xl font-bold uppercase tracking-[0.1em] text-ink">{step.title}</div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-muted">{step.desc}</p>
-            <div className="mt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted/70">{step.meta}</div>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{step.desc}</p>
+            <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">{step.meta}</div>
           </div>
         ))}
       </div>
@@ -1035,10 +1035,10 @@ function ApexSystem() {
           <h3 className="mt-2 font-display text-2xl font-bold uppercase leading-tight text-ink sm:text-3xl">
             今晚，你的三人小队该上场了
           </h3>
-          <p className="mt-2 text-[12px] leading-relaxed text-muted">
+          <p className="mt-2 text-[13px] leading-relaxed text-muted">
             建队、报名、签到、进房——四步，全部在浏览器里完成。
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
             <span className="inline-flex items-center gap-1.5">
               <MapPin className="h-3 w-3 text-ember" /> 社区赛 · 全平台
             </span>
@@ -1119,7 +1119,7 @@ function EmberHero({ live }: { live: LiveProps }) {
         <div className="flex flex-wrap items-center justify-center gap-2">
           <Badge tone="ember">{t("home.eyebrow")}</Badge>
           <Badge tone="ion">SSE 实时跳分</Badge>
-          <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+          <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
             SEASON LIVE / 20 队制
           </span>
         </div>
@@ -1148,7 +1148,7 @@ function EmberHero({ live }: { live: LiveProps }) {
           </Link>
           <Link
             to="/calendar"
-            className="inline-flex items-center gap-1.5 px-2 font-mono text-[10px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
+            className="inline-flex items-center gap-1.5 px-2 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
           >
             {t("home.openCalendar")} <ChevronRight className="h-3 w-3" />
           </Link>
@@ -1157,13 +1157,13 @@ function EmberHero({ live }: { live: LiveProps }) {
         <div className="mx-auto mt-10 grid max-w-3xl grid-cols-2 gap-px overflow-hidden border border-line/60 bg-line/40 [border-radius:var(--radius-lg)] sm:grid-cols-4">
           <div className="bg-void/70 px-4 py-4 backdrop-blur-sm">
             <CountUp to={20} suffix="队" className="font-display text-3xl font-bold leading-none text-ink" />
-            <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+            <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
               单场队伍上限
             </div>
           </div>
           <div className="bg-void/70 px-4 py-4 backdrop-blur-sm">
             <CountUp to={60} suffix="人" className="font-display text-3xl font-bold leading-none text-flare" />
-            <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+            <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
               选手席位
             </div>
           </div>
@@ -1172,19 +1172,19 @@ function EmberHero({ live }: { live: LiveProps }) {
               &lt;
               <CountUp to={1} suffix="s" className="font-display text-3xl font-bold leading-none text-ion" />
             </span>
-            <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+            <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
               SSE 跳分延迟
             </div>
           </div>
           <div className="bg-void/70 px-4 py-4 backdrop-blur-sm">
             <CountUp to={0} suffix="次" className="font-display text-3xl font-bold leading-none text-ink" />
-            <div className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+            <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
               房间码外泄
             </div>
           </div>
         </div>
 
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
           <span>进行中 {playingCount}</span>
           <span className="text-line">/</span>
           <span>开放报名 {registeringCount}</span>
@@ -1206,14 +1206,14 @@ function EmberHero({ live }: { live: LiveProps }) {
               <LiveDot
                 label={ongoing ? (ongoing.status === "checkin" ? "CHECK-IN" : "LIVE OPS") : "STANDBY"}
               />
-              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                 {ongoing ? `ROUND ${ongoing.roundsPlayed}/${ongoing.totalMatches}` : "AWAITING DROP"}
               </span>
-              <span className="hidden font-mono text-[10px] uppercase tracking-[0.2em] text-muted sm:inline">
+              <span className="hidden font-mono text-[12px] uppercase tracking-[0.2em] text-muted sm:inline">
                 · {ongoing?.title ?? open?.title ?? "等待下一场赛事"}
               </span>
             </div>
-            <span className={cn("font-mono text-[10px] uppercase tracking-[0.2em]", connected ? "text-ion" : "text-flare")}>
+            <span className={cn("font-mono text-[12px] uppercase tracking-[0.2em]", connected ? "text-ion" : "text-flare")}>
               {connected ? "SSE LIVE" : "POLL 30S"}
             </span>
           </div>
@@ -1235,7 +1235,7 @@ function EmberHero({ live }: { live: LiveProps }) {
                 <TeamLogo src={row.logoUrl} name={row.name} size="sm" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-display text-sm font-semibold text-ink">{row.name}</div>
-                  <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                  <div className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                     {row.tag} · {row.totalKills} KILLS
                   </div>
                 </div>
@@ -1244,7 +1244,7 @@ function EmberHero({ live }: { live: LiveProps }) {
               </div>
             ))}
             {top.length === 0 ? (
-              <div className="flex min-h-[92px] items-center justify-center border border-line/50 bg-void/30 px-4 text-center text-[11px] leading-relaxed text-muted [border-radius:20px] sm:col-span-3">
+              <div className="flex min-h-[92px] items-center justify-center border border-line/50 bg-void/30 px-4 text-center text-[12px] leading-relaxed text-muted [border-radius:20px] sm:col-span-3">
                 {ongoing ? "等待裁判录入第一局战绩…" : "当前没有进行中的赛事，先看看报名中的场次。"}
               </div>
             ) : null}
@@ -1257,7 +1257,7 @@ function EmberHero({ live }: { live: LiveProps }) {
             >
               {detail.label} <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+            <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
               {ongoing
                 ? `${ongoing.confirmedCount}/${ongoing.maxTeams} 队 · ${formatDateTime(ongoing.startsAt)}`
                 : open
@@ -1288,7 +1288,7 @@ function EvoHero({ live }: { live: LiveProps }) {
           <div className="evo-plane-ink evo-slant-right relative col-span-12 overflow-hidden px-5 py-10 sm:px-8 lg:col-span-7 lg:border-r lg:border-line/70 lg:px-10 lg:py-12 [--evo-bevel:22px]">
             <div className="hud-grid absolute inset-0 opacity-20 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
             <div className="relative">
-              <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] uppercase tracking-[0.3em] text-ember">
+              <div className="flex flex-wrap items-center gap-3 font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
                 <span className="inline-block h-2.5 w-8 skew-x-[-24deg] bg-ember" />
                 01 / EVO CORE
               </div>
@@ -1317,7 +1317,7 @@ function EvoHero({ live }: { live: LiveProps }) {
                 </Link>
               </div>
 
-              <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+              <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                 <span>{t("home.eyebrow")}</span>
                 <span className="hidden h-3 w-px bg-line sm:block" />
                 <span>SSE 实时跳分</span>
@@ -1332,7 +1332,7 @@ function EvoHero({ live }: { live: LiveProps }) {
           {/* 平面二 · 右侧 5 列：0 圆角数据面板（统计 + 榜单） */}
           <div className="col-span-12 flex flex-col lg:col-span-5">
             <div className="evo-plane-paper px-5 py-6 lg:px-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.28em] opacity-70">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px] uppercase tracking-[0.28em] opacity-70">
                 <span>02 / 赛事统计</span>
                 <span>{ongoing ? `ROUND ${ongoing.roundsPlayed}/${ongoing.totalMatches}` : "STANDBY"}</span>
               </div>
@@ -1340,13 +1340,13 @@ function EvoHero({ live }: { live: LiveProps }) {
               <div className="mt-4 grid grid-cols-2 gap-4">
                 <div>
                   <CountUp to={20} suffix="队" className="font-display text-3xl font-bold leading-none" />
-                  <div className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] opacity-70">
+                  <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] opacity-70">
                     单场队伍上限
                   </div>
                 </div>
                 <div>
                   <CountUp to={60} suffix="人" className="font-display text-3xl font-bold leading-none" />
-                  <div className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] opacity-70">
+                  <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] opacity-70">
                     选手席位
                   </div>
                 </div>
@@ -1355,19 +1355,19 @@ function EvoHero({ live }: { live: LiveProps }) {
                     &lt;
                     <CountUp to={1} suffix="s" className="font-display text-3xl font-bold leading-none" />
                   </span>
-                  <div className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] opacity-70">
+                  <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] opacity-70">
                     SSE 跳分延迟
                   </div>
                 </div>
                 <div>
                   <CountUp to={0} suffix="次" className="font-display text-3xl font-bold leading-none" />
-                  <div className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] opacity-70">
+                  <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] opacity-70">
                     房间码外泄
                   </div>
                 </div>
               </div>
 
-              <div className="evo-hairline mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-3 font-mono text-[10px] uppercase tracking-[0.14em] opacity-80">
+              <div className="evo-hairline mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-3 font-mono text-[12px] uppercase tracking-[0.14em] opacity-80">
                 <span>进行中 {playingCount}</span>
                 <span>报名中 {registeringCount}</span>
                 <span>排期 {eventCount}</span>
@@ -1379,7 +1379,7 @@ function EvoHero({ live }: { live: LiveProps }) {
             </div>
 
             <div className="evo-plane-ink flex-1 border-t border-line/70 px-5 py-5 lg:px-6">
-              <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+              <div className="flex items-center justify-between font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
                 <span>03 / TOP 3 实时积分</span>
                 <span className={connected ? "text-ember" : "text-flare"}>
                   {connected ? "SSE" : "POLL 30S"}
@@ -1395,7 +1395,7 @@ function EvoHero({ live }: { live: LiveProps }) {
                     <TeamLogo src={row.logoUrl} name={row.name} size="xs" />
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-display text-sm font-semibold text-ink">{row.name}</div>
-                      <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                      <div className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                         {row.tag} · {row.totalKills} KILLS
                       </div>
                     </div>
@@ -1405,7 +1405,7 @@ function EvoHero({ live }: { live: LiveProps }) {
                   </li>
                 ))}
                 {top.length === 0 ? (
-                  <li className="py-6 text-center text-[11px] text-muted">
+                  <li className="py-6 text-center text-[12px] text-muted">
                     {ongoing ? "等待裁判录入第一局战绩…" : "当前没有进行中的赛事"}
                   </li>
                 ) : null}
@@ -1436,7 +1436,7 @@ function EvoHero({ live }: { live: LiveProps }) {
         <div className="absolute inset-0 bg-gradient-to-r from-void via-void/35 to-transparent" />
         <Aurora className="absolute inset-0 opacity-20" intensity={0.4} />
         <div className="absolute inset-x-0 bottom-0 evo-plane-blue evo-slant-right [--evo-bevel:14px]">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.22em] sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 font-mono text-[12px] uppercase tracking-[0.22em] sm:px-6">
             <span>20 TEAMS · 60 SEATS · ALGS SCORING</span>
             <span className="inline-flex flex-wrap items-center gap-3">
               <span>LIVE {playingCount}</span>
@@ -1460,7 +1460,7 @@ function liveOpsAction() {
   return (
     <Link
       to="/tournaments"
-      className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
+      className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
     >
       全部赛事 <ChevronRight className="h-3 w-3" />
     </Link>
@@ -1518,25 +1518,25 @@ function EmberLiveOps({ live }: { live: LiveProps }) {
 
                 <div className="mt-4 grid grid-cols-2 gap-2.5">
                   <div className="border border-line/50 bg-void/55 px-3 py-2 [border-radius:16px]">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">已打局数</div>
+                    <div className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">已打局数</div>
                     <div className="mt-0.5 font-display text-lg font-bold text-ink tabular-nums">
                       {ongoing.roundsPlayed}/{ongoing.totalMatches}
                     </div>
                   </div>
                   <div className="border border-line/50 bg-void/55 px-3 py-2 [border-radius:16px]">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">确认队伍</div>
+                    <div className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">确认队伍</div>
                     <div className="mt-0.5 font-display text-lg font-bold text-ink tabular-nums">
                       {ongoing.confirmedCount}/{ongoing.maxTeams}
                     </div>
                   </div>
                   <div className="border border-line/50 bg-void/55 px-3 py-2 [border-radius:16px]">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">赛制</div>
+                    <div className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">赛制</div>
                     <div className="mt-0.5 truncate font-display text-lg font-bold text-flare">
                       {formatLabel(ongoing.format)}
                     </div>
                   </div>
                   <div className="border border-line/50 bg-void/55 px-3 py-2 [border-radius:16px]">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">开赛时间</div>
+                    <div className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">开赛时间</div>
                     <div className="mt-0.5 truncate font-display text-lg font-bold text-ink">
                       {formatDateTime(ongoing.startsAt)}
                     </div>
@@ -1569,7 +1569,7 @@ function EmberLiveOps({ live }: { live: LiveProps }) {
             <span className="font-display text-sm uppercase tracking-[0.22em] text-ink">实时积分榜</span>
             <span
               className={cn(
-                "font-mono text-[10px] uppercase tracking-[0.2em]",
+                "font-mono text-[12px] uppercase tracking-[0.2em]",
                 connected ? "text-ion" : "text-muted",
               )}
             >
@@ -1584,7 +1584,7 @@ function EmberLiveOps({ live }: { live: LiveProps }) {
                 <TeamLogo src={row.logoUrl} name={row.name} size="sm" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-display text-sm font-semibold text-ink">{row.name}</div>
-                  <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                  <div className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                     {row.tag} · {row.totalKills} 击杀
                   </div>
                 </div>
@@ -1599,7 +1599,7 @@ function EmberLiveOps({ live }: { live: LiveProps }) {
             ) : null}
           </div>
 
-          <div className="border-t border-line/60 px-5 py-3.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+          <div className="border-t border-line/60 px-5 py-3.5 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
             {ongoing
               ? ongoing.format === "match_point"
                 ? `赛点门槛 ${ongoing.matchPointThreshold} 分 · 达标后吃鸡夺冠`
@@ -1648,7 +1648,7 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
                     {formatLabel(ongoing.format)}
                   </Badge>
                 </div>
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-ember">LIVE</span>
+                <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-ember">LIVE</span>
               </div>
 
               <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5">
@@ -1656,7 +1656,7 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
                   {ongoing.title}
                 </h3>
                 <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted">{ongoing.description}</p>
-                <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                   <span>局数 {ongoing.roundsPlayed}/{ongoing.totalMatches}</span>
                   <span>队伍 {ongoing.confirmedCount}/{ongoing.maxTeams}</span>
                   <span>赛制 {formatLabel(ongoing.format)}</span>
@@ -1686,7 +1686,7 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
         </div>
 
         <div className="evo-plane-paper col-span-12 px-5 py-5 lg:col-span-4">
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.22em] opacity-70">
+          <div className="flex items-center justify-between font-mono text-[12px] uppercase tracking-[0.22em] opacity-70">
             <span>实时积分榜</span>
             <span>{connected ? "SSE LIVE" : "30S POLL"}</span>
           </div>
@@ -1698,12 +1698,12 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
                 <TeamLogo src={row.logoUrl} name={row.name} size="sm" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-display text-sm font-semibold">{row.name}</div>
-                  <div className="font-mono text-[10px] uppercase tracking-[0.16em] opacity-70">
+                  <div className="font-mono text-[12px] uppercase tracking-[0.16em] opacity-70">
                     {row.tag} · {row.totalKills} 击杀
                   </div>
                 </div>
                 {row.matchPointEligible ? (
-                  <span className="border border-current px-1.5 font-mono text-[10px] uppercase tracking-[0.14em]">
+                  <span className="border border-current px-1.5 font-mono text-[12px] uppercase tracking-[0.14em]">
                     MP
                   </span>
                 ) : null}
@@ -1717,7 +1717,7 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
             ) : null}
           </div>
 
-          <div className="evo-hairline mt-3 border-t pt-3 font-mono text-[10px] uppercase tracking-[0.14em] opacity-80">
+          <div className="evo-hairline mt-3 border-t pt-3 font-mono text-[12px] uppercase tracking-[0.14em] opacity-80">
             {ongoing
               ? ongoing.format === "match_point"
                 ? `赛点门槛 ${ongoing.matchPointThreshold} 分 · 达标后吃鸡夺冠`
@@ -1796,7 +1796,8 @@ export default function Home() {
   const schedule = useMemo(() => sortedTournaments.slice(0, 5), [sortedTournaments]);
 
   const topRows = standings?.rows ?? [];
-  const nextEventAt = events[0]?.startsAt ?? open?.startsAt ?? null;
+  const nextEvent = events.find((event) => new Date(event.startsAt).getTime() > Date.now() + 60_000);
+  const nextEventAt = nextEvent?.startsAt ?? (open && new Date(open.startsAt).getTime() > Date.now() ? open.startsAt : null);
   const playingCount = tournaments.filter(
     (item) => item.status === "ongoing" || item.status === "checkin",
   ).length;
@@ -1895,7 +1896,7 @@ export default function Home() {
           action={
             <Link
               to="/tournaments"
-              className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
+              className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
             >
               查看全部 <ChevronRight className="h-3 w-3" />
             </Link>
@@ -1942,7 +1943,7 @@ export default function Home() {
             <Lock className="mt-0.5 h-4 w-4 shrink-0 text-ember" />
             <div>
               <div className="font-display text-sm text-ink">名额原子锁</div>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">
                 20 个正选槽位由 Lua 脚本一次扣减，高并发下也不会超卖。
               </p>
             </div>
@@ -1951,7 +1952,7 @@ export default function Home() {
             <ListOrdered className="mt-0.5 h-4 w-4 shrink-0 text-flare" />
             <div>
               <div className="font-display text-sm text-ink">候补自动递补</div>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">
                 候补队列实时排序，有人放弃名额时按顺位自动转正。
               </p>
             </div>
@@ -1960,7 +1961,7 @@ export default function Home() {
             <Gauge className="mt-0.5 h-4 w-4 shrink-0 text-ion" />
             <div>
               <div className="font-display text-sm text-ink">赛点实时判定</div>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">
                 赛点制达标即亮 MP 标记，吃鸡瞬间冻结积分榜并产出冠军。
               </p>
             </div>
@@ -1977,7 +1978,7 @@ export default function Home() {
           action={
             <Link
               to="/calendar"
-              className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
+              className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
             >
               打开作战日历 <ChevronRight className="h-3 w-3" />
             </Link>
@@ -2001,7 +2002,7 @@ export default function Home() {
                         <span className="block font-display text-2xl font-bold leading-none text-ink tabular-nums">
                           {parts.day}
                         </span>
-                        <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+                        <span className="mt-1 block font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
                           {parts.month} · {parts.weekday}
                         </span>
                       </div>
@@ -2011,7 +2012,7 @@ export default function Home() {
                       <div className="line-clamp-2 font-display text-sm font-semibold leading-snug text-ink">
                         {event.title}
                       </div>
-                      <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                      <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                         <Clock3 className="h-2.5 w-2.5" />
                         {event.allDay ? "全天" : parts.time} · {event.tournamentTitle}
                       </div>
@@ -2023,7 +2024,7 @@ export default function Home() {
           {!calendarLoading && events.length === 0 ? (
             <div
               className={cn(
-                "flex min-h-[132px] items-center justify-center border border-dashed border-line/70 bg-panel/30 px-4 text-center text-[11px] text-muted",
+                "flex min-h-[132px] items-center justify-center border border-dashed border-line/70 bg-panel/30 px-4 text-center text-[12px] text-muted",
                 calendarEmpty,
               )}
             >
@@ -2038,11 +2039,11 @@ export default function Home() {
             <CalendarDays className="h-5 w-5 text-ember" />
             <div>
               <div className="font-display text-base font-bold text-ink">打开作战日历</div>
-              <div className="mt-1 font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+              <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
                 签到 / 开赛 / 对局
               </div>
             </div>
-            <span className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.2em] text-ember">
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.2em] text-ember">
               进入 <ArrowRight className="h-3 w-3" />
             </span>
           </Link>
@@ -2066,7 +2067,7 @@ export default function Home() {
         <div className="relative mx-auto w-full max-w-[1680px] px-4 py-14 sm:px-6 lg:px-10 lg:py-16">
           <div className="grid grid-cols-12 gap-y-8 gap-x-2 lg:gap-8">
             <div className={cn("col-span-12 min-w-0", magazine ? "lg:col-span-5" : "lg:col-span-4")}>
-              <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">
+              <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ion">
                 05 / LEGEND LINEUP
               </div>
               <h2 className="mt-2 font-display text-3xl font-bold uppercase leading-[1.02] text-ink sm:text-4xl">
@@ -2105,10 +2106,10 @@ export default function Home() {
                     <div className="mt-2.5 font-display text-base font-bold text-ink">
                       {POSITION_LABELS[position.key]}
                     </div>
-                    <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+                    <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
                       {position.en}
                     </div>
-                    <p className="mt-2 text-[11px] leading-relaxed text-muted">{position.desc}</p>
+                    <p className="mt-2 text-[13px] leading-relaxed text-muted">{position.desc}</p>
                   </div>
                 ))}
               </div>
@@ -2126,7 +2127,7 @@ export default function Home() {
           action={
             <Link
               to="/tournaments"
-              className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
+              className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
             >
               去赛事里验证 <ChevronRight className="h-3 w-3" />
             </Link>
@@ -2146,13 +2147,13 @@ export default function Home() {
                   <span className="flex h-10 w-10 items-center justify-center border border-line/80 bg-void/60 text-ember">
                     <Icon className="h-5 w-5" />
                   </span>
-                  <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">
                     {module.tag}
                   </span>
                 </div>
                 <h3 className="mt-4 font-display text-lg font-semibold text-ink">{module.title}</h3>
                 <p className="mt-2 text-xs leading-relaxed text-muted">{module.desc}</p>
-                <div className="mt-4 flex items-center gap-2 border-t border-line/60 pt-3 font-mono text-[9px] uppercase tracking-[0.16em] text-ember/80">
+                <div className="mt-4 flex items-center gap-2 border-t border-line/60 pt-3 font-mono text-[11px] uppercase tracking-[0.16em] text-ember/80">
                   <span className="h-1 w-1 rounded-full bg-ember" />
                   {module.meta}
                 </div>
@@ -2172,7 +2173,7 @@ export default function Home() {
         <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-30" />
         <div className="relative grid grid-cols-12 gap-y-8 gap-x-2 p-6 sm:p-10 lg:gap-8">
           <div className={cn("col-span-12", magazine ? "lg:col-span-5" : "lg:col-span-3")}>
-            <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">
+            <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ion">
               07 / MATCH FLOW
             </div>
             <h2 className="mt-1 font-display text-3xl font-bold uppercase tracking-[0.04em] text-ink">
@@ -2190,7 +2191,7 @@ export default function Home() {
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </Link>
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                   <span>
                     距开赛 <LiveCountdown iso={open.startsAt} className="text-flare" />
                   </span>
@@ -2209,7 +2210,7 @@ export default function Home() {
                 <div key={step.index} className="relative border-t border-line pt-4">
                   <span className="absolute -top-px left-0 h-px w-12 bg-ember" />
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] tracking-[0.3em] text-ember">
+                    <span className="font-mono text-[12px] tracking-[0.3em] text-ember">
                       {step.index}
                     </span>
                     <Zap className="h-3.5 w-3.5 text-line" />
@@ -2218,7 +2219,7 @@ export default function Home() {
                     {step.title}
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-muted">{step.desc}</p>
-                  <div className="mt-3 font-mono text-[9px] uppercase tracking-[0.18em] text-muted/70">
+                  <div className="mt-3 font-mono text-[11px] uppercase tracking-[0.18em] text-muted/70">
                     {step.meta}
                   </div>
                 </div>
@@ -2239,7 +2240,7 @@ export default function Home() {
         <div className="scanline absolute inset-0" />
         <div className="relative flex flex-col items-start justify-between gap-6 p-8 sm:p-10 lg:flex-row lg:items-center">
           <div>
-            <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.3em] text-ember">
+            <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
               <Sparkles className="h-3 w-3" /> READY TO DROP
             </div>
             <h2 className="mt-2 font-display text-3xl font-bold uppercase tracking-[0.03em] text-ink sm:text-4xl">
@@ -2248,7 +2249,7 @@ export default function Home() {
             <p className="mt-2 text-xs text-muted">
               建队、报名、签到、进房——四步，全部在浏览器里完成。
             </p>
-            <div className="mt-4 flex flex-wrap items-center gap-4 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+            <div className="mt-4 flex flex-wrap items-center gap-4 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
               <span className="inline-flex items-center gap-1.5">
                 <MapPin className="h-3 w-3 text-ion" /> 社区赛 · 全平台
               </span>

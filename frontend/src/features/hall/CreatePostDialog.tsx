@@ -189,7 +189,7 @@ export function CreatePostDialog({
                           {meta.label}
                         </span>
                       </span>
-                      <span className="mt-1 block text-[10px] leading-relaxed text-muted">{meta.hint}</span>
+                      <span className="mt-1 block text-[12px] leading-relaxed text-muted">{meta.hint}</span>
                     </button>
                   );
                 })}
@@ -256,7 +256,7 @@ export function CreatePostDialog({
             )}
           />
           <FieldError>{form.formState.errors.positions?.message}</FieldError>
-          <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted/70">
+          <p className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.14em] text-muted/70">
             {positionsValue.length === 0
               ? "素材帖可留空 · 招募/求组至少 1 个"
               : `已选 ${positionsValue.length} / 3`}
@@ -282,7 +282,7 @@ export function CreatePostDialog({
                     aria-pressed={active}
                     onClick={() => form.setValue("region", active ? "" : region, { shouldDirty: true })}
                     className={cn(
-                      "border px-1.5 py-0.5 font-mono text-[10px] tracking-[0.12em] transition-colors",
+                      "border px-1.5 py-0.5 font-mono text-[13px] tracking-[0.12em] transition-colors",
                       active
                         ? "border-ember/60 bg-ember/15 text-ember"
                         : "border-line bg-white/[0.03] text-muted hover:text-ink",
@@ -308,7 +308,7 @@ export function CreatePostDialog({
               {...form.register("slots")}
             />
             <FieldError>{form.formState.errors.slots?.message}</FieldError>
-            <p className="mt-1.5 text-[10px] leading-relaxed text-muted/70">招募帖至少 1 位</p>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted/70">招募帖至少 1 位</p>
           </Field>
         </div>
 
@@ -325,7 +325,7 @@ export function CreatePostDialog({
             />
           </div>
           <FieldError>{form.formState.errors.mediaUrl?.message}</FieldError>
-          <p className="mt-1.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted/70">
+          <p className="mt-1.5 flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.14em] text-muted/70">
             <Link2 className="h-2.5 w-2.5" />
             {mediaPreview
               ? `识别为 ${mediaPreview.label}${mediaPreview.id ? ` · ${mediaPreview.id}` : ""} 外链卡`
@@ -346,12 +346,12 @@ export function CreatePostDialog({
             />
           </div>
           <FieldError>{form.formState.errors.coverUrl?.message}</FieldError>
-          <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted/70">
+          <p className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.14em] text-muted/70">
             {postTypeMeta(typeValue).label}帖会优先展示素材卡，其次才是封面
           </p>
         </Field>
 
-        <p className="border-t border-line/70 pt-3 font-mono text-[10px] leading-relaxed tracking-[0.12em] text-muted/70">
+        <p className="border-t border-line/70 pt-3 font-mono text-[12px] leading-relaxed tracking-[0.12em] text-muted/70">
           可选位置：{POSITION_OPTIONS.map((option) => option.label).join(" / ")}
         </p>
       </form>

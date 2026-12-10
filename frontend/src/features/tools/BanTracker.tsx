@@ -83,7 +83,7 @@ export function BanTracker() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[11px] leading-relaxed text-ink">
+      <div className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ink">
         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
         <p>
           <span className="font-display font-semibold uppercase tracking-[0.14em] text-ember">非官方查询</span>
@@ -130,7 +130,7 @@ export function BanTracker() {
                   </Button>
                 ) : null}
               </div>
-              <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+              <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                 {valid ? (
                   <span className="text-emerald-400 [[data-mode=light]_&]:text-emerald-700">
                     已载入 · 可生成草稿
@@ -147,7 +147,7 @@ export function BanTracker() {
               <div className="border border-ember/40 bg-ember/[0.06] p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-ember">
+                    <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-ember">
                       已生成申诉材料
                     </div>
                     <p className="mt-0.5 break-all font-display text-sm font-semibold text-ink">{trimmed}</p>
@@ -174,7 +174,7 @@ export function BanTracker() {
                     href={OFFICIAL_LINKS.eaHelp}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-8 items-center gap-1.5 border border-ember/50 bg-ember/10 px-3 font-display text-[11px] font-semibold uppercase tracking-[0.16em] text-ember transition-colors hover:bg-ember/20"
+                    className="inline-flex h-8 items-center gap-1.5 border border-ember/50 bg-ember/10 px-3 font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-ember transition-colors hover:bg-ember/20"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     EA 帮助中心 · 提交工单
@@ -183,20 +183,20 @@ export function BanTracker() {
                     href={OFFICIAL_LINKS.serviceStatus}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 font-display text-[11px] font-semibold uppercase tracking-[0.16em] text-ink transition-colors hover:border-ember/60 hover:text-ember"
+                    className="inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-ink transition-colors hover:border-ember/60 hover:text-ember"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     官方服务状态
                   </a>
                 </div>
-                <p className="mt-2 text-[10px] leading-relaxed text-muted">
+                <p className="mt-2 text-[13px] leading-relaxed text-muted">
                   两个官方入口都是通用链接，不携带你的 EA ID —— EA 没有公开的带参查询地址；ID 只填进上面的工单草稿与检索词。
                 </p>
               </div>
             ) : (
               <div className="border border-dashed border-line/80 bg-void/40 px-3 py-4 text-center">
                 <p className="font-display text-sm text-ink">输入 EA ID 后生成申诉材料</p>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                <p className="mt-1 text-[13px] leading-relaxed text-muted">
                   会产出：填好 ID 的工单草稿、可直接搜索的检索词，以及两个官方申诉入口。
                 </p>
               </div>
@@ -222,12 +222,12 @@ export function BanTracker() {
                     key={step.title}
                     className="flex items-start gap-2.5 border border-line/70 bg-void/40 px-3 py-2"
                   >
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center border border-ember/40 bg-ember/10 font-mono text-[10px] text-ember">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center border border-ember/40 bg-ember/10 font-mono text-[12px] text-ember">
                       {index + 1}
                     </span>
                     <div className="min-w-0">
                       <div className="font-display text-xs font-semibold text-ink">{step.title}</div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-muted">{step.desc}</p>
+                      <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{step.desc}</p>
                     </div>
                   </li>
                 ))}
@@ -276,7 +276,7 @@ export function BanTracker() {
           title="社区封禁公告（静态）"
           hint="下面条目是静态整理的示例时间线，用来演示公告流；不是实时抓取，也不对应真实公告编号。"
           actions={
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
               <ShieldAlert className="h-3.5 w-3.5 text-ember" />
               {BAN_NOTICES.length} 条
             </span>
@@ -289,7 +289,7 @@ export function BanTracker() {
                 className="border border-line/70 bg-void/40 p-3 transition-colors hover:border-ember/40"
               >
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <time className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                  <time className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                     {notice.date}
                   </time>
                   <Badge tone={TAG_TONE[notice.tag]}>{notice.tag}</Badge>
@@ -297,12 +297,12 @@ export function BanTracker() {
                   {notice.official ? null : <Badge tone="flare">社区</Badge>}
                 </div>
                 <h3 className="mt-1.5 font-display text-sm font-semibold text-ink">{notice.title}</h3>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted">{notice.summary}</p>
+                <p className="mt-1 text-[13px] leading-relaxed text-muted">{notice.summary}</p>
                 <a
                   href={notice.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
+                  className="mt-2 inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
                 >
                   <ShieldCheck className="h-3 w-3" />
                   来源：{notice.sourceName}
@@ -312,7 +312,7 @@ export function BanTracker() {
             ))}
           </ul>
 
-          <div className="mt-3 border border-line/70 bg-panel-2/50 px-3 py-2 text-[11px] leading-relaxed text-muted">
+          <div className="mt-3 border border-line/70 bg-panel-2/50 px-3 py-2 text-[12px] leading-relaxed text-muted">
             {STATIC_REFERENCE_NOTE}
           </div>
         </ToolPanel>

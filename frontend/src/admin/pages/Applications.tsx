@@ -28,6 +28,8 @@ import {
 import { formatDateTime, formatLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { PageHeader } from "../components/AdminKit";
+
 /**
  * 社区办赛申请审核台：
  * GET   /api/admin/tournament-applications?status=  → {items}
@@ -98,33 +100,27 @@ export default function Applications() {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line/70 pb-4">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.32em] text-ember">
-            ADMIN / APPLICATIONS
-          </div>
-          <h1 className="mt-1 font-display text-2xl font-bold tracking-[0.04em] text-ink">
-            办赛申请
-          </h1>
-          <p className="mt-1 text-xs text-muted">
-            通过即自动创建 draft 赛事（slug 自动、赛制与队伍上限沿用申请）；驳回理由会同步到申请人的状态条与站内通知。
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
-            共 <span className="tabular-nums text-ink">{items.length}</span> 条
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void query.refetch()}
-            disabled={query.isFetching}
-          >
-            <RefreshCw className={cn("h-3.5 w-3.5", query.isFetching && "animate-spin")} />
-            刷新
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="admin / applications"
+        title="办赛申请"
+        description="通过即自动创建 draft 赛事（slug 自动、赛制与队伍上限沿用申请）；驳回理由会同步到申请人的状态条与站内通知。"
+        actions={
+          <>
+            <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
+              共 <span className="tabular-nums text-ink">{items.length}</span> 条
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void query.refetch()}
+              disabled={query.isFetching}
+            >
+              <RefreshCw className={cn("h-3.5 w-3.5", query.isFetching && "animate-spin")} />
+              刷新
+            </Button>
+          </>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-0.5 border border-line/70 bg-void/60 p-0.5">
@@ -134,7 +130,7 @@ export default function Applications() {
               type="button"
               onClick={() => setStatus(tab.key)}
               className={cn(
-                "px-3 py-1 font-display text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
+                "px-3 py-1 font-display text-[13px] font-semibold uppercase tracking-[0.14em] transition-colors",
                 status === tab.key
                   ? "bg-ember text-[color:var(--on-accent)]"
                   : "text-muted hover:bg-white/5 hover:text-ink",
@@ -148,13 +144,13 @@ export default function Applications() {
 
       {query.isError ? (
         <Card className="p-4">
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-4">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-ember" />
             <div className="min-w-0 flex-1">
               <div className="font-display text-sm font-semibold tracking-wide text-ink">
                 办赛申请加载失败
               </div>
-              <p className="mt-1 break-words font-mono text-[11px] leading-relaxed text-muted">
+              <p className="mt-1 break-words font-mono text-[12px] leading-relaxed text-muted">
                 {(query.error as Error)?.message ?? "未知错误"}
               </p>
             </div>
@@ -187,7 +183,7 @@ export default function Applications() {
           </p>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-3">
+        <div className="grid grid-cols-1 gap-4">
           {items.map((item) => {
             const note = notes[item.id] ?? "";
             const isPendingItem = item.status === "pending";
@@ -201,12 +197,12 @@ export default function Applications() {
                   <h2 className="min-w-0 flex-1 break-words font-display text-base font-semibold tracking-[0.04em] text-ink">
                     {item.title}
                   </h2>
-                  <span className="font-mono text-[10px] tabular-nums tracking-[0.14em] text-muted">
+                  <span className="font-mono text-[12px] tabular-nums tracking-[0.14em] text-muted">
                     {formatDateTime(item.createdAt)}
                   </span>
                 </div>
 
-                <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 font-mono text-[10px] uppercase tracking-[0.14em] sm:grid-cols-2 lg:grid-cols-3">
+                <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 font-mono text-[12px] uppercase tracking-[0.14em] sm:grid-cols-2 lg:grid-cols-3">
                   <MetaItem label="赛制" value={formatLabel(item.format)} />
                   <MetaItem label="队伍上限" value={`${item.maxTeams} 队`} />
                   <MetaItem label="计划开赛" value={formatDateTime(item.scheduledAt)} />
@@ -221,7 +217,7 @@ export default function Applications() {
 
                 {item.reviewNote ? (
                   <p className="mt-2 break-words border border-line/60 bg-panel-2/50 px-2.5 py-1.5 text-xs leading-relaxed text-muted">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink/80">
+                    <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-ink/80">
                       审核备注：
                     </span>
                     {item.reviewNote}
@@ -240,7 +236,7 @@ export default function Applications() {
                       aria-label={`${item.title} 的审核备注`}
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                      <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                         {note.length}/500
                       </span>
                       <div className="flex flex-wrap gap-2">
@@ -283,7 +279,7 @@ export default function Applications() {
         </div>
       )}
 
-      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+      <p className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
         GET /api/admin/tournament-applications?status= · PATCH /api/admin/tournament-applications/:id
       </p>
     </div>

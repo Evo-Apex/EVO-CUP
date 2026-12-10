@@ -80,14 +80,14 @@ const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
 
 function SidebarBrand({ onClose }: { onClose?: () => void }) {
   return (
-    <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-3">
-      <a href="/" className="flex min-w-0 items-center gap-2.5">
-        <img src="/assets/brand/app-icon-512.png" alt="" className="h-7 w-7 shrink-0" />
+    <div className="flex h-16 shrink-0 items-center gap-4 border-b border-line px-4">
+      <a href="/" className="flex min-w-0 items-center gap-4">
+        <img src="/assets/brand/app-icon-512.png" alt="" className="h-9 w-9 shrink-0" />
         <span className="min-w-0">
-          <span className="block truncate font-display text-[15px] font-bold uppercase leading-none tracking-[0.14em] text-ink">
+          <span className="block truncate font-display text-[16px] font-bold uppercase leading-none tracking-[0.12em] text-ink">
             Apex<span className="text-ember">Nexus</span>
           </span>
-          <span className="mt-0.5 block font-mono text-[8px] uppercase tracking-[0.3em] text-muted">
+          <span className="mt-1 block font-mono text-[11px] uppercase tracking-[0.26em] text-muted">
             ops console
           </span>
         </span>
@@ -97,9 +97,9 @@ function SidebarBrand({ onClose }: { onClose?: () => void }) {
           type="button"
           onClick={onClose}
           aria-label="关闭导航"
-          className="ml-auto grid h-7 w-7 shrink-0 place-items-center border border-line text-muted transition-colors hover:border-ember/50 hover:text-ember"
+          className="ml-auto grid h-9 w-9 shrink-0 place-items-center border border-line text-muted transition-colors hover:border-ember/50 hover:text-ember"
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="h-4 w-4" />
         </button>
       ) : null}
     </div>
@@ -108,16 +108,16 @@ function SidebarBrand({ onClose }: { onClose?: () => void }) {
 
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
+    <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
       {NAV_GROUPS.map((group) => (
-        <div key={group.label} className="mb-2.5 last:mb-0">
-          <div className="flex items-center gap-1.5 px-1.5 pb-1">
-            <span className="h-px w-2 shrink-0 bg-ember/70" />
-            <span className="font-mono text-[8px] uppercase tracking-[0.3em] text-muted">
+        <div key={group.label} className="mb-3 last:mb-0">
+          <div className="flex items-center gap-2 px-1.5 pb-1.5">
+            <span className="h-px w-2.5 shrink-0 bg-ember/70" />
+            <span className="font-mono text-[11px] uppercase tracking-[0.26em] text-muted">
               {group.label}
             </span>
           </div>
-          <div className="space-y-px">
+          <div className="space-y-0.5">
             {group.items.map((item) => {
               const Icon = item.icon;
               return (
@@ -128,7 +128,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                   onClick={onNavigate}
                   className={({ isActive }) =>
                     cn(
-                      "group relative flex items-center gap-2 px-2 py-[7px] transition-colors",
+                      "group relative flex items-center gap-2.5 px-2.5 py-2.5 transition-colors",
                       isActive
                         ? "bg-ember/[0.08] text-ink"
                         : "text-muted hover:bg-panel-2 hover:text-ink",
@@ -139,22 +139,22 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                     <>
                       <span
                         className={cn(
-                          "absolute inset-y-0 left-0 w-[2px]",
+                          "absolute inset-y-0 left-0 w-[3px]",
                           isActive ? "bg-ember" : "bg-transparent",
                         )}
                       />
                       <Icon
                         className={cn(
-                          "h-3.5 w-3.5 shrink-0 transition-colors",
+                          "h-4 w-4 shrink-0 transition-colors",
                           isActive ? "text-ember" : "text-muted group-hover:text-ink",
                         )}
                       />
-                      <span className="flex-1 truncate font-display text-[12px] font-semibold tracking-[0.08em]">
+                      <span className="flex-1 truncate font-display text-[13px] font-semibold tracking-[0.08em]">
                         {item.label}
                       </span>
                       <span
                         className={cn(
-                          "shrink-0 font-mono text-[8px] uppercase tracking-[0.16em]",
+                          "shrink-0 font-mono text-[11px] uppercase tracking-[0.16em]",
                           isActive ? "text-ember/80" : "text-muted/50",
                         )}
                       >
@@ -183,14 +183,14 @@ function SidebarFoot({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="shrink-0 border-t border-line px-2 py-2">
-      <div className="flex items-center gap-2 border border-line bg-void/40 px-2 py-1.5">
-        <span className="grid h-5 w-5 shrink-0 place-items-center bg-ember/15 font-display text-[10px] font-bold uppercase text-ember">
+    <div className="shrink-0 border-t border-line px-3 py-3">
+      <div className="flex items-center gap-2.5 border border-line bg-void/40 px-2.5 py-2">
+        <span className="grid h-6 w-6 shrink-0 place-items-center bg-ember/15 font-display text-[13px] font-bold uppercase text-ember">
           {username.slice(0, 1)}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[11px] font-medium text-ink">{username}</span>
-          <span className="block font-mono text-[8px] uppercase tracking-[0.2em] text-muted">
+          <span className="block truncate text-[13px] font-medium text-ink">{username}</span>
+          <span className="block font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
             {role}
           </span>
         </span>
@@ -198,9 +198,9 @@ function SidebarFoot({
       <a
         href="/"
         onClick={onNavigate}
-        className="mt-1.5 flex items-center gap-1.5 px-1 py-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+        className="mt-2 flex items-center gap-2 px-1 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
       >
-        <ArrowLeft className="h-3 w-3" /> {t("admin.backToSite")}
+        <ArrowLeft className="h-3.5 w-3.5" /> {t("admin.backToSite")}
       </a>
     </div>
   );
@@ -252,12 +252,12 @@ export function AdminApp() {
           <h1 className="mt-4 font-display text-2xl font-bold uppercase tracking-[0.08em] text-ink">
             {t("admin.noPermission")}
           </h1>
-          <p className="mt-2 text-[11px] leading-relaxed text-muted">
+          <p className="mt-2 text-[13px] leading-relaxed text-muted">
             请先用管理员账号登录前台，再回到此页面。
           </p>
           <a
             href="/login"
-            className="mt-5 inline-flex h-9 items-center bg-ember px-5 font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-[color:var(--on-accent)]"
+            className="mt-5 inline-flex h-9 items-center bg-ember px-5 font-display text-[13px] font-semibold uppercase tracking-[0.16em] text-[color:var(--on-accent)]"
           >
             {t("nav.login")}
           </a>
@@ -277,8 +277,8 @@ export function AdminApp() {
       data-skin="apex"
       data-mode="dark"
     >
-      {/* 桌面固定侧栏 240px */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line bg-panel lg:flex">
+      {/* 桌面固定侧栏 260px（1280 宽度下给内容区留 1020px，表格不挤） */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] flex-col border-r border-line bg-panel lg:flex">
         <SidebarBrand />
         <SidebarNav />
         <SidebarFoot username={user.username} role={user.role} />
@@ -299,7 +299,7 @@ export function AdminApp() {
         />
         <aside
           className={cn(
-            "absolute inset-y-0 left-0 flex w-60 max-w-[84vw] flex-col border-r border-line bg-panel transition-transform duration-200 ease-out",
+            "absolute inset-y-0 left-0 flex w-[260px] max-w-[86vw] flex-col border-r border-line bg-panel transition-transform duration-200 ease-out",
             drawerOpen ? "translate-x-0" : "-translate-x-full",
           )}
         >
@@ -313,30 +313,30 @@ export function AdminApp() {
         </aside>
       </div>
 
-      <div className="lg:pl-60">
-        {/* 移动端 48px 标题条：菜单 + 当前页 + 账号 */}
-        <div className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-panel/95 px-3 backdrop-blur lg:hidden">
+      <div className="lg:pl-[260px]">
+        {/* 移动端标题条：菜单 + 当前页 + 账号 */}
+        <div className="sticky top-0 z-30 flex h-14 items-center gap-2.5 border-b border-line bg-panel/95 px-4 backdrop-blur lg:hidden">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="打开导航"
             aria-expanded={drawerOpen}
-            className="grid h-8 w-8 shrink-0 place-items-center border border-line text-muted transition-colors hover:border-ember/50 hover:text-ember"
+            className="grid h-9 w-9 shrink-0 place-items-center border border-line text-muted transition-colors hover:border-ember/50 hover:text-ember"
           >
             <Menu className="h-4 w-4" />
           </button>
-          <span className="min-w-0 flex-1 truncate font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-ink">
+          <span className="min-w-0 flex-1 truncate font-display text-[14px] font-semibold uppercase tracking-[0.08em] text-ink">
             {activeItem.label}
-            <span className="ml-2 font-mono text-[9px] uppercase tracking-[0.2em] text-ember/80">
+            <span className="ml-2 font-mono text-[11px] uppercase tracking-[0.18em] text-ember/80">
               admin
             </span>
           </span>
-          <span className="max-w-[7rem] shrink-0 truncate font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+          <span className="max-w-[7rem] shrink-0 truncate font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
             {user.username}
           </span>
         </div>
 
-        <main className="mx-auto w-full max-w-[1680px] px-3 py-3.5 sm:px-4 lg:px-5">
+        <main className="mx-auto w-full max-w-[1680px] px-4 py-5 sm:px-5 lg:px-7 lg:py-7">
           <Routes>
             <Route index element={<Dashboard />} />
             <Route path="news" element={<News />} />

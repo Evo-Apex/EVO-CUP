@@ -51,7 +51,7 @@ function RoleFilterButton({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "clip-notch-sm flex items-center gap-1.5 border px-2.5 py-1.5 text-left font-display text-[11px] font-semibold uppercase tracking-[0.12em] transition-colors",
+        "clip-notch-sm flex items-center gap-1.5 border px-2.5 py-1.5 text-left font-display text-[13px] font-semibold uppercase tracking-[0.12em] transition-colors",
         active
           ? "border-ember bg-ember text-[color:var(--on-accent)]"
           : "border-line bg-white/[0.03] text-muted hover:border-line/80 hover:text-ink",
@@ -88,7 +88,7 @@ function LftCard({
             <div className="truncate font-display text-lg font-semibold uppercase tracking-[0.06em] text-ink">
               {item.username}
             </div>
-            <div className="truncate font-mono text-[10px] text-muted">
+            <div className="truncate font-mono text-[12px] text-muted">
               EA ID：{item.eaId.length > 0 ? item.eaId : "未填写"}
             </div>
             <div className="mt-1">
@@ -102,7 +102,7 @@ function LftCard({
           {item.preferredRoles && item.preferredRoles.length > 0 ? (
             item.preferredRoles.map((role) => <PositionBadge key={role} role={role} />)
           ) : (
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/60">未填写常用定位</span>
+            <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">未填写常用定位</span>
           )}
         </div>
 
@@ -111,7 +111,7 @@ function LftCard({
         </p>
 
         <div className="relative mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-2.5">
-          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+          <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
             {fromNow(item.createdAt)}发布
           </span>
           {!loggedIn ? (
@@ -129,7 +129,7 @@ function LftCard({
               邀请入队
             </Button>
           ) : (
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/60">队长可发邀请</span>
+            <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">队长可发邀请</span>
           )}
         </div>
       </Card>
@@ -291,7 +291,7 @@ export default function Lft() {
         <div className="relative px-4 pb-8 pt-8 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10">
           <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0 lg:max-w-2xl">
-              <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.32em] text-ember">
+              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.32em] text-ember">
                 <span className="h-px w-8 bg-ember" />
                 FREE AGENT BOARD · 自由人市场
               </div>
@@ -329,21 +329,21 @@ export default function Lft() {
 
             <div className="grid w-full grid-cols-3 gap-px border border-line/60 bg-line/40 lg:max-w-md">
               <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">当前命中</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">当前命中</div>
                 <CountUp
                   to={list.length}
                   className="mt-1 block font-display text-3xl font-bold leading-none text-ink tabular-nums"
                 />
               </div>
               <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">待处理邀请</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">待处理邀请</div>
                 <CountUp
                   to={receivedInvites.length}
                   className="mt-1 block font-display text-3xl font-bold leading-none text-flare tabular-nums"
                 />
               </div>
               <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">可发邀请队</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">可发邀请队</div>
                 <CountUp
                   to={captainTeams.length}
                   className="mt-1 block font-display text-3xl font-bold leading-none text-ion tabular-nums"
@@ -360,11 +360,11 @@ export default function Lft() {
           <Card className="p-4">
             <div className="flex items-center gap-2">
               <Search className="h-3.5 w-3.5 text-ember" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">筛选条件</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">筛选条件</span>
             </div>
 
             <div className="mt-3">
-              <div className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted/80">常用定位</div>
+              <div className="mb-1.5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted/80">常用定位</div>
               <div className="grid grid-cols-2 gap-1.5">
                 <RoleFilterButton active={role === "all"} onClick={() => setRole("all")} label="全部" icon="◇" />
                 {POSITION_OPTIONS.map((option) => (
@@ -392,12 +392,12 @@ export default function Lft() {
             </div>
 
             <div className="mt-3 flex items-center justify-between border-t border-line/70 pt-3">
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                 命中 {list.length} 人
               </span>
               <button
                 type="button"
-                className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember"
+                className="font-mono text-[13px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember"
                 onClick={() => {
                   setRole("all");
                   setTierInput("");
@@ -410,7 +410,7 @@ export default function Lft() {
 
           {token && captainTeams.length > 0 ? (
             <Card className="border-ember/30 bg-ember/[0.05] p-4">
-              <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-ember">邀请身份</div>
+              <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-ember">邀请身份</div>
               <Select
                 value={activeTeamId}
                 onChange={(event) => setSelectedTeamId(event.target.value)}
@@ -423,14 +423,14 @@ export default function Lft() {
                   </option>
                 ))}
               </Select>
-              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+              <p className="mt-2 text-[13px] leading-relaxed text-muted">
                 以该战队名义向右侧自由人发出邀请，对方在「收到的邀请」确认后自动入队。
               </p>
             </Card>
           ) : token ? (
             <Card className="p-4">
-              <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">邀请身份</div>
-              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+              <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">邀请身份</div>
+              <p className="mt-2 text-[13px] leading-relaxed text-muted">
                 你目前不是任何战队的队长，暂时无法发出邀请。建队并满 3 名主力后即可在这里招募。
               </p>
               <Link to="/teams" className="mt-3 block">
@@ -441,8 +441,8 @@ export default function Lft() {
             </Card>
           ) : (
             <Card className="p-4">
-              <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">只读浏览</div>
-              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+              <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">只读浏览</div>
+              <p className="mt-2 text-[13px] leading-relaxed text-muted">
                 登录后可发布挂牌、接收队长邀请；队长还能直接向自由人发出入队邀请。
               </p>
               <Link to="/login" className="mt-3 block">
@@ -465,7 +465,7 @@ export default function Lft() {
                   还没挂牌？
                 </span>
               </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-muted">
+              <p className="mt-2 text-[13px] leading-relaxed text-muted">
                 写清定位、段位与在线时段，缺人的队长会主动找上门。
               </p>
               <Button size="sm" className="mt-3 w-full" onClick={() => (token ? setEditorOpen(true) : navigate("/login"))}>
@@ -504,12 +504,12 @@ export default function Lft() {
                       {myLft.preferredRoles && myLft.preferredRoles.length > 0 ? (
                         myLft.preferredRoles.map((preferred) => <PositionBadge key={preferred} role={preferred} />)
                       ) : (
-                        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/60">未填写定位</span>
+                        <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">未填写定位</span>
                       )}
                     </div>
                     <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-ink/90">{myLft.note}</p>
                     <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-2.5">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                      <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                         {fromNow(myLft.createdAt)}发布 ·{" "}
                         {myLft.status === "open" ? "招募中" : myLft.status === "closed" ? "已关闭" : "已上架"}
                       </span>
@@ -536,7 +536,7 @@ export default function Lft() {
                   </div>
                 ) : (
                   <div className="mt-2.5 flex flex-1 flex-col items-start gap-2">
-                    <p className="text-[11px] leading-relaxed text-muted">
+                    <p className="text-[13px] leading-relaxed text-muted">
                       你还没有发布求组队信息。挂牌后，缺人的队长会在自由人市场里直接看到你的定位、段位与说明。
                     </p>
                     <Button size="sm" className="mt-auto" onClick={() => setEditorOpen(true)}>
@@ -567,7 +567,7 @@ export default function Lft() {
                 ) : invitesQuery.isError ? (
                   <p className="mt-3 text-xs text-ember">{(invitesQuery.error as Error).message}</p>
                 ) : receivedInvites.length === 0 ? (
-                  <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+                  <p className="mt-2.5 text-[13px] leading-relaxed text-muted">
                     暂无待处理邀请。保持挂牌状态，队长发出邀请后会出现在这里。
                   </p>
                 ) : (
@@ -585,18 +585,18 @@ export default function Lft() {
                             </span>
                             {invite.team ? <Badge tone="ember">{invite.team.tag}</Badge> : null}
                           </div>
-                          <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                          <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
                             {fromNow(invite.createdAt)}发出
                           </span>
                         </div>
                         <div className="flex gap-1">
-                          <Button size="sm" className="h-7 px-2 text-[10px]" disabled={busy} onClick={() => acceptMutation.mutate(invite.id)}>
+                          <Button size="sm" className="h-7 px-2 text-[13px]" disabled={busy} onClick={() => acceptMutation.mutate(invite.id)}>
                             接受
                           </Button>
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2 text-[10px]"
+                            className="h-7 px-2 text-[13px]"
                             disabled={busy}
                             onClick={() => declineMutation.mutate(invite.id)}
                           >
@@ -629,7 +629,7 @@ export default function Lft() {
               title="自由人列表"
               hint={`当前筛选命中 ${list.length} 位玩家，按发布时间倒序展示。`}
               action={
-                <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+                <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                   role={role === "all" ? "all" : role} · tier={tier.length > 0 ? tier : "any"}
                 </span>
               }

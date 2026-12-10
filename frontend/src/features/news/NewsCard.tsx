@@ -141,7 +141,7 @@ function CoverTag({ tag, tone = "muted" }: { tag: string; tone?: "muted" | "embe
   return (
     <span
       className={cn(
-        "inline-flex max-w-[9rem] items-center truncate border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em]",
+        "inline-flex max-w-[9rem] items-center truncate border px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.12em]",
         tone === "ember"
           ? "border-ember/40 bg-ember/10 text-ember"
           : "border-line/70 bg-black/45 text-muted backdrop-blur-sm",
@@ -193,7 +193,7 @@ export function NewsCard({
             {tags[0] ? <CoverTag tag={tags[0]} /> : null}
           </div>
           <div className="absolute inset-x-2.5 bottom-2 z-10 flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] tracking-[0.14em] text-white/70">
+            <span className="font-mono text-[12px] tracking-[0.14em] text-white/70">
               {formatNewsDay(post.publishedAt ?? post.createdAt)}
             </span>
             <ArrowUpRight className="h-4 w-4 shrink-0 text-white/60 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ember" />
@@ -205,12 +205,12 @@ export function NewsCard({
             {post.title}
           </h3>
           {compact ? null : (
-            <p className="line-clamp-2 min-h-[2.1rem] text-[11px] leading-relaxed text-muted">
+            <p className="line-clamp-2 min-h-[2.1rem] text-[13px] leading-relaxed text-muted">
               {summary || "点击查看完整情报。"}
             </p>
           )}
 
-          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/60 pt-2 font-mono text-[10px] tracking-[0.1em] text-muted">
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/60 pt-2 font-mono text-[12px] tracking-[0.1em] text-muted">
             <span className="inline-flex min-w-0 items-center gap-1.5">
               <UserRound className="h-3 w-3 shrink-0" />
               <span className="truncate">{post.authorName || "编辑部"}</span>
@@ -251,14 +251,14 @@ export function PinnedNewsCard({ post, className }: { post: NewsPost; className?
               <Pin className="h-2.5 w-2.5" />
               {t("news.pinned", "置顶")}
             </Badge>
-            <span className="border border-line/70 bg-black/45 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.2em] text-ember backdrop-blur-sm">
+            <span className="border border-line/70 bg-black/45 px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.2em] text-ember backdrop-blur-sm">
               FEATURED
             </span>
           </div>
         </NewsCover>
 
         <div className="relative flex flex-col justify-center gap-3 p-5 lg:p-6">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.3em] text-ember/80">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] uppercase tracking-[0.3em] text-ember/80">
             <span className="h-px w-6 bg-ember/70" />
             OPS BRIEFING
           </div>
@@ -279,12 +279,12 @@ export function PinnedNewsCard({ post, className }: { post: NewsPost; className?
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-3 font-mono text-[10px] tracking-[0.12em] text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-3 font-mono text-[12px] tracking-[0.12em] text-muted">
             <span className="inline-flex items-center gap-1.5">
               <Clock className="h-3 w-3 text-flare" />
               {t("news.publishedAt", "发布于")} {formatNewsDateTime(post.publishedAt ?? post.createdAt)}
             </span>
-            <span className="inline-flex items-center gap-1 font-display text-[11px] uppercase tracking-[0.18em] text-ember">
+            <span className="inline-flex items-center gap-1 font-display text-[12px] uppercase tracking-[0.18em] text-ember">
               {t("news.readMore", "阅读全文")}
               <ArrowUpRight className="h-3.5 w-3.5" />
             </span>

@@ -379,7 +379,7 @@ function NewTournamentDialog({
           </Field>
         </div>
 
-        <div className="space-y-1 border border-line/70 bg-panel-2/40 px-3 py-2 text-[11px] leading-relaxed text-muted">
+        <div className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <p className="flex items-center gap-1.5 text-flare">
             <Swords className="h-3.5 w-3.5" />
             {format === "match_point"
@@ -474,7 +474,7 @@ function EditTournamentDialog({
     >
       <form id="edit-tournament-form" className="space-y-4" onSubmit={onSubmit} noValidate>
         {originalDraft ? (
-          <div className="flex items-start gap-2 border border-flare/40 bg-flare/10 px-3 py-2 text-[11px] leading-relaxed text-flare">
+          <div className="flex items-start gap-2 border border-flare/40 bg-flare/10 px-4 py-2.5 text-[12px] leading-relaxed text-flare">
             <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
               当前是筹备中（draft），接口不接受把状态写回 draft。保存会把赛事推进到下面选中的状态。
@@ -515,7 +515,7 @@ function EditTournamentDialog({
             className="font-mono uppercase tracking-[0.16em]"
             {...register("roomCode")}
           />
-          <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+          <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
             保存后选手端签到完成才可见
           </p>
           <FieldError>{errors.roomCode?.message}</FieldError>
@@ -532,7 +532,7 @@ function EditTournamentDialog({
               className="font-mono tabular-nums"
               {...register("totalMatches", { valueAsNumber: true })}
             />
-            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+            <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
               已打 {tournament?.roundsPlayed ?? 0} 局
             </p>
             <FieldError>{errors.totalMatches?.message}</FieldError>
@@ -627,7 +627,7 @@ export default function Tournaments() {
   const error = tournamentsQuery.isError ? (tournamentsQuery.error as Error) : null;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="admin / event ops"
         title="赛事管理"
@@ -663,7 +663,7 @@ export default function Tournaments() {
                 value={keyword}
                 onChange={(event) => setKeyword(event.target.value)}
                 placeholder="标题 / slug / 冠军战队"
-                className="h-8 pl-8 text-[12px]"
+                className="h-9 pl-8 text-[13px]"
               />
             </div>
           </ToolbarField>
@@ -673,7 +673,7 @@ export default function Tournaments() {
               id="tour-division"
               value={divisionFilter}
               onChange={(event) => setDivisionFilter(event.target.value)}
-              className="h-8 text-[12px]"
+              className="h-9 text-[13px]"
             >
               <option value="all">全部</option>
               <option value="elite">精英组</option>
@@ -687,7 +687,7 @@ export default function Tournaments() {
               id="tour-status"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
-              className="h-8 text-[12px]"
+              className="h-9 text-[13px]"
             >
               <option value="all">全部</option>
               {statusOptions.map((status) => (
@@ -704,7 +704,7 @@ export default function Tournaments() {
             </Button>
           ) : null}
 
-          <div className="ml-auto flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+          <div className="ml-auto flex items-center gap-4 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
             <span>
               命中 <span className="text-ink">{filtered.length}</span> / {tournaments.length}
             </span>
@@ -724,7 +724,7 @@ export default function Tournaments() {
           </div>
         ) : null}
 
-        <TableWrap minWidth="min-w-[1020px]">
+        <TableWrap minWidth="min-w-[940px]">
           <THead>
             <TH className="w-[30%]">标题</TH>
             <TH className="w-24">组别</TH>
@@ -754,13 +754,13 @@ export default function Tournaments() {
                             src={tournament.champion.logoUrl}
                             name={tournament.champion.name}
                             size="xs"
-                            className="h-4 w-4 border-0 bg-transparent text-[7px]"
+                            className="h-4 w-4 border-0 bg-transparent text-[11px]"
                           />
                           <Crown className="h-2.5 w-2.5" /> {tournament.champion.tag}
                         </Badge>
                       ) : null}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                       <span className="lowercase">/{tournament.slug}</span>
                       <span>·</span>
                       <span>{tournament.format === "match_point" ? "赛点制" : "积分制"}</span>
@@ -773,7 +773,7 @@ export default function Tournaments() {
                   <TD>
                     <span
                       className={cn(
-                        "font-display text-[12px] font-semibold tracking-[0.06em]",
+                        "font-display text-[13px] font-semibold tracking-[0.06em]",
                         DIVISION_TEXT[tournament.division ?? ""] ?? "text-muted",
                       )}
                     >
@@ -784,15 +784,15 @@ export default function Tournaments() {
                     <TournamentStatusBadge status={tournament.status} />
                   </TD>
                   <TD>
-                    <div className="font-mono text-[11px] tabular-nums text-ink">
+                    <div className="font-mono text-[12px] tabular-nums text-ink">
                       {tournament.confirmedCount}
                       <span className="text-muted">/{tournament.maxTeams}</span>
                     </div>
-                    <div className="font-mono text-[9px] tabular-nums text-muted">
+                    <div className="font-mono text-[11px] tabular-nums text-muted">
                       候补 {tournament.waitlistCount} · 报名 {tournament.registeredCount}
                     </div>
                   </TD>
-                  <TD className="whitespace-nowrap font-mono text-[10px] tabular-nums text-muted">
+                  <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
                     {formatDateTime(tournament.startsAt)}
                   </TD>
                   <TD>
@@ -803,14 +803,14 @@ export default function Tournaments() {
                         rel="noreferrer"
                         title="前台查看"
                         aria-label={`在新标签打开《${tournament.title}》前台页面`}
-                        className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-7 w-7")}
+                        className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-8 w-8")}
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                       </a>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7"
+                        className="h-8 w-8"
                         title="编辑"
                         aria-label={`编辑《${tournament.title}》`}
                         onClick={() => openEdit(tournament)}
@@ -820,7 +820,6 @@ export default function Tournaments() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        className="h-7"
                         title="录分"
                         onClick={() => setScoreTarget(tournament)}
                       >
@@ -864,7 +863,7 @@ export default function Tournaments() {
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>显示 {filtered.length} 条 · 共 {tournaments.length} 条（含草稿与已取消）</Meta>
           <Meta className="tabular-nums">
             进行中 {counts.ongoing} · 筹备 {counts.draft} · 已结束 {counts.finished}

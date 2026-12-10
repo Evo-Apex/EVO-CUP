@@ -78,7 +78,7 @@ export function HallShareButton({
       )}
     >
       <Share2 className="h-3 w-3" />
-      {compact ? null : <span className="font-display text-[10px] uppercase tracking-[0.16em]">分享</span>}
+      {compact ? null : <span className="font-display text-[12px] uppercase tracking-[0.16em]">分享</span>}
     </button>
   );
 }

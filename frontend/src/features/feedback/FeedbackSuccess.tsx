@@ -85,14 +85,14 @@ export function FeedbackSuccess({
       <dl className="mt-4 grid gap-px border border-line/70 bg-line/40 sm:grid-cols-2">
         {rows.map((row) => (
           <div key={row.label} className="bg-void/50 px-3 py-2">
-            <dt className="font-mono text-[9px] uppercase tracking-[0.22em] text-muted">{row.label}</dt>
-            <dd className="mt-0.5 truncate font-mono text-[11px] text-ink">{row.value}</dd>
+            <dt className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">{row.label}</dt>
+            <dd className="mt-0.5 truncate font-mono text-[12px] text-ink">{row.value}</dd>
           </div>
         ))}
       </dl>
 
       {receipt.page.length > 0 ? (
-        <div className="mt-2 flex items-center gap-2 font-mono text-[10px] text-muted">
+        <div className="mt-2 flex items-center gap-2 font-mono text-[12px] text-muted">
           <span className="uppercase tracking-[0.2em] text-muted/70">来源页</span>
           <span className="truncate text-ink/80">{receipt.page}</span>
         </div>
@@ -125,7 +125,7 @@ export function FeedbackSuccess({
         </Badge>
       </div>
 
-      <p className="mt-4 border-t border-line/70 pt-3 font-mono text-[10px] leading-relaxed tracking-[0.08em] text-muted">
+      <p className="mt-4 border-t border-line/70 pt-3 font-mono text-[12px] leading-relaxed tracking-[0.08em] text-muted">
         想补充截图或复现步骤？直接再提一条并在标题里带上回执号 {receipt.code}。
       </p>
     </div>

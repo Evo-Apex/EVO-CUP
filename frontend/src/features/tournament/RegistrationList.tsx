@@ -62,7 +62,7 @@ export function RegistrationList({
       <div className="border border-line/70 bg-black/25 p-3.5">
         <div className="flex items-end justify-between gap-3">
           <div>
-            <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted">
+            <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">
               名额占用
             </div>
             <div className="mt-1 font-display text-2xl font-bold leading-none tabular-nums text-white">
@@ -77,7 +77,7 @@ export function RegistrationList({
           </div>
         </div>
         <Progress value={percent} className="mt-3" />
-        <p className="mt-2 font-mono text-[10px] tracking-[0.14em] text-muted">
+        <p className="mt-2 font-mono text-[12px] tracking-[0.14em] text-muted">
           {percent >= 100 ? "名额已满，新报名进入候补队列" : `剩余 ${capacity - confirmed} 个名额`}
         </p>
       </div>
@@ -105,7 +105,7 @@ export function RegistrationList({
                     {team?.name ?? "未知战队"}
                   </span>
                   {team?.tag ? (
-                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+                    <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
                       {team?.tag}
                     </span>
                   ) : null}
@@ -119,7 +119,7 @@ export function RegistrationList({
                     </Badge>
                   ) : null}
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[10px] tracking-[0.12em] text-muted">
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[12px] tracking-[0.12em] text-muted">
                   <span>阵容 {registration.teamSize} 人</span>
                   <span className="text-flare">积分 {registration.totalPoints}</span>
                   <span>排名 {registration.rank > 0 ? `#${registration.rank}` : "—"}</span>

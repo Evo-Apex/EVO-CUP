@@ -72,7 +72,7 @@ export function MiniTrend({
     return (
       <div
         className={cn(
-          "flex items-center justify-center border border-dashed border-line bg-void/30 font-mono text-[10px] uppercase tracking-[0.16em] text-muted",
+          "flex items-center justify-center border border-dashed border-line bg-void/30 font-mono text-[12px] uppercase tracking-[0.16em] text-muted",
           className,
         )}
         style={{ height }}
@@ -209,7 +209,7 @@ export function MiniTrend({
       />
 
       {/* 轴标签：首 / 中 / 尾，密而不挤 */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
         <span>{shortDate(points[0].date)}</span>
         {n > 4 ? <span>{shortDate(points[Math.floor((n - 1) / 2)].date)}</span> : null}
         <span>{shortDate(points[n - 1].date)}</span>
@@ -224,11 +224,11 @@ export function MiniTrend({
             transform: "translate(-50%, calc(-100% - 8px))",
           }}
         >
-          <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+          <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
             {active.date}
           </div>
           <div className="mt-1 space-y-0.5">
-            <div className="flex items-center justify-between gap-3 text-[10px]">
+            <div className="flex items-center justify-between gap-4 text-[12px]">
               <span className="flex items-center gap-1.5 text-muted">
                 <span className="inline-block h-1.5 w-1.5" style={{ background: "var(--accent)" }} />
                 PV
@@ -237,7 +237,7 @@ export function MiniTrend({
                 {active.pageviews.toLocaleString("en-US")}
               </span>
             </div>
-            <div className="flex items-center justify-between gap-3 text-[10px]">
+            <div className="flex items-center justify-between gap-4 text-[12px]">
               <span className="flex items-center gap-1.5 text-muted">
                 <span
                   className="inline-block h-1.5 w-1.5"

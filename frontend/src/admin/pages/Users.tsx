@@ -82,7 +82,7 @@ export default function Users() {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="admin / users"
         title="用户管理"
@@ -117,7 +117,7 @@ export default function Users() {
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="搜索用户名 / 邮箱 / EA ID"
                 aria-label="搜索用户"
-                className="h-8 pl-8 text-[12px]"
+                className="h-9 pl-8 text-[13px]"
               />
             </div>
           </ToolbarField>
@@ -157,15 +157,15 @@ export default function Users() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[960px]">
+          <TableWrap minWidth="min-w-[900px]">
             <THead>
               <TH className="w-[22%]">用户名</TH>
               <TH className="w-[20%]">邮箱</TH>
-              <TH className="w-24">角色</TH>
-              <TH className="w-40">EA ID</TH>
-              <TH className="w-36">段位</TH>
-              <TH className="w-32">创建时间</TH>
-              <TH className="w-28 text-right">操作</TH>
+              <TH className="w-[6.5rem]">角色</TH>
+              <TH className="w-[9rem]">EA ID</TH>
+              <TH className="w-[8.5rem]">段位</TH>
+              <TH className="w-[8.5rem] max-[1365px]:hidden">创建时间</TH>
+              <TH className="w-[7.5rem] text-right">操作</TH>
             </THead>
             <tbody>
               {users.map((user) => {
@@ -184,25 +184,24 @@ export default function Users() {
                     <TD>
                       <RoleBadge role={user.role} />
                     </TD>
-                    <TD className="max-w-[10rem] truncate font-mono text-[10px] text-muted">
+                    <TD className="max-w-[10rem] truncate font-mono text-[12px] text-muted">
                       {user.eaId || "——"}
                     </TD>
                     <TD className="whitespace-nowrap">
                       <span className="text-ink">{user.rankTier || "未定级"}</span>
                       {user.rankRp > 0 ? (
-                        <span className="ml-1.5 font-mono text-[9px] tabular-nums text-muted">
+                        <span className="ml-1.5 font-mono text-[11px] tabular-nums text-muted">
                           {user.rankRp.toLocaleString("en-US")} RP
                         </span>
                       ) : null}
                     </TD>
-                    <TD className="whitespace-nowrap font-mono text-[10px] tabular-nums text-muted">
+                    <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden">
                       {formatDateTime(user.createdAt)}
                     </TD>
                     <TD className="text-right">
                       <Button
                         variant={user.role === "admin" ? "outline" : "secondary"}
                         size="sm"
-                        className="h-7"
                         onClick={() => toggleRole(user)}
                         disabled={isSelf || busy}
                         title={
@@ -224,7 +223,7 @@ export default function Users() {
           </TableWrap>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>PATCH /api/admin/users/:id · 不能把自己降级为普通玩家</Meta>
           <Meta className="tabular-nums">
             显示 {users.length} 人 · 管理员 {admins} 人

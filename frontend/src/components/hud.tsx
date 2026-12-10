@@ -16,8 +16,8 @@ export function TeamLogo({
   size?: "xs" | "sm" | "md" | "lg";
 }) {
   const sizes = {
-    xs: "h-6 w-6 text-[9px]",
-    sm: "h-8 w-8 text-[10px]",
+    xs: "h-6 w-6 text-[11px]",
+    sm: "h-8 w-8 text-[12px]",
     md: "h-10 w-10 text-xs",
     lg: "h-16 w-16 text-lg",
   } as const;
@@ -77,7 +77,7 @@ export function RegStatusBadge({ status }: { status: string }) {
 
 export function LiveDot({ label = "LIVE" }: { label?: string }) {
   return (
-    <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-ember">
+    <span className="inline-flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.22em] text-ember">
       <span className="relative flex h-2 w-2">
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-ember opacity-60" />
         <span className="relative inline-flex h-2 w-2 rounded-full bg-ember" />
@@ -103,7 +103,7 @@ export function SectionTitle({
       <div>
         <div className="flex items-center gap-2">
           {index ? (
-            <span className="font-mono text-[10px] tracking-[0.3em] text-ember/80">{index}</span>
+            <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">{index}</span>
           ) : null}
           <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent [[data-skin=evo]_&]:h-2 [[data-skin=evo]_&]:w-10 [[data-skin=evo]_&]:skew-x-[-24deg] [[data-skin=evo]_&]:bg-ember" />
         </div>
@@ -134,7 +134,7 @@ export function Stat({
     accent === "ember" ? "text-ember" : accent === "ion" ? "text-ion" : accent === "flare" ? "text-flare" : "text-ink";
   return (
     <div className={cn("border-l border-line/80 pl-3", className)}>
-      <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">{label}</div>
+      <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">{label}</div>
       <div className={cn("mt-1 font-display text-3xl font-bold leading-none tabular-nums", color)}>
         {value}
         {suffix ? <span className="ml-1 text-xs font-medium text-muted">{suffix}</span> : null}
@@ -181,7 +181,7 @@ export function PageHeader({
       <div className="relative flex flex-wrap items-end justify-between gap-4">
         <div>
           {eyebrow ? (
-            <div className="mb-2 font-mono text-[10px] uppercase tracking-[0.35em] text-ember">
+            <div className="mb-2 font-mono text-[12px] uppercase tracking-[0.35em] text-ember">
               {eyebrow}
             </div>
           ) : null}

@@ -78,7 +78,7 @@ export default function Audit() {
   }, [logs, keyword]);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="admin / audit"
         title="审计日志"
@@ -112,7 +112,7 @@ export default function Audit() {
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="搜索操作人 / 动作 / 对象 / 详情"
                 aria-label="搜索审计日志"
-                className="h-8 pl-8 text-[12px]"
+                className="h-9 pl-8 text-[13px]"
               />
             </div>
           </ToolbarField>
@@ -151,33 +151,36 @@ export default function Audit() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[1000px]">
+          <TableWrap minWidth="min-w-[900px]">
             <THead>
               <TH className="w-32">时间</TH>
               <TH className="w-[14%]">操作人</TH>
-              <TH className="w-36">动作</TH>
+              <TH className="w-40">动作</TH>
               <TH className="w-[22%]">对象</TH>
-              <TH>详情</TH>
+              <TH className="w-[26%]">详情</TH>
             </THead>
             <tbody>
               {filtered.map((log) => (
                 <TR key={log.id}>
-                  <TD className="whitespace-nowrap font-mono text-[10px] tabular-nums text-muted">
+                  <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
                     {formatDateTime(log.createdAt)}
                   </TD>
                   <TD className="max-w-[9rem]">
                     <span className="block truncate text-ink">{log.actorName || "系统"}</span>
                   </TD>
-                  <TD className="whitespace-nowrap">
-                    <span className="flex items-center gap-1.5">
+                  <TD className="max-w-[11rem]">
+                    <span className="flex flex-col items-start gap-0.5">
                       <Badge tone={actionTone(log.action)}>{actionLabel(log.action)}</Badge>
-                      <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-muted">
+                      <span
+                        className="max-w-full truncate font-mono text-[11px] uppercase tracking-[0.08em] text-muted"
+                        title={log.action}
+                      >
                         {log.action}
                       </span>
                     </span>
                   </TD>
                   <TD className="max-w-[13rem]">
-                    <span className="block truncate font-mono text-[10px] text-muted">
+                    <span className="block truncate font-mono text-[12px] text-muted">
                       {log.targetType || "——"}
                       {log.targetId ? (
                         <>
@@ -187,8 +190,8 @@ export default function Audit() {
                       ) : null}
                     </span>
                   </TD>
-                  <TD className="text-[11px] leading-relaxed text-muted">
-                    <span className="block max-w-[30rem] truncate" title={log.detail}>
+                  <TD className="text-[12px] leading-relaxed text-muted">
+                    <span className="block max-w-[18rem] truncate" title={log.detail}>
                       {log.detail || "——"}
                     </span>
                   </TD>
@@ -198,7 +201,7 @@ export default function Audit() {
           </TableWrap>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>GET /api/admin/audit?limit={AUDIT_LIMIT} · 按时间倒序</Meta>
           <Meta className="tabular-nums">只读 · 不可删除</Meta>
         </div>

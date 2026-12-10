@@ -98,7 +98,7 @@ export function RankTag({
   className?: string;
 }) {
   return (
-    <span className={cn("font-mono text-[11px] tracking-wide text-ink", className)}>
+    <span className={cn("font-mono text-[12px] tracking-wide text-ink", className)}>
       {tier && tier.length > 0 ? tier : "未定级"}
       {rp && rp > 0 ? <span className="ml-1.5 text-muted">{rp} RP</span> : null}
     </span>
@@ -137,7 +137,7 @@ export function InviteCodeChip({
         className,
       )}
     >
-      <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-muted">{label}</span>
+      <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">{label}</span>
       <span className="font-mono text-xs tracking-[0.3em] text-ember">{code}</span>
       {copied ? (
         <Check className="h-3.5 w-3.5 text-emerald-300" />
@@ -177,7 +177,7 @@ export function PositionPicker({
             aria-pressed={active}
             onClick={() => toggle(option.value)}
             className={cn(
-              "clip-notch-sm inline-flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors disabled:opacity-40",
+              "clip-notch-sm inline-flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[13px] uppercase tracking-[0.14em] transition-colors disabled:opacity-40",
               active
                 ? "border-ember/60 bg-ember/15 text-ember"
                 : "border-line bg-white/[0.03] text-muted hover:border-line/80 hover:text-ink",
@@ -212,13 +212,13 @@ export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
               key={slot.key}
               className="clip-notch-sm flex min-h-[118px] flex-col items-center justify-center border border-dashed border-line/80 bg-black/20 px-2 text-center"
             >
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+              <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
                 {slot.label}
               </span>
               <span className="mt-2 font-display text-sm tracking-[0.08em] text-muted/80">
                 席位空缺
               </span>
-              <span className="mt-1 text-[11px] text-muted/50">等待招募加入</span>
+              <span className="mt-1 text-[12px] text-muted/50">等待招募加入</span>
             </div>
           );
         }
@@ -230,7 +230,7 @@ export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
             className="clip-notch-sm hud-frame relative border border-line/80 bg-panel-2/80 p-3.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+              <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
                 {slot.label}
               </span>
               <RoleBadge role={member.role} />
@@ -245,7 +245,7 @@ export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
                 <div className="truncate font-display text-sm font-semibold tracking-[0.06em] text-white">
                   {member.username}
                 </div>
-                <div className="truncate font-mono text-[10px] text-muted">
+                <div className="truncate font-mono text-[12px] text-muted">
                   {member.eaId.length > 0 ? member.eaId : "未填写 EA ID"}
                 </div>
               </div>

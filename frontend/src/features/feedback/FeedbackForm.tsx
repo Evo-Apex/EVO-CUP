@@ -47,7 +47,7 @@ function Counter({ value, max }: { value: number; max: number }) {
   return (
     <span
       className={cn(
-        "shrink-0 font-mono text-[10px] tabular-nums",
+        "shrink-0 font-mono text-[12px] tabular-nums",
         ratio >= 1 ? "text-ember" : ratio > 0.85 ? "text-flare" : "text-muted/80",
       )}
     >
@@ -198,7 +198,7 @@ export function FeedbackForm() {
             <h2 className="font-display text-sm font-semibold uppercase tracking-[0.12em] text-ink">
               提交反馈
             </h2>
-            <p className="font-mono text-[9px] uppercase tracking-[0.22em] text-muted">
+            <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
               open channel · 无需登录
             </p>
           </div>
@@ -221,7 +221,7 @@ export function FeedbackForm() {
             <div>
               <div className="flex items-center justify-between gap-2">
                 <Label className="mb-0">反馈类型</Label>
-                <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted/70">
+                <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted/70">
                   3 类 · 同一队列
                 </span>
               </div>
@@ -254,7 +254,7 @@ export function FeedbackForm() {
                           <Icon className="h-3.5 w-3.5" />
                           {FEEDBACK_TYPE_LABEL[value]}
                         </span>
-                        <span className="text-[10px] leading-relaxed text-muted">
+                        <span className="text-[12px] leading-relaxed text-muted">
                           {FEEDBACK_TYPE_HINT[value]}
                         </span>
                       </span>
@@ -295,7 +295,7 @@ export function FeedbackForm() {
                 aria-invalid={errors.body ? true : undefined}
                 {...form.register("body")}
               />
-              <p className="mt-1.5 font-mono text-[10px] leading-relaxed tracking-[0.06em] text-muted/70">
+              <p className="mt-1.5 font-mono text-[12px] leading-relaxed tracking-[0.06em] text-muted/70">
                 能复现的路径比截图更有用；涉密内容请走裁判频道。
               </p>
               <FieldError>{errors.body?.message}</FieldError>
@@ -311,7 +311,7 @@ export function FeedbackForm() {
                   placeholder="QQ / 邮箱 / Discord"
                   {...form.register("contact")}
                 />
-                <p className="mt-1.5 text-[10px] leading-relaxed text-muted/70">
+                <p className="mt-1.5 text-[13px] leading-relaxed text-muted/70">
                   {user
                     ? "已登录：留空也能按账号回访。"
                     : "未登录也能提交，留个能找到你的方式即可回访。"}
@@ -327,7 +327,7 @@ export function FeedbackForm() {
                   <button
                     type="button"
                     onClick={useCurrentPage}
-                    className="shrink-0 font-mono text-[9px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember"
+                    className="shrink-0 font-mono text-[13px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember"
                   >
                     用当前页
                   </button>
@@ -338,7 +338,7 @@ export function FeedbackForm() {
                   className="font-mono text-xs"
                   {...form.register("page")}
                 />
-                <p className="mt-1.5 flex items-start gap-1 text-[10px] leading-relaxed text-muted/70">
+                <p className="mt-1.5 flex items-start gap-1 text-[13px] leading-relaxed text-muted/70">
                   <Link2 className="mt-0.5 h-3 w-3 shrink-0 text-ember" />
                   自动带入你此刻所在的页面，用来定位问题。
                 </p>
@@ -365,7 +365,7 @@ export function FeedbackForm() {
                 <RotateCcw className="h-3.5 w-3.5" />
                 清空
               </Button>
-              <span className="ml-auto hidden max-w-[220px] truncate font-mono text-[9px] uppercase tracking-[0.18em] text-muted/70 sm:block">
+              <span className="ml-auto hidden max-w-[220px] truncate font-mono text-[11px] uppercase tracking-[0.18em] text-muted/70 sm:block">
                 {pageText.length > 0 ? pageText : "page=—"}
               </span>
             </div>

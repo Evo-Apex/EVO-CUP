@@ -232,7 +232,7 @@ export default function NewsDetail() {
               {t("news.pinned", "置顶")}
             </Badge>
           ) : null}
-          <span className="font-mono text-[10px] tracking-[0.16em] text-muted">
+          <span className="font-mono text-[12px] tracking-[0.16em] text-muted">
             {readingMinutes(post.body)} 分钟阅读 · {words} 字
           </span>
           <ShareMenu title={post.title} text={newsSummary(post)} url={shareUrl} />
@@ -243,7 +243,7 @@ export default function NewsDetail() {
       <header className="relative border-b border-line/70 pb-5">
         <div className="pointer-events-none absolute inset-0 hud-grid opacity-20 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
         <div className="relative">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.35em] text-ember">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[12px] uppercase tracking-[0.35em] text-ember">
             <span className="h-px w-8 bg-ember/80" />
             OPS BRIEFING / {primaryTag || "GENERAL"}
           </div>
@@ -256,7 +256,7 @@ export default function NewsDetail() {
             <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">{newsSummary(post)}</p>
           ) : null}
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[11px] tracking-[0.1em] text-muted">
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[12px] tracking-[0.1em] text-muted">
             <span className="inline-flex items-center gap-1.5">
               <UserRound className="h-3.5 w-3.5 text-ember" />
               {post.authorName || "编辑部"}
@@ -287,7 +287,7 @@ export default function NewsDetail() {
           >
             <div className="absolute inset-0 bg-gradient-to-t from-void/75 via-void/5 to-transparent" />
             <div className="scanline absolute inset-0 opacity-40" />
-            <div className="absolute inset-x-3 bottom-3 z-10 flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.24em] text-white/70">
+            <div className="absolute inset-x-3 bottom-3 z-10 flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.24em] text-white/70">
               <span>COVER · {post.slug}</span>
               <span>{formatNewsDateTime(post.publishedAt ?? post.createdAt)}</span>
             </div>
@@ -298,7 +298,7 @@ export default function NewsDetail() {
               <span className="font-display text-xs font-semibold uppercase tracking-[0.24em] text-muted">
                 BODY / 正文
               </span>
-              <span className="font-mono text-[10px] tracking-[0.14em] text-muted/80">
+              <span className="font-mono text-[12px] tracking-[0.14em] text-muted/80">
                 {words} 字 · {readingMinutes(post.body)} 分钟
               </span>
             </div>
@@ -308,7 +308,7 @@ export default function NewsDetail() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {tags.length === 0 ? (
-                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted/70">
+                <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/70">
                   未打标签
                 </span>
               ) : (
@@ -316,7 +316,7 @@ export default function NewsDetail() {
                   <Link
                     key={tag}
                     to="/news"
-                    className="border border-line/70 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] tracking-[0.1em] text-muted transition-colors hover:border-ember/50 hover:text-ember"
+                    className="border border-line/70 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[12px] tracking-[0.1em] text-muted transition-colors hover:border-ember/50 hover:text-ember"
                   >
                     #{tag}
                   </Link>
@@ -325,7 +325,7 @@ export default function NewsDetail() {
             </div>
             <Link
               to="/news"
-              className="inline-flex items-center gap-1 font-display text-[11px] uppercase tracking-[0.18em] text-ember transition-colors hover:text-flare"
+              className="inline-flex items-center gap-1 font-display text-[12px] uppercase tracking-[0.18em] text-ember transition-colors hover:text-flare"
             >
               更多情报
               <ChevronRight className="h-3.5 w-3.5" />
@@ -336,7 +336,7 @@ export default function NewsDetail() {
         <aside className="min-w-0 space-y-3 lg:col-span-4 lg:sticky lg:top-20">
           <Card className="p-4">
             <div className="flex items-center justify-between border-b border-line/60 pb-2">
-              <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+              <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
                 文章档案
               </div>
               <Badge tone={post.status === "published" ? "success" : "muted"}>
@@ -352,13 +352,13 @@ export default function NewsDetail() {
               </div>
               <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">发布时间</dt>
-                <dd className="font-mono text-[11px] tabular-nums text-ink">
+                <dd className="font-mono text-[12px] tabular-nums text-ink">
                   {formatNewsDateTime(post.publishedAt ?? post.createdAt)}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">最后更新</dt>
-                <dd className="font-mono text-[11px] tabular-nums text-ink">
+                <dd className="font-mono text-[12px] tabular-nums text-ink">
                   {formatNewsDateTime(post.updatedAt)}
                 </dd>
               </div>
@@ -370,7 +370,7 @@ export default function NewsDetail() {
               </div>
               <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">篇幅</dt>
-                <dd className="font-mono text-[11px] tabular-nums text-ink">
+                <dd className="font-mono text-[12px] tabular-nums text-ink">
                   {words} 字 / {readingMinutes(post.body)} 分钟
                 </dd>
               </div>
@@ -379,12 +379,12 @@ export default function NewsDetail() {
 
           <Card className="p-4">
             <div className="flex items-center justify-between border-b border-line/60 pb-2">
-              <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+              <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
                 分享情报
               </div>
-              <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-ion">SHARE</span>
+              <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ion">SHARE</span>
             </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-muted">
+            <p className="mt-2 text-[13px] leading-relaxed text-muted">
               把这篇情报丢进队伍群，开赛前让三个人都看到。
             </p>
             <div className="mt-3 flex items-center gap-2">
@@ -414,7 +414,7 @@ export default function NewsDetail() {
           action={
             <Link
               to="/news"
-              className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
+              className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
             >
               {t("common.viewAll", "查看全部")}
               <ChevronRight className="h-3 w-3" />

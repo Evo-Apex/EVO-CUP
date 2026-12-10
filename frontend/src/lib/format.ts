@@ -37,11 +37,15 @@ export function countdown(iso?: string | null): string {
   const target = new Date(iso).getTime();
   if (Number.isNaN(target)) return "--:--:--";
   const diff = target - Date.now();
-  if (diff <= 0) return "00:00:00";
+  if (diff <= 0) return "--:--:--";
   const total = Math.floor(diff / 1000);
-  const hours = Math.floor(total / 3600);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;
+  if (days > 0) {
+    return `${days}天 ${[hours, minutes, seconds].map((n) => String(n).padStart(2, "0")).join(":")}`;
+  }
   return [hours, minutes, seconds].map((n) => String(n).padStart(2, "0")).join(":");
 }
 

@@ -71,12 +71,12 @@ export function PlayersBoard({
           </h3>
           <Badge tone={meta.tone}>{t(meta.labelKey, meta.labelFallback)}</Badge>
         </div>
-        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+        <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
           {rows.length} {t("points.playersCount", "选手")} · TOP 50
         </span>
       </div>
 
-      <div className="flex items-start gap-2 border-b border-line/50 bg-black/20 px-4 py-2 text-[11px] leading-relaxed text-muted">
+      <div className="flex items-start gap-2 border-b border-line/50 bg-black/20 px-4 py-2 text-[12px] leading-relaxed text-muted">
         <UsersRound className="mt-0.5 h-3 w-3 shrink-0 text-muted/70" />
         <span>
           选手数据按所在战队赛事数据归属：击杀、对局与积分均计入选手所属战队在该组别的赛事表现。
@@ -116,31 +116,31 @@ export function PlayersBoard({
           <table className="w-full min-w-[900px] border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-line/80 bg-black/20">
-                <th className="w-14 px-2 py-2 text-left font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-14 px-2 py-2 text-left font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.rank", "排名")}
                 </th>
-                <th className="px-2 py-2 text-left font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="px-2 py-2 text-left font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.player", "选手")}
                 </th>
-                <th className="px-2 py-2 text-left font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="px-2 py-2 text-left font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.team", "战队")}
                 </th>
-                <th className="w-16 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-16 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.kills", "击杀")}
                 </th>
-                <th className="w-16 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-16 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.matches", "对局")}
                 </th>
-                <th className="w-20 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-20 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.kd", "场均击杀")}
                 </th>
-                <th className="w-20 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-20 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.points", "积分")}
                 </th>
-                <th className="w-16 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-16 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.wins", "吃鸡")}
                 </th>
-                <th className="w-20 px-2 py-2 text-right font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted">
+                <th className="w-20 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.best", "最佳名次")}
                 </th>
               </tr>
@@ -166,7 +166,7 @@ export function PlayersBoard({
                   </td>
                   <td className="px-2 py-2">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center border border-line/70 bg-black/40 font-display text-[10px] font-bold uppercase text-muted">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center border border-line/70 bg-black/40 font-display text-[12px] font-bold uppercase text-muted">
                         {row.username.slice(0, 1) || "?"}
                       </span>
                       <span className="truncate font-display text-[13px] font-semibold tracking-wide text-ink">
@@ -179,28 +179,28 @@ export function PlayersBoard({
                       <TeamLogo src={row.logoUrl} name={row.teamName} size="xs" />
                       <Link
                         to={`/teams/${row.teamId}`}
-                        className="min-w-0 truncate font-mono text-[11px] tracking-[0.06em] text-muted transition-colors hover:text-ember"
+                        className="min-w-0 truncate font-mono text-[12px] tracking-[0.06em] text-muted transition-colors hover:text-ember"
                       >
                         {row.teamName || "—"}
                       </Link>
                     </div>
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums text-flare">
+                  <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums text-flare">
                     {row.kills}
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums text-ink">
+                  <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums text-ink">
                     {row.matches}
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums text-ion">
+                  <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums text-ion">
                     {killAverage(row.kills, row.matches)}
                   </td>
                   <td className="px-2 py-2 text-right font-display text-[15px] font-bold tabular-nums text-ember">
                     {row.points}
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums text-ink">
+                  <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums text-ink">
                     {row.wins}
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] tabular-nums">
+                  <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums">
                     {row.bestPlacement > 0 ? (
                       <span className={row.bestPlacement === 1 ? "text-ember" : "text-muted"}>
                         #{row.bestPlacement}
@@ -216,7 +216,7 @@ export function PlayersBoard({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 px-4 py-2 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
         <span>数据口径：选手归属战队 · 组别独立</span>
         <span>场均击杀 = 击杀 ÷ 对局</span>
       </div>

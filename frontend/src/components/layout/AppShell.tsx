@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -146,7 +146,7 @@ function AlgsTicker() {
 
 function FooterStatusList({ className }: { className?: string }) {
   return (
-    <ul className={cn("space-y-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted", className)}>
+    <ul className={cn("space-y-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted", className)}>
       <li className="flex items-center gap-2">
         <Radio className="h-3 w-3 shrink-0 text-ion" /> SSE 实时积分 · 免刷新跳分
       </li>
@@ -174,7 +174,7 @@ function ApexFooter() {
                 <div className="font-display text-base font-bold uppercase tracking-[0.2em] text-ink">
                   Apex<span className="text-ember">Nexus</span>
                 </div>
-                <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.24em] text-muted">
+                <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
                   20 队 · 60 席 · 一个指挥中枢
                 </p>
               </div>
@@ -183,14 +183,14 @@ function ApexFooter() {
               为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。原子名额、自动签到、房间码保险箱与 ALGS
               计分引擎，一套流程跑完整个赛季。
             </p>
-            <p className="mt-3 text-[11px] text-muted/80">
+            <p className="mt-3 text-[12px] text-muted/80">
               社区驱动 · 非官方粉丝项目 · 与 EA / Respawn 无隶属关系
             </p>
           </div>
 
           {FOOTER_LINKS.map((group) => (
             <div key={group.title} className="md:col-span-3 lg:col-span-2">
-              <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ember/80">
+              <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ember/80">
                 {group.title}
               </div>
               <ul className="mt-3 space-y-2">
@@ -209,12 +209,12 @@ function ApexFooter() {
           ))}
 
           <div className="md:col-span-12 lg:col-span-3">
-            <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-ion/80">系统状态</div>
+            <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ion/80">系统状态</div>
             <FooterStatusList className="mt-3" />
           </div>
         </div>
 
-        <div className="mt-8 flex flex-col gap-2 border-t border-line/60 pt-5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-8 flex flex-col gap-2 border-t border-line/60 pt-5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted sm:flex-row sm:items-center sm:justify-between">
           <span>© {new Date().getFullYear()} ApexNexus · Community Ops System</span>
           <span>Build for the drop · 20 teams / 60 seats</span>
         </div>
@@ -234,7 +234,7 @@ function EmberFooter() {
           <div className="font-display text-xl font-bold uppercase tracking-[0.3em] text-ink">
             Apex<span className="text-ember">Nexus</span>
           </div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-muted">
+          <p className="font-mono text-[12px] uppercase tracking-[0.3em] text-muted">
             20 队 · 60 席 · 一个指挥中枢
           </p>
         </div>
@@ -249,7 +249,7 @@ function EmberFooter() {
         <div className="mx-auto mt-8 grid max-w-xl gap-8 text-left sm:grid-cols-2 sm:gap-6">
           {FOOTER_LINKS.map((group) => (
             <div key={group.title} className="[border-radius:var(--radius-lg)] bg-panel-2 px-5 py-5">
-              <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ember">
+              <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
                 {group.title}
               </div>
               <ul className="mt-3.5 space-y-2.5">
@@ -278,7 +278,7 @@ function EmberFooter() {
             return (
               <span
                 key={item.text}
-                className="inline-flex items-center gap-2 bg-panel-2 px-4 py-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted [border-radius:999px]"
+                className="inline-flex items-center gap-2 bg-panel-2 px-4 py-2 font-mono text-[12px] uppercase tracking-[0.18em] text-muted [border-radius:999px]"
               >
                 <Icon className={cn("h-3 w-3", item.tone)} /> {item.text}
               </span>
@@ -286,10 +286,10 @@ function EmberFooter() {
           })}
         </div>
 
-        <p className="mt-8 text-[11px] leading-relaxed text-muted/80">
+        <p className="mt-8 text-[13px] leading-relaxed text-muted/80">
           社区驱动 · 非官方粉丝项目 · 与 EA / Respawn 无隶属关系
         </p>
-        <div className="mt-3 font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
+        <div className="mt-3 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
           © {new Date().getFullYear()} ApexNexus · Community Ops System
         </div>
       </div>
@@ -315,7 +315,7 @@ function EvoFooter() {
               为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。原子名额、自动签到、房间码保险箱与 ALGS
               计分引擎，一套流程跑完整个赛季。
             </p>
-            <div className="evo-hairline mt-6 inline-flex items-center gap-2 border px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.24em] opacity-80">
+            <div className="evo-hairline mt-6 inline-flex items-center gap-2 border px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.24em] opacity-80">
               20 TEAMS / 60 SEATS
             </div>
           </div>
@@ -325,7 +325,7 @@ function EvoFooter() {
             <div className="grid grid-cols-2 gap-6">
               {FOOTER_LINKS.map((group) => (
                 <div key={group.title}>
-                  <div className="font-mono text-[10px] uppercase tracking-[0.28em] opacity-70">
+                  <div className="font-mono text-[12px] uppercase tracking-[0.28em] opacity-70">
                     {group.title}
                   </div>
                   <ul className="mt-3.5 space-y-2.5">
@@ -343,25 +343,25 @@ function EvoFooter() {
                 </div>
               ))}
             </div>
-            <p className="evo-hairline mt-6 border-t pt-4 font-mono text-[10px] uppercase leading-relaxed tracking-[0.16em] opacity-70">
+            <p className="evo-hairline mt-6 border-t pt-4 font-mono text-[12px] uppercase leading-relaxed tracking-[0.16em] opacity-70">
               社区驱动 · 非官方粉丝项目 · 与 EA / Respawn 无隶属关系
             </p>
           </div>
 
           {/* 平面三 · EVO 蓝 */}
           <div className="evo-plane-blue col-span-12 px-4 py-10 sm:px-6 lg:col-span-3 lg:px-8">
-            <div className="font-mono text-[10px] uppercase tracking-[0.3em] opacity-80">SYS / STATUS</div>
+            <div className="font-mono text-[12px] uppercase tracking-[0.3em] opacity-80">SYS / STATUS</div>
             <div className="mt-4 font-display text-2xl font-bold uppercase leading-[0.95]">
               Community
               <br />
               Ops System
             </div>
-            <ul className="mt-6 space-y-2 font-mono text-[10px] uppercase tracking-[0.14em] opacity-90">
+            <ul className="mt-6 space-y-2 font-mono text-[12px] uppercase tracking-[0.14em] opacity-90">
               <li>SSE · 实时跳分</li>
               <li>ALGS · 名次分 + 击杀分</li>
               <li>20 队 · 原子名额</li>
             </ul>
-            <div className="mt-6 font-mono text-[10px] uppercase tracking-[0.2em] opacity-90">
+            <div className="mt-6 font-mono text-[12px] uppercase tracking-[0.2em] opacity-90">
               © {new Date().getFullYear()} ApexNexus
             </div>
           </div>
@@ -525,7 +525,7 @@ export function AppShell() {
               <span className="block font-display text-[17px] font-bold uppercase leading-none tracking-[0.1em] text-ink">
                 APEX<span className="text-ember">NEXUS</span>
               </span>
-              <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.24em] text-muted">
+              <span className="mt-1 block font-mono text-[11px] uppercase tracking-[0.24em] text-muted">
                 community series
               </span>
             </span>
@@ -539,7 +539,7 @@ export function AppShell() {
           </nav>
 
           <div className="algs-side-foot shrink-0">
-            <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-muted">账号</div>
+            <div className="font-mono text-[11px] uppercase tracking-[0.3em] text-muted">账号</div>
             {user ? (
               <>
                 <Link
@@ -554,10 +554,10 @@ export function AppShell() {
                     </span>
                   )}
                   <span className="min-w-0">
-                    <span className="block truncate font-display text-[12px] font-semibold uppercase tracking-[0.08em] text-ink">
+                    <span className="block truncate font-display text-[13px] font-semibold uppercase tracking-[0.08em] text-ink">
                       {user.username}
                     </span>
-                    <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+                    <span className="block font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
                       {admin ? "leader · admin" : "player"}
                     </span>
                   </span>
@@ -565,7 +565,7 @@ export function AppShell() {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="mt-2 inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.22em] text-muted transition-colors hover:text-ember"
+                  className="mt-2 inline-flex items-center gap-1.5 font-mono text-[13px] uppercase tracking-[0.22em] text-muted transition-colors hover:text-ember"
                 >
                   <LogOut className="h-3 w-3" /> 退出登录
                 </button>
@@ -574,13 +574,13 @@ export function AppShell() {
               <div className="mt-2 flex gap-2">
                 <Link
                   to="/login"
-                  className="flex-1 border border-line/80 px-2 py-1.5 text-center font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-ink transition-colors hover:border-ember/60 hover:text-ember"
+                  className="flex-1 border border-line/80 px-2 py-2 text-center font-display text-[13px] font-semibold uppercase tracking-[0.12em] text-ink transition-colors hover:border-ember/60 hover:text-ember"
                 >
                   {t("nav.login")}
                 </Link>
                 <Link
                   to="/register"
-                  className="flex-1 bg-ember px-2 py-1.5 text-center font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--on-accent)] transition-colors hover:bg-ember-soft"
+                  className="flex-1 bg-ember px-2 py-2 text-center font-display text-[13px] font-semibold uppercase tracking-[0.12em] text-[color:var(--on-accent)] transition-colors hover:bg-ember-soft"
                 >
                   {t("nav.register")}
                 </Link>
@@ -588,7 +588,7 @@ export function AppShell() {
             )}
 
             <div className="mt-4 flex items-center justify-between border-t border-line/70 pt-3">
-              <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">外观 / 语言</span>
+              <span className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">外观 / 语言</span>
               <PreferencesMenu align="left" />
             </div>
           </div>
@@ -618,7 +618,7 @@ export function AppShell() {
                   <span className="block font-display text-lg font-bold uppercase tracking-[0.18em] text-white">
                     Apex<span className="text-ember">Nexus</span>
                   </span>
-                  <span className="mt-1 hidden font-mono text-[9px] uppercase tracking-[0.32em] text-muted sm:block">
+                  <span className="mt-1 hidden font-mono text-[11px] uppercase tracking-[0.32em] text-muted sm:block">
                     指挥中枢 · community ops
                   </span>
                 </span>
@@ -640,7 +640,7 @@ export function AppShell() {
 
               {isApex ? (
                 <div className="ml-auto flex shrink-0 items-center gap-2">
-                  <span className="mr-2 hidden items-center gap-2 border-r border-line/70 pr-3 font-mono text-[9px] uppercase tracking-[0.26em] text-muted xl:flex">
+                  <span className="mr-2 hidden items-center gap-2 border-r border-line/70 pr-3 font-mono text-[11px] uppercase tracking-[0.26em] text-muted xl:flex">
                     SPLIT 1 · 20 SQUADS · 60 SEATS
                   </span>
                   <NotificationBell />
@@ -656,7 +656,7 @@ export function AppShell() {
                 </div>
               ) : (
                 <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
-                  <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[10px] uppercase tracking-[0.2em] text-muted 2xl:flex">
+                  <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[12px] uppercase tracking-[0.2em] text-muted 2xl:flex">
                     <LiveDot label="SSE LIVE" />
                     <span className="text-line">/</span>
                     <span>20 队</span>
@@ -680,7 +680,7 @@ export function AppShell() {
                             <UserRound className="h-3.5 w-3.5" />
                           </span>
                         )}
-                        <span className="max-w-28 truncate font-mono text-[11px] text-ink">
+                        <span className="max-w-28 truncate font-mono text-[12px] text-ink">
                           {user.username}
                         </span>
                         {admin ? <ShieldHalf className="h-3.5 w-3.5 text-ember" /> : null}

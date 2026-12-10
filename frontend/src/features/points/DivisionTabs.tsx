@@ -157,10 +157,10 @@ export function DivisionTabs({
                 className={cn("h-1.5 w-1.5 shrink-0 rounded-full", active ? option.bar : "bg-line")}
               />
             </div>
-            <div className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.24em] text-muted">
+            <div className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.24em] text-muted">
               {option.code}
             </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
               {t(option.descKey, option.descFallback)}
             </p>
           </button>

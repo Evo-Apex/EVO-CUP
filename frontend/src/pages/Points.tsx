@@ -110,14 +110,14 @@ export default function Points() {
       <section className="space-y-2.5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ember">
+            <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
               DIVISION FILTER
             </div>
             <h2 className="mt-1 font-display text-lg font-semibold uppercase tracking-[0.06em] text-white">
               {t("points.division", "组别")}
             </h2>
           </div>
-          <p className="max-w-xl text-[11px] leading-relaxed text-muted">
+          <p className="max-w-xl text-[13px] leading-relaxed text-muted">
             切换组别会同步刷新总览、排名榜与选手数据；当前选择写在 URL 的 division 参数里，刷新、收藏与分享都能保持。
           </p>
         </div>
@@ -143,7 +143,7 @@ export default function Points() {
                 );
               })}
             </TabsList>
-            <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
               <span className="flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ember" />
                 ALGS 计分引擎
@@ -170,15 +170,15 @@ export default function Points() {
       {/* 口径说明条：三个视图共用 */}
       <section className="grid grid-cols-1 gap-2 border border-line/60 bg-panel/40 p-4 sm:grid-cols-3">
         <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">计分口径</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">计分口径</div>
           <p className="mt-1 text-xs leading-relaxed text-ink">ALGS 名次分 + 击杀分累计</p>
         </div>
         <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">组别规则</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">组别规则</div>
           <p className="mt-1 text-xs leading-relaxed text-ink">三档组别独立累计，跨档不互通</p>
         </div>
         <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">数据归属</div>
+          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">数据归属</div>
           <p className="mt-1 text-xs leading-relaxed text-ink">选手数据归属所在战队的赛事战果</p>
         </div>
       </section>

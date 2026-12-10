@@ -66,7 +66,7 @@ export function LftStrip() {
     <section className="border border-line/70 bg-panel/50 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/60 pb-3">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-ion">FREE AGENTS</div>
+          <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-ion">FREE AGENTS</div>
           <h3 className="mt-1 font-display text-lg font-semibold text-ink">自由人挂牌 · 已并入组队大厅</h3>
           <p className="mt-1 text-xs text-muted">
             不再单独维护自由人页面；这里的挂牌会同步到求组筛选，队长可直接邀请入队。
@@ -103,7 +103,7 @@ export function LftStrip() {
                     </Badge>
                   ))}
                 </div>
-                <p className="mt-1 line-clamp-1 text-[11px] text-muted">{item.note || "开放求组中"}</p>
+                <p className="mt-1 line-clamp-1 text-[12px] text-muted">{item.note || "开放求组中"}</p>
               </div>
               {captainTeam ? (
                 <Button

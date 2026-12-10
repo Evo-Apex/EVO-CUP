@@ -58,7 +58,7 @@ export function NewsFilters({
             onClick={() => onTagChange("")}
             aria-pressed={activeTag === ""}
             className={cn(
-              "px-2.5 py-1 font-display text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
+              "px-2.5 py-1 font-display text-[13px] font-semibold uppercase tracking-[0.14em] transition-colors",
               activeTag === ""
                 ? "bg-ember text-[color:var(--on-accent)]"
                 : "text-muted hover:bg-white/5 hover:text-ink",
@@ -73,7 +73,7 @@ export function NewsFilters({
               onClick={() => onTagChange(activeTag === item.tag ? "" : item.tag)}
               aria-pressed={activeTag === item.tag}
               className={cn(
-                "inline-flex items-center gap-1 px-2.5 py-1 font-display text-[11px] font-semibold tracking-[0.08em] transition-colors",
+                "inline-flex items-center gap-1 px-2.5 py-1 font-display text-[13px] font-semibold tracking-[0.08em] transition-colors",
                 activeTag === item.tag
                   ? "bg-ember text-[color:var(--on-accent)]"
                   : "text-muted hover:bg-white/5 hover:text-ink",
@@ -82,7 +82,7 @@ export function NewsFilters({
               {item.tag}
               <span
                 className={cn(
-                  "font-mono text-[9px] tabular-nums",
+                  "font-mono text-[11px] tabular-nums",
                   activeTag === item.tag ? "opacity-80" : "text-muted/70",
                 )}
               >
@@ -114,13 +114,13 @@ export function NewsFilters({
         </div>
 
         {hasQuery ? (
-          <Button variant="ghost" size="sm" onClick={reset} className="h-8 px-2 text-[11px]">
+          <Button variant="ghost" size="sm" onClick={reset} className="h-8 px-2 text-[13px]">
             <X className="h-3.5 w-3.5" />
             {t("news.clearFilters", "清空")}
           </Button>
         ) : null}
 
-        <div className="hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted lg:flex">
+        <div className="hidden items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.18em] text-muted lg:flex">
           <SlidersHorizontal className="h-3 w-3" />
           {loading ? "同步中" : "筛选结果"}
           <span className="w-6 text-right tabular-nums text-ink">{loading ? "—" : resultCount}</span>
