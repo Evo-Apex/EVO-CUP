@@ -1,9 +1,10 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
   CalendarDays,
+  ChevronDown,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -11,7 +12,6 @@ import {
   Newspaper,
   Radio,
   ShieldHalf,
-  Swords,
   Trophy,
   UserRound,
   Users,
@@ -38,6 +38,7 @@ interface NavEntry {
   end?: boolean;
 }
 
+/** 非 ALGS 皮肤仍在顶部横向平铺这组导航。 */
 const NAV: NavEntry[] = [
   { to: "/", labelKey: "nav.home", icon: LayoutDashboard, end: true },
   { to: "/tournaments", labelKey: "nav.tournaments", icon: Trophy },
@@ -48,6 +49,50 @@ const NAV: NavEntry[] = [
   { to: "/hall", labelKey: "nav.hall", icon: UsersRound },
   { to: "/tools", labelKey: "nav.tools", icon: Wrench },
   { to: "/feedback", labelKey: "nav.feedback", icon: MessageSquare },
+];
+
+/** ALGS 侧栏：分组 + 赛事子项。子项统一指向赛事矩阵。 */
+interface SidebarEntry {
+  to: string;
+  labelKey: string;
+  end?: boolean;
+  children?: { to: string; label: string }[];
+}
+
+const TOURNAMENT_SERIES = [
+  { to: "/tournaments", label: "赛点之夜" },
+  { to: "/tournaments", label: "新人阶梯" },
+  { to: "/tournaments", label: "峡谷邀请赛" },
+];
+
+const SIDEBAR_GROUPS: { key: string; title: string; items: SidebarEntry[] }[] = [
+  {
+    key: "main",
+    title: "主菜单",
+    items: [
+      { to: "/", labelKey: "nav.home", end: true },
+      { to: "/tournaments", labelKey: "nav.tournaments", children: TOURNAMENT_SERIES },
+      { to: "/calendar", labelKey: "nav.calendar" },
+    ],
+  },
+  {
+    key: "community",
+    title: "社区",
+    items: [
+      { to: "/news", labelKey: "nav.news" },
+      { to: "/teams", labelKey: "nav.teams" },
+      { to: "/hall", labelKey: "nav.hall" },
+      { to: "/points", labelKey: "nav.points" },
+    ],
+  },
+  {
+    key: "ops",
+    title: "运营",
+    items: [
+      { to: "/tools", labelKey: "nav.tools" },
+      { to: "/feedback", labelKey: "nav.feedback" },
+    ],
+  },
 ];
 
 const ADMIN_HREF = "/admin";
@@ -72,6 +117,28 @@ const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] 
     ],
   },
 ];
+
+/* --------------------------------------------------------------------------
+ * 顶部 ticker · 36px 红黑分段（窄屏横向滚动，不做循环滚动动画）
+ * -------------------------------------------------------------------------- */
+
+function AlgsTicker() {
+  return (
+    <div className="algs-ticker" aria-label="赛事状态条">
+      <span className="algs-ticker-cell is-lead">SPLIT 1</span>
+      <span className="algs-ticker-cell">20 SQUADS</span>
+      <span className="algs-ticker-cell">MATCH POINT</span>
+      <span className="algs-ticker-cell is-live">
+        <span className="algs-ticker-dot" aria-hidden="true" />
+        LIVE
+      </span>
+      <span className="algs-ticker-spacer" aria-hidden="true" />
+      <span className="algs-ticker-cell is-tail">
+        APEXNEXUS · COMMUNITY SERIES · YEAR 6
+      </span>
+    </div>
+  );
+}
 
 /* --------------------------------------------------------------------------
  * 页脚 · 三皮肤三套版式（亮色一律用 bg-panel / bg-panel-2 / 纯色平面）
@@ -102,7 +169,7 @@ function ApexFooter() {
         <div className="grid gap-8 md:grid-cols-12">
           <div className="md:col-span-6 lg:col-span-5">
             <div className="flex items-center gap-3">
-              <img src="/assets/brand/app-icon-512.png" alt="" className="h-8 w-8 opacity-80" />
+              <img src="/assets/brand/app-icon-512.png" alt="" className="h-8 w-8 opacity-80" loading="lazy" decoding="async" />
               <div>
                 <div className="font-display text-base font-bold uppercase tracking-[0.2em] text-ink">
                   Apex<span className="text-ember">Nexus</span>
@@ -163,7 +230,7 @@ function EmberFooter() {
       <div className="ember-divider h-[3px] w-full opacity-80" />
       <div className="mx-auto w-full max-w-[1100px] px-4 py-14 text-center sm:px-6 lg:px-10">
         <div className="flex flex-col items-center gap-3">
-          <img src="/assets/brand/app-icon-512.png" alt="" className="h-11 w-11 opacity-90" />
+          <img src="/assets/brand/app-icon-512.png" alt="" className="h-11 w-11 opacity-90" loading="lazy" decoding="async" />
           <div className="font-display text-xl font-bold uppercase tracking-[0.3em] text-ink">
             Apex<span className="text-ember">Nexus</span>
           </div>
@@ -239,7 +306,7 @@ function EvoFooter() {
           {/* 平面一 · 黑（亮色模式下自动反转为白底黑字） */}
           <div className="evo-plane-ink col-span-12 border-b border-line/60 px-4 py-10 sm:px-6 lg:col-span-5 lg:border-b-0 lg:border-r lg:px-10">
             <div className="flex items-center gap-3">
-              <img src="/assets/brand/app-icon-512.png" alt="" className="h-9 w-9" />
+              <img src="/assets/brand/app-icon-512.png" alt="" className="h-9 w-9" loading="lazy" decoding="async" />
               <div className="font-display text-3xl font-bold uppercase leading-none tracking-[0.08em] sm:text-4xl">
                 ApexNexus
               </div>
@@ -332,6 +399,82 @@ function NavItem({ to, label, end }: { to: string; label: string; end?: boolean 
   );
 }
 
+/** 侧栏 / 抽屉共用的一组分组导航（ALGS 皮肤）。 */
+function SidebarNav({
+  seriesOpen,
+  onToggleSeries,
+  onNavigate,
+}: {
+  seriesOpen: boolean;
+  onToggleSeries: () => void;
+  onNavigate?: () => void;
+}) {
+  const { t } = useTranslation();
+  const user = useAuthStore((state) => state.user);
+  const admin = isAdmin(user);
+
+  return (
+    <>
+      {SIDEBAR_GROUPS.map((group) => (
+        <div key={group.key} className="algs-side-group">
+          <div className="algs-side-group-title">{group.title}</div>
+          {group.items.map((item) => (
+            <div key={`${group.key}-${item.to}`}>
+              <div className="flex items-stretch">
+                <NavLink
+                  to={item.to}
+                  end={item.end}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    cn("algs-side-link flex-1", isActive && "is-active")
+                  }
+                >
+                  {t(item.labelKey)}
+                </NavLink>
+                {item.children ? (
+                  <button
+                    type="button"
+                    onClick={onToggleSeries}
+                    aria-expanded={seriesOpen}
+                    aria-label={seriesOpen ? "收起赛事系列" : "展开赛事系列"}
+                    className={cn("algs-side-toggle", seriesOpen && "is-open")}
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </div>
+              {item.children && seriesOpen ? (
+                <div className="algs-side-sub">
+                  {item.children.map((child) => (
+                    <Link
+                      key={child.label}
+                      to={child.to}
+                      onClick={onNavigate}
+                      className="algs-side-sub-link"
+                    >
+                      <span className="h-px w-2.5 shrink-0 bg-line" aria-hidden="true" />
+                      {child.label}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ))}
+
+      {admin ? (
+        <div className="algs-side-group">
+          <div className="algs-side-group-title">后台</div>
+          <a href={ADMIN_HREF} className="algs-side-link">
+            {t("nav.admin")}
+          </a>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function AppShell() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -340,9 +483,14 @@ export function AppShell() {
   const logout = useAuthStore((state) => state.logout);
   const skin = usePreferencesStore((state) => state.skin);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [seriesOpen, setSeriesOpen] = useState(true);
 
   useEffect(() => {
     setMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (location.pathname.startsWith("/tournaments")) setSeriesOpen(true);
   }, [location.pathname]);
 
   const handleLogout = () => {
@@ -356,248 +504,338 @@ export function AppShell() {
   const isApex = skin === "apex";
 
   return (
-    <div className="relative min-h-screen">
+    <div className={cn("relative min-h-screen", isApex && "algs-shell")}>
       <div className="pointer-events-none fixed inset-0 hud-noise opacity-70" />
       <div className="pointer-events-none fixed inset-0 hud-grid opacity-[0.1] [mask-image:radial-gradient(ellipse_at_top,black,transparent_62%)]" />
 
       {isApex ? (
-        <aside className="fixed inset-y-0 left-0 z-40 hidden w-[220px] flex-col border-r border-line/70 bg-panel/80 backdrop-blur-xl lg:flex">
-          <Link to="/" className="flex h-16 items-center gap-3 border-b border-line/70 px-5">
-            <img src="/assets/brand/app-icon-512.png" alt="" className="h-8 w-8" />
-            <span className="leading-none">
-              <span className="block font-display text-xl font-bold uppercase tracking-[0.08em] text-ink">
+        <aside className="algs-side fixed inset-y-0 left-0 z-40 hidden w-[200px] flex-col lg:flex">
+          {/* 与顶部 ticker 对齐的 36px 窄条 */}
+          <div className="h-9 shrink-0 border-b border-line" aria-hidden="true" />
+
+          <Link to="/" className="algs-side-logo shrink-0" aria-label="ApexNexus 首页">
+            <img
+              src="/assets/brand/app-icon-512.png"
+              alt=""
+              className="h-7 w-7 shrink-0"
+              loading="lazy"
+              decoding="async"
+            />
+            <span className="min-w-0 leading-none">
+              <span className="block font-display text-[17px] font-bold uppercase leading-none tracking-[0.1em] text-ink">
                 APEX<span className="text-ember">NEXUS</span>
               </span>
-              <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.28em] text-muted">
-                global series
+              <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.24em] text-muted">
+                community series
               </span>
             </span>
           </Link>
-          <div className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
-            {NAV.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  className={({ isActive }) =>
-                    cn(
-                      "flex items-center gap-2.5 border-l-2 px-3 py-2 font-display text-[12px] font-semibold uppercase tracking-[0.16em] transition-colors",
-                      isActive
-                        ? "border-ember bg-ember/10 text-ink"
-                        : "border-transparent text-muted hover:bg-white/5 hover:text-ink",
-                    )
-                  }
-                >
-                  <Icon className="h-4 w-4" />
-                  {t(item.labelKey)}
-                </NavLink>
-              );
-            })}
-            {admin ? (
-              <a
-                href={ADMIN_HREF}
-                className="flex items-center gap-2.5 border-l-2 border-transparent px-3 py-2 font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-ember hover:bg-ember/10"
-              >
-                <ShieldHalf className="h-4 w-4" /> {t("nav.admin")}
-              </a>
-            ) : null}
-          </div>
-          <div className="border-t border-line/70 p-3">
-            <PreferencesMenu align="left" />
+
+          <nav className="flex-1 overflow-y-auto pb-2">
+            <SidebarNav
+              seriesOpen={seriesOpen}
+              onToggleSeries={() => setSeriesOpen((open) => !open)}
+            />
+          </nav>
+
+          <div className="algs-side-foot shrink-0">
+            <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-muted">账号</div>
             {user ? (
-              <Link to="/profile" className="mt-3 flex items-center gap-2 px-1 py-1 text-muted hover:text-ink">
-                <UserRound className="h-4 w-4" />
-                <span className="truncate font-mono text-[11px]">{user.username}</span>
-              </Link>
+              <>
+                <Link
+                  to="/profile"
+                  className="mt-2 flex items-center gap-2 border border-line/70 px-2 py-1.5 transition-colors hover:border-ember/50"
+                >
+                  {user.avatarUrl ? (
+                    <img src={user.avatarUrl} alt="" className="h-6 w-6 shrink-0 object-cover" loading="lazy" decoding="async" />
+                  ) : (
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center bg-white/5 text-muted">
+                      <UserRound className="h-3 w-3" />
+                    </span>
+                  )}
+                  <span className="min-w-0">
+                    <span className="block truncate font-display text-[12px] font-semibold uppercase tracking-[0.08em] text-ink">
+                      {user.username}
+                    </span>
+                    <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
+                      {admin ? "leader · admin" : "player"}
+                    </span>
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="mt-2 inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.22em] text-muted transition-colors hover:text-ember"
+                >
+                  <LogOut className="h-3 w-3" /> 退出登录
+                </button>
+              </>
             ) : (
-              <Link to="/login" className="mt-3 block px-1 font-mono text-[10px] uppercase tracking-[0.16em] text-ember">
-                {t("nav.login")} →
-              </Link>
+              <div className="mt-2 flex gap-2">
+                <Link
+                  to="/login"
+                  className="flex-1 border border-line/80 px-2 py-1.5 text-center font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-ink transition-colors hover:border-ember/60 hover:text-ember"
+                >
+                  {t("nav.login")}
+                </Link>
+                <Link
+                  to="/register"
+                  className="flex-1 bg-ember px-2 py-1.5 text-center font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--on-accent)] transition-colors hover:bg-ember-soft"
+                >
+                  {t("nav.register")}
+                </Link>
+              </div>
             )}
+
+            <div className="mt-4 flex items-center justify-between border-t border-line/70 pt-3">
+              <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-muted">外观 / 语言</span>
+              <PreferencesMenu align="left" />
+            </div>
           </div>
         </aside>
       ) : null}
 
-      <div className={isApex ? "lg:pl-[220px]" : undefined}>
-      <header className="sticky top-0 z-40">
-        <div className="fx-tel-line h-px w-full opacity-80" />
-        <div className="border-b border-line/70 bg-void/80 backdrop-blur-xl supports-[backdrop-filter]:bg-void/70">
-          <div className="mx-auto flex h-16 w-full max-w-[1680px] items-center gap-3 px-4 sm:px-6 lg:px-10">
-            <Link to="/" className={cn("group flex shrink-0 items-center gap-3", isApex && "lg:hidden")} aria-label="ApexNexus 首页">
-              <span className="relative flex h-10 w-10 items-center justify-center">
-                <span className="absolute inset-0 bg-ember/25 blur-lg opacity-60 transition-opacity duration-300 group-hover:opacity-100" />
-                <img src="/assets/brand/app-icon-512.png" alt="" className="relative h-9 w-9" />
-              </span>
-              <span className="leading-none">
-                <span className="block font-display text-lg font-bold uppercase tracking-[0.18em] text-white">
-                  Apex<span className="text-ember">Nexus</span>
+      <div className={isApex ? "lg:pl-[200px]" : undefined}>
+        <header className="sticky top-0 z-40">
+          {isApex ? <AlgsTicker /> : <div className="fx-tel-line h-px w-full opacity-80" />}
+          <div
+            className={cn(
+              "border-b border-line/70 bg-void/80 backdrop-blur-xl supports-[backdrop-filter]:bg-void/70",
+              isApex && "algs-header",
+            )}
+          >
+            <div className="mx-auto flex h-16 w-full max-w-[1680px] items-center gap-3 px-4 sm:px-6 lg:px-10">
+              <Link
+                to="/"
+                className={cn("group flex shrink-0 items-center gap-3", isApex && "lg:hidden")}
+                aria-label="ApexNexus 首页"
+              >
+                <span className="relative flex h-10 w-10 items-center justify-center">
+                  <span className="absolute inset-0 bg-ember/25 blur-lg opacity-60 transition-opacity duration-300 group-hover:opacity-100" />
+                  <img src="/assets/brand/app-icon-512.png" alt="" className="relative h-9 w-9" loading="lazy" decoding="async" />
                 </span>
-                <span className="mt-1 hidden font-mono text-[9px] uppercase tracking-[0.32em] text-muted sm:block">
-                  指挥中枢 · community ops
+                <span className="leading-none">
+                  <span className="block font-display text-lg font-bold uppercase tracking-[0.18em] text-white">
+                    Apex<span className="text-ember">Nexus</span>
+                  </span>
+                  <span className="mt-1 hidden font-mono text-[9px] uppercase tracking-[0.32em] text-muted sm:block">
+                    指挥中枢 · community ops
+                  </span>
                 </span>
-              </span>
-            </Link>
+              </Link>
 
-            <nav className={cn("hidden h-16 flex-1 items-center justify-center", !isApex && "lg:flex")}>
-              {NAV.map((item) => (
-                <NavItem key={item.to} to={item.to} label={t(item.labelKey)} end={item.end} />
-              ))}
-              {admin ? (
-                <a href={ADMIN_HREF} className="relative flex h-16 items-center px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft">
-                  {t("nav.admin")}
-                </a>
-              ) : null}
-            </nav>
-
-            <div className={cn("ml-auto flex shrink-0 items-center gap-2", !isApex && "lg:ml-0")}>
-              <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[10px] uppercase tracking-[0.2em] text-muted 2xl:flex">
-                <LiveDot label="SSE LIVE" />
-                <span className="text-line">/</span>
-                <span>20 队</span>
-                <span className="text-line">/</span>
-                <span>ALGS</span>
-              </div>
-
-              <NotificationBell />
-              <PreferencesMenu />
-
-              {user ? (
-                <div className="hidden items-center gap-2 sm:flex">
-                  <Link
-                    to="/profile"
-                    className="clip-notch-sm flex items-center gap-2 border border-line/80 bg-white/[0.03] py-1.5 pl-1.5 pr-3 transition-colors hover:border-ember/40"
+              <nav className={cn("hidden h-16 flex-1 items-center justify-center", !isApex && "lg:flex")}>
+                {NAV.map((item) => (
+                  <NavItem key={item.to} to={item.to} label={t(item.labelKey)} end={item.end} />
+                ))}
+                {admin && !isApex ? (
+                  <a
+                    href={ADMIN_HREF}
+                    className="relative flex h-16 items-center px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft"
                   >
-                    {user.avatarUrl ? (
-                      <img src={user.avatarUrl} alt="" className="h-7 w-7 object-cover" />
-                    ) : (
-                      <span className="flex h-7 w-7 items-center justify-center bg-white/5 text-muted">
-                        <UserRound className="h-3.5 w-3.5" />
-                      </span>
-                    )}
-                    <span className="max-w-28 truncate font-mono text-[11px] text-ink">
-                      {user.username}
-                    </span>
-                    {admin ? <ShieldHalf className="h-3.5 w-3.5 text-ember" /> : null}
-                  </Link>
-                  <Button variant="ghost" size="icon" aria-label="退出登录" onClick={handleLogout}>
-                    <LogOut className="h-4 w-4" />
-                  </Button>
+                    {t("nav.admin")}
+                  </a>
+                ) : null}
+              </nav>
+
+              {isApex ? (
+                <div className="ml-auto flex shrink-0 items-center gap-2">
+                  <span className="mr-2 hidden items-center gap-2 border-r border-line/70 pr-3 font-mono text-[9px] uppercase tracking-[0.26em] text-muted xl:flex">
+                    SPLIT 1 · 20 SQUADS · 60 SEATS
+                  </span>
+                  <NotificationBell />
+                  <button
+                    type="button"
+                    className="flex h-9 w-9 items-center justify-center border border-line/70 text-muted transition-colors hover:text-ink lg:hidden"
+                    onClick={() => setMenuOpen((open) => !open)}
+                    aria-label={menuOpen ? "关闭菜单" : "打开菜单"}
+                    aria-expanded={menuOpen}
+                  >
+                    {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+                  </button>
                 </div>
               ) : (
-                <div className="hidden items-center gap-2 sm:flex">
-                  <Link to="/login">
-                    <Button variant="ghost" size="sm">
-                      登录
-                    </Button>
-                  </Link>
-                  <Link to="/register">
-                    <Button size="sm">注册</Button>
-                  </Link>
+                <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
+                  <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[10px] uppercase tracking-[0.2em] text-muted 2xl:flex">
+                    <LiveDot label="SSE LIVE" />
+                    <span className="text-line">/</span>
+                    <span>20 队</span>
+                    <span className="text-line">/</span>
+                    <span>ALGS</span>
+                  </div>
+
+                  <NotificationBell />
+                  <PreferencesMenu />
+
+                  {user ? (
+                    <div className="hidden items-center gap-2 sm:flex">
+                      <Link
+                        to="/profile"
+                        className="clip-notch-sm flex items-center gap-2 border border-line/80 bg-white/[0.03] py-1.5 pl-1.5 pr-3 transition-colors hover:border-ember/40"
+                      >
+                        {user.avatarUrl ? (
+                          <img src={user.avatarUrl} alt="" className="h-7 w-7 object-cover" loading="lazy" decoding="async" />
+                        ) : (
+                          <span className="flex h-7 w-7 items-center justify-center bg-white/5 text-muted">
+                            <UserRound className="h-3.5 w-3.5" />
+                          </span>
+                        )}
+                        <span className="max-w-28 truncate font-mono text-[11px] text-ink">
+                          {user.username}
+                        </span>
+                        {admin ? <ShieldHalf className="h-3.5 w-3.5 text-ember" /> : null}
+                      </Link>
+                      <Button variant="ghost" size="icon" aria-label="退出登录" onClick={handleLogout}>
+                        <LogOut className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="hidden items-center gap-2 sm:flex">
+                      <Link to="/login">
+                        <Button variant="ghost" size="sm">
+                          登录
+                        </Button>
+                      </Link>
+                      <Link to="/register">
+                        <Button size="sm">注册</Button>
+                      </Link>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="flex h-9 w-9 items-center justify-center border border-line/70 text-muted transition-colors hover:text-ink lg:hidden"
+                    onClick={() => setMenuOpen((open) => !open)}
+                    aria-label={menuOpen ? "关闭菜单" : "打开菜单"}
+                    aria-expanded={menuOpen}
+                  >
+                    {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+                  </button>
                 </div>
               )}
-
-              <button
-                type="button"
-                className="flex h-9 w-9 items-center justify-center border border-line/70 text-muted transition-colors hover:text-ink lg:hidden"
-                onClick={() => setMenuOpen((open) => !open)}
-                aria-label={menuOpen ? "关闭菜单" : "打开菜单"}
-                aria-expanded={menuOpen}
-              >
-                {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-              </button>
             </div>
+
+            <AnimatePresence initial={false}>
+              {menuOpen ? (
+                <motion.div
+                  key="mobile-drawer"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22, ease: [0.2, 0.7, 0.2, 1] }}
+                  className="overflow-hidden border-t border-line/70 bg-void/95 lg:hidden"
+                >
+                  {isApex ? (
+                    <div className="max-h-[70vh] overflow-y-auto px-3 py-3">
+                      <SidebarNav
+                        seriesOpen={seriesOpen}
+                        onToggleSeries={() => setSeriesOpen((open) => !open)}
+                        onNavigate={() => setMenuOpen(false)}
+                      />
+                      <div className="mt-4 flex gap-2 border-t border-line/70 pt-3">
+                        <PreferencesMenu align="left" />
+                        {user ? (
+                          <>
+                            <Link to="/profile" className="flex-1" onClick={() => setMenuOpen(false)}>
+                              <Button variant="secondary" className="w-full" size="sm">
+                                个人资料
+                              </Button>
+                            </Link>
+                            <Button variant="ghost" size="sm" onClick={handleLogout}>
+                              退出
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Link to="/login" className="flex-1" onClick={() => setMenuOpen(false)}>
+                              <Button variant="secondary" size="sm" className="w-full">
+                                登录
+                              </Button>
+                            </Link>
+                            <Link to="/register" className="flex-1" onClick={() => setMenuOpen(false)}>
+                              <Button size="sm" className="w-full">
+                                注册
+                              </Button>
+                            </Link>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <nav className="space-y-1 px-4 py-4">
+                      {NAV.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            end={item.end}
+                            onClick={() => setMenuOpen(false)}
+                            className={({ isActive }) =>
+                              cn(
+                                "flex items-center gap-3 border-l-2 px-3 py-2.5 font-display text-sm uppercase tracking-[0.16em] transition-colors",
+                                isActive
+                                  ? "border-ember bg-ember/10 text-white"
+                                  : "border-transparent text-muted hover:bg-white/5 hover:text-ink",
+                              )
+                            }
+                          >
+                            <Icon className="h-4 w-4" />
+                            {t(item.labelKey)}
+                          </NavLink>
+                        );
+                      })}
+
+                      {admin ? (
+                        <a
+                          href={ADMIN_HREF}
+                          className="flex items-center gap-3 border-l-2 border-ember bg-ember/10 px-3 py-2.5 font-display text-sm uppercase tracking-[0.16em] text-ember"
+                        >
+                          <ShieldHalf className="h-4 w-4" /> {t("nav.admin")}
+                        </a>
+                      ) : null}
+                      <div className="mt-3 flex gap-2 border-t border-line/70 pt-3">
+                        <PreferencesMenu />
+
+                        {user ? (
+                          <>
+                            <Link to="/profile" className="flex-1">
+                              <Button variant="secondary" className="w-full" size="sm">
+                                个人资料
+                              </Button>
+                            </Link>
+                            <Button variant="ghost" size="sm" onClick={handleLogout}>
+                              退出
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Link to="/login" className="flex-1">
+                              <Button variant="secondary" size="sm" className="w-full">
+                                登录
+                              </Button>
+                            </Link>
+                            <Link to="/register" className="flex-1">
+                              <Button size="sm" className="w-full">
+                                注册
+                              </Button>
+                            </Link>
+                          </>
+                        )}
+                      </div>
+                    </nav>
+                  )}
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </div>
+        </header>
 
-          <AnimatePresence initial={false}>
-            {menuOpen ? (
-              <motion.div
-                key="mobile-drawer"
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.22, ease: [0.2, 0.7, 0.2, 1] }}
-                className="overflow-hidden border-t border-line/70 bg-void/95 lg:hidden"
-              >
-                <nav className="space-y-1 px-4 py-4">
-                  {NAV.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        end={item.end}
-                        onClick={() => setMenuOpen(false)}
-                        className={({ isActive }) =>
-                          cn(
-                            "flex items-center gap-3 border-l-2 px-3 py-2.5 font-display text-sm uppercase tracking-[0.16em] transition-colors",
-                            isActive
-                              ? "border-ember bg-ember/10 text-white"
-                              : "border-transparent text-muted hover:bg-white/5 hover:text-ink",
-                          )
-                        }
-                      >
-                        <Icon className="h-4 w-4" />
-                        {t(item.labelKey)}
-                      </NavLink>
-                    );
-                  })}
+        <main className="relative mx-auto min-h-[calc(100vh-18rem)] w-full max-w-[1680px] px-4 py-8 sm:px-6 sm:py-10 lg:px-10">
+          <Outlet />
+        </main>
 
-                  {admin ? (
-                    <a href={ADMIN_HREF} className="flex items-center gap-3 border-l-2 border-ember bg-ember/10 px-3 py-2.5 font-display text-sm uppercase tracking-[0.16em] text-ember">
-                      <ShieldHalf className="h-4 w-4" /> {t("nav.admin")}
-                    </a>
-                  ) : null}
-                  <div className="mt-3 flex gap-2 border-t border-line/70 pt-3">
-                    <PreferencesMenu />
-
-              {user ? (
-                      <>
-                        <Link to="/profile" className="flex-1">
-                          <Button variant="secondary" className="w-full" size="sm">
-                            个人资料
-                          </Button>
-                        </Link>
-                        <Button variant="ghost" size="sm" onClick={handleLogout}>
-                          退出
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <Link to="/login" className="flex-1">
-                          <Button variant="secondary" size="sm" className="w-full">
-                            登录
-                          </Button>
-                        </Link>
-                        <Link to="/register" className="flex-1">
-                          <Button size="sm" className="w-full">
-                            注册
-                          </Button>
-                        </Link>
-                      </>
-                    )}
-                  </div>
-                </nav>
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
-        </div>
-      </header>
-
-      {isApex ? (
-        <div className="algs-ticker hidden lg:flex">
-          <span className="px-5">ALGS COMMUNITY SERIES · YEAR 6</span>
-          <span className="px-5 opacity-80">20 SQUADS · 60 SEATS · MATCH POINT</span>
-          <span className="ml-auto px-5">LIVE STANDINGS · SSE</span>
-        </div>
-      ) : null}
-
-      <main className="relative mx-auto min-h-[calc(100vh-18rem)] w-full max-w-[1680px] px-4 py-8 sm:px-6 sm:py-10 lg:px-10">
-        <Outlet />
-      </main>
-
-      {skin === "ember" ? <EmberFooter /> : skin === "evo" ? <EvoFooter /> : <ApexFooter />}
+        {skin === "ember" ? <EmberFooter /> : skin === "evo" ? <EvoFooter /> : <ApexFooter />}
       </div>
     </div>
   );
