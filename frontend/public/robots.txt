@@ -1,7 +1,26 @@
+# ApexNexus · robots.txt
+# 域名占位 https://apexnexus.example —— 上线前替换成正式域名（README「部署」一节有说明）
+# 策略：公开页全放，后台 / 接口 / 个人中心 / 登录注册一律挡在外面。
+
 User-agent: *
 Allow: /
-Disallow: /admin.html
+Allow: /assets/
+
+# 后台与接口
+Disallow: /admin
 Disallow: /admin/
 Disallow: /api/
 
-Sitemap: https://apexnexus.gg/sitemap.xml
+# 个人中心与账号页：登录后才能看，收录了也只是空壳
+Disallow: /profile
+Disallow: /login
+Disallow: /register
+
+# 营销参数只会生成重复 URL，直接掐掉（Google / Bing 支持通配符，其他爬虫忽略无副作用）
+Disallow: /*?utm_
+Disallow: /*?ref=
+
+# 静态资源目录下的源码/构建产物不需要索引
+Disallow: /*.map$
+
+Sitemap: https://apexnexus.example/sitemap.xml

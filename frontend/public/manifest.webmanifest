@@ -1,23 +1,56 @@
-﻿{
+{
+  "id": "/",
   "name": "ApexNexus · Apex 社区赛指挥中枢",
   "short_name": "ApexNexus",
   "description": "社区赛报名、三人小队集结、赛程日历与 ALGS 实时积分榜。",
-  "start_url": "/",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#06070a",
   "theme_color": "#06070a",
-  "lang": "zh-CN",
+  "categories": ["sports", "games", "entertainment"],
   "icons": [
+    {
+      "src": "/assets/brand/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
     {
       "src": "/assets/brand/app-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "赛事矩阵",
+      "short_name": "赛事",
+      "description": "报名中与进行中的社区赛",
+      "url": "/tournaments"
     },
     {
-      "src": "/assets/brand/app-icon.png",
-      "sizes": "1024x1024",
-      "type": "image/png"
+      "name": "赛程日历",
+      "short_name": "赛程",
+      "description": "赛季时间轴与签到节点",
+      "url": "/calendar"
+    },
+    {
+      "name": "赛事积分",
+      "short_name": "积分",
+      "description": "ALGS 积分榜与选手数据",
+      "url": "/points"
+    },
+    {
+      "name": "集结大厅",
+      "short_name": "大厅",
+      "description": "招募、求组与素材",
+      "url": "/hall"
     }
   ]
 }

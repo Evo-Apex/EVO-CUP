@@ -1,18 +1,35 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+import { useLocation } from "react-router-dom";
 
-interface SeoProps {
-  title: string;
+import {
+  SITE,
+  absoluteUrl,
+  buildSiteGraph,
+  canonicalUrl,
+  clampText,
+  hasKnownImageSize,
+  imageMimeType,
+  isPrivatePath,
+  normalizePath,
+  resolveRouteMeta,
+  withSiteSuffix,
+  type JsonLdNode,
+} from "@/lib/seo";
+
+export interface SeoProps {
+  /** 页面标题；不传则用路由默认值。 */
+  title?: string;
   description?: string;
+  /** 分享图，站内相对路径会自动补站点根。 */
   image?: string;
   type?: "website" | "article" | "profile";
+  /** 传了就用它当 canonical 路径，不传按当前 pathname 自动算。 */
   canonicalPath?: string;
-  jsonLd?: Record<string, unknown> | null;
+  /** 页面自己的结构化数据，会和站点级 Organization + WebSite 合并进同一个 @graph。 */
+  jsonLd?: JsonLdNode | JsonLdNode[] | null;
+  /** 强制 noindex（后台、个人中心、登录注册会按路径自动判定，一般不用手动传）。 */
   noIndex?: boolean;
 }
-
-const SITE_NAME = "ApexNexus";
-const FALLBACK_DESCRIPTION =
-  "ApexNexus 是面向 Apex 英雄玩家的社区赛报名、三人小队集结、赛程日历与 ALGS 实时积分平台。";
 
 function upsertMeta(attr: "name" | "property", key: string, content: string) {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
@@ -22,6 +39,10 @@ function upsertMeta(attr: "name" | "property", key: string, content: string) {
     document.head.appendChild(el);
   }
   el.setAttribute("content", content);
+}
+
+function removeMeta(attr: "name" | "property", key: string) {
+  document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`)?.remove();
 }
 
 function upsertLink(rel: string, href: string) {
@@ -34,45 +55,117 @@ function upsertLink(rel: string, href: string) {
   el.setAttribute("href", href);
 }
 
-/** 轻量 SEO：标题、描述、OG/Twitter、canonical、JSON-LD。 */
+const JSON_LD_ID = "apexnexus-jsonld";
+
+/**
+ * 轻量 SEO：标题、描述、OG/Twitter、canonical、robots、JSON-LD。
+ *
+ * 所有 props 都可省略——`<Seo />` 裸挂一个就能拿到路由默认标题、绝对 canonical、
+ * 站点级 Organization + WebSite 结构化数据；页面只需要覆盖自己想改的字段。
+ */
 export function Seo({
   title,
-  description = FALLBACK_DESCRIPTION,
-  image = "/assets/hero-arena.webp",
-  type = "website",
+  description,
+  image,
+  type,
   canonicalPath,
   jsonLd,
   noIndex,
 }: SeoProps) {
+  const location = useLocation();
+  const pathname = normalizePath(location.pathname);
+  const routeMeta = useMemo(() => resolveRouteMeta(pathname), [pathname]);
+
+  const rawTitle = (title ?? routeMeta?.title ?? SITE.defaultTitle).trim() || SITE.defaultTitle;
+  const fullTitle = withSiteSuffix(rawTitle);
+  const rawDescription = (description ?? routeMeta?.description ?? SITE.defaultDescription).trim();
+  const metaDescription = clampText(rawDescription || SITE.defaultDescription, 160);
+  const shareDescription = clampText(rawDescription || SITE.defaultDescription, 200);
+  const imageUrl = absoluteUrl(image ?? routeMeta?.image ?? SITE.defaultImage);
+  const ogType = type ?? routeMeta?.type ?? "website";
+  const canonical = canonicalUrl(canonicalPath ?? pathname);
+  const shouldNoIndex = Boolean(noIndex) || Boolean(routeMeta?.noIndex) || isPrivatePath(pathname);
+
+  // 页面常把 jsonLd 写成内联对象（每次渲染都是新引用），这里先序列化成字符串当依赖，
+  // 保证内容没变就不重复写 DOM。
+  const jsonLdText = useMemo(
+    () => JSON.stringify(buildSiteGraph(jsonLd, canonical)),
+    [jsonLd, canonical],
+  );
+
   useEffect(() => {
-    const fullTitle = title.includes(SITE_NAME) ? title : `${title} · ${SITE_NAME}`;
     document.title = fullTitle;
-    upsertMeta("name", "description", description);
+
+    // 基础
+    upsertMeta("name", "description", metaDescription);
+
+    // Open Graph
     upsertMeta("property", "og:title", fullTitle);
-    upsertMeta("property", "og:description", description);
-    upsertMeta("property", "og:type", type);
-    upsertMeta("property", "og:site_name", SITE_NAME);
-    upsertMeta("property", "og:image", image);
+    upsertMeta("property", "og:description", shareDescription);
+    upsertMeta("property", "og:type", ogType);
+    upsertMeta("property", "og:site_name", SITE.name);
+    upsertMeta("property", "og:locale", SITE.locale);
+    upsertMeta("property", "og:url", canonical);
+    upsertMeta("property", "og:image", imageUrl);
+    upsertMeta("property", "og:image:secure_url", imageUrl);
+    upsertMeta("property", "og:image:alt", `${fullTitle} 分享图`);
+    const mime = imageMimeType(imageUrl);
+    if (mime) upsertMeta("property", "og:image:type", mime);
+    else removeMeta("property", "og:image:type");
+    if (hasKnownImageSize(imageUrl)) {
+      upsertMeta("property", "og:image:width", String(SITE.defaultImageWidth));
+      upsertMeta("property", "og:image:height", String(SITE.defaultImageHeight));
+    } else {
+      // 后端图床尺寸未知，宁可不说，也别声明错
+      removeMeta("property", "og:image:width");
+      removeMeta("property", "og:image:height");
+    }
+
+    // Twitter（官方账号还没有，就先只出卡片三件套，不瞎编 twitter:site）
     upsertMeta("name", "twitter:card", "summary_large_image");
     upsertMeta("name", "twitter:title", fullTitle);
-    upsertMeta("name", "twitter:description", description);
-    upsertMeta("name", "twitter:image", image);
-    upsertMeta("name", "robots", noIndex ? "noindex,nofollow" : "index,follow");
-    if (canonicalPath) upsertLink("canonical", `${window.location.origin}${canonicalPath}`);
+    upsertMeta("name", "twitter:description", shareDescription);
+    upsertMeta("name", "twitter:image", imageUrl);
+    upsertMeta("name", "twitter:image:alt", `${fullTitle} 分享图`);
 
-    const id = "apexnexus-jsonld";
-    document.getElementById(id)?.remove();
-    if (jsonLd) {
-      const script = document.createElement("script");
-      script.id = id;
+    // 收录策略
+    const robots = shouldNoIndex
+      ? "noindex, nofollow, noarchive"
+      : "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
+    upsertMeta("name", "robots", robots);
+    upsertMeta("name", "googlebot", robots);
+
+    // canonical：绝对地址，不带 query / hash，不重复域名
+    upsertLink("canonical", canonical);
+
+    // JSON-LD：一个页面一份，站点级 + 页面级合并在同一个 @graph 里
+    let script = document.getElementById(JSON_LD_ID) as HTMLScriptElement | null;
+    if (!script) {
+      script = document.createElement("script");
+      script.id = JSON_LD_ID;
       script.type = "application/ld+json";
-      script.textContent = JSON.stringify(jsonLd);
       document.head.appendChild(script);
     }
+    script.textContent = jsonLdText;
+
     return () => {
-      document.getElementById(id)?.remove();
+      // 离开本页时把结构化数据回退成「站点级基线」（不是删掉）：没挂 <Seo /> 的页面
+      // 也还能保住 Organization + WebSite。内容已被新页面覆盖时就不动它。
+      const current = document.getElementById(JSON_LD_ID);
+      if (current && current.textContent === jsonLdText) {
+        current.textContent = JSON.stringify(buildSiteGraph(null));
+      }
     };
-  }, [title, description, image, type, canonicalPath, jsonLd, noIndex]);
+  }, [
+    fullTitle,
+    metaDescription,
+    shareDescription,
+    imageUrl,
+    ogType,
+    canonical,
+    shouldNoIndex,
+    jsonLdText,
+  ]);
 
   return null;
 }
