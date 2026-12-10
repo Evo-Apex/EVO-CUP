@@ -180,6 +180,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		TotalMatches:        totalMatches,
 		CustomPoints:        custom,
 		RoomCode:            strings.TrimSpace(in.RoomCode),
+		DropMap:             defaultDropMap,
 		Status:              model.TStatusRegistering,
 		CreatedBy:           adminID,
 	}

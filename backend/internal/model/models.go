@@ -255,27 +255,30 @@ type TeamInvite struct {
 }
 
 type Tournament struct {
-	ID                  string           `gorm:"type:uuid;primaryKey" json:"id"`
-	Slug                string           `gorm:"size:80;uniqueIndex;not null" json:"slug"`
-	Title               string           `gorm:"size:120;not null" json:"title"`
-	Description         string           `gorm:"type:text" json:"description"`
-	CoverURL            string           `gorm:"size:512" json:"coverUrl"`
-	StartsAt            time.Time        `json:"startsAt"`
-	CheckinOpensAt      time.Time        `json:"checkinOpensAt"`
-	CheckinClosesAt     time.Time        `json:"checkinClosesAt"`
-	MaxTeams            int              `gorm:"not null;default:20" json:"maxTeams"`
-	Format              Format           `gorm:"size:16;not null;default:points" json:"format"`
-	Division            Division         `gorm:"size:16;not null;default:challenger;index" json:"division"`
-	MatchPointThreshold int              `gorm:"not null;default:50" json:"matchPointThreshold"`
-	KillsCapPerMatch    int              `gorm:"not null;default:0" json:"killsCapPerMatch"`
-	TotalMatches        int              `gorm:"not null;default:6" json:"totalMatches"`
-	CustomPoints        IntList          `gorm:"type:jsonb" json:"customPoints"`
-	RoomCode            string           `gorm:"size:64" json:"roomCode"`
-	Status              TournamentStatus `gorm:"size:16;not null;default:draft;index" json:"status"`
-	ChampionTeamID      string           `gorm:"type:text" json:"championTeamId"`
-	CreatedBy           string           `gorm:"type:uuid" json:"createdBy"`
-	CreatedAt           time.Time        `json:"createdAt"`
-	UpdatedAt           time.Time        `json:"updatedAt"`
+	ID                  string    `gorm:"type:uuid;primaryKey" json:"id"`
+	Slug                string    `gorm:"size:80;uniqueIndex;not null" json:"slug"`
+	Title               string    `gorm:"size:120;not null" json:"title"`
+	Description         string    `gorm:"type:text" json:"description"`
+	CoverURL            string    `gorm:"size:512" json:"coverUrl"`
+	StartsAt            time.Time `json:"startsAt"`
+	CheckinOpensAt      time.Time `json:"checkinOpensAt"`
+	CheckinClosesAt     time.Time `json:"checkinClosesAt"`
+	MaxTeams            int       `gorm:"not null;default:20" json:"maxTeams"`
+	Format              Format    `gorm:"size:16;not null;default:points" json:"format"`
+	Division            Division  `gorm:"size:16;not null;default:challenger;index" json:"division"`
+	MatchPointThreshold int       `gorm:"not null;default:50" json:"matchPointThreshold"`
+	KillsCapPerMatch    int       `gorm:"not null;default:0" json:"killsCapPerMatch"`
+	TotalMatches        int       `gorm:"not null;default:6" json:"totalMatches"`
+	CustomPoints        IntList   `gorm:"type:jsonb" json:"customPoints"`
+	RoomCode            string    `gorm:"size:64" json:"roomCode"`
+	// DropMap / DropOrder 是「跳点板」：地图槽位与随机抽出的选点顺序（teamID 列表）。
+	DropMap        string           `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
+	DropOrder      StringList       `gorm:"type:jsonb" json:"dropOrder"`
+	Status         TournamentStatus `gorm:"size:16;not null;default:draft;index" json:"status"`
+	ChampionTeamID string           `gorm:"type:text" json:"championTeamId"`
+	CreatedBy      string           `gorm:"type:uuid" json:"createdBy"`
+	CreatedAt      time.Time        `json:"createdAt"`
+	UpdatedAt      time.Time        `json:"updatedAt"`
 }
 
 // NewsPost 是站点资讯/公告。公开接口只暴露 published，草稿仅管理员可见。
@@ -363,6 +366,80 @@ type AuditLog struct {
 	CreatedAt  time.Time `json:"createdAt"`
 }
 
+// HallPost 是社区大厅的帖子：招募队友（recruit）、找队（lfg）与集锦（clip）。
+// TeamID 可空（招募帖可以不挂战队），因此用指针承接 NULL。
+type HallPost struct {
+	ID           string     `gorm:"type:uuid;primaryKey" json:"id"`
+	Type         string     `gorm:"size:16;not null;index" json:"type"`
+	Title        string     `gorm:"size:120;not null" json:"title"`
+	Body         string     `gorm:"size:2000" json:"body"`
+	AuthorID     string     `gorm:"type:uuid;index;not null" json:"authorId"`
+	TeamID       *string    `gorm:"type:uuid;index" json:"teamId"`
+	RankTier     string     `gorm:"size:32" json:"rankTier"`
+	Positions    StringList `gorm:"type:jsonb" json:"positions"`
+	Region       string     `gorm:"size:32" json:"region"`
+	Contact      string     `gorm:"size:120" json:"contact"`
+	MediaURL     string     `gorm:"size:512" json:"mediaUrl"`
+	CoverURL     string     `gorm:"size:512" json:"coverUrl"`
+	Slots        int        `gorm:"not null;default:0" json:"slots"`
+	Status       string     `gorm:"size:16;not null;default:open" json:"status"`
+	Likes        int        `gorm:"not null;default:0" json:"likes"`
+	CommentCount int        `gorm:"not null;default:0" json:"commentCount"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+}
+
+// HallLike 是大厅帖子的点赞记录，同一用户对同一帖子只能点一次。
+type HallLike struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	PostID    string    `gorm:"type:uuid;uniqueIndex:idx_hall_like_post_user;not null" json:"postId"`
+	UserID    string    `gorm:"type:uuid;uniqueIndex:idx_hall_like_post_user;not null" json:"userId"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// HallComment 是大厅帖子的评论。
+type HallComment struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	PostID    string    `gorm:"type:uuid;index;not null" json:"postId"`
+	UserID    string    `gorm:"type:uuid;index;not null" json:"userId"`
+	Body      string    `gorm:"size:500;not null" json:"body"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Feedback 是站内反馈（Bug / 建议 / 其它），允许匿名提交，故 UserID 可为空。
+type Feedback struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID    *string   `gorm:"type:uuid;index" json:"userId"`
+	Type      string    `gorm:"size:16;not null;index" json:"type"`
+	Title     string    `gorm:"size:120;not null" json:"title"`
+	Body      string    `gorm:"size:2000" json:"body"`
+	Contact   string    `gorm:"size:160" json:"contact"`
+	Page      string    `gorm:"size:160" json:"page"`
+	Status    string    `gorm:"size:16;not null;default:new;index" json:"status"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// DropPick 是跳点板上的一条选点：每支队每场赛事只能选一个点位。
+type DropPick struct {
+	ID           string    `gorm:"type:uuid;primaryKey" json:"id"`
+	TournamentID string    `gorm:"type:uuid;uniqueIndex:idx_drop_pick_team;not null" json:"tournamentId"`
+	TeamID       string    `gorm:"type:uuid;uniqueIndex:idx_drop_pick_team;not null" json:"teamId"`
+	POI          string    `gorm:"column:poi;size:64;not null" json:"poi"`
+	PickOrder    int       `gorm:"not null;default:0" json:"pickOrder"`
+	PickedAt     time.Time `json:"pickedAt"`
+}
+
+// AnalyticsEvent 是匿名/登录都可上报的浏览事件，用于后台流量看板。
+type AnalyticsEvent struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	Path      string    `gorm:"size:256;not null" json:"path"`
+	Referrer  string    `gorm:"size:256" json:"referrer"`
+	SessionID string    `gorm:"size:64;index" json:"sessionId"`
+	UserID    *string   `gorm:"type:uuid;index" json:"userId"`
+	CreatedAt time.Time `gorm:"index" json:"createdAt"`
+}
+
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。
 func (User) TableName() string         { return "users" }
 func (Team) TableName() string         { return "teams" }
@@ -377,5 +454,12 @@ func (MatchResult) TableName() string  { return "match_results" }
 
 func (Notification) TableName() string { return "notifications" }
 func (AuditLog) TableName() string     { return "audit_logs" }
+
+func (HallPost) TableName() string       { return "hall_posts" }
+func (HallLike) TableName() string       { return "hall_likes" }
+func (HallComment) TableName() string    { return "hall_comments" }
+func (Feedback) TableName() string       { return "feedbacks" }
+func (DropPick) TableName() string       { return "drop_picks" }
+func (AnalyticsEvent) TableName() string { return "analytics_events" }
 
 var ErrNotFound = errors.New("not found")

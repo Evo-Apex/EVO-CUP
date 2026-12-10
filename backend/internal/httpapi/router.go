@@ -25,6 +25,10 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	points := &pointsHandler{svc: svc}
 	adminMgr := &adminHandler{svc: svc}
 	notices := &notificationHandler{svc: svc}
+	hall := &hallHandler{svc: svc}
+	feedback := &feedbackHandler{svc: svc}
+	drop := &dropHandler{svc: svc}
+	analytics := &analyticsHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -57,6 +61,22 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.GET("/points/overview", points.overview)
 	api.GET("/points/standings", points.standings)
 	api.GET("/points/players", points.players)
+
+	// 社区大厅：列表/详情公开，写操作需登录
+	api.GET("/hall", authOptional(svc), hall.list)
+	api.GET("/hall/:id", authOptional(svc), hall.detail)
+	api.POST("/hall", authRequired(svc), hall.create)
+	api.POST("/hall/:id/like", authRequired(svc), hall.like)
+	api.POST("/hall/:id/comments", authRequired(svc), hall.comment)
+	api.DELETE("/hall/:id", authRequired(svc), hall.remove)
+
+	// 反馈：登录可选（支持匿名）；埋点：无需登录
+	api.POST("/feedback", authOptional(svc), feedback.create)
+	api.POST("/analytics/track", authOptional(svc), analytics.track)
+
+	// 跳点板：查看公开，选点需队长登录
+	api.GET("/tournaments/:id/drop-board", authOptional(svc), drop.board)
+	api.POST("/tournaments/:id/drop-pick", authRequired(svc), drop.pick)
 
 	// 认证
 	api.POST("/auth/register", auth.register)
@@ -119,6 +139,12 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	admin.POST("/news", news.create)
 	admin.PATCH("/news/:id", news.update)
 	admin.DELETE("/news/:id", news.remove)
+
+	// 管理员：反馈处理与流量看板
+	admin.GET("/feedback", feedback.adminList)
+	admin.PATCH("/feedback/:id", feedback.adminUpdateStatus)
+	admin.GET("/analytics", analytics.report)
+	admin.POST("/tournaments/:id/drop-reset", drop.reset)
 
 	return router
 }
