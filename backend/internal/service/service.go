@@ -17,6 +17,8 @@ type Service struct {
 	Hub       *events.Hub
 	JWTSecret []byte
 	TokenTTL  time.Duration
+	// Cache 是热点只读接口的 JSON 读缓存；为 nil 时全部走数据库（见 SetCache/AttachCache）。
+	Cache *Cache
 }
 
 // New 构造业务层。

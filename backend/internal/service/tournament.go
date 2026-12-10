@@ -187,6 +187,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if err := s.DB.Create(tournament).Error; err != nil {
 		return nil, err
 	}
+	s.InvalidateTournaments(tournament.ID)
 	view, _, err := s.TournamentDetail(tournament.ID, "")
 	return view, err
 }
@@ -311,6 +312,8 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 			return nil, err
 		}
 	}
+	// 状态 / 组别 / 局数 / 房间码都会改变列表与详情，创建与取消同走这一条失效路径。
+	s.InvalidateTournaments(tournamentID)
 	view, _, err := s.TournamentDetail(tournamentID, adminID)
 	if err != nil {
 		return nil, err
@@ -354,15 +357,60 @@ func (s *Service) countsFor(tournamentIDs []string) (map[string][3]int, error) {
 	return out, nil
 }
 
+// 赛事列表分页：默认 limit=50 / offset=0，与历史行为一致（旧前端不传参数）。
+const (
+	defaultTournamentLimit = 50
+	maxTournamentLimit     = 50
+	maxTournamentOffset    = 1000
+)
+
+// normalizeTournamentPage 归一化分页参数：limit 缺省/非法按 50，上限 50；offset 夹到 0-1000。
+func normalizeTournamentPage(limit, offset int) (int, int) {
+	if limit <= 0 {
+		limit = defaultTournamentLimit
+	}
+	if limit > maxTournamentLimit {
+		limit = maxTournamentLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > maxTournamentOffset {
+		offset = maxTournamentOffset
+	}
+	return limit, offset
+}
+
 // ListTournaments 按状态与组别列出赛事（空状态 = 全部非草稿赛事；空组别 / all = 不筛组别）。
+// 保持旧签名：等价于分页的第一页。
 func (s *Service) ListTournaments(status, division string) ([]*TournamentView, error) {
+	return s.ListTournamentsPage(status, division, 0, 0)
+}
+
+// ListTournamentsPage 是带可选分页的赛事列表。
+// 结果按「状态 + 组别 + limit + offset」缓存 5s；写操作通过 InvalidateTournaments 让版本号 +1。
+func (s *Service) ListTournamentsPage(status, division string, limit, offset int) ([]*TournamentView, error) {
+	limit, offset = normalizeTournamentPage(limit, offset)
+	// 先 trim 再拼 key：key 与 SQL 必须用同一个值，否则 " registering " 和 "registering"
+	// 会落到同一个 key 上（一个查不到数据、一个有数据），等于缓存投毒。
+	status = strings.TrimSpace(status)
 	filter, hasDivision, err := divisionFilter(division)
 	if err != nil {
 		return nil, err
 	}
+
+	cacheKey := ""
+	if s.cacheOn() {
+		cacheKey = s.listCacheKey(status, divisionLabel(division), limit, offset)
+		var cached []*TournamentView
+		if s.Cache.GetJSON(s.ctx(), cacheKey, &cached) {
+			return cached, nil
+		}
+	}
+
 	var tournaments []model.Tournament
 	query := s.DB.Model(&model.Tournament{})
-	if strings.TrimSpace(status) == "" {
+	if status == "" {
 		query = query.Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled})
 	} else {
 		query = query.Where("status = ?", status)
@@ -370,7 +418,7 @@ func (s *Service) ListTournaments(status, division string) ([]*TournamentView, e
 	if hasDivision {
 		query = query.Where("division = ?", filter)
 	}
-	if err := query.Order("starts_at ASC").Limit(50).Find(&tournaments).Error; err != nil {
+	if err := query.Order("starts_at ASC").Limit(limit).Offset(offset).Find(&tournaments).Error; err != nil {
 		return nil, err
 	}
 	ids := make([]string, 0, len(tournaments))
@@ -417,6 +465,10 @@ func (s *Service) ListTournaments(status, division string) ([]*TournamentView, e
 			Champion:            champions[t.ID],
 			CreatedAt:           t.CreatedAt,
 		})
+	}
+	if cacheKey != "" {
+		// 失败静默：缓存写不进去不影响本次响应。
+		_ = s.Cache.SetJSON(s.ctx(), cacheKey, views, tournamentListTTL)
 	}
 	return views, nil
 }
@@ -478,8 +530,35 @@ func (s *Service) loadTournament(identifier string) (*model.Tournament, error) {
 	return &t, nil
 }
 
+// tournamentDetailCache 是赛事详情缓存的载荷：公开视图 + 公开报名列表。
+type tournamentDetailCache struct {
+	Tournament    *TournamentView     `json:"tournament"`
+	Registrations []*RegistrationView `json:"registrations"`
+}
+
 // TournamentDetail 返回赛事详情与报名列表。
+//
+// 只有匿名视图（viewerID == ""）走 2s 缓存：该视图不含 QQ / 段位截图 / 徽章 / 阵容，
+// 也不含 myRegistration，属于纯公开数据。登录用户一律直查数据库，避免把私人报名资料写进共享缓存。
 func (s *Service) TournamentDetail(tournamentID, viewerID string) (*TournamentView, []*RegistrationView, error) {
+	if viewerID != "" || !s.cacheOn() {
+		return s.tournamentDetail(tournamentID, viewerID)
+	}
+	key := cacheNSDetail + ":" + tournamentID
+	var cached tournamentDetailCache
+	if s.Cache.GetJSON(s.ctx(), key, &cached) {
+		return cached.Tournament, cached.Registrations, nil
+	}
+	view, regs, err := s.tournamentDetail(tournamentID, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	_ = s.Cache.SetJSON(s.ctx(), key, tournamentDetailCache{Tournament: view, Registrations: regs}, tournamentDetailTTL)
+	return view, regs, nil
+}
+
+// tournamentDetail 是 TournamentDetail 的直查实现。
+func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentView, []*RegistrationView, error) {
 	t, err := s.loadTournament(tournamentID)
 	if err != nil {
 		return nil, nil, err
@@ -705,6 +784,8 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	}
 	s.syncWaitlistPositions(t.ID)
 	reg.Team = &team
+	// 报名改变了人数/候补位次，列表与详情都要立刻可见。
+	s.InvalidateTournaments(t.ID)
 
 	// 报名结果通知：给队长（提交人）留一条站内消息，失败不影响报名。
 	if status == model.RegWaitlist {
@@ -905,6 +986,7 @@ func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) 
 		s.markPromoted(t.ID, promoted, time.Now().UTC())
 	}
 	s.syncWaitlistPositions(t.ID)
+	s.InvalidateTournaments(t.ID)
 	s.publish(t.ID, "registration", map[string]any{"tournamentId": t.ID, "withdrawnTeamId": reg.TeamID})
 	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
 		s.publish(t.ID, "tournament", view)
@@ -947,6 +1029,7 @@ func (s *Service) CheckIn(user *model.User, tournamentID string) (*RegistrationV
 	}
 	reg.IsCheckedIn = true
 	reg.CheckedInAt = &now
+	s.InvalidateTournaments(t.ID)
 	s.publish(t.ID, "registration", s.registrationView(reg, false))
 	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
 		s.publish(t.ID, "tournament", view)
@@ -1084,6 +1167,8 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 	reg.WaitlistPos = 0
 	reg.PromotedAt = &now
 	reg.IsCheckedIn = false
+	// 候补转正改变报名状态与人数，列表/详情缓存需失效。
+	s.InvalidateTournaments(tournamentID)
 	rv := s.registrationView(&reg, false)
 	rv.Status = string(model.RegConfirmed)
 	s.publish(tournamentID, "registration", rv)
@@ -1249,6 +1334,27 @@ func (s *Service) ComputeStandings(tournamentID string) (*StandingsView, error) 
 				view.Champion = briefFromTeam(&team)
 			}
 		}
+	}
+	return view, nil
+}
+
+// TournamentStandings 是单赛事积分榜的只读入口（缓存 2s）。
+// ComputeStandings 保持无缓存：它也被录分、报名等写路径复用，必须是新鲜数据。
+func (s *Service) TournamentStandings(tournamentID string) (*StandingsView, error) {
+	if !s.cacheOn() {
+		return s.ComputeStandings(tournamentID)
+	}
+	key := cacheNSStand + ":" + tournamentID
+	var cached StandingsView
+	if s.Cache.GetJSON(s.ctx(), key, &cached) {
+		return &cached, nil
+	}
+	view, err := s.ComputeStandings(tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	if view != nil {
+		_ = s.Cache.SetJSON(s.ctx(), key, view, tournamentStandingsTTL)
 	}
 	return view, nil
 }

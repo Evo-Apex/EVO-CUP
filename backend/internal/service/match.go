@@ -145,6 +145,7 @@ func (s *Service) CreateMatch(adminID, tournamentID, mapName string) (*MatchView
 	if err := s.DB.Create(match).Error; err != nil {
 		return nil, err
 	}
+	s.InvalidateTournaments(t.ID)
 	views, err := s.buildMatchViews([]model.Match{*match})
 	if err != nil {
 		return nil, err
@@ -238,6 +239,8 @@ func (s *Service) SubmitResults(adminID, matchID string, inputs []ResultInput) (
 	if err != nil {
 		return nil, ErrFromDB(err, "录入成绩失败")
 	}
+	// 成绩变了：单赛事积分榜、组别积分榜与列表（RoundsPlayed）全部失效。
+	s.InvalidateTournaments(t.ID)
 
 	standings, err := s.ComputeStandings(t.ID)
 	if err != nil {
@@ -282,12 +285,16 @@ func (s *Service) DeleteMatch(adminID, matchID string) error {
 	if err := s.DB.First(&match, "id = ?", matchID).Error; err != nil {
 		return NotFound("单局不存在")
 	}
-	return s.DB.Transaction(func(tx *gorm.DB) error {
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("match_id = ?", match.ID).Delete(&model.MatchResult{}).Error; err != nil {
 			return err
 		}
 		return tx.Delete(&match).Error
 	})
+	if err == nil {
+		s.InvalidateTournaments(match.TournamentID)
+	}
+	return err
 }
 
 var errNoResults = errors.New("no results")

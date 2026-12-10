@@ -18,7 +18,9 @@ type tournamentHandler struct {
 }
 
 func (h *tournamentHandler) list(c *gin.Context) {
-	items, err := h.svc.ListTournaments(c.Query("status"), c.Query("division"))
+	// limit/offset 可选：不传时等价于旧行为（第一页 50 条），旧前端无需改动。
+	items, err := h.svc.ListTournamentsPage(c.Query("status"), c.Query("division"),
+		queryInt(c, "limit", 0), queryInt(c, "offset", 0))
 	if err != nil {
 		respondError(c, err)
 		return
@@ -118,7 +120,7 @@ func (h *tournamentHandler) standings(c *gin.Context) {
 	if !ok {
 		return
 	}
-	standings, err := h.svc.ComputeStandings(id)
+	standings, err := h.svc.TournamentStandings(id)
 	if err != nil {
 		respondError(c, err)
 		return

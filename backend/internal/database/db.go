@@ -33,7 +33,7 @@ func Open(url string) (*gorm.DB, error) {
 
 // Migrate 执行 AutoMigrate；生产环境可替换为独立迁移工具。
 func Migrate(db *gorm.DB) error {
-	return db.AutoMigrate(
+	if err := db.AutoMigrate(
 		&model.User{},
 		&model.Team{},
 		&model.TeamMember{},
@@ -53,5 +53,18 @@ func Migrate(db *gorm.DB) error {
 		&model.DropPick{},
 		&model.AnalyticsEvent{},
 		&model.TournamentApplication{},
-	)
+	); err != nil {
+		return err
+	}
+	// 赛事列表默认查询是「status NOT IN (draft, cancelled) ORDER BY starts_at LIMIT n」，
+	// 走 (status, starts_at) 复合索引会退化成全表扫 + top-N 排序；部分索引才是它的正解。
+	// GORM 的 index 标签表达不了 WHERE 谓词，所以在这里补一条幂等 DDL。
+	// 200k 行实测：无该索引 22.5ms → 有 0.035ms（见 docs/PERFORMANCE.md v8）。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_tournaments_active_starts_at
+		 ON tournaments (starts_at) WHERE status NOT IN ('draft', 'cancelled')`,
+	).Error; err != nil {
+		return err
+	}
+	return nil
 }

@@ -2,6 +2,7 @@ package service
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -430,15 +431,32 @@ func (s *Service) PointsOverview(divisionRaw string) (*PointsOverview, error) {
 }
 
 // PointsStandings 返回组别内的团队积分榜。
+//
+// 结果按「组别 + limit」缓存 2s：这是全站最重的只读聚合（组别内每场赛事都要重算积分），
+// 2s 内的重复刷新直接吃缓存；任何成绩/报名写入都会通过 InvalidateTournaments 让版本号 +1。
 func (s *Service) PointsStandings(divisionRaw string, limit int) (*PointsStandings, error) {
+	limit = normalizeLimit(limit)
+	cacheKey := ""
+	if s.cacheOn() {
+		cacheKey = cacheNSPoints + ":" + s.Cache.Version(s.ctx(), cacheNSPoints) + ":" +
+			divisionLabel(divisionRaw) + ":" + strconv.Itoa(limit)
+		var cached PointsStandings
+		if s.Cache.GetJSON(s.ctx(), cacheKey, &cached) {
+			return &cached, nil
+		}
+	}
 	snapshot, err := s.loadDivisionSnapshot(divisionRaw)
 	if err != nil {
 		return nil, err
 	}
-	return &PointsStandings{
+	result := &PointsStandings{
 		Division: snapshot.Division,
-		Rows:     rankTeamRows(snapshot.Aggs, normalizeLimit(limit)),
-	}, nil
+		Rows:     rankTeamRows(snapshot.Aggs, limit),
+	}
+	if cacheKey != "" {
+		_ = s.Cache.SetJSON(s.ctx(), cacheKey, result, pointsStandingsTTL)
+	}
+	return result, nil
 }
 
 // PointsPlayers 返回组别内的选手积分榜（战队成绩归属到个人）。

@@ -7,11 +7,16 @@
  *        --out .tmp/perf/api-after.json --label after
  *   node frontend/scripts/load-test.mjs --base http://127.0.0.1:48776 --duration 30 \
  *        --paths /static/index-xxxx.js --out .tmp/perf/static-after.json --label static-after
+ *   node frontend/scripts/load-test.mjs --base http://127.0.0.1:48880 --duration 30 --warm 30 \
+ *        --paths "/api/tournaments?limit=20&offset=0,/api/tournaments/<id>" --label cached
  *
  * 依赖：优先用 autocannon；找不到就用脚本内置的 keep-alive 压测器（无需安装任何包）。
  * 依赖查找顺序：当前 node_modules → $PERF_MODULES → .tmp/perf/node_modules → frontend/node_modules
  *
  * 说明：只发 GET、只读接口，不写库；请对本地/测试环境跑。
+ *      每个目标开跑前会先串行 `--warm`（默认 10）次请求，让连接池与读缓存进入稳态 ——
+ *      带 Redis 缓存的端点（赛事列表 5s / 详情与积分榜 2s）如果没有预热，会把冷启动的
+ *      一次数据库回源算进 RPS，前后对比就会失真。传 `--warm 0` 可关闭预热用来看冷态。
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -72,6 +77,22 @@ function pct(sorted, p) {
 function round(n, digits = 1) {
   const f = 10 ** digits;
   return Math.round((Number(n) || 0) * f) / f;
+}
+
+/** 预热：串行打 warm 次，让连接池 / 读缓存进入稳态；结果不计入统计。 */
+async function warmup(url, warm) {
+  if (!warm || warm <= 0) return;
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  for (let i = 0; i < warm; i += 1) {
+    await new Promise((resolve) => {
+      const req = http.get(url, { agent }, (res) => {
+        res.resume();
+        res.on("end", resolve);
+      });
+      req.on("error", resolve);
+    });
+  }
+  agent.destroy();
 }
 
 /** 没有 autocannon 时的兜底：keep-alive + 固定并发，跑满时长。 */
@@ -169,17 +190,21 @@ async function main() {
   const base = (args.base ?? "http://127.0.0.1:48773").replace(/\/$/, "");
   const duration = Number(args.duration ?? 30);
   const connections = Number(args.connections ?? 50);
+  const warm = Number(args.warm ?? 10);
   const label = args.label ?? "run";
   const targets = args.paths ? args.paths.split(",").map((item) => item.trim()).filter(Boolean) : DEFAULT_PATHS;
   const outFile = args.out ? path.resolve(repoRoot, args.out) : null;
 
   const autocannon = loadDep("autocannon");
   const engine = autocannon ? "autocannon" : "node-http";
-  console.log(`# ${label} | base=${base} | ${duration}s/目标 | 并发 ${connections} | 引擎 ${engine}`);
+  console.log(
+    `# ${label} | base=${base} | ${duration}s/目标 | 并发 ${connections} | 预热 ${warm} | 引擎 ${engine}`,
+  );
 
   const runs = [];
   for (const target of targets) {
     const url = `${base}${target}`;
+    await warmup(url, warm);
     const row = autocannon
       ? await runAutocannon(autocannon, url, { duration, connections })
       : await runNodeLoad(url, { duration, connections });
@@ -189,7 +214,7 @@ async function main() {
     );
   }
 
-  const payload = { label, base, engine, durationSec: duration, connections, ranAt: new Date().toISOString(), runs };
+  const payload = { label, base, engine, durationSec: duration, connections, warm, ranAt: new Date().toISOString(), runs };
   if (outFile) {
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, `${JSON.stringify(payload, null, 2)}\n`);

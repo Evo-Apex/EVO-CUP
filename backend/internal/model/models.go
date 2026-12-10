@@ -260,7 +260,7 @@ type Tournament struct {
 	Title               string    `gorm:"size:120;not null" json:"title"`
 	Description         string    `gorm:"type:text" json:"description"`
 	CoverURL            string    `gorm:"size:512" json:"coverUrl"`
-	StartsAt            time.Time `json:"startsAt"`
+	StartsAt            time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
 	CheckinOpensAt      time.Time `json:"checkinOpensAt"`
 	CheckinClosesAt     time.Time `json:"checkinClosesAt"`
 	MaxTeams            int       `gorm:"not null;default:20" json:"maxTeams"`
@@ -274,7 +274,7 @@ type Tournament struct {
 	// DropMap / DropOrder 是「跳点板」：地图槽位与随机抽出的选点顺序（teamID 列表）。
 	DropMap        string           `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
 	DropOrder      StringList       `gorm:"type:jsonb" json:"dropOrder"`
-	Status         TournamentStatus `gorm:"size:16;not null;default:draft;index" json:"status"`
+	Status         TournamentStatus `gorm:"size:16;not null;default:draft;index;index:idx_tournaments_status_starts_at,priority:1" json:"status"`
 	ChampionTeamID string           `gorm:"type:text" json:"championTeamId"`
 	CreatedBy      string           `gorm:"type:uuid" json:"createdBy"`
 	CreatedAt      time.Time        `json:"createdAt"`
@@ -300,9 +300,9 @@ type NewsPost struct {
 
 type Registration struct {
 	ID           string             `gorm:"type:uuid;primaryKey" json:"id"`
-	TournamentID string             `gorm:"type:uuid;uniqueIndex:idx_tournament_team;not null" json:"tournamentId"`
+	TournamentID string             `gorm:"type:uuid;uniqueIndex:idx_tournament_team;index:idx_registrations_tournament_status,priority:1;not null" json:"tournamentId"`
 	TeamID       string             `gorm:"type:uuid;uniqueIndex:idx_tournament_team;not null" json:"teamId"`
-	Status       RegistrationStatus `gorm:"size:16;not null;default:pending" json:"status"`
+	Status       RegistrationStatus `gorm:"size:16;not null;default:pending;index:idx_registrations_tournament_status,priority:2" json:"status"`
 	WaitlistPos  int                `gorm:"not null;default:0" json:"waitlistPos"`
 	IsCheckedIn  bool               `gorm:"not null;default:false" json:"isCheckedIn"`
 	CheckedInAt  *time.Time         `json:"checkedInAt"`
@@ -320,20 +320,20 @@ type Registration struct {
 
 type Match struct {
 	ID           string        `gorm:"type:uuid;primaryKey" json:"id"`
-	TournamentID string        `gorm:"type:uuid;index;not null" json:"tournamentId"`
+	TournamentID string        `gorm:"type:uuid;index;index:idx_matches_tournament_created,priority:1;not null" json:"tournamentId"`
 	MatchNumber  int           `gorm:"not null" json:"matchNumber"`
 	MapName      string        `gorm:"size:48" json:"mapName"`
 	Status       MatchStatus   `gorm:"size:16;not null;default:scheduled" json:"status"`
 	Results      []MatchResult `gorm:"foreignKey:MatchID;constraint:OnDelete:CASCADE" json:"results,omitempty"`
 	StartedAt    *time.Time    `json:"startedAt"`
 	FinishedAt   *time.Time    `json:"finishedAt"`
-	CreatedAt    time.Time     `json:"createdAt"`
+	CreatedAt    time.Time     `gorm:"index:idx_matches_tournament_created,priority:2" json:"createdAt"`
 }
 
 type MatchResult struct {
 	ID           string    `gorm:"type:uuid;primaryKey" json:"id"`
-	MatchID      string    `gorm:"type:uuid;uniqueIndex:idx_match_team;not null" json:"matchId"`
-	TournamentID string    `gorm:"type:uuid;index;not null" json:"tournamentId"`
+	MatchID      string    `gorm:"type:uuid;uniqueIndex:idx_match_team;index:idx_match_results_tournament_match,priority:2;not null" json:"matchId"`
+	TournamentID string    `gorm:"type:uuid;index;index:idx_match_results_tournament_match,priority:1;not null" json:"tournamentId"`
 	TeamID       string    `gorm:"type:uuid;uniqueIndex:idx_match_team;not null" json:"teamId"`
 	Placement    int       `gorm:"not null" json:"placement"`
 	Kills        int       `gorm:"not null;default:0" json:"kills"`

@@ -40,6 +40,11 @@ func main() {
 	hub := events.NewHub()
 	svc := service.New(db, alloc, hub, cfg.JWTSecret)
 
+	// 读缓存单独一条连接：连不上只打日志，缓存层自己会熔断降级，业务照常启动。
+	if cacheClient := buildCacheClient(cfg); cacheClient != nil {
+		svc.AttachCache(cacheClient)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -99,4 +104,29 @@ func buildAllocator(cfg config.Config) lobby.Allocator {
 	}
 	log.Println("redis: 已连接，名额与候补使用 Redis 原子操作")
 	return lobby.NewRedis(client)
+}
+
+// buildCacheClient 为热点只读接口的读缓存建一条独立连接。
+//
+// 与分配器不同：连不上时仍返回 client（而不是 nil），让 cache 层在自己的熔断窗口后
+// 自动重试 —— Redis 恢复后无需重启进程即可继续吃缓存；连不上期间所有请求直查数据库。
+func buildCacheClient(cfg config.Config) *redis.Client {
+	if cfg.RedisURL == "" {
+		log.Println("redis-cache: REDIS_URL 为空，读缓存不启用")
+		return nil
+	}
+	opts, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		log.Printf("redis-cache: URL 解析失败(%v)，读缓存不启用", err)
+		return nil
+	}
+	client := redis.NewClient(opts)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := client.Ping(ctx).Err(); err != nil {
+		log.Printf("redis-cache: 连接失败(%v)，先以降级模式启动（缓存熔断，恢复后自愈）", err)
+		return client
+	}
+	log.Println("redis-cache: 已连接，赛事列表 / 赛事详情 / 积分榜启用读缓存")
+	return client
 }
