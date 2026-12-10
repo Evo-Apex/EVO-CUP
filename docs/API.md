@@ -1,4 +1,4 @@
-# ApexNexus API 契约（v1）
+﻿# ApexNexus API 契约（v1）
 
 后端地址：`http://localhost:48880`（冷门高位端口，避免冲突）
 统一响应：成功 `{ "data": ... }`；失败 `{ "error": { "code": "...", "message": "..." } }`
@@ -130,6 +130,46 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - 排序：战队榜按 `points` 降序 → `wins` 降序 → `kills` 降序 → 队名升序；选手榜按 `kills` 降序 → `points` 降序 → `username` 升序。
 - 组别内没有数据时返回空数组（`{"rows": []}`），不报错。
 
+
+## 4.6 组队大厅
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/hall?type=&role=&rank=&q=&limit=30` | 可选 | `{items: HallPostView[]}` |
+| GET | `/api/hall/:id` | 可选 | `{post, comments}` |
+| POST | `/api/hall` | 需 | `{type, title, body, rankTier, positions[], region, contact, mediaUrl, coverUrl, slots}` |
+| POST | `/api/hall/:id/like` | 需 | 点赞/取消，返回 `{liked, likes}` |
+| POST | `/api/hall/:id/comments` | 需 | `{body}` |
+| DELETE | `/api/hall/:id` | 需 | 作者或管理员 |
+
+`HallPostView`：`{id, type(recruit|lfg|clip), title, body, authorId, authorName, authorAvatar, teamId, teamName, teamTag, rankTier, positions[], region, contact, mediaUrl, coverUrl, slots, status, likes, commentCount, liked, createdAt}`
+
+## 4.7 跳点作战板
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/:id/drop-board` | 可选 | `DropBoard`；首次访问时随机生成 20 队选点顺序 |
+| POST | `/api/tournaments/:id/drop-pick` | 需（队长） | `{poi}`；仅当前顺位队伍可选，POI 不可重复 |
+| POST | `/api/admin/tournaments/:id/drop-reset` | 管理员 | `{map?}` 清空选点并重抽顺序 |
+
+`DropBoard`：`{tournamentId, map, mapName, phase(picking|complete), currentOrder, currentTeamId, myTeamId, canPick, teams:[{order, teamId, name, tag, logoUrl, poi, pickedAt}]}`
+
+## 4.8 反馈中心
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/feedback` | 可选 | `{type(bug|feature|other), title, body, contact?, page}` |
+| GET | `/api/admin/feedback?status=&limit=100` | 管理员 | `{items: Feedback[]}` |
+| PATCH | `/api/admin/feedback/:id` | 管理员 | `{status(new|triaged|resolved)}` |
+
+## 4.9 站点分析
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/analytics/track` | 可选 | `{path, referrer?, sessionId?}`，前端 PV 上报 |
+| GET | `/api/admin/analytics?days=14` | 管理员 | PV/会话/访客、每日趋势、Top 页面与来源 |
+
+`AnalyticsSummary`：`{days, totals:{pageviews,sessions,visitors,registrations,users,hallPosts,feedback}, daily:[{date,pageviews,sessions}], topPages:[{path,views}], topReferrers:[{referrer,views}]}`
 ## 5. 管理员
 
 所有 `/api/admin/*` 都需要 `Authorization: Bearer <jwt>` 且角色为 `admin`（未登录 401，非管理员 403）。
