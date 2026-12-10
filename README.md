@@ -32,7 +32,8 @@
 - **站点分析**：PV/UV、会话、Top 页面与来源、反馈队列，后台独立看板。
 - **设计库**：`design/ALGS_DESIGN` 与 `design/EVO_DESIGN` 固化两套主题规范，附 tokens.css 与组件样例。
 - **社区办赛**：用户在赛事页提交办赛申请，管理员审核通过后自动生成 draft 赛事。
-- **性能与素材**：全站内容图 WebP、nginx keepalive/gzip_static/immutable 缓存、Vite 分包与 React Query 缓存；详见 `docs/PERFORMANCE.md`。
+- **性能与素材**：全站内容图 WebP、nginx keepalive/gzip_static/immutable、Vite 分包、React Query 缓存与 Redis 热点读缓存；积分榜吞吐 **16.4×**、赛事详情约 9.6×。详见 `docs/PERFORMANCE.md`。
+- **自动化**：`npm run test:e2e` 冒烟测试、`npm run perf:load` / `perf:vitals`、GitHub Actions CI。
 - **测试数据**：20 支战队 / 65 名用户 / 3 个管理员账号，24 小时可复现演示。
 - **战绩海报**：一键生成 1080×1350 竖版海报，含排名、总分、击杀与二维码。
 
