@@ -179,6 +179,17 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/me/tournament-applications` | 登录 | 我的申请与审核备注 |
 | GET | `/api/admin/tournament-applications?status=` | 管理员 | 待审 / 已通过 / 已拒绝 |
 | PATCH | `/api/admin/tournament-applications/:id` | 管理员 | `{status, reviewNote}`；通过时自动创建 draft 赛事 |
+
+## 4.11 观战申请
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/tournaments/:id/spectate` | 登录 | 申请观战；自动通过，每场上限 100；参赛队伍成员拒绝 |
+| GET | `/api/tournaments/:id/spectate` | 登录 | `{status,spectatorCount,roomCodeUnlocked,roomCode,roomCodeMessage}` |
+| DELETE | `/api/tournaments/:id/spectate` | 登录 | 撤回观战 |
+| GET | `/api/admin/tournaments/:id/spectators` | 管理员 | 观战名单与人数 |
+
+房间码只对 approved 观战者、且 `roomCodeUnlocked` 后返回；非 approved 一律不泄露。
 ## 5. 管理员
 
 所有 `/api/admin/*` 都需要 `Authorization: Bearer <jwt>` 且角色为 `admin`（未登录 401，非管理员 403）。

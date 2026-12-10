@@ -30,6 +30,9 @@
 - **Apex 工具箱**：画质配置生成、启动项、带真实武器图标的数据库、封禁追踪、地图与服务器参考。
 - **反馈中心**：Bug / 功能建议 / 体验问题，后台分诊与状态流转。
 - **站点分析**：PV/UV、会话、Top 页面与来源、反馈队列，后台独立看板。
+- **参赛 / 观战分流**：观战申请自动通过，开赛解锁后同步房间号；参赛队伍成员不再展示观战入口。
+- **开源式仪表盘**：KPI 导轨、平滑面积图、系统健康、今日待办、Top 赛事、反馈队列与快捷操作。
+- **六套有色主题**：三皮肤 × 明暗，使用石墨、象牙、咖啡、羊皮纸、海军蓝、冷纸等有色中性，不靠纯黑纯白。
 - **设计库**：`design/ALGS_DESIGN` 与 `design/EVO_DESIGN` 固化两套主题规范，附 tokens.css 与组件样例。
 - **社区办赛**：用户在赛事页提交办赛申请，管理员审核通过后自动生成 draft 赛事。
 - **性能与素材**：全站内容图 WebP、nginx keepalive/gzip_static/immutable、Vite 分包、React Query 缓存与 Redis 热点读缓存；积分榜吞吐 **16.4×**、赛事详情约 9.6×。详见 `docs/PERFORMANCE.md`。
@@ -162,6 +165,14 @@ cd frontend && npm run build   # tsc --noEmit + vite build
 
 ![EVO 三平面](docs/screenshots/theme-evo.png)
 
+浅色主题（象牙 / 羊皮纸 / 冷纸，不使用纯白）：
+
+![Apex 浅色](docs/screenshots/theme-apex-light.png)
+
+![Ember 浅色](docs/screenshots/theme-ember-light.png)
+
+![EVO 浅色](docs/screenshots/theme-evo-light.png)
+
 开场幕布（可在「外观与语言」中关闭）：
 
 ![欢迎幕布](docs/screenshots/curtain.png)
@@ -183,6 +194,8 @@ cd frontend && npm run build   # tsc --noEmit + vite build
 React 路由 `/admin`，与前台共享登录态与设计 token，通过懒加载独立成 chunk，不进入前台首屏包。
 
 ![管理后台](docs/screenshots/admin.png)
+
+![观战通道](docs/screenshots/spectator.png)
 
 ![赛事矩阵与办赛申请](docs/screenshots/tournaments.png)
 
