@@ -183,5 +183,5 @@ React 路由 `/admin`，与前台共享登录态与设计 token，通过懒加�
 
 ## 许可
 
-见 [LICENSE](LICENSE)。本项目为社区粉丝项目，与 EA / Respawn Entertainment 无隶属关系；Apex Legends 及相关素材版权归其权利人所有。
+见 [LICENSE](LICENSE)。本项目为社区粉丝项目，与 EA / Respawn Entertainment 无隶属关系；Apex Legends、ALGS 及相关官方素材版权归其权利人所有，本站仅作社区展示与学习用途，素材来源包括 algs.ea.com 与 EA CDN。
 
