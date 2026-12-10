@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { cn, initials } from "@/lib/utils";
@@ -185,7 +185,7 @@ export function PageHeader({
               {eyebrow}
             </div>
           ) : null}
-          <h1 className="font-display text-4xl font-bold uppercase tracking-[0.03em] text-ink sm:text-5xl">
+          <h1 className="font-display text-4xl font-bold uppercase leading-[1.06] tracking-[0.02em] text-ink sm:text-5xl">
             {title}
           </h1>
           {description ? (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import type { ReactNode, SyntheticEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -1293,7 +1293,7 @@ function EvoHero({ live }: { live: LiveProps }) {
                 01 / EVO CORE
               </div>
 
-              <h1 className="mt-6 font-display text-[clamp(2.5rem,8vw,6.8rem)] font-bold uppercase leading-[0.84] tracking-[-0.02em]">
+              <h1 className="mt-6 font-display text-[clamp(2.5rem,8vw,6.8rem)] font-bold uppercase leading-[1.02] tracking-[0.01em]">
                 {t("home.title1")}
                 <br />
                 <span className="text-ember">{t("home.title2")}</span>

@@ -285,10 +285,10 @@ export default function TournamentDetail() {
       />
       <Link
         to="/tournaments"
-        className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.25em] text-muted transition-colors hover:text-ember"
+        className="inline-flex items-center gap-2 border border-line/70 bg-panel/50 px-3.5 py-2 font-display text-[13px] font-semibold tracking-[0.06em] text-muted transition-colors hover:border-ember/50 hover:text-ember"
       >
-        <ChevronLeft className="h-3.5 w-3.5" />
-        赛事列表
+        <ChevronLeft className="h-4 w-4" />
+        返回赛事列表
       </Link>
 
       {/* 全宽英雄区 */}

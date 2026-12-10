@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { Check, Languages, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -141,8 +141,8 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
       {open ? (
         <div
           className={cn(
-            "surface-float absolute top-11 z-50 w-[23rem] border border-line-strong p-4",
-            align === "right" ? "right-0" : "left-0",
+            "surface-float absolute z-50 max-h-[calc(100dvh-5rem)] w-[min(23rem,calc(100vw-1rem))] overflow-y-auto border border-line-strong p-4",
+            align === "right" ? "right-0 top-11" : "bottom-11 left-0 top-auto",
           )}
         >
           <div className="flex items-center justify-between border-b border-line pb-2">
