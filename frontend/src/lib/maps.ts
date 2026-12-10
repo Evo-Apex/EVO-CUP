@@ -1,4 +1,4 @@
-export interface MapPoi {
+﻿export interface MapPoi {
   id: string;
   name: string;
   x: number;
@@ -18,7 +18,7 @@ export const APEX_MAPS: ApexMap[] = [
   {
     id: "worlds-edge",
     name: "World's Edge",
-    image: "/assets/maps/worlds-edge.jpg",
+    image: "/assets/maps/real/worlds-edge.jpg",
     pois: [
       { id: "fragment-east", name: "Fragment East", x: 45, y: 55, tier: "hot" },
       { id: "fragment-west", name: "Fragment West", x: 35, y: 58, tier: "hot" },
@@ -40,7 +40,7 @@ export const APEX_MAPS: ApexMap[] = [
   {
     id: "storm-point",
     name: "Storm Point",
-    image: "/assets/maps/storm-point.jpg",
+    image: "/assets/maps/real/storm-point.jpg",
     pois: [
       { id: "barometer", name: "Barometer", x: 44, y: 26, tier: "hot" },
       { id: "command", name: "Command Center", x: 70, y: 18, tier: "hot" },
@@ -62,7 +62,7 @@ export const APEX_MAPS: ApexMap[] = [
   {
     id: "olympus",
     name: "Olympus",
-    image: "/assets/maps/olympus.jpg",
+    image: "/assets/maps/real/olympus.jpg",
     pois: [
       { id: "elysium", name: "Elysium", x: 50, y: 40, tier: "hot" },
       { id: "gardens", name: "Gardens", x: 70, y: 74, tier: "mid" },
