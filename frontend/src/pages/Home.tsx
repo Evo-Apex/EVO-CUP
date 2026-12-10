@@ -108,6 +108,14 @@ const STEPS = [
   { index: "04", title: "DROP", desc: "拿到房间码进房开打，裁判录分，积分榜实时跳动。", meta: "进房 · 实时积分" },
 ];
 
+const LEGEND_ICONS: Record<string, string> = {
+  assault: "/assets/legends/bangaloreIcon.png",
+  skirmisher: "/assets/legends/wraithIcon.png",
+  recon: "/assets/legends/bloodhoundIcon.png",
+  controller: "/assets/legends/causticIcon.png",
+  support: "/assets/legends/lifelineIcon.png",
+};
+
 const POSITIONS = [
   { key: "assault", en: "ASSAULT", desc: "第一进场，撕开正面火力窗口，把队伍推进点位。" },
   { key: "skirmisher", en: "SKIRMISHER", desc: "侧翼机动，拉扯与切入，专治僵持不下的正面。" },
@@ -1600,10 +1608,10 @@ export default function Home() {
                 定位不是标签，是进圈前就分好的活。
               </p>
               <Link
-                to="/lft"
+                to="/hall?type=lfg"
                 className="mt-6 inline-flex items-center gap-2 font-display text-xs uppercase tracking-[0.2em] text-ember transition-colors hover:text-ember-soft"
               >
-                去自由人市场补位 <ArrowRight className="h-3.5 w-3.5" />
+                去组队大厅补位 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
 
@@ -1614,6 +1622,12 @@ export default function Home() {
                     key={position.key}
                     className="hud-frame clip-notch-sm border border-line/70 bg-void/75 p-4 backdrop-blur-sm transition-colors hover:border-ember/40"
                   >
+                    <img
+                      src={LEGEND_ICONS[position.key]}
+                      alt=""
+                      loading="lazy"
+                      className="mb-2 h-16 w-16 object-contain object-left opacity-90"
+                    />
                     <div className="font-display text-2xl leading-none text-ember">
                       {POSITION_ICONS[position.key]}
                     </div>

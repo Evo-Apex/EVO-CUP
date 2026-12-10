@@ -851,3 +851,13 @@
   max-width: 34%;
   opacity: 0.9;
 }
+
+/* ALGS 侧栏布局：首屏内容不要用负边距压到侧栏上 */
+[data-skin="apex"] .hero-dark {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+[data-skin="apex"] main [class*="-mx-"] {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}

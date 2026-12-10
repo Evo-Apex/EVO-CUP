@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Newspaper,
   Radio,
   ShieldHalf,
@@ -15,6 +16,7 @@ import {
   UserRound,
   Users,
   UsersRound,
+  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -43,8 +45,9 @@ const NAV: NavEntry[] = [
   { to: "/news", labelKey: "nav.news", icon: Newspaper },
   { to: "/points", labelKey: "nav.points", icon: BarChart3 },
   { to: "/teams", labelKey: "nav.teams", icon: Users },
-  { to: "/lft", labelKey: "nav.lft", icon: Swords },
   { to: "/hall", labelKey: "nav.hall", icon: UsersRound },
+  { to: "/tools", labelKey: "nav.tools", icon: Wrench },
+  { to: "/feedback", labelKey: "nav.feedback", icon: MessageSquare },
 ];
 
 const ADMIN_HREF = "/admin";
@@ -55,7 +58,7 @@ const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] 
     links: [
       { to: "/tournaments", label: "赛事矩阵" },
       { to: "/calendar", label: "作战日历" },
-      { to: "/lft", label: "自由人大厅" },
+      { to: "/hall?type=lfg", label: "组队大厅" },
       { to: "/tools", label: "工具箱" },
       { to: "/feedback", label: "反馈建议" },
     ],
@@ -350,17 +353,79 @@ export function AppShell() {
   };
 
   const admin = isAdmin(user);
+  const isApex = skin === "apex";
 
   return (
     <div className="relative min-h-screen">
       <div className="pointer-events-none fixed inset-0 hud-noise opacity-70" />
       <div className="pointer-events-none fixed inset-0 hud-grid opacity-[0.1] [mask-image:radial-gradient(ellipse_at_top,black,transparent_62%)]" />
 
+      {isApex ? (
+        <aside className="fixed inset-y-0 left-0 z-40 hidden w-[220px] flex-col border-r border-line/70 bg-panel/80 backdrop-blur-xl lg:flex">
+          <Link to="/" className="flex h-16 items-center gap-3 border-b border-line/70 px-5">
+            <img src="/assets/brand/app-icon-512.png" alt="" className="h-8 w-8" />
+            <span className="leading-none">
+              <span className="block font-display text-xl font-bold uppercase tracking-[0.08em] text-ink">
+                APEX<span className="text-ember">NEXUS</span>
+              </span>
+              <span className="mt-1 block font-mono text-[9px] uppercase tracking-[0.28em] text-muted">
+                global series
+              </span>
+            </span>
+          </Link>
+          <div className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
+            {NAV.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    cn(
+                      "flex items-center gap-2.5 border-l-2 px-3 py-2 font-display text-[12px] font-semibold uppercase tracking-[0.16em] transition-colors",
+                      isActive
+                        ? "border-ember bg-ember/10 text-ink"
+                        : "border-transparent text-muted hover:bg-white/5 hover:text-ink",
+                    )
+                  }
+                >
+                  <Icon className="h-4 w-4" />
+                  {t(item.labelKey)}
+                </NavLink>
+              );
+            })}
+            {admin ? (
+              <a
+                href={ADMIN_HREF}
+                className="flex items-center gap-2.5 border-l-2 border-transparent px-3 py-2 font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-ember hover:bg-ember/10"
+              >
+                <ShieldHalf className="h-4 w-4" /> {t("nav.admin")}
+              </a>
+            ) : null}
+          </div>
+          <div className="border-t border-line/70 p-3">
+            <PreferencesMenu align="left" />
+            {user ? (
+              <Link to="/profile" className="mt-3 flex items-center gap-2 px-1 py-1 text-muted hover:text-ink">
+                <UserRound className="h-4 w-4" />
+                <span className="truncate font-mono text-[11px]">{user.username}</span>
+              </Link>
+            ) : (
+              <Link to="/login" className="mt-3 block px-1 font-mono text-[10px] uppercase tracking-[0.16em] text-ember">
+                {t("nav.login")} →
+              </Link>
+            )}
+          </div>
+        </aside>
+      ) : null}
+
+      <div className={isApex ? "lg:pl-[220px]" : undefined}>
       <header className="sticky top-0 z-40">
         <div className="fx-tel-line h-px w-full opacity-80" />
         <div className="border-b border-line/70 bg-void/80 backdrop-blur-xl supports-[backdrop-filter]:bg-void/70">
           <div className="mx-auto flex h-16 w-full max-w-[1680px] items-center gap-3 px-4 sm:px-6 lg:px-10">
-            <Link to="/" className="group flex shrink-0 items-center gap-3" aria-label="ApexNexus 首页">
+            <Link to="/" className={cn("group flex shrink-0 items-center gap-3", isApex && "lg:hidden")} aria-label="ApexNexus 首页">
               <span className="relative flex h-10 w-10 items-center justify-center">
                 <span className="absolute inset-0 bg-ember/25 blur-lg opacity-60 transition-opacity duration-300 group-hover:opacity-100" />
                 <img src="/assets/brand/app-icon-512.png" alt="" className="relative h-9 w-9" />
@@ -375,7 +440,7 @@ export function AppShell() {
               </span>
             </Link>
 
-            <nav className="hidden h-16 flex-1 items-center justify-center lg:flex">
+            <nav className={cn("hidden h-16 flex-1 items-center justify-center", !isApex && "lg:flex")}>
               {NAV.map((item) => (
                 <NavItem key={item.to} to={item.to} label={t(item.labelKey)} end={item.end} />
               ))}
@@ -520,11 +585,20 @@ export function AppShell() {
         </div>
       </header>
 
+      {isApex ? (
+        <div className="algs-ticker hidden lg:flex">
+          <span className="px-5">ALGS COMMUNITY SERIES · YEAR 6</span>
+          <span className="px-5 opacity-80">20 SQUADS · 60 SEATS · MATCH POINT</span>
+          <span className="ml-auto px-5">LIVE STANDINGS · SSE</span>
+        </div>
+      ) : null}
+
       <main className="relative mx-auto min-h-[calc(100vh-18rem)] w-full max-w-[1680px] px-4 py-8 sm:px-6 sm:py-10 lg:px-10">
         <Outlet />
       </main>
 
       {skin === "ember" ? <EmberFooter /> : skin === "evo" ? <EvoFooter /> : <ApexFooter />}
+      </div>
     </div>
   );
 }
