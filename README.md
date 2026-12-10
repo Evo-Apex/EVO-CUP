@@ -38,6 +38,8 @@
 - **社区办赛**：用户在赛事页提交办赛申请，管理员审核通过后自动生成 draft 赛事。
 - **性能与素材**：全站内容图 WebP、nginx keepalive/gzip_static/immutable、Vite 分包、React Query 缓存与 Redis 热点读缓存；积分榜吞吐 **16.4×**、赛事详情约 9.6×。详见 `docs/PERFORMANCE.md`。
 - **自动化**：`npm run test:e2e` 冒烟测试、`npm run perf:load` / `perf:vitals`、GitHub Actions CI。
+- **安全与权限**：安全响应头、IP 限流（登录 10/min / 注册 5/min）、1MB body 上限、ETag/304、角色权限矩阵与越权测试；见 `docs/SECURITY.md`、`docs/PERMISSIONS.md`。
+- **体验复盘**：普通用户 / 管理员双视角评审与改进清单见 `docs/PRODUCT_REVIEW.md`。
 - **测试数据**：20 支战队 / 65 名用户 / 3 个管理员账号，24 小时可复现演示。
 - **战绩海报**：一键生成 1080×1350 竖版海报，含排名、总分、击杀与二维码。
 
@@ -182,7 +184,7 @@ cd frontend && npm run build   # tsc --noEmit + vite build
 
 ## 性能与 SEO
 
-性能基线、压测数字与未达标项见 [docs/PERFORMANCE.md](docs/PERFORMANCE.md)。SEO 的 sitemap/robots 使用 `https://apexnexus.example` 占位，上线前替换为正式域名。
+性能基线、压测数字与未达标项见 [docs/PERFORMANCE.md](docs/PERFORMANCE.md)。v10 Redis + 进程内 L1 后：赛事列表 12,435 → 25,835 RPS，积分榜 13,004 → 31,130 RPS，p99 2–3ms；安全头与限流固定开销见文档。SEO 的 sitemap/robots 使用 `https://apexnexus.example` 占位，上线前替换为正式域名。
 
 ## 设计库
 
