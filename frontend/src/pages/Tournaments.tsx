@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   CalendarDays,
+  FilePlus2,
   Filter,
   Radio,
   RefreshCw,
@@ -11,6 +12,7 @@ import {
   Timer,
   Trophy,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
@@ -23,9 +25,12 @@ import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
+import { ApplicationFormDialog } from "@/features/applications/ApplicationFormDialog";
+import { MyApplicationsStrip } from "@/features/applications/MyApplicationsStrip";
 import { api, qk } from "@/lib/api";
 import { TOURNAMENT_STATUS_LABELS, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/auth";
 import type { TournamentView } from "@/lib/types";
 
 const FILTERS = [
@@ -54,6 +59,19 @@ const PLACEMENT_POINTS = [12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0,
 export default function Tournaments() {
   const [status, setStatus] = useState("");
   const [keyword, setKeyword] = useState("");
+  const [applyOpen, setApplyOpen] = useState(false);
+  const token = useAuthStore((state) => state.token);
+  const navigate = useNavigate();
+
+  // 未登录先引导去登录，登录后才弹办赛申请表。
+  const openApply = () => {
+    if (!token) {
+      toast.info("登录后才能提交办赛申请");
+      navigate("/login");
+      return;
+    }
+    setApplyOpen(true);
+  };
 
   const { data, isLoading, isFetching, refetch, error } = useQuery({
     queryKey: qk.tournaments(status),
@@ -157,7 +175,15 @@ export default function Tournaments() {
               </div>
 
               <div className="mt-5 flex flex-wrap items-center gap-2">
-                <Button size="sm" onClick={() => (window.location.href = "/teams")}>
+                <Button size="sm" onClick={openApply}>
+                  <FilePlus2 className="h-3.5 w-3.5" />
+                  申请办赛
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => (window.location.href = "/teams")}
+                >
                   组建小队
                 </Button>
                 <Link to="/calendar">
@@ -203,6 +229,9 @@ export default function Tournaments() {
           </div>
         </div>
       </section>
+
+      {/* 我的办赛申请状态条：登录后可见 */}
+      <MyApplicationsStrip />
 
       {/* 紧凑筛选条 */}
       <div className="-mx-4 z-30 border-y border-line/70 bg-void/90 backdrop-blur-md sm:-mx-6 md:sticky md:top-16 lg:-mx-10">
@@ -357,6 +386,8 @@ export default function Tournaments() {
           </div>
         </div>
       </div>
+
+      <ApplicationFormDialog open={applyOpen} onOpenChange={setApplyOpen} />
     </div>
   );
 }
