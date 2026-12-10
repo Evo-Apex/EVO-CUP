@@ -198,14 +198,27 @@ function ApexHero({ live }: { live: LiveProps }) {
       <div className="absolute inset-0">
         <div className="ribbon-field" />
         <img
-          src="/assets/hero-arena.jpg"
-          alt="三名传奇俯瞰峡谷竞技场"
-          className="h-full w-full object-cover opacity-60"
+          src="/assets/algs/stage.jpg"
+          alt="ALGS 电竞舞台"
+          className="h-full w-full object-cover opacity-55"
           loading="eager"
           fetchPriority="high"
           decoding="async"
           onError={hideImage}
         />
+        <img
+          src="/assets/algs/left-legend.png"
+          alt=""
+          aria-hidden="true"
+          className="algs-legend algs-legend-left"
+        />
+        <img
+          src="/assets/algs/right-legend.png"
+          alt=""
+          aria-hidden="true"
+          className="algs-legend algs-legend-right"
+        />
+        <div className="algs-slash" aria-hidden="true" />
         <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/25" />
         <div className="absolute inset-0 bg-gradient-to-t from-void via-void/10 to-void/70" />
         <div className="hud-grid animate-drift absolute inset-0 opacity-25" />
@@ -219,6 +232,11 @@ function ApexHero({ live }: { live: LiveProps }) {
       <div className="relative mx-auto w-full max-w-[1680px] px-4 pb-12 pt-14 sm:px-6 sm:pb-14 sm:pt-20 lg:px-10 lg:pt-24">
         <div className="grid grid-cols-12 items-center gap-8 xl:gap-10">
           <div className="col-span-12 lg:col-span-7">
+            <div className="algs-kicker">ALGS-STYLE COMMUNITY CIRCUIT</div>
+            <div className="algs-wordmark">
+              APEX<span>NEXUS</span>
+            </div>
+            <div className="algs-subline">COMMUNITY SERIES · 20 TEAMS · 60 SEATS</div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="ember">{t("home.eyebrow")}</Badge>
               <Badge tone="ion">SSE 实时跳分</Badge>
@@ -227,7 +245,7 @@ function ApexHero({ live }: { live: LiveProps }) {
               </span>
             </div>
 
-            <h1 className="mt-5 font-display text-[2.6rem] font-bold uppercase leading-[0.94] tracking-[0.01em] text-ink sm:text-6xl xl:text-7xl">
+            <h1 className="mt-6 font-display text-2xl font-bold uppercase leading-[0.98] tracking-[0.02em] text-ink sm:text-3xl xl:text-4xl">
               {t("home.title1")}
               <br />
               <GradientText className="[filter:drop-shadow(0_0_24px_var(--glow-1))]">{t("home.title2")}</GradientText>

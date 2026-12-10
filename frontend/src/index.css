@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
 /*
  * 设计 token 全部走 CSS 变量：
@@ -502,9 +502,11 @@
 [data-skin="evo"] .hud-frame::after {
   display: none;
 }
-[data-skin="evo"] .scanline::after,
-[data-skin="evo"] .panel-sheen {
+[data-skin="evo"] .scanline::after {
   display: none;
+}
+[data-skin="evo"] .panel-sheen {
+  background-image: none;
 }
 [data-skin="evo"] * {
   border-radius: 0 !important;
@@ -751,4 +753,101 @@
   .text-xs {
     font-size: 13px !important;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * ALGS 主皮肤：黑白红 + 蓝副标、Teko 压缩标题、官方舞台与传奇素材
+ * ------------------------------------------------------------------------- */
+[data-skin="apex"] {
+  --accent: #e10600;
+  --accent-soft: #ff3b30;
+  --accent-2: #009be5;
+  --accent-3: #f5f7fa;
+  --bg: #0a0a0b;
+  --panel: #121214;
+  --panel2: #1a1a1e;
+  --font-display-family: "Teko", "Noto Sans SC", ui-sans-serif, sans-serif;
+}
+[data-skin="apex"][data-mode="light"] {
+  --accent: #c40000;
+  --accent-soft: #e01f34;
+  --accent-2: #0077b3;
+  --accent-3: #101218;
+}
+[data-skin="apex"] .hero-dark {
+  --accent: #e10600;
+  --accent-2: #009be5;
+  --accent-3: #f5f7fa;
+  background: #050506;
+}
+[data-skin="apex"] .font-display {
+  font-stretch: condensed;
+}
+.algs-legend {
+  position: absolute;
+  bottom: -3%;
+  height: 96%;
+  width: auto;
+  max-width: 30%;
+  object-fit: contain;
+  object-position: bottom;
+  pointer-events: none;
+  filter: drop-shadow(0 0 40px rgba(0, 0, 0, 0.55));
+  z-index: 1;
+}
+.algs-legend-left { left: -1%; }
+.algs-legend-right { right: -1%; }
+.algs-slash {
+  position: absolute;
+  top: 0;
+  right: 18%;
+  width: 120px;
+  height: 100%;
+  transform: skewX(-18deg);
+  background: linear-gradient(180deg, rgba(225, 6, 0, 0.9), rgba(225, 6, 0, 0));
+  opacity: 0.22;
+  pointer-events: none;
+}
+[data-mode="light"] .algs-slash { opacity: 0.12; }
+@media (max-width: 1023px) {
+  .algs-legend { display: none; }
+  .algs-slash { right: 4%; width: 60px; opacity: 0.12; }
+}
+
+/* ALGS 字标 */
+.algs-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--accent-2);
+  margin-bottom: 6px;
+}
+.algs-wordmark {
+  font-family: "Teko", var(--font-display-family);
+  font-size: clamp(64px, 8vw, 132px);
+  font-weight: 700;
+  line-height: 0.86;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  color: #fafafa;
+}
+.algs-wordmark span { color: var(--accent); }
+.algs-subline {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+[data-mode="light"] .algs-wordmark { color: #0a0a0b; }
+@media (max-width: 640px) {
+  .algs-wordmark { font-size: 64px; }
+}
+.algs-legend {
+  height: 104%;
+  bottom: -10%;
+  max-width: 34%;
+  opacity: 0.9;
 }
