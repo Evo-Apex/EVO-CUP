@@ -18,14 +18,28 @@ import { toast } from "sonner";
 import NewsEditor from "@/admin/components/NewsEditor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
-import { Input, Label, Select } from "@/components/ui/form";
-import { EmptyState } from "@/components/hud";
+import { Input, Select } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { NewsPost } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+import {
+  EmptyBlock,
+  ErrorBlock,
+  Meta,
+  PageHeader,
+  Panel,
+  SkeletonRows,
+  TD,
+  TH,
+  THead,
+  TR,
+  TableWrap,
+  Toolbar,
+  ToolbarField,
+} from "../components/AdminKit";
 
 type StatusFilter = "all" | "draft" | "published";
 
@@ -157,34 +171,29 @@ export default function News() {
   const error = newsQuery.isError ? (newsQuery.error as Error) : null;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line/70 pb-4">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.32em] text-ember">NEWSROOM</div>
-          <h1 className="mt-1 font-display text-2xl font-bold tracking-[0.04em] text-ink">资讯管理</h1>
-          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
-            草稿对前台不可见；置顶优先展示。发布 / 转草稿即时生效。
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="ember" className="gap-1.5">
-            <FileText className="h-3 w-3" /> {posts.length} 篇
-          </Badge>
-          <Button variant="ghost" size="sm" onClick={refreshLists} disabled={newsQuery.isFetching}>
-            <RefreshCw className={cn("h-3.5 w-3.5", newsQuery.isFetching && "animate-spin")} /> 刷新
-          </Button>
-          <Button size="sm" onClick={openCreate}>
-            <Plus className="h-3.5 w-3.5" /> 新建资讯
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-3">
+      <PageHeader
+        eyebrow="admin / newsroom"
+        title="资讯管理"
+        description="草稿对前台不可见，置顶优先展示；发布与转草稿即时生效，写入审计流水。"
+        actions={
+          <>
+            <Badge tone="ember" className="gap-1.5">
+              <FileText className="h-3 w-3" /> {posts.length} 篇
+            </Badge>
+            <Button variant="ghost" size="sm" onClick={refreshLists} disabled={newsQuery.isFetching}>
+              <RefreshCw className={cn("h-3.5 w-3.5", newsQuery.isFetching && "animate-spin")} /> 刷新
+            </Button>
+            <Button size="sm" onClick={openCreate}>
+              <Plus className="h-3.5 w-3.5" /> 新建资讯
+            </Button>
+          </>
+        }
+      />
 
-      <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-end gap-3 border-b border-line/70 bg-panel-2/40 px-3 py-3">
-          <div className="min-w-0 flex-1 sm:max-w-xs">
-            <Label htmlFor="news-search" className="mb-1 text-[10px]">
-              搜索
-            </Label>
+      <Panel>
+        <Toolbar>
+          <ToolbarField label="搜索" htmlFor="news-search" className="min-w-[12rem] flex-1 sm:max-w-xs">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
               <Input
@@ -192,26 +201,23 @@ export default function News() {
                 value={keyword}
                 onChange={(event) => setKeyword(event.target.value)}
                 placeholder="标题 / 摘要 / 标签 / 作者"
-                className="h-9 pl-8 text-[12px]"
+                className="h-8 pl-8 text-[12px]"
               />
             </div>
-          </div>
+          </ToolbarField>
 
-          <div className="w-32">
-            <Label htmlFor="news-status-filter" className="mb-1 text-[10px]">
-              状态
-            </Label>
+          <ToolbarField label="状态" htmlFor="news-status-filter" className="w-28">
             <Select
               id="news-status-filter"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-              className="h-9 text-[12px]"
+              className="h-8 text-[12px]"
             >
               <option value="all">全部</option>
               <option value="published">已发布</option>
               <option value="draft">草稿</option>
             </Select>
-          </div>
+          </ToolbarField>
 
           <Button
             type="button"
@@ -219,18 +225,17 @@ export default function News() {
             size="sm"
             aria-pressed={pinnedOnly}
             onClick={() => setPinnedOnly((prev) => !prev)}
-            className="mb-0.5"
           >
             <Pin className={cn("h-3.5 w-3.5", pinnedOnly ? "text-ember" : "text-muted")} /> 只看置顶
           </Button>
 
           {filtersActive ? (
-            <Button type="button" variant="ghost" size="sm" onClick={resetFilters} className="mb-0.5">
+            <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
               清除筛选
             </Button>
           ) : null}
 
-          <div className="mb-0.5 ml-auto flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+          <div className="ml-auto flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
             <span>
               命中 <span className="text-ink">{filtered.length}</span> / {posts.length}
             </span>
@@ -240,154 +245,148 @@ export default function News() {
             <span>草稿 {counts.draft}</span>
             <span>置顶 {counts.pinned}</span>
           </div>
-        </div>
+        </Toolbar>
 
         {error ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 bg-ember/10 px-4 py-3 text-xs text-ember">
-            <span className="inline-flex items-center gap-2">
-              <TriangleAlert className="h-3.5 w-3.5" /> 资讯列表加载失败：{error.message}
-            </span>
-            <Button variant="outline" size="sm" onClick={() => void newsQuery.refetch()}>
-              <RefreshCw className="h-3.5 w-3.5" /> 重试
-            </Button>
+          <div className="p-2">
+            <ErrorBlock
+              title="资讯列表加载失败"
+              message={error.message}
+              onRetry={() => void newsQuery.refetch()}
+            />
           </div>
         ) : null}
 
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-line/70 text-left font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
-                <th className="min-w-[260px] px-3 py-2 font-medium">标题</th>
-                <th className="w-24 px-3 py-2 font-medium">状态</th>
-                <th className="w-40 px-3 py-2 font-medium">发布时间</th>
-                <th className="w-32 px-3 py-2 font-medium">作者</th>
-                <th className="w-32 px-3 py-2 text-right font-medium">操作</th>
+        <TableWrap minWidth="min-w-[880px]">
+          <THead>
+            <TH className="w-[46%]">标题</TH>
+            <TH className="w-24">状态</TH>
+            <TH className="w-40">发布时间</TH>
+            <TH className="w-32">作者</TH>
+            <TH className="w-28 text-right">操作</TH>
+          </THead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td colSpan={5}>
+                  <SkeletonRows rows={6} />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {loading
-                ? [0, 1, 2, 3, 4].map((row) => (
-                    <tr key={row} className="border-b border-line/40">
-                      <td className="px-3 py-2.5" colSpan={5}>
-                        <div className="h-8 animate-pulse bg-white/5" />
-                      </td>
-                    </tr>
-                  ))
-                : filtered.map((post) => {
-                    const busy = pendingRow === post.id;
-                    const published = post.status === "published";
-                    return (
-                      <tr
-                        key={post.id}
-                        className="border-b border-line/40 transition-colors last:border-0 hover:bg-white/[0.03]"
-                      >
-                        <td className="px-3 py-2.5">
-                          <div className="flex items-start gap-2">
-                            {post.pinned ? (
-                              <Badge tone="ember" className="mt-0.5 shrink-0 gap-1">
-                                <Pin className="h-2.5 w-2.5" /> 置顶
-                              </Badge>
-                            ) : null}
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="max-w-[420px] truncate font-display text-[13px] font-semibold text-ink">
-                                  {post.title}
+            ) : (
+              filtered.map((post) => {
+                const busy = pendingRow === post.id;
+                const published = post.status === "published";
+                return (
+                  <TR key={post.id}>
+                    <TD>
+                      <div className="flex items-start gap-2">
+                        {post.pinned ? (
+                          <Badge tone="ember" className="mt-0.5 shrink-0 gap-1">
+                            <Pin className="h-2.5 w-2.5" /> 置顶
+                          </Badge>
+                        ) : null}
+                        <div className="min-w-0">
+                          <div className="flex items-baseline gap-2">
+                            <span className="max-w-[26rem] truncate font-display text-[13px] font-semibold text-ink">
+                              {post.title}
+                            </span>
+                            <span className="shrink-0 font-mono text-[9px] lowercase tracking-[0.08em] text-muted">
+                              /{post.slug}
+                            </span>
+                          </div>
+                          {post.summary ? (
+                            <p className="mt-0.5 max-w-[34rem] truncate text-[10px] leading-relaxed text-muted">
+                              {post.summary}
+                            </p>
+                          ) : null}
+                          {post.tags.length > 0 ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {post.tags.slice(0, 5).map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="border border-line bg-void/40 px-1.5 py-px font-mono text-[9px] uppercase tracking-[0.12em] text-muted"
+                                >
+                                  {tag}
                                 </span>
-                                <span className="shrink-0 font-mono text-[10px] lowercase tracking-[0.08em] text-muted">
-                                  /{post.slug}
+                              ))}
+                              {post.tags.length > 5 ? (
+                                <span className="font-mono text-[9px] text-muted">
+                                  +{post.tags.length - 5}
                                 </span>
-                              </div>
-                              {post.summary ? (
-                                <p className="mt-0.5 max-w-[520px] truncate text-[11px] leading-relaxed text-muted">
-                                  {post.summary}
-                                </p>
-                              ) : null}
-                              {post.tags.length > 0 ? (
-                                <div className="mt-1 flex flex-wrap gap-1">
-                                  {post.tags.slice(0, 5).map((tag) => (
-                                    <span
-                                      key={tag}
-                                      className="border border-line/70 bg-void/40 px-1.5 py-px font-mono text-[9px] uppercase tracking-[0.12em] text-muted"
-                                    >
-                                      {tag}
-                                    </span>
-                                  ))}
-                                  {post.tags.length > 5 ? (
-                                    <span className="font-mono text-[9px] text-muted">+{post.tags.length - 5}</span>
-                                  ) : null}
-                                </div>
                               ) : null}
                             </div>
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <StatusBadge status={post.status} />
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-[11px] tabular-nums text-muted">
-                          {post.publishedAt ? (
-                            formatDateTime(post.publishedAt)
+                          ) : null}
+                        </div>
+                      </div>
+                    </TD>
+                    <TD>
+                      <StatusBadge status={post.status} />
+                    </TD>
+                    <TD className="whitespace-nowrap font-mono text-[10px] tabular-nums text-muted">
+                      {post.publishedAt ? (
+                        formatDateTime(post.publishedAt)
+                      ) : (
+                        <span className="text-muted/70">未发布</span>
+                      )}
+                    </TD>
+                    <TD className="text-[11px] text-muted">
+                      <span className="block max-w-[7rem] truncate">{post.authorName || "—"}</span>
+                    </TD>
+                    <TD>
+                      <div className="flex items-center justify-end gap-0.5">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7"
+                          title="编辑"
+                          aria-label={`编辑《${post.title}》`}
+                          onClick={() => openEdit(post)}
+                          disabled={busy}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7"
+                          title={published ? "转为草稿" : "立即发布"}
+                          aria-label={published ? `把《${post.title}》转为草稿` : `发布《${post.title}》`}
+                          onClick={() => toggleStatus(post)}
+                          disabled={busy}
+                        >
+                          {busy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : published ? (
+                            <ArchiveRestore className="h-3.5 w-3.5" />
                           ) : (
-                            <span className="text-muted/70">未发布</span>
+                            <Send className="h-3.5 w-3.5 text-ember" />
                           )}
-                        </td>
-                        <td className="px-3 py-2.5 text-[11px] text-muted">
-                          <span className="block max-w-[110px] truncate">{post.authorName || "—"}</span>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              title="编辑"
-                              aria-label={`编辑《${post.title}》`}
-                              onClick={() => openEdit(post)}
-                              disabled={busy}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8"
-                              title={published ? "转为草稿" : "立即发布"}
-                              aria-label={published ? `把《${post.title}》转为草稿` : `发布《${post.title}》`}
-                              onClick={() => toggleStatus(post)}
-                              disabled={busy}
-                            >
-                              {busy ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : published ? (
-                                <ArchiveRestore className="h-3.5 w-3.5" />
-                              ) : (
-                                <Send className="h-3.5 w-3.5 text-ember" />
-                              )}
-                            </Button>
-                            <Button
-                              variant="danger"
-                              size="icon"
-                              className="h-8 w-8"
-                              title="删除"
-                              aria-label={`删除《${post.title}》`}
-                              onClick={() => setDeleting(post)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-            </tbody>
-          </table>
-        </div>
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="icon"
+                          className="h-7 w-7"
+                          title="删除"
+                          aria-label={`删除《${post.title}》`}
+                          onClick={() => setDeleting(post)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </TD>
+                  </TR>
+                );
+              })
+            )}
+          </tbody>
+        </TableWrap>
 
         {!loading && !error && posts.length === 0 ? (
-          <div className="p-4">
-            <EmptyState
-              icon={<FileText className="h-7 w-7" />}
+          <div className="p-3">
+            <EmptyBlock
+              icon={FileText}
               title="还没有任何资讯"
-              description="新建第一篇公告，发布后前台资讯页与首页同时可见。"
+              hint="新建第一篇公告，发布后前台资讯页与首页同时可见。"
               action={
                 <Button size="sm" onClick={openCreate}>
                   <Plus className="h-3.5 w-3.5" /> 新建资讯
@@ -398,11 +397,11 @@ export default function News() {
         ) : null}
 
         {!loading && !error && posts.length > 0 && filtered.length === 0 ? (
-          <div className="p-4">
-            <EmptyState
-              icon={<Search className="h-6 w-6" />}
+          <div className="p-3">
+            <EmptyBlock
+              icon={Search}
               title="没有匹配的资讯"
-              description="换个关键词，或清掉状态 / 置顶筛选再看。"
+              hint="换个关键词，或清掉状态 / 置顶筛选再看。"
               action={
                 <Button size="sm" variant="outline" onClick={resetFilters}>
                   清除筛选
@@ -412,15 +411,15 @@ export default function News() {
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
-          <span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-1.5">
+          <Meta>
             显示 {filtered.length} 条 · 共 {posts.length} 条（接口上限 100）
-          </span>
-          <span className="tabular-nums">
+          </Meta>
+          <Meta className="tabular-nums">
             已发布 {counts.published} · 草稿 {counts.draft} · 置顶 {counts.pinned}
-          </span>
+          </Meta>
         </div>
-      </Card>
+      </Panel>
 
       <NewsEditor open={editorOpen} post={editing} onOpenChange={setEditorOpen} />
 
@@ -431,6 +430,7 @@ export default function News() {
         }}
         title="删除资讯"
         description="删除后不可恢复，前台链接会立即失效。"
+        className="[clip-path:none]"
         footer={
           <>
             <Button variant="ghost" onClick={() => setDeleting(null)} disabled={deleteMutation.isPending}>
@@ -459,7 +459,7 @@ export default function News() {
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
               <span>即将永久删除《{deleting.title}》，该操作不可撤销。</span>
             </div>
-            <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 border border-line/70 bg-panel-2/40 px-3 py-2.5 font-mono text-[11px] text-muted">
+            <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1.5 border border-line bg-panel-2/40 px-3 py-2.5 font-mono text-[11px] text-muted">
               <dt className="uppercase tracking-[0.16em]">slug</dt>
               <dd className="truncate text-ink">{deleting.slug}</dd>
               <dt className="uppercase tracking-[0.16em]">状态</dt>

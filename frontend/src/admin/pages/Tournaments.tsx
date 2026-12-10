@@ -21,15 +21,30 @@ import { z } from "zod";
 
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
-import { EmptyState, TeamLogo, TournamentStatusBadge } from "@/components/hud";
+import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
 import type { TournamentStatus, TournamentView } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+import {
+  EmptyBlock,
+  ErrorBlock,
+  Meta,
+  PageHeader,
+  Panel,
+  SkeletonRows,
+  TD,
+  TH,
+  THead,
+  TR,
+  TableWrap,
+  Toolbar,
+  ToolbarField,
+} from "../components/AdminKit";
 
 /** 后端 TournamentView 带 division，前端 types.ts 还没同步 —— 本地补一层，不改公共类型。 */
 type AdminTournament = TournamentView & { division?: string };
@@ -612,34 +627,35 @@ export default function Tournaments() {
   const error = tournamentsQuery.isError ? (tournamentsQuery.error as Error) : null;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line/70 pb-4">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.32em] text-ember">EVENT OPS</div>
-          <h1 className="mt-1 font-display text-2xl font-bold tracking-[0.04em] text-ink">赛事管理</h1>
-          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
-            建赛 → 调组别/状态 → 下发房间码 → 逐局录分；列表含草稿与已取消。
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="ion" className="gap-1.5">
-            <Trophy className="h-3 w-3" /> {tournaments.length} 场
-          </Badge>
-          <Button variant="ghost" size="sm" onClick={refreshLists} disabled={tournamentsQuery.isFetching}>
-            <RefreshCw className={cn("h-3.5 w-3.5", tournamentsQuery.isFetching && "animate-spin")} /> 刷新
-          </Button>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus className="h-3.5 w-3.5" /> 新建赛事
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-3">
+      <PageHeader
+        eyebrow="admin / event ops"
+        title="赛事管理"
+        description="建赛 → 调组别/状态 → 下发房间码 → 逐局录分；列表含草稿与已取消，全部写入审计流水。"
+        actions={
+          <>
+            <Badge tone="ion" className="gap-1.5">
+              <Trophy className="h-3 w-3" /> {tournaments.length} 场
+            </Badge>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={refreshLists}
+              disabled={tournamentsQuery.isFetching}
+            >
+              <RefreshCw className={cn("h-3.5 w-3.5", tournamentsQuery.isFetching && "animate-spin")} />{" "}
+              刷新
+            </Button>
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus className="h-3.5 w-3.5" /> 新建赛事
+            </Button>
+          </>
+        }
+      />
 
-      <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-end gap-3 border-b border-line/70 bg-panel-2/40 px-3 py-3">
-          <div className="min-w-0 flex-1 sm:max-w-xs">
-            <Label htmlFor="tour-search" className="mb-1 text-[10px]">
-              搜索
-            </Label>
+      <Panel>
+        <Toolbar>
+          <ToolbarField label="搜索" htmlFor="tour-search" className="min-w-[12rem] flex-1 sm:max-w-xs">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
               <Input
@@ -647,37 +663,31 @@ export default function Tournaments() {
                 value={keyword}
                 onChange={(event) => setKeyword(event.target.value)}
                 placeholder="标题 / slug / 冠军战队"
-                className="h-9 pl-8 text-[12px]"
+                className="h-8 pl-8 text-[12px]"
               />
             </div>
-          </div>
+          </ToolbarField>
 
-          <div className="w-32">
-            <Label htmlFor="tour-division" className="mb-1 text-[10px]">
-              组别
-            </Label>
+          <ToolbarField label="组别" htmlFor="tour-division" className="w-28">
             <Select
               id="tour-division"
               value={divisionFilter}
               onChange={(event) => setDivisionFilter(event.target.value)}
-              className="h-9 text-[12px]"
+              className="h-8 text-[12px]"
             >
               <option value="all">全部</option>
               <option value="elite">精英组</option>
               <option value="challenger">挑战组</option>
               <option value="rookie">新秀组</option>
             </Select>
-          </div>
+          </ToolbarField>
 
-          <div className="w-32">
-            <Label htmlFor="tour-status" className="mb-1 text-[10px]">
-              状态
-            </Label>
+          <ToolbarField label="状态" htmlFor="tour-status" className="w-28">
             <Select
               id="tour-status"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
-              className="h-9 text-[12px]"
+              className="h-8 text-[12px]"
             >
               <option value="all">全部</option>
               {statusOptions.map((status) => (
@@ -686,15 +696,15 @@ export default function Tournaments() {
                 </option>
               ))}
             </Select>
-          </div>
+          </ToolbarField>
 
           {filtersActive ? (
-            <Button type="button" variant="ghost" size="sm" onClick={resetFilters} className="mb-0.5">
+            <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
               清除筛选
             </Button>
           ) : null}
 
-          <div className="mb-0.5 ml-auto flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+          <div className="ml-auto flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
             <span>
               命中 <span className="text-ink">{filtered.length}</span> / {tournaments.length}
             </span>
@@ -702,142 +712,134 @@ export default function Tournaments() {
             <span>筹备 {counts.draft}</span>
             <span>结束 {counts.finished}</span>
           </div>
-        </div>
+        </Toolbar>
 
         {error ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 bg-ember/10 px-4 py-3 text-xs text-ember">
-            <span className="inline-flex items-center gap-2">
-              <TriangleAlert className="h-3.5 w-3.5" /> 赛事列表加载失败：{error.message}
-            </span>
-            <Button variant="outline" size="sm" onClick={() => void tournamentsQuery.refetch()}>
-              <RefreshCw className="h-3.5 w-3.5" /> 重试
-            </Button>
+          <div className="p-2">
+            <ErrorBlock
+              title="赛事列表加载失败"
+              message={error.message}
+              onRetry={() => void tournamentsQuery.refetch()}
+            />
           </div>
         ) : null}
 
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-line/70 text-left font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
-                <th className="min-w-[240px] px-3 py-2 font-medium">标题</th>
-                <th className="w-24 px-3 py-2 font-medium">组别</th>
-                <th className="w-28 px-3 py-2 font-medium">状态</th>
-                <th className="w-24 px-3 py-2 font-medium">确认队</th>
-                <th className="w-36 px-3 py-2 font-medium">开赛时间</th>
-                <th className="w-32 px-3 py-2 text-right font-medium">操作</th>
+        <TableWrap minWidth="min-w-[1020px]">
+          <THead>
+            <TH className="w-[30%]">标题</TH>
+            <TH className="w-24">组别</TH>
+            <TH className="w-28">状态</TH>
+            <TH className="w-28">确认队</TH>
+            <TH className="w-36">开赛时间</TH>
+            <TH className="w-32 text-right">操作</TH>
+          </THead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td colSpan={6}>
+                  <SkeletonRows rows={5} />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {loading
-                ? [0, 1, 2, 3, 4].map((row) => (
-                    <tr key={row} className="border-b border-line/40">
-                      <td className="px-3 py-2.5" colSpan={6}>
-                        <div className="h-8 animate-pulse bg-white/5" />
-                      </td>
-                    </tr>
-                  ))
-                : filtered.map((tournament) => (
-                    <tr
-                      key={tournament.id}
-                      className="border-b border-line/40 transition-colors last:border-0 hover:bg-white/[0.03]"
+            ) : (
+              filtered.map((tournament) => (
+                <TR key={tournament.id}>
+                  <TD>
+                    <div className="flex items-center gap-2">
+                      <span className="max-w-[20rem] truncate font-display text-[13px] font-semibold text-ink">
+                        {tournament.title}
+                      </span>
+                      {tournament.champion ? (
+                        <Badge tone="flare" className="shrink-0 gap-1.5">
+                          <TeamLogo
+                            src={tournament.champion.logoUrl}
+                            name={tournament.champion.name}
+                            size="xs"
+                            className="h-4 w-4 border-0 bg-transparent text-[7px]"
+                          />
+                          <Crown className="h-2.5 w-2.5" /> {tournament.champion.tag}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+                      <span className="lowercase">/{tournament.slug}</span>
+                      <span>·</span>
+                      <span>{tournament.format === "match_point" ? "赛点制" : "积分制"}</span>
+                      <span>·</span>
+                      <span>
+                        {tournament.roundsPlayed}/{tournament.totalMatches} 局
+                      </span>
+                    </div>
+                  </TD>
+                  <TD>
+                    <span
+                      className={cn(
+                        "font-display text-[12px] font-semibold tracking-[0.06em]",
+                        DIVISION_TEXT[tournament.division ?? ""] ?? "text-muted",
+                      )}
                     >
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center gap-2">
-                          <span className="max-w-[320px] truncate font-display text-[13px] font-semibold text-ink">
-                            {tournament.title}
-                          </span>
-                          {tournament.champion ? (
-                            <Badge tone="flare" className="shrink-0 gap-1.5">
-                              <TeamLogo
-                                src={tournament.champion.logoUrl}
-                                name={tournament.champion.name}
-                                size="xs"
-                                className="h-4 w-4 border-0 bg-transparent text-[7px]"
-                              />
-                              <Crown className="h-2.5 w-2.5" /> {tournament.champion.tag}
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
-                          <span className="lowercase">/{tournament.slug}</span>
-                          <span>·</span>
-                          <span>{tournament.format === "match_point" ? "赛点制" : "积分制"}</span>
-                          <span>·</span>
-                          <span>
-                            {tournament.roundsPlayed}/{tournament.totalMatches} 局
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <span
-                          className={cn(
-                            "font-display text-[12px] font-semibold tracking-[0.06em]",
-                            DIVISION_TEXT[tournament.division ?? ""] ?? "text-muted",
-                          )}
-                        >
-                          {divisionLabel(tournament.division)}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <TournamentStatusBadge status={tournament.status} />
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <div className="font-mono text-[12px] tabular-nums text-ink">
-                          {tournament.confirmedCount}
-                          <span className="text-muted">/{tournament.maxTeams}</span>
-                        </div>
-                        <div className="font-mono text-[10px] tabular-nums text-muted">
-                          候补 {tournament.waitlistCount} · 报名 {tournament.registeredCount}
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-[11px] tabular-nums text-muted">
-                        {formatDateTime(tournament.startsAt)}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center justify-end gap-1">
-                          <a
-                            href={`/tournaments/${tournament.id}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="前台查看"
-                            aria-label={`在新标签打开《${tournament.title}》前台页面`}
-                            className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-8 w-8")}
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            title="编辑"
-                            aria-label={`编辑《${tournament.title}》`}
-                            onClick={() => openEdit(tournament)}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="h-8"
-                            title="录分"
-                            onClick={() => setScoreTarget(tournament)}
-                          >
-                            <ClipboardList className="h-3.5 w-3.5" /> 录分
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-            </tbody>
-          </table>
-        </div>
+                      {divisionLabel(tournament.division)}
+                    </span>
+                  </TD>
+                  <TD>
+                    <TournamentStatusBadge status={tournament.status} />
+                  </TD>
+                  <TD>
+                    <div className="font-mono text-[11px] tabular-nums text-ink">
+                      {tournament.confirmedCount}
+                      <span className="text-muted">/{tournament.maxTeams}</span>
+                    </div>
+                    <div className="font-mono text-[9px] tabular-nums text-muted">
+                      候补 {tournament.waitlistCount} · 报名 {tournament.registeredCount}
+                    </div>
+                  </TD>
+                  <TD className="whitespace-nowrap font-mono text-[10px] tabular-nums text-muted">
+                    {formatDateTime(tournament.startsAt)}
+                  </TD>
+                  <TD>
+                    <div className="flex items-center justify-end gap-0.5">
+                      <a
+                        href={`/tournaments/${tournament.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="前台查看"
+                        aria-label={`在新标签打开《${tournament.title}》前台页面`}
+                        className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-7 w-7")}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        title="编辑"
+                        aria-label={`编辑《${tournament.title}》`}
+                        onClick={() => openEdit(tournament)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="h-7"
+                        title="录分"
+                        onClick={() => setScoreTarget(tournament)}
+                      >
+                        <ClipboardList className="h-3.5 w-3.5" /> 录分
+                      </Button>
+                    </div>
+                  </TD>
+                </TR>
+              ))
+            )}
+          </tbody>
+        </TableWrap>
 
         {!loading && !error && tournaments.length === 0 ? (
-          <div className="p-4">
-            <EmptyState
-              icon={<Trophy className="h-7 w-7" />}
+          <div className="p-3">
+            <EmptyBlock
+              icon={Trophy}
               title="还没有赛事"
-              description="建一场赛事后即可开放报名、签到与逐局录分。"
+              hint="建一场赛事后即可开放报名、签到与逐局录分。"
               action={
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <Plus className="h-3.5 w-3.5" /> 新建赛事
@@ -848,11 +850,11 @@ export default function Tournaments() {
         ) : null}
 
         {!loading && !error && tournaments.length > 0 && filtered.length === 0 ? (
-          <div className="p-4">
-            <EmptyState
-              icon={<Search className="h-6 w-6" />}
+          <div className="p-3">
+            <EmptyBlock
+              icon={Search}
               title="没有匹配的赛事"
-              description="换个关键词，或清掉组别 / 状态筛选。"
+              hint="换个关键词，或清掉组别 / 状态筛选。"
               action={
                 <Button size="sm" variant="outline" onClick={resetFilters}>
                   清除筛选
@@ -862,15 +864,13 @@ export default function Tournaments() {
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
-          <span>
-            显示 {filtered.length} 条 · 共 {tournaments.length} 条（含草稿与已取消）
-          </span>
-          <span className="tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-1.5">
+          <Meta>显示 {filtered.length} 条 · 共 {tournaments.length} 条（含草稿与已取消）</Meta>
+          <Meta className="tabular-nums">
             进行中 {counts.ongoing} · 筹备 {counts.draft} · 已结束 {counts.finished}
-          </span>
+          </Meta>
         </div>
-      </Card>
+      </Panel>
 
       <NewTournamentDialog open={createOpen} onOpenChange={setCreateOpen} />
 

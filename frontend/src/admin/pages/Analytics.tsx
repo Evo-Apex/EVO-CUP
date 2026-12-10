@@ -8,7 +8,6 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
-  AlertTriangle,
   BarChart3,
   ClipboardCheck,
   Eye,
@@ -24,13 +23,30 @@ import { toast } from "sonner";
 import { CountUp } from "@/components/fx/CountUp";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, fromNow } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AnalyticsSummary, FeedbackItem } from "@/lib/types";
+
+import {
+  EmptyBlock,
+  ErrorBlock,
+  Meta,
+  Metric,
+  MiniBar,
+  PageHeader,
+  Panel,
+  PanelHead,
+  SkeletonRows,
+  SkeletonTiles,
+  TD,
+  TH,
+  THead,
+  TR,
+  TableWrap,
+} from "../components/AdminKit";
 
 type FeedbackStatus = FeedbackItem["status"];
 type FeedbackFilter = "all" | FeedbackStatus;
@@ -95,51 +111,9 @@ function formatDay(date: string): string {
   return date.length >= 10 ? date.slice(5, 10) : date;
 }
 
-function EmptyState({
-  title,
-  hint,
-  icon: Icon = Inbox,
-}: {
-  title: string;
-  hint?: string;
-  icon?: LucideIcon;
-}) {
-  return (
-    <div className="border border-dashed border-line/80 bg-void/40 px-4 py-10 text-center">
-      <Icon className="mx-auto h-5 w-5 text-muted/70" />
-      <p className="mt-2 font-display text-sm tracking-wide text-ink">{title}</p>
-      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
-    </div>
-  );
-}
-
-function PanelError({
-  title,
-  message,
-  onRetry,
-}: {
-  title: string;
-  message: string;
-  onRetry: () => void;
-}) {
-  return (
-    <Card className="p-4">
-      <div className="flex items-start gap-3">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-ember" />
-        <div className="min-w-0 flex-1">
-          <div className="font-display text-sm font-semibold tracking-wide text-ink">{title}</div>
-          <p className="mt-1 break-words font-mono text-[11px] leading-relaxed text-muted">
-            {message}
-          </p>
-        </div>
-        <Button variant="secondary" size="sm" onClick={onRetry}>
-          <RefreshCw className="h-3.5 w-3.5" />
-          重试
-        </Button>
-      </div>
-    </Card>
-  );
-}
+/** 空态 / 错误块统一走运营台基础件，这里只留本地别名，调用点无需改动。 */
+const EmptyState = EmptyBlock;
+const PanelError = ErrorBlock;
 
 interface TrafficChartProps {
   daily: AnalyticsSummary["daily"];
@@ -461,28 +435,13 @@ interface StatCardDef {
   accent: string;
 }
 
+/** 骨架屏统一用运营台基础件，本地只留别名，调用点不动。 */
 function StatsSkeleton() {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-      {Array.from({ length: 6 }).map((_, index) => (
-        <Card key={index} className="p-4">
-          <Skeleton className="h-2.5 w-16" />
-          <Skeleton className="mt-3 h-7 w-20" />
-          <Skeleton className="mt-2.5 h-2 w-24" />
-        </Card>
-      ))}
-    </div>
-  );
+  return <SkeletonTiles count={6} />;
 }
 
 function TableSkeleton({ rows = 5 }: { rows?: number }) {
-  return (
-    <div className="space-y-1.5 p-3">
-      {Array.from({ length: rows }).map((_, index) => (
-        <Skeleton key={index} className="h-8 w-full" />
-      ))}
-    </div>
-  );
+  return <SkeletonRows rows={rows} />;
 }
 
 export default function Analytics() {
@@ -623,69 +582,58 @@ export default function Analytics() {
   };
 
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line/70 pb-4">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.32em] text-ember">
-            ADMIN / ANALYTICS
-          </div>
-          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="font-display text-2xl font-bold tracking-[0.04em] text-ink">站点分析</h1>
-            <span className="font-mono text-[10px] uppercase tracking-[0.3em] text-muted">
-              SITE ANALYTICS
-            </span>
-          </div>
-          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
-            流量趋势、热门页面与来源，以及反馈收件箱的流转；数据来自 GET /api/admin/analytics 与
-            GET /api/admin/feedback。
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            className="inline-flex border border-line/80 bg-void/40 p-0.5"
-            role="group"
-            aria-label="时间范围"
-          >
-            {RANGES.map((range) => (
-              <button
-                key={range}
-                type="button"
-                aria-pressed={days === range}
-                onClick={() => setDays(range)}
+    <div className="space-y-3">
+      <PageHeader
+        eyebrow="admin / analytics"
+        title="站点分析"
+        description="流量趋势、热门页面与来源，以及反馈收件箱的流转；数据来自 GET /api/admin/analytics 与 GET /api/admin/feedback。"
+        actions={
+          <>
+            <div
+              className="inline-flex border border-line bg-void/40 p-0.5"
+              role="group"
+              aria-label="时间范围"
+            >
+              {RANGES.map((range) => (
+                <button
+                  key={range}
+                  type="button"
+                  aria-pressed={days === range}
+                  onClick={() => setDays(range)}
+                  className={cn(
+                    "px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors",
+                    days === range
+                      ? "bg-ember text-[color:var(--on-accent)]"
+                      : "text-muted hover:bg-panel-2 hover:text-ink",
+                  )}
+                >
+                  {range}D
+                </button>
+              ))}
+            </div>
+            <Meta>
+              近 <span className="text-ink">{summary?.days ?? days}</span> 天
+            </Meta>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void analyticsQuery.refetch();
+                void feedbackQuery.refetch();
+              }}
+              disabled={analyticsQuery.isFetching || feedbackQuery.isFetching}
+            >
+              <RefreshCw
                 className={cn(
-                  "px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors",
-                  days === range
-                    ? "bg-ember text-[color:var(--on-accent)]"
-                    : "text-muted hover:bg-white/5 hover:text-ink",
+                  "h-3.5 w-3.5",
+                  (analyticsQuery.isFetching || feedbackQuery.isFetching) && "animate-spin",
                 )}
-              >
-                {range}D
-              </button>
-            ))}
-          </div>
-          <span className="hidden font-mono text-[10px] uppercase tracking-[0.18em] text-muted sm:inline">
-            近 <span className="text-ink">{summary?.days ?? days}</span> 天
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void analyticsQuery.refetch();
-              void feedbackQuery.refetch();
-            }}
-            disabled={analyticsQuery.isFetching || feedbackQuery.isFetching}
-          >
-            <RefreshCw
-              className={cn(
-                "h-3.5 w-3.5",
-                (analyticsQuery.isFetching || feedbackQuery.isFetching) && "animate-spin",
-              )}
-            />
-            {analyticsQuery.isFetching || feedbackQuery.isFetching ? "刷新中" : "刷新"}
-          </Button>
-        </div>
-      </header>
+              />
+              {analyticsQuery.isFetching || feedbackQuery.isFetching ? "刷新中" : "刷新"}
+            </Button>
+          </>
+        }
+      />
 
       {analyticsQuery.isError ? (
         <PanelError
@@ -698,90 +646,69 @@ export default function Analytics() {
       {loading ? <StatsSkeleton /> : null}
 
       {summary ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          {cards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <Card key={card.key} className="group p-4 transition-colors hover:border-ember/40">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted">
-                      {card.label}
-                    </div>
-                    <div className="mt-1.5 font-display text-2xl font-bold leading-none text-ink xl:text-3xl">
-                      <CountUp to={card.value} duration={900} />
-                    </div>
-                    <div className="mt-2 truncate text-[10px] text-muted" title={card.hint}>
-                      {card.hint}
-                    </div>
-                  </div>
-                  <span
-                    className={cn(
-                      "grid h-8 w-8 shrink-0 place-items-center border border-line/70 bg-void/50 transition-colors group-hover:border-ember/40",
-                      card.accent,
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </span>
-                </div>
-              </Card>
-            );
-          })}
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          {cards.map((card) => (
+            <Metric
+              key={card.key}
+              label={card.label}
+              hint={card.hint}
+              icon={card.icon}
+              tone={card.accent === "text-ember" ? "ember" : card.accent === "text-flare" ? "flare" : "ink"}
+              value={<CountUp to={card.value} duration={900} />}
+            />
+          ))}
         </div>
       ) : null}
 
-      <Card className={cn(analyticsQuery.isError && "opacity-60")}>
-        <div className="flex flex-wrap items-center justify-between gap-3 p-4 pb-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-ember" />
-              <h2 className="font-display text-base font-semibold tracking-wide text-ink">
-                每日流量趋势
-              </h2>
-            </div>
-            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
-              daily · pageviews / sessions · {daily.length} 个数据点
-            </p>
-          </div>
+      <Panel className={cn(analyticsQuery.isError && "opacity-60")}>
+        <PanelHead
+          title="每日流量趋势"
+          hint={`daily · pageviews / sessions · ${daily.length} 个数据点`}
+          icon={BarChart3}
+          actions={
+            <>
+              <div className="flex items-center gap-3 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block h-1.5 w-4" style={{ background: COLOR_PV }} />
+                  PV
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block h-1.5 w-4" style={{ background: COLOR_SESSIONS }} />
+                  会话
+                </span>
+              </div>
+              <div
+                className="inline-flex border border-line bg-void/40 p-0.5"
+                role="group"
+                aria-label="图表类型"
+              >
+                {(
+                  [
+                    { value: "line", label: "折线" },
+                    { value: "bar", label: "柱状" },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={mode === option.value}
+                    onClick={() => setMode(option.value)}
+                    className={cn(
+                      "px-2.5 py-1 font-display text-[11px] font-semibold tracking-[0.12em] transition-colors",
+                      mode === option.value
+                        ? "bg-ember text-[color:var(--on-accent)]"
+                        : "text-muted hover:bg-panel-2 hover:text-ink",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          }
+        />
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block h-1.5 w-4" style={{ background: COLOR_PV }} />
-                PV
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block h-1.5 w-4" style={{ background: COLOR_SESSIONS }} />
-                会话
-              </span>
-            </div>
-            <div className="inline-flex border border-line/80 bg-void/40 p-0.5" role="group" aria-label="图表类型">
-              {(
-                [
-                  { value: "line", label: "折线" },
-                  { value: "bar", label: "柱状" },
-                ] as const
-              ).map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={mode === option.value}
-                  onClick={() => setMode(option.value)}
-                  className={cn(
-                    "px-2.5 py-1 font-display text-[11px] font-semibold tracking-[0.12em] transition-colors",
-                    mode === option.value
-                      ? "bg-ember text-[color:var(--on-accent)]"
-                      : "text-muted hover:bg-white/5 hover:text-ink",
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="p-4 pt-1">
+        <div className="px-3 pb-2 pt-2.5">
           {loading ? (
             <div className="space-y-2">
               <Skeleton className="h-[240px] w-full" />
@@ -797,7 +724,7 @@ export default function Analytics() {
         </div>
 
         {summary && daily.length > 0 ? (
-          <div className="grid grid-cols-2 gap-3 border-t border-line/70 p-4 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line px-3 py-2 sm:grid-cols-4">
             {[
               { label: "合计 PV", value: totalPv },
               { label: "合计会话", value: totalSessions },
@@ -808,201 +735,152 @@ export default function Analytics() {
                 <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted">
                   {item.label}
                 </div>
-                <div className="mt-1 font-display text-lg font-semibold tabular-nums text-ink">
+                <div className="mt-0.5 font-display text-base font-semibold tabular-nums leading-none text-ink">
                   {item.value.toLocaleString("en-US")}
                 </div>
               </div>
             ))}
           </div>
         ) : null}
-      </Card>
+      </Panel>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <div className="flex items-center justify-between gap-3 p-4 pb-2">
-            <div className="flex items-center gap-2">
-              <Eye className="h-4 w-4 text-ember" />
-              <h2 className="font-display text-base font-semibold tracking-wide text-ink">
-                Top 页面
-              </h2>
+      <div className="grid gap-2.5 lg:grid-cols-2">
+        <Panel>
+          <PanelHead title="Top 页面" hint="按 PV 排序" icon={Eye} />
+          {loading ? (
+            <SkeletonRows rows={6} />
+          ) : topPages.length === 0 ? (
+            <div className="p-3">
+              <EmptyState
+                icon={Eye}
+                title="暂无页面访问记录"
+                hint="前台产生访问后，这里会按路径汇总。"
+              />
             </div>
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
-              按 PV 排序
-            </span>
-          </div>
-          <div className="p-4 pt-1">
-            {loading ? (
-              <TableSkeleton rows={6} />
-            ) : topPages.length === 0 ? (
-              <EmptyState title="暂无页面访问记录" hint="前台产生访问后，这里会按路径汇总。" />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[360px] border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-line/70 text-left font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
-                      <th className="py-2 pr-3 font-medium">路径</th>
-                      <th className="py-2 pr-3 text-right font-medium">PV</th>
-                      <th className="w-[38%] py-2 font-medium">占比</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {topPages.map((row) => {
-                      const width = pagesMax > 0 ? Math.max(3, (row.views / pagesMax) * 100) : 0;
-                      return (
-                        <tr
-                          key={row.path}
-                          className="border-b border-line/40 transition-colors last:border-0 hover:bg-panel-2/60"
-                        >
-                          <td className="max-w-[18rem] py-2 pr-3">
-                            <span className="block truncate font-mono text-[11px] text-ink" title={row.path}>
-                              {row.path || "/"}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap py-2 pr-3 text-right font-mono text-[11px] tabular-nums text-ink">
-                            {row.views.toLocaleString("en-US")}
-                          </td>
-                          <td className="py-2">
-                            <div className="h-1.5 w-full overflow-hidden bg-line/50">
-                              <div
-                                className="h-full bg-ember transition-[width] duration-700"
-                                style={{ width: `${width}%` }}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </Card>
+          ) : (
+            <TableWrap minWidth="min-w-[420px]">
+              <THead>
+                <TH>路径</TH>
+                <TH className="w-20 text-right">PV</TH>
+                <TH className="w-[38%]">占比</TH>
+              </THead>
+              <tbody>
+                {topPages.map((row) => {
+                  const width = pagesMax > 0 ? Math.max(3, (row.views / pagesMax) * 100) : 0;
+                  return (
+                    <TR key={row.path}>
+                      <TD className="max-w-[18rem]">
+                        <span className="block truncate font-mono text-[10px] text-ink" title={row.path}>
+                          {row.path || "/"}
+                        </span>
+                      </TD>
+                      <TD className="whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-ink">
+                        {row.views.toLocaleString("en-US")}
+                      </TD>
+                      <TD>
+                        <MiniBar value={width} tone="ember" />
+                      </TD>
+                    </TR>
+                  );
+                })}
+              </tbody>
+            </TableWrap>
+          )}
+        </Panel>
 
-        <Card>
-          <div className="flex items-center justify-between gap-3 p-4 pb-2">
-            <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-ion" />
-              <h2 className="font-display text-base font-semibold tracking-wide text-ink">
-                Top 来源
-              </h2>
-            </div>
-            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
-              外链 referrer
-            </span>
-          </div>
-          <div className="p-4 pt-1">
-            {loading ? (
-              <TableSkeleton rows={6} />
-            ) : topReferrers.length === 0 ? (
+        <Panel>
+          <PanelHead title="Top 来源" hint="外链 referrer" icon={Activity} />
+          {loading ? (
+            <SkeletonRows rows={6} />
+          ) : topReferrers.length === 0 ? (
+            <div className="p-3">
               <EmptyState
                 title="暂无来源数据"
                 hint="直接访问不计入来源，从外链进来的会话才会出现在这里。"
                 icon={Activity}
               />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[360px] border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-line/70 text-left font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
-                      <th className="py-2 pr-3 font-medium">来源</th>
-                      <th className="py-2 pr-3 text-right font-medium">PV</th>
-                      <th className="w-[38%] py-2 font-medium">占比</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {topReferrers.map((row) => {
-                      const width =
-                        referrersMax > 0 ? Math.max(3, (row.views / referrersMax) * 100) : 0;
-                      return (
-                        <tr
-                          key={row.referrer || "direct"}
-                          className="border-b border-line/40 transition-colors last:border-0 hover:bg-panel-2/60"
+            </div>
+          ) : (
+            <TableWrap minWidth="min-w-[420px]">
+              <THead>
+                <TH>来源</TH>
+                <TH className="w-20 text-right">PV</TH>
+                <TH className="w-[38%]">占比</TH>
+              </THead>
+              <tbody>
+                {topReferrers.map((row) => {
+                  const width = referrersMax > 0 ? Math.max(3, (row.views / referrersMax) * 100) : 0;
+                  return (
+                    <TR key={row.referrer || "direct"}>
+                      <TD className="max-w-[18rem]">
+                        <span
+                          className="block truncate font-mono text-[10px] text-ink"
+                          title={row.referrer}
                         >
-                          <td className="max-w-[18rem] py-2 pr-3">
-                            <span
-                              className="block truncate font-mono text-[11px] text-ink"
-                              title={row.referrer}
-                            >
-                              {row.referrer || "（空）"}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap py-2 pr-3 text-right font-mono text-[11px] tabular-nums text-ink">
-                            {row.views.toLocaleString("en-US")}
-                          </td>
-                          <td className="py-2">
-                            <div className="h-1.5 w-full overflow-hidden bg-line/50">
-                              <div
-                                className="h-full bg-ion transition-[width] duration-700"
-                                style={{ width: `${width}%` }}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </Card>
+                          {row.referrer || "（空）"}
+                        </span>
+                      </TD>
+                      <TD className="whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-ink">
+                        {row.views.toLocaleString("en-US")}
+                      </TD>
+                      <TD>
+                        <MiniBar value={width} tone="flare" />
+                      </TD>
+                    </TR>
+                  );
+                })}
+              </tbody>
+            </TableWrap>
+          )}
+        </Panel>
       </div>
 
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line/70 p-4 pb-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <Inbox className="h-4 w-4 text-flare" />
-              <h2 className="font-display text-base font-semibold tracking-wide text-ink">
-                反馈队列
-              </h2>
-            </div>
-            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
-              PATCH /api/admin/feedback/:id · 共{" "}
-              <span className="text-ink">{feedbackItems.length}</span> 条
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="inline-flex border border-line/80 bg-void/40 p-0.5"
-              role="group"
-              aria-label="反馈状态筛选"
-            >
-              {FEEDBACK_FILTERS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={statusFilter === option.value}
-                  onClick={() => setStatusFilter(option.value)}
-                  className={cn(
-                    "px-2.5 py-1 font-display text-[11px] font-semibold tracking-[0.12em] transition-colors",
-                    statusFilter === option.value
-                      ? "bg-ember text-[color:var(--on-accent)]"
-                      : "text-muted hover:bg-white/5 hover:text-ink",
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void feedbackQuery.refetch()}
-              disabled={feedbackQuery.isFetching}
-            >
-              <RefreshCw
-                className={cn("h-3.5 w-3.5", feedbackQuery.isFetching && "animate-spin")}
-              />
-              刷新
-            </Button>
-          </div>
-        </div>
+      <Panel>
+        <PanelHead
+          title="反馈队列"
+          hint={`PATCH /api/admin/feedback/:id · 共 ${feedbackItems.length} 条`}
+          icon={Inbox}
+          actions={
+            <>
+              <div
+                className="inline-flex border border-line bg-void/40 p-0.5"
+                role="group"
+                aria-label="反馈状态筛选"
+              >
+                {FEEDBACK_FILTERS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={statusFilter === option.value}
+                    onClick={() => setStatusFilter(option.value)}
+                    className={cn(
+                      "px-2.5 py-1 font-display text-[11px] font-semibold tracking-[0.12em] transition-colors",
+                      statusFilter === option.value
+                        ? "bg-ember text-[color:var(--on-accent)]"
+                        : "text-muted hover:bg-panel-2 hover:text-ink",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void feedbackQuery.refetch()}
+                disabled={feedbackQuery.isFetching}
+              >
+                <RefreshCw
+                  className={cn("h-3.5 w-3.5", feedbackQuery.isFetching && "animate-spin")}
+                />
+                刷新
+              </Button>
+            </>
+          }
+        />
 
         {feedbackQuery.isError ? (
-          <div className="p-4">
+          <div className="p-2">
             <PanelError
               title="反馈队列加载失败"
               message={(feedbackQuery.error as Error)?.message ?? "未知错误"}
@@ -1012,13 +890,9 @@ export default function Analytics() {
         ) : null}
 
         {feedbackLoading ? (
-          <div className="space-y-1.5 p-3">
-            {Array.from({ length: 7 }).map((_, index) => (
-              <Skeleton key={index} className="h-10 w-full" />
-            ))}
-          </div>
+          <SkeletonRows rows={7} />
         ) : feedbackItems.length === 0 ? (
-          <div className="p-4">
+          <div className="p-3">
             <EmptyState
               title={
                 statusFilter === "all"
@@ -1031,118 +905,104 @@ export default function Analytics() {
                   : "换个状态看看，或者清除筛选。"
               }
               icon={MessageSquareWarning}
+              action={
+                statusFilter !== "all" ? (
+                  <Button variant="outline" size="sm" onClick={() => setStatusFilter("all")}>
+                    清除筛选
+                  </Button>
+                ) : undefined
+              }
             />
-            {statusFilter !== "all" ? (
-              <div className="mt-3 text-center">
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter("all")}
-                  className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted underline-offset-4 transition-colors hover:text-ember hover:underline"
-                >
-                  清除筛选
-                </button>
-              </div>
-            ) : null}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-line/70 bg-panel-2/50 text-left font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
-                  <th className="px-3 py-2 font-medium">类型</th>
-                  <th className="px-3 py-2 font-medium">标题</th>
-                  <th className="px-3 py-2 font-medium">联系方式</th>
-                  <th className="px-3 py-2 font-medium">页面</th>
-                  <th className="px-3 py-2 font-medium">状态</th>
-                  <th className="px-3 py-2 text-right font-medium">时间</th>
-                </tr>
-              </thead>
-              <tbody>
-                {feedbackItems.map((item) => {
-                  const meta = FEEDBACK_STATUS_META[item.status];
-                  const rowPending = pendingId === item.id && statusMutation.isPending;
-                  return (
-                    <tr
-                      key={item.id}
-                      className="border-b border-line/40 transition-colors last:border-0 hover:bg-panel-2/60"
-                    >
-                      <td className="whitespace-nowrap px-3 py-2">
-                        <Badge tone={FEEDBACK_TYPE_TONES[item.type] ?? "muted"}>
-                          {FEEDBACK_TYPE_LABELS[item.type] ?? item.type}
-                        </Badge>
-                      </td>
-                      <td className="max-w-[22rem] px-3 py-2">
-                        <span className="block truncate text-ink" title={item.title}>
-                          {item.title || "（无标题）"}
-                        </span>
-                        <span
-                          className="mt-0.5 block truncate font-mono text-[10px] text-muted"
-                          title={item.body}
-                        >
-                          {item.body || "——"}
-                        </span>
-                      </td>
-                      <td className="max-w-[12rem] px-3 py-2">
-                        <span
-                          className="block truncate font-mono text-[11px] text-muted"
-                          title={item.contact}
-                        >
-                          {item.contact || "——"}
-                        </span>
-                      </td>
-                      <td className="max-w-[14rem] px-3 py-2">
-                        <span
-                          className="block truncate font-mono text-[11px] text-muted"
-                          title={item.page}
-                        >
-                          {item.page || "——"}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2">
-                        <div className="flex items-center gap-2">
-                          <Select
-                            value={item.status}
-                            disabled={rowPending}
-                            aria-label={`反馈「${item.title}」的状态`}
-                            onChange={(event) =>
-                              handleStatusChange(item, event.target.value as FeedbackStatus)
-                            }
-                            className={cn(
-                              "h-7 w-[7.5rem] px-2 text-[11px]",
-                              rowPending && "opacity-60",
-                            )}
-                          >
-                            {FEEDBACK_STATUS_OPTIONS.map((status) => (
-                              <option key={status} value={status}>
-                                {FEEDBACK_STATUS_META[status].label}
-                              </option>
-                            ))}
-                          </Select>
-                          {rowPending ? (
-                            <RefreshCw className="h-3 w-3 animate-spin text-ember" />
-                          ) : (
-                            <Badge tone={meta.tone} className="hidden xl:inline-flex">
-                              {meta.label}
-                            </Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td
-                        className="whitespace-nowrap px-3 py-2 text-right font-mono text-[10px] tabular-nums text-muted"
-                        title={formatDateTime(item.createdAt)}
+          <TableWrap minWidth="min-w-[1020px]">
+            <THead>
+              <TH className="w-16">类型</TH>
+              <TH>标题</TH>
+              <TH className="w-[14%]">联系方式</TH>
+              <TH className="w-[14%]">页面</TH>
+              <TH className="w-44">状态</TH>
+              <TH className="w-24 text-right">时间</TH>
+            </THead>
+            <tbody>
+              {feedbackItems.map((item) => {
+                const meta = FEEDBACK_STATUS_META[item.status];
+                const rowPending = pendingId === item.id && statusMutation.isPending;
+                return (
+                  <TR key={item.id}>
+                    <TD className="whitespace-nowrap">
+                      <Badge tone={FEEDBACK_TYPE_TONES[item.type] ?? "muted"}>
+                        {FEEDBACK_TYPE_LABELS[item.type] ?? item.type}
+                      </Badge>
+                    </TD>
+                    <TD className="max-w-[24rem]">
+                      <span className="block truncate text-ink" title={item.title}>
+                        {item.title || "（无标题）"}
+                      </span>
+                      <span
+                        className="mt-0.5 block truncate font-mono text-[9px] text-muted"
+                        title={item.body}
                       >
-                        {fromNow(item.createdAt)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        {item.body || "——"}
+                      </span>
+                    </TD>
+                    <TD className="max-w-[11rem]">
+                      <span
+                        className="block truncate font-mono text-[10px] text-muted"
+                        title={item.contact}
+                      >
+                        {item.contact || "——"}
+                      </span>
+                    </TD>
+                    <TD className="max-w-[13rem]">
+                      <span
+                        className="block truncate font-mono text-[10px] text-muted"
+                        title={item.page}
+                      >
+                        {item.page || "——"}
+                      </span>
+                    </TD>
+                    <TD className="whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <Select
+                          value={item.status}
+                          disabled={rowPending}
+                          aria-label={`反馈「${item.title}」的状态`}
+                          onChange={(event) =>
+                            handleStatusChange(item, event.target.value as FeedbackStatus)
+                          }
+                          className={cn("h-7 w-[7rem] px-2 text-[11px]", rowPending && "opacity-60")}
+                        >
+                          {FEEDBACK_STATUS_OPTIONS.map((status) => (
+                            <option key={status} value={status}>
+                              {FEEDBACK_STATUS_META[status].label}
+                            </option>
+                          ))}
+                        </Select>
+                        {rowPending ? (
+                          <RefreshCw className="h-3 w-3 animate-spin text-ember" />
+                        ) : (
+                          <Badge tone={meta.tone} className="hidden xl:inline-flex">
+                            {meta.label}
+                          </Badge>
+                        )}
+                      </div>
+                    </TD>
+                    <TD
+                      className="whitespace-nowrap text-right font-mono text-[10px] tabular-nums text-muted"
+                      title={formatDateTime(item.createdAt)}
+                    >
+                      {fromNow(item.createdAt)}
+                    </TD>
+                  </TR>
+                );
+              })}
+            </tbody>
+          </TableWrap>
         )}
-      </Card>
+      </Panel>
 
-      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+      <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
         GET /api/admin/analytics?days={days} · GET /api/admin/feedback?status=
         {statusFilter === "all" ? "" : statusFilter} · 状态流转 new → triaged → resolved
       </p>

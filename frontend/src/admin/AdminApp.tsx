@@ -1,23 +1,28 @@
-﻿import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   BarChart3,
+  ClipboardList,
   FileText,
   LayoutDashboard,
+  Menu,
   ScrollText,
   Settings,
   ShieldHalf,
-  Swords,
   Trophy,
   Users,
   UsersRound,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { isAdmin, useAuthStore } from "@/store/auth";
+import { useAuthStore } from "@/store/auth";
 
 import Dashboard from "./pages/Dashboard";
+import Applications from "./pages/Applications";
 import News from "./pages/News";
 import Analytics from "./pages/Analytics";
 import Audit from "./pages/Audit";
@@ -26,32 +31,232 @@ import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
 import UsersPage from "./pages/Users";
 
-const NAV = [
-  { to: "/admin", label: "总览", icon: LayoutDashboard, end: true },
-  { to: "/admin/news", label: "资讯", icon: FileText },
-  { to: "/admin/tournaments", label: "赛事", icon: Trophy },
-  { to: "/admin/teams", label: "战队", icon: UsersRound },
-  { to: "/admin/users", label: "用户", icon: Users },
-  { to: "/admin/analytics", label: "站点分析", icon: BarChart3 },
-  { to: "/admin/audit", label: "审计日志", icon: ScrollText },
-  { to: "/admin/settings", label: "设置", icon: Settings },
+interface NavItem {
+  to: string;
+  label: string;
+  hint: string;
+  icon: LucideIcon;
+  end?: boolean;
+}
+
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+/** 四个分组：运营 / 内容 / 社区 / 系统。 */
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: "运营",
+    items: [
+      { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
+      { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy },
+      { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList },
+      { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3 },
+    ],
+  },
+  {
+    label: "内容",
+    items: [{ to: "/admin/news", label: "资讯", hint: "news", icon: FileText }],
+  },
+  {
+    label: "社区",
+    items: [
+      { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound },
+      { to: "/admin/users", label: "用户", hint: "user", icon: Users },
+    ],
+  },
+  {
+    label: "系统",
+    items: [
+      { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText },
+      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings },
+    ],
+  },
 ];
+
+const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
+
+function SidebarBrand({ onClose }: { onClose?: () => void }) {
+  return (
+    <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-3">
+      <a href="/" className="flex min-w-0 items-center gap-2.5">
+        <img src="/assets/brand/app-icon-512.png" alt="" className="h-7 w-7 shrink-0" />
+        <span className="min-w-0">
+          <span className="block truncate font-display text-[15px] font-bold uppercase leading-none tracking-[0.14em] text-ink">
+            Apex<span className="text-ember">Nexus</span>
+          </span>
+          <span className="mt-0.5 block font-mono text-[8px] uppercase tracking-[0.3em] text-muted">
+            ops console
+          </span>
+        </span>
+      </a>
+      {onClose ? (
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭导航"
+          className="ml-auto grid h-7 w-7 shrink-0 place-items-center border border-line text-muted transition-colors hover:border-ember/50 hover:text-ember"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.label} className="mb-2.5 last:mb-0">
+          <div className="flex items-center gap-1.5 px-1.5 pb-1">
+            <span className="h-px w-2 shrink-0 bg-ember/70" />
+            <span className="font-mono text-[8px] uppercase tracking-[0.3em] text-muted">
+              {group.label}
+            </span>
+          </div>
+          <div className="space-y-px">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    cn(
+                      "group relative flex items-center gap-2 px-2 py-[7px] transition-colors",
+                      isActive
+                        ? "bg-ember/[0.08] text-ink"
+                        : "text-muted hover:bg-panel-2 hover:text-ink",
+                    )
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span
+                        className={cn(
+                          "absolute inset-y-0 left-0 w-[2px]",
+                          isActive ? "bg-ember" : "bg-transparent",
+                        )}
+                      />
+                      <Icon
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0 transition-colors",
+                          isActive ? "text-ember" : "text-muted group-hover:text-ink",
+                        )}
+                      />
+                      <span className="flex-1 truncate font-display text-[12px] font-semibold tracking-[0.08em]">
+                        {item.label}
+                      </span>
+                      <span
+                        className={cn(
+                          "shrink-0 font-mono text-[8px] uppercase tracking-[0.16em]",
+                          isActive ? "text-ember/80" : "text-muted/50",
+                        )}
+                      >
+                        {item.hint}
+                      </span>
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function SidebarFoot({
+  username,
+  role,
+  onNavigate,
+}: {
+  username: string;
+  role: string;
+  onNavigate?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="shrink-0 border-t border-line px-2 py-2">
+      <div className="flex items-center gap-2 border border-line bg-void/40 px-2 py-1.5">
+        <span className="grid h-5 w-5 shrink-0 place-items-center bg-ember/15 font-display text-[10px] font-bold uppercase text-ember">
+          {username.slice(0, 1)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[11px] font-medium text-ink">{username}</span>
+          <span className="block font-mono text-[8px] uppercase tracking-[0.2em] text-muted">
+            {role}
+          </span>
+        </span>
+      </div>
+      <a
+        href="/"
+        onClick={onNavigate}
+        className="mt-1.5 flex items-center gap-1.5 px-1 py-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted transition-colors hover:text-ember"
+      >
+        <ArrowLeft className="h-3 w-3" /> {t("admin.backToSite")}
+      </a>
+    </div>
+  );
+}
 
 export function AdminApp() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
+  const location = useLocation();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // 路由切换后自动收起抽屉
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [location.pathname]);
+
+  // 抽屉打开时锁滚动 + Esc 关闭
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDrawerOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previous;
+    };
+  }, [drawerOpen]);
+
+  // 宽度回到桌面档位时关掉抽屉，避免抽屉状态残留在侧栏上
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const media = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => {
+      if (media.matches) setDrawerOpen(false);
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
 
   if (!token || !user || user.role !== "admin") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-void px-6">
-        <div className="hud-frame clip-notch-sm w-full max-w-md border border-line bg-panel p-8 text-center">
-          <ShieldHalf className="mx-auto h-10 w-10 text-ember" />
-          <h1 className="mt-4 font-display text-2xl font-bold text-ink">{t("admin.noPermission")}</h1>
-          <p className="mt-2 text-xs text-muted">请先用管理员账号登录前台，再回到此页面。</p>
+      <div className="flex min-h-screen items-center justify-center bg-void px-6" data-skin="apex" data-mode="dark">
+        <div className="w-full max-w-md border border-line bg-panel p-8 text-center">
+          <ShieldHalf className="mx-auto h-9 w-9 text-ember" />
+          <h1 className="mt-4 font-display text-2xl font-bold uppercase tracking-[0.08em] text-ink">
+            {t("admin.noPermission")}
+          </h1>
+          <p className="mt-2 text-[11px] leading-relaxed text-muted">
+            请先用管理员账号登录前台，再回到此页面。
+          </p>
           <a
             href="/login"
-            className="mt-5 inline-flex h-10 items-center bg-ember px-5 font-display text-sm font-semibold uppercase tracking-[0.16em] text-void"
+            className="mt-5 inline-flex h-9 items-center bg-ember px-5 font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-[color:var(--on-accent)]"
           >
             {t("nav.login")}
           </a>
@@ -60,80 +265,93 @@ export function AdminApp() {
     );
   }
 
+  const activeItem =
+    NAV_ITEMS.find((item) =>
+      item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
+    ) ?? NAV_ITEMS[0];
+
   return (
-    <div className="admin-shell min-h-screen bg-void text-ink" data-skin="apex" data-mode="dark">
-      <div className="flex">
-        <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line/70 bg-panel/70 backdrop-blur lg:flex">
-          <a href="/" className="flex h-16 items-center gap-3 border-b border-line/70 px-5">
-            <img src="/assets/brand/app-icon-512.png" alt="" className="h-8 w-8" />
-            <div>
-              <div className="font-display text-base font-bold uppercase tracking-[0.16em] text-ink">
-                Apex<span className="text-ember">Nexus</span>
-              </div>
-              <div className="font-mono text-[9px] uppercase tracking-[0.28em] text-muted">admin console</div>
-            </div>
-          </a>
-          <nav className="flex-1 space-y-1 p-3">
-            {NAV.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  className={({ isActive }) =>
-                    cn(
-                      "flex items-center gap-3 px-3 py-2.5 font-display text-sm tracking-wide transition-colors",
-                      isActive
-                        ? "bg-ember/10 text-ember border-l-2 border-ember"
-                        : "text-muted hover:bg-white/5 hover:text-ink",
-                    )
-                  }
-                >
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </NavLink>
-              );
-            })}
-          </nav>
-          <div className="border-t border-line/70 p-3">
-            <div className="mb-2 flex items-center justify-between px-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
-              <span>{user.username}</span>
-              <span>{user.role}</span>
-            </div>
-            <a
-              href="/"
-              className="flex items-center gap-2 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted hover:text-ember"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> {t("admin.backToSite")}
-            </a>
-          </div>
+    <div
+      className="admin-shell min-h-screen bg-void text-ink"
+      data-skin="apex"
+      data-mode="dark"
+    >
+      {/* 桌面固定侧栏 240px */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line bg-panel lg:flex">
+        <SidebarBrand />
+        <SidebarNav />
+        <SidebarFoot username={user.username} role={user.role} />
+      </aside>
+
+      {/* 移动端抽屉 */}
+      <div
+        className={cn("fixed inset-0 z-50 lg:hidden", drawerOpen ? "" : "pointer-events-none")}
+        aria-hidden={!drawerOpen}
+        inert={!drawerOpen}
+      >
+        <div
+          onClick={() => setDrawerOpen(false)}
+          className={cn(
+            "absolute inset-0 bg-void/80 transition-opacity duration-150",
+            drawerOpen ? "opacity-100" : "opacity-0",
+          )}
+        />
+        <aside
+          className={cn(
+            "absolute inset-y-0 left-0 flex w-60 max-w-[84vw] flex-col border-r border-line bg-panel transition-transform duration-200 ease-out",
+            drawerOpen ? "translate-x-0" : "-translate-x-full",
+          )}
+        >
+          <SidebarBrand onClose={() => setDrawerOpen(false)} />
+          <SidebarNav onNavigate={() => setDrawerOpen(false)} />
+          <SidebarFoot
+            username={user.username}
+            role={user.role}
+            onNavigate={() => setDrawerOpen(false)}
+          />
         </aside>
+      </div>
 
-        <div className="min-w-0 flex-1 lg:ml-60">
-          <div className="flex h-12 items-center justify-between border-b border-line/70 px-4 lg:hidden">
-            <span className="font-display text-sm font-semibold tracking-[0.08em] text-ink">{t("admin.title")}</span>
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">{user.username}</span>
-          </div>
-
-          <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
-            <Routes>
-              <Route index element={<Dashboard />} />
-              <Route path="news" element={<News />} />
-              <Route path="tournaments" element={<Tournaments />} />
-              <Route path="teams" element={<Teams />} />
-              <Route path="users" element={<UsersPage />} />
-              <Route path="analytics" element={<Analytics />} />
-              <Route path="audit" element={<Audit />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="*" element={<Navigate to="/admin" replace />} />
-            </Routes>
-          </main>
+      <div className="lg:pl-60">
+        {/* 移动端 48px 标题条：菜单 + 当前页 + 账号 */}
+        <div className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-panel/95 px-3 backdrop-blur lg:hidden">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="打开导航"
+            aria-expanded={drawerOpen}
+            className="grid h-8 w-8 shrink-0 place-items-center border border-line text-muted transition-colors hover:border-ember/50 hover:text-ember"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+          <span className="min-w-0 flex-1 truncate font-display text-[13px] font-semibold uppercase tracking-[0.1em] text-ink">
+            {activeItem.label}
+            <span className="ml-2 font-mono text-[9px] uppercase tracking-[0.2em] text-ember/80">
+              admin
+            </span>
+          </span>
+          <span className="max-w-[7rem] shrink-0 truncate font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+            {user.username}
+          </span>
         </div>
+
+        <main className="mx-auto w-full max-w-[1680px] px-3 py-3.5 sm:px-4 lg:px-5">
+          <Routes>
+            <Route index element={<Dashboard />} />
+            <Route path="news" element={<News />} />
+            <Route path="tournaments" element={<Tournaments />} />
+            <Route path="applications" element={<Applications />} />
+            <Route path="teams" element={<Teams />} />
+            <Route path="users" element={<UsersPage />} />
+            <Route path="analytics" element={<Analytics />} />
+            <Route path="audit" element={<Audit />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/admin" replace />} />
+          </Routes>
+        </main>
       </div>
     </div>
   );
 }
 
- export default AdminApp;
-
+export default AdminApp;
