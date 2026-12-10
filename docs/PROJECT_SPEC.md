@@ -79,6 +79,10 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 28. 后台固定单皮肤、去顶部导航，测试账号与 20 队种子数据。
 29. 武器/角色素材与 ALGS 左侧栏主皮肤。
 30. DESIGN 库：ALGS_DESIGN + EVO_DESIGN 规范与组件样例。
+31. ALGS 分组侧栏与编辑式首页；后台运营台重构。
+32. 废弃跳点选择功能；社区办赛申请与审核。
+33. WebP、nginx keepalive/gzip、Vite 分包与查询缓存。
+34. SEO 审计、robots/sitemap/JSON-LD；自动化 QA 与压测基线。
 
 ### 2.2 后续版本（不在 MVP）
 

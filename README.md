@@ -27,11 +27,12 @@
 - **ALGS 主皮肤**：参考 ALGS 官网的左侧栏 + 顶部赛程条 + Teko 大字号 + 黑白红转播气质，官方舞台/传奇素材。
 - **主题分发**：默认域名走主皮肤，`/evo` 与 `/ember` 入口强制对应皮肤并持久化，适合多品牌分发。
 - **组队大厅**：招募 / 求组 / 素材分享，点赞、评论、筛选与外链集锦。
-- **跳点作战板**：真实 Apex 地图、20 队随机顺位、队长按序在地图 POI 上选点。
 - **Apex 工具箱**：画质配置生成、启动项、带真实武器图标的数据库、封禁追踪、地图与服务器参考。
 - **反馈中心**：Bug / 功能建议 / 体验问题，后台分诊与状态流转。
 - **站点分析**：PV/UV、会话、Top 页面与来源、反馈队列，后台独立看板。
 - **设计库**：`design/ALGS_DESIGN` 与 `design/EVO_DESIGN` 固化两套主题规范，附 tokens.css 与组件样例。
+- **社区办赛**：用户在赛事页提交办赛申请，管理员审核通过后自动生成 draft 赛事。
+- **性能与素材**：全站内容图 WebP、nginx keepalive/gzip_static/immutable 缓存、Vite 分包与 React Query 缓存；详见 `docs/PERFORMANCE.md`。
 - **测试数据**：20 支战队 / 65 名用户 / 3 个管理员账号，24 小时可复现演示。
 - **战绩海报**：一键生成 1080×1350 竖版海报，含排名、总分、击杀与二维码。
 
@@ -166,6 +167,10 @@ cd frontend && npm run build   # tsc --noEmit + vite build
 
 ![赛事详情](docs/screenshots/detail.png)
 
+## 性能与 SEO
+
+性能基线、压测数字与未达标项见 [docs/PERFORMANCE.md](docs/PERFORMANCE.md)。SEO 的 sitemap/robots 使用 `https://apexnexus.example` 占位，上线前替换为正式域名。
+
 ## 设计库
 
 两套可执行规范：`design/ALGS_DESIGN`（侧栏 + 赛程条 + Teko 字标 + 黑白红）与 `design/EVO_DESIGN`（三平面 + 斜切）。每个目录含 README、`tokens.css` 与可打开的 `components.html`。
@@ -178,6 +183,8 @@ React 路由 `/admin`，与前台共享登录态与设计 token，通过懒加�
 
 ![管理后台](docs/screenshots/admin.png)
 
+![赛事矩阵与办赛申请](docs/screenshots/tournaments.png)
+
 ![作战日历](docs/screenshots/calendar.png)
 
 ![赛事积分中心](docs/screenshots/points.png)
@@ -185,8 +192,6 @@ React 路由 `/admin`，与前台共享登录态与设计 token，通过懒加�
 ![作战资讯](docs/screenshots/news.png)
 
 ![组队大厅](docs/screenshots/hall.png)
-
-![跳点作战板](docs/screenshots/drop.png)
 
 ![Apex 工具箱](docs/screenshots/tools.png)
 

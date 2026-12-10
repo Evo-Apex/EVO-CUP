@@ -170,6 +170,15 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/admin/analytics?days=14` | 管理员 | PV/会话/访客、每日趋势、Top 页面与来源 |
 
 `AnalyticsSummary`：`{days, totals:{pageviews,sessions,visitors,registrations,users,hallPosts,feedback}, daily:[{date,pageviews,sessions}], topPages:[{path,views}], topReferrers:[{referrer,views}]}`
+
+## 4.10 社区办赛申请
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/tournament-applications` | 登录 | 提交办赛申请 |
+| GET | `/api/me/tournament-applications` | 登录 | 我的申请与审核备注 |
+| GET | `/api/admin/tournament-applications?status=` | 管理员 | 待审 / 已通过 / 已拒绝 |
+| PATCH | `/api/admin/tournament-applications/:id` | 管理员 | `{status, reviewNote}`；通过时自动创建 draft 赛事 |
 ## 5. 管理员
 
 所有 `/api/admin/*` 都需要 `Authorization: Bearer <jwt>` 且角色为 `admin`（未登录 401，非管理员 403）。
