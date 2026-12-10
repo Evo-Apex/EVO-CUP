@@ -1,4 +1,4 @@
-import { create } from "zustand";
+﻿import { create } from "zustand";
 
 export type Skin = "apex" | "ember" | "evo";
 export type ThemeMode = "system" | "dark" | "light";
@@ -19,7 +19,7 @@ export const LANGUAGES: { value: Language; label: string; short: string }[] = [
 ];
 
 export const SKINS: { value: Skin; label: string; hint: string }[] = [
-  { value: "apex", label: "霓虹突击", hint: "暗黑机甲 · 红橙 HUD" },
+  { value: "apex", label: "ALGS 全球系列", hint: "红橙黑撞色 · 转播 HUD" },
   { value: "ember", label: "余烬缎带", hint: "暖黑舞台 · 鎏金紫红" },
   { value: "evo", label: "EVO 三平面", hint: "黑白蓝 · 0 圆角斜切" },
 ];

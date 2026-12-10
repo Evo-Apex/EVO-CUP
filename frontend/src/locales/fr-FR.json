@@ -47,13 +47,13 @@
                   "dark":  "Sombre",
                   "light":  "Clair",
                   "language":  "Langue",
-                  "skinApex":  "Assaut néon",
                   "skinApexHint":  "Mecha sombre · HUD rouge/orange",
                   "skinEmber":  "Ruban de braises",
                   "skinEmberHint":  "Noir chaud · rubans or/magenta",
                   "skinEvo":  "EVO Plans",
                   "skinEvoHint":  "Noir/blanc/cobalt · angles vifs",
-                  "system":  "Système"
+                  "system":  "Système",
+                  "skinApex":  "ALGS Global Series"
               },
     "status":  {
                    "draft":  "En préparation",

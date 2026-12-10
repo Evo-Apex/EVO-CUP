@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   CalendarDays,
@@ -57,11 +57,26 @@ const BRIEF_ITEMS = [
 const PLACEMENT_POINTS = [12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
 
 export default function Tournaments() {
-  const [status, setStatus] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [status, setStatus] = useState(() => searchParams.get("status") ?? "");
   const [keyword, setKeyword] = useState("");
   const [applyOpen, setApplyOpen] = useState(false);
   const token = useAuthStore((state) => state.token);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    setStatus(searchParams.get("status") ?? "");
+  }, [searchParams]);
+
+  const changeStatus = (key: string) => {
+    setStatus(key);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (key) next.set("status", key);
+      else next.delete("status");
+      return next;
+    }, { replace: true });
+  };
 
   // 未登录先引导去登录，登录后才弹办赛申请表。
   const openApply = () => {
@@ -241,7 +256,7 @@ export default function Tournaments() {
               <button
                 key={filter.key}
                 type="button"
-                onClick={() => setStatus(filter.key)}
+                onClick={() => changeStatus(filter.key)}
                 className={cn(
                   "px-2.5 py-1 font-display text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors",
                   status === filter.key ? "bg-ember text-[color:var(--on-accent)]" : "text-muted hover:bg-white/5 hover:text-ink",

@@ -47,13 +47,13 @@
                   "dark":  "Escuro",
                   "light":  "Claro",
                   "language":  "Idioma",
-                  "skinApex":  "Assalto neon",
                   "skinApexHint":  "Mecha escuro · HUD vermelho/laranja",
                   "skinEmber":  "Fita de brasas",
                   "skinEmberHint":  "Preto quente · fitas dourado/magenta",
                   "skinEvo":  "EVO Planos",
                   "skinEvoHint":  "Preto/branco/cobalto · sem cantos arredondados",
-                  "system":  "Sistema"
+                  "system":  "Sistema",
+                  "skinApex":  "ALGS Global Series"
               },
     "status":  {
                    "draft":  "Em preparação",

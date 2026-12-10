@@ -47,13 +47,13 @@
                   "dark":  "다크",
                   "light":  "라이트",
                   "language":  "언어",
-                  "skinApex":  "네온 어설트",
                   "skinApexHint":  "다크 메카 · 레드/오렌지 HUD",
                   "skinEmber":  "엠버 리본",
                   "skinEmberHint":  "웜 블랙 · 골드/마젠타 리본",
                   "skinEvo":  "EVO 플레인",
                   "skinEvoHint":  "블랙/화이트/코발트 · 라운드 없음",
-                  "system":  "시스템"
+                  "system":  "시스템",
+                  "skinApex":  "ALGS 글로벌 시리즈"
               },
     "status":  {
                    "draft":  "준비 중",

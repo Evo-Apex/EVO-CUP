@@ -47,13 +47,13 @@
                   "dark":  "Dark",
                   "light":  "Light",
                   "language":  "Language",
-                  "skinApex":  "Neon Assault",
                   "skinApexHint":  "Dark mecha · red / orange HUD",
                   "skinEmber":  "Ember Ribbon",
                   "skinEmberHint":  "Warm black · gold / magenta ribbons",
                   "skinEvo":  "EVO Planes",
                   "skinEvoHint":  "Black / white / cobalt · zero radius",
-                  "system":  "System"
+                  "system":  "System",
+                  "skinApex":  "ALGS Global Series"
               },
     "status":  {
                    "draft":  "Draft",

@@ -47,13 +47,13 @@
                   "dark":  "Dunkel",
                   "light":  "Hell",
                   "language":  "Sprache",
-                  "skinApex":  "Neon-Assault",
                   "skinApexHint":  "Dunkler Mecha · rot/oranges HUD",
                   "skinEmber":  "Glutband",
                   "skinEmberHint":  "Warmes Schwarz · Gold-/Magenta-Bänder",
                   "skinEvo":  "EVO Planes",
                   "skinEvoHint":  "Schwarz/Weiß/Kobalt · ohne Rundungen",
-                  "system":  "System"
+                  "system":  "System",
+                  "skinApex":  "ALGS Global Series"
               },
     "status":  {
                    "draft":  "In Vorbereitung",

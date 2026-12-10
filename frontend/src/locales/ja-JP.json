@@ -47,13 +47,13 @@
                   "dark":  "ダーク",
                   "light":  "ライト",
                   "language":  "言語",
-                  "skinApex":  "ネオンアサルト",
                   "skinApexHint":  "ダークメカ · レッド／オレンジ HUD",
                   "skinEmber":  "エンバーリボン",
                   "skinEmberHint":  "ウォームブラック · ゴールド／マゼンタのリボン",
                   "skinEvo":  "EVO プレーン",
                   "skinEvoHint":  "ブラック／ホワイト／コバルト · 角丸なし",
-                  "system":  "システム"
+                  "system":  "システム",
+                  "skinApex":  "ALGS グローバルシリーズ"
               },
     "status":  {
                    "draft":  "準備中",

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -51,7 +51,7 @@ const NAV: NavEntry[] = [
   { to: "/feedback", labelKey: "nav.feedback", icon: MessageSquare },
 ];
 
-/** ALGS 侧栏：分组 + 赛事子项。子项统一指向赛事矩阵。 */
+/** ALGS 侧栏：分组 + 赛事状态快捷筛选（不是装饰链接）。 */
 interface SidebarEntry {
   to: string;
   labelKey: string;
@@ -60,9 +60,9 @@ interface SidebarEntry {
 }
 
 const TOURNAMENT_SERIES = [
-  { to: "/tournaments", label: "赛点之夜" },
-  { to: "/tournaments", label: "新人阶梯" },
-  { to: "/tournaments", label: "峡谷邀请赛" },
+  { to: "/tournaments?status=ongoing", label: "进行中" },
+  { to: "/tournaments?status=registering", label: "报名中" },
+  { to: "/tournaments?status=finished", label: "已结束" },
 ];
 
 const SIDEBAR_GROUPS: { key: string; title: string; items: SidebarEntry[] }[] = [
