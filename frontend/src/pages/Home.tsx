@@ -783,7 +783,7 @@ function ApexStandings({ live }: { live: LiveProps }) {
                   <td className="is-num text-right text-[13px] text-muted">{row.bestMatchPoints}</td>
                   <td className="text-right">
                     {row.matchPointEligible ? (
-                      <span className="border border-ember/50 px-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-ember">
+                      <span className="matchpoint-badge px-1.5 font-mono text-[9px] uppercase tracking-[0.14em]">
                         MP
                       </span>
                     ) : (

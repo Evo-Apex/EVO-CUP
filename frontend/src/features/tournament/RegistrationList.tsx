@@ -1,4 +1,4 @@
-import { Users } from "lucide-react";
+﻿import { Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/misc";
@@ -72,7 +72,7 @@ export function RegistrationList({
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Badge tone="success">已确认 {confirmed}</Badge>
-            <Badge tone="flare">候补 {waitlist}</Badge>
+            <Badge tone="warning">候补 {waitlist}</Badge>
             <Badge tone="ion">已签到 {checkedIn}</Badge>
           </div>
         </div>
@@ -111,7 +111,7 @@ export function RegistrationList({
                   ) : null}
                   <RegStatusBadge status={registration.status} />
                   {registration.status === "waitlist" && registration.waitlistPos > 0 ? (
-                    <Badge tone="flare">候补 #{registration.waitlistPos}</Badge>
+                    <Badge tone="warning">候补 #{registration.waitlistPos}</Badge>
                   ) : null}
                   {registration.status === "confirmed" ? (
                     <Badge tone={registration.isCheckedIn ? "success" : "muted"}>

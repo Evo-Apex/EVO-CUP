@@ -52,6 +52,9 @@
      text-white / bg-black 在明暗两套模式下都会自动落回“有色中性”层级。 */
   --color-white: var(--fg);
   --color-black: var(--bg);
+  --color-success: var(--success, #10b981);
+  --color-warning: var(--warning, #f59e0b);
+  --color-muted-weak: var(--muted-weak, #525866);
 
   --font-display: var(--font-display-family);
   --font-sans: var(--font-sans-family);
@@ -72,22 +75,25 @@
 :root,
 [data-skin="apex"] {
   color-scheme: dark;
-  --bg: #101318;
-  --panel: #171b22;
-  --panel2: #1f242d;
-  --line: rgba(233, 231, 223, 0.11);
-  --line-strong: rgba(233, 231, 223, 0.22);
-  --accent: #ff3b30;
-  --accent-text: #ff5a4f;
-  --accent-soft: #ff7a68;
-  --accent-2: #ffa63d;
-  --accent-3: #58d6d0;
-  --on-accent: #170b09;
-  --fg: #e9e7df;
-  --muted: #9aa0aa;
-  --glow-1: rgba(255, 59, 48, 0.12);
-  --glow-2: rgba(255, 166, 61, 0.07);
-  --glow-3: rgba(88, 214, 208, 0.05);
+  --bg: #0b0c0e;
+  --panel: #14161a;
+  --panel2: #1d2026;
+  --line: #2a2e37;
+  --line-strong: #3a404b;
+  --accent: #da292a;
+  --accent-text: #ff6b6b;
+  --accent-soft: #ef4444;
+  --accent-2: #ff5500;
+  --accent-3: #ff8a00;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --muted-weak: #525866;
+  --on-accent: #ffffff;
+  --fg: #f4f5f7;
+  --muted: #9ca3af;
+  --glow-1: rgba(218, 41, 42, 0.16);
+  --glow-2: rgba(255, 85, 0, 0.1);
+  --glow-3: rgba(255, 138, 0, 0.08);
   --radius-sm: 0px;
   --radius-lg: 0px;
   --font-display-family: "Alibaba PuHuiTi", "Noto Sans SC", ui-sans-serif, sans-serif;
@@ -98,22 +104,25 @@
 /* Apex · 暖象牙 —— 墨字、深红 */
 [data-skin="apex"][data-mode="light"] {
   color-scheme: light;
-  --bg: #f2e6d8;
-  --panel: #fbf1e5;
-  --panel2: #ead8c6;
-  --line: rgba(27, 21, 18, 0.14);
-  --line-strong: rgba(27, 21, 18, 0.26);
-  --accent: #d10f0f;
-  --accent-text: #b30d0d;
-  --accent-soft: #ee3a2e;
-  --accent-2: #e06a00;
-  --accent-3: #2b2320;
-  --on-accent: #fffaf4;
-  --fg: #1b1d22;
-  --muted: #5f6470;
-  --glow-1: rgba(200, 30, 30, 0.07);
-  --glow-2: rgba(154, 79, 12, 0.05);
-  --glow-3: rgba(23, 111, 107, 0.05);
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --panel2: #eaecef;
+  --line: #d5d8e0;
+  --line-strong: #c3c8d2;
+  --accent: #da292a;
+  --accent-text: #b91c1c;
+  --accent-soft: #b91c1c;
+  --accent-2: #ff5500;
+  --accent-3: #ff8a00;
+  --success: #059669;
+  --warning: #d97706;
+  --muted-weak: #9ca3af;
+  --on-accent: #ffffff;
+  --fg: #111318;
+  --muted: #4b5563;
+  --glow-1: rgba(218, 41, 42, 0.08);
+  --glow-2: rgba(255, 85, 0, 0.06);
+  --glow-3: rgba(255, 138, 0, 0.06);
 }
 
 /* Ember · 深咖啡 —— 奶油字、余烬橙 */
@@ -1552,4 +1561,19 @@
   [data-skin="evo"][data-mode="dark"] .text-ember {
     color: var(--accent-text);
   }
+}
+
+/* ALGS 赛点 / 吃鸡高亮：红→橙渐变，暗色带微光 */
+.matchpoint-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  background: linear-gradient(135deg, #da292a 0%, #ff5500 100%);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 0 12px rgba(255, 85, 0, 0.45);
+}
+[data-mode="light"] .matchpoint-badge {
+  box-shadow: none;
 }
