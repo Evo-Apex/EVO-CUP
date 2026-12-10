@@ -1,0 +1,111 @@
+:root {
+  /* ALGS DESIGN · 语义 token */
+  --bg: #0a0a0b;
+  --panel: #121214;
+  --panel-2: #1a1a1e;
+  --fg: #fafafa;
+  --muted: #a7a7ad;
+  --line: rgba(255, 255, 255, 0.14);
+  --line-strong: rgba(255, 255, 255, 0.28);
+  --accent: #e10600;
+  --accent-soft: #ff3b30;
+  --accent-2: #009be5;
+  --accent-3: #f5f7fa;
+  --on-accent: #ffffff;
+
+  --font-display: "Teko", "Noto Sans SC", sans-serif;
+  --font-sans: "Noto Sans SC", "Teko", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --sidebar-w: 200px;
+  --ticker-h: 36px;
+  --content-max: 1680px;
+  --radius: 0px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --text-wordmark: clamp(64px, 8vw, 132px);
+  --text-hero: clamp(40px, 5vw, 88px);
+  --text-section: clamp(24px, 2.6vw, 40px);
+  --text-card: 22px;
+  --text-body: 15px;
+  --text-meta: 11px;
+}
+
+.algs-surface {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+}
+
+.algs-display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 0.9;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+
+.algs-eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--accent-2);
+}
+
+.algs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 22px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--font-display);
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.algs-btn:hover { background: var(--accent-soft); }
+.algs-btn--ghost {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
+.algs-btn--ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+.algs-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 18px;
+}
+.algs-card:hover { border-color: rgba(225, 6, 0, 0.55); }
+
+.algs-cut {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+.algs-ticker {
+  display: flex;
+  align-items: center;
+  height: var(--ticker-h);
+  background: var(--accent);
+  color: #fff;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}

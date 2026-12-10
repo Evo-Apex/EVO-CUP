@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>导航与页签 · Evo Tracker 设计系统标本库</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("evo-ds-theme");
+        if (t === "official" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    /* 1. 方案 A 双层极简横栏 */
+    .ops-nav-demo {
+      border: 1px solid var(--line);
+      background: var(--bg);
+    }
+    .ops-domain-bar {
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+    }
+    .ops-domain-inner {
+      display: flex;
+      align-items: stretch;
+      flex-wrap: wrap;
+    }
+    .ops-domain-item {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      border-inline-end: 1px solid var(--line);
+    }
+    .ops-domain-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 40px;
+      padding: 6px 16px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .ops-domain-btn:hover { color: var(--fg); background: var(--plane); }
+    .ops-domain-btn[aria-current="true"] {
+      background: var(--plane);
+      color: var(--accent);
+      border-bottom-color: var(--accent-solid);
+    }
+    html[data-theme="dark"] .ops-domain-btn[aria-current="true"] {
+      background: #131B2E;
+      color: var(--white);
+      border-bottom-color: var(--blue-hi);
+    }
+    .ops-domain-caret { font-size: 10px; opacity: 0.65; }
+    .ops-domain-badge,
+    .ops-nav-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 17px;
+      padding: 0 5px;
+      font-family: var(--latin);
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--plane-hi);
+      color: var(--fg);
+      border: 1px solid var(--line);
+    }
+    .ops-domain-btn[aria-current="true"] .ops-domain-badge,
+    .ops-nav-tab[aria-current="page"] .ops-nav-badge {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: var(--white);
+    }
+    .ops-domain-menu {
+      display: none;
+      position: absolute;
+      top: 100%;
+      left: -1px;
+      min-width: 196px;
+      flex-direction: column;
+      background: var(--bg);
+      border: 1px solid var(--line-strong);
+      border-top: 2px solid var(--blue);
+      z-index: 25;
+    }
+    .ops-domain-item:not(.is-current):hover .ops-domain-menu,
+    .ops-domain-item:not(.is-current):focus-within .ops-domain-menu {
+      display: flex;
+    }
+    .ops-domain-menu-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      min-height: 36px;
+      padding: 6px 12px;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+    }
+    .ops-domain-menu-item:last-child { border-bottom: 0; }
+    .ops-domain-menu-item:hover { background: var(--plane); color: var(--accent); }
+
+    .ops-subnav-bar {
+      background: var(--plane);
+      border-bottom: 1px solid var(--line);
+      padding: 0 8px;
+    }
+    .ops-subnav-inner {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 2px;
+    }
+    .ops-nav-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 5px 12px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .ops-nav-tab:hover { color: var(--fg); background: var(--plane-hi); }
+    .ops-nav-tab[aria-current="page"] {
+      background: var(--bg);
+      color: var(--accent);
+      border-bottom-color: var(--blue);
+      font-weight: 700;
+    }
+    html[data-theme="dark"] .ops-nav-tab[aria-current="page"] {
+      background: #131B2E;
+      color: var(--white);
+      border-bottom-color: var(--blue-hi);
+    }
+    .ops-demo-body {
+      padding: 16px 18px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* 2. .ops-subtabs */
+    .ops-subtabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .ops-subtab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 32px;
+      padding: 4px 12px;
+      border: 1px solid var(--line-strong);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ops-subtab:hover { color: var(--fg); border-color: var(--fg); }
+    .ops-subtab[aria-selected="true"] {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: var(--white);
+    }
+
+    /* 3. 素材池 .pills */
+    .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      min-height: 38px;
+      padding: 0 14px;
+      border: 2px solid var(--line);
+      background: var(--bg);
+      color: var(--fg);
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+    }
+    .pill:hover { border-color: var(--fg); }
+    .pill[aria-checked="true"] {
+      border-color: var(--blue);
+      background: var(--blue);
+      color: var(--white);
+    }
+
+    /* 4. 官网 .nav 扫线动效 */
+    .site-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 26px;
+      font-size: 15px;
+      color: var(--muted);
+    }
+    .site-nav a {
+      position: relative;
+      padding: 8px 0;
+      transition: color 0.18s;
+    }
+    .site-nav a::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 2px;
+      height: 2px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.28s var(--ease);
+    }
+    .site-nav a:hover { color: var(--fg); }
+    .site-nav a:hover::after { transform: scaleX(1); }
+  </style>
+</head>
+<body>
+  <header class="ds-top">
+    <div class="wrap ds-top-inner">
+      <a class="ds-brand" href="index.html">
+        <svg class="ds-logo" viewBox="256 240 512 544" aria-hidden="true">
+          <path fill="currentColor" d="M256 240L384 240L384 456L664 456L600 568L384 568L384 672L568 672L504 784L256 784Z" />
+          <path class="logo-top" d="M384 240L768 240L704 352L384 352Z" />
+        </svg>
+        <span class="ds-brand-name">EVO TRACKER</span>
+        <span class="ds-brand-tag">DESIGN SYSTEM</span>
+      </a>
+      <nav class="ds-nav" aria-label="标本库导航">
+        <a href="index.html">总览</a>
+        <a href="button.html">按钮</a>
+        <a href="card.html">卡片与铭牌</a>
+        <a href="chip.html">徽标与色标</a>
+        <a href="tabs.html" aria-current="page">导航与页签</a>
+        <a href="table.html">表格与排行</a>
+        <a href="curtain.html">欢迎幕布</a>
+      </nav>
+      <button type="button" class="ds-theme-btn" id="theme-toggle" aria-label="切换暗黑与官网浅色主题">
+        <span class="ds-theme-dot" aria-hidden="true"></span>
+        <span id="theme-label">暗黑 #0A0B0D</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="ds-hero">
+      <div class="ds-eyebrow">
+        <span class="slash" aria-hidden="true"></span>
+        <span>COMPONENTS · NAVIGATION &amp; TABS</span>
+      </div>
+      <h1 class="ds-title">双层域导航、子页签与扫线动效</h1>
+      <p class="ds-lead">
+        运营后台采用方案 A 双层极简横栏：悬停非当前大域可直达其子菜单，点击大域或子页签即时切换当前上下文。
+      </p>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 1. 方案 A 双层极简横栏（可点击与悬停演示）</h2>
+        <span class="ds-class-ref">.ops-domain-bar · .ops-domain-menu · .ops-subnav-bar</span>
+      </div>
+      <div class="ops-nav-demo" id="ops-nav-demo">
+        <div class="ops-domain-bar">
+          <div class="ops-domain-inner" id="domain-bar"></div>
+        </div>
+        <div class="ops-subnav-bar">
+          <div class="ops-subnav-inner" id="subnav-bar"></div>
+        </div>
+        <div class="ops-demo-body" id="ops-nav-readout">当前路径：赛事与直播 / 赛程总表</div>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 2. 二级内容子页签与素材池单选胶囊</h2>
+        <span class="ds-class-ref">.ops-subtabs · .pills</span>
+      </div>
+      <div class="ds-plane-grid">
+        <div class="ds-box">
+          <div style="font-size:12.5px; font-weight:700; color:var(--muted); margin-bottom:10px;">.ops-subtabs 视图子页签</div>
+          <div class="ops-subtabs" role="tablist">
+            <button type="button" class="ops-subtab" role="tab" aria-selected="true" data-subtab>全部待审 12</button>
+            <button type="button" class="ops-subtab" role="tab" aria-selected="false" data-subtab>启动项方案 5</button>
+            <button type="button" class="ops-subtab" role="tab" aria-selected="false" data-subtab>网友提交 7</button>
+          </div>
+        </div>
+        <div class="ds-box">
+          <div style="font-size:12.5px; font-weight:700; color:var(--muted); margin-bottom:10px;">.pills 素材池语言单选组</div>
+          <div class="pills" role="radiogroup" aria-label="游戏语言选择">
+            <button type="button" class="pill latin" role="radio" aria-checked="true" data-pill>ZH-CN</button>
+            <button type="button" class="pill latin" role="radio" aria-checked="false" data-pill>EN-US</button>
+            <button type="button" class="pill latin" role="radio" aria-checked="false" data-pill>KO-KR</button>
+            <button type="button" class="pill latin" role="radio" aria-checked="false" data-pill>JA-JP</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 3. 官网顶栏左到右扫线动效</h2>
+        <span class="ds-class-ref">.nav a::after</span>
+      </div>
+      <div class="ds-box">
+        <nav class="site-nav" aria-label="官网导航动效示例">
+          <a href="#ops-nav-demo">功能特性</a>
+          <a href="#ops-nav-demo">识别准确率</a>
+          <a href="#ops-nav-demo">素材征集池</a>
+          <a href="#ops-nav-demo">更新日志</a>
+        </nav>
+        <div class="muted" style="margin-top:10px; font-size:12.5px;">鼠标悬停上方链接，观察底部 2px 强调线从左向右平滑展开。</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap ds-footer">
+    <span>Evo Tracker 设计系统标本库 · 导航与页签</span>
+    <span class="mono">design-system/components/tabs.html</span>
+  </footer>
+
+  <script>
+    (function () {
+      var KEY = "evo-ds-theme";
+      var root = document.documentElement;
+      var btn = document.getElementById("theme-toggle");
+      var label = document.getElementById("theme-label");
+      function apply(theme) {
+        var next = theme === "official" ? "official" : "dark";
+        root.setAttribute("data-theme", next);
+        if (label) label.textContent = next === "dark" ? "暗黑 #0A0B0D" : "官网浅色 #FFFFFF";
+        try { localStorage.setItem(KEY, next); } catch (e) {}
+      }
+      apply(root.getAttribute("data-theme"));
+      if (btn) {
+        btn.addEventListener("click", function () {
+          apply(root.getAttribute("data-theme") === "dark" ? "official" : "dark");
+        });
+      }
+
+      var domains = [
+        { id: "match", name: "赛事与直播", badge: "3", tabs: ["赛程总表", "战队与选手库", "直播间状态"] },
+        { id: "community", name: "社区审核", badge: "12", tabs: ["启动项方案", "网友启动项", "举报处理"] },
+        { id: "pool", name: "素材与模型", badge: "", tabs: ["征集缺口", "标注质检", "版本发布"] },
+        { id: "system", name: "系统配置", badge: "1", tabs: ["权限白名单", "公告与更新", "审计日志"] }
+      ];
+      var activeDomain = "match";
+      var activeTab = "赛程总表";
+      var domainBar = document.getElementById("domain-bar");
+      var subnavBar = document.getElementById("subnav-bar");
+      var readout = document.getElementById("ops-nav-readout");
+
+      function renderNav() {
+        domainBar.innerHTML = "";
+        subnavBar.innerHTML = "";
+        domains.forEach(function (d) {
+          var isCurrent = d.id === activeDomain;
+          var item = document.createElement("div");
+          item.className = "ops-domain-item" + (isCurrent ? " is-current" : "");
+
+          var dBtn = document.createElement("button");
+          dBtn.type = "button";
+          dBtn.className = "ops-domain-btn";
+          dBtn.setAttribute("aria-current", isCurrent ? "true" : "false");
+          dBtn.innerHTML = "<span>" + d.name + "</span>" +
+            (d.badge ? '<span class="ops-domain-badge">' + d.badge + "</span>" : "") +
+            '<span class="ops-domain-caret">▾</span>';
+          dBtn.addEventListener("click", function () {
+            activeDomain = d.id;
+            activeTab = d.tabs[0];
+            renderNav();
+          });
+          item.appendChild(dBtn);
+
+          var menu = document.createElement("div");
+          menu.className = "ops-domain-menu";
+          d.tabs.forEach(function (tName) {
+            var mBtn = document.createElement("button");
+            mBtn.type = "button";
+            mBtn.className = "ops-domain-menu-item";
+            mBtn.textContent = tName;
+            mBtn.addEventListener("click", function () {
+              activeDomain = d.id;
+              activeTab = tName;
+              renderNav();
+            });
+            menu.appendChild(mBtn);
+          });
+          item.appendChild(menu);
+          domainBar.appendChild(item);
+
+          if (isCurrent) {
+            d.tabs.forEach(function (tName) {
+              var tBtn = document.createElement("button");
+              tBtn.type = "button";
+              tBtn.className = "ops-nav-tab";
+              tBtn.setAttribute("aria-current", tName === activeTab ? "page" : "false");
+              tBtn.textContent = tName;
+              tBtn.addEventListener("click", function () {
+                activeTab = tName;
+                renderNav();
+              });
+              subnavBar.appendChild(tBtn);
+            });
+            readout.textContent = "当前路径：" + d.name + " / " + activeTab;
+          }
+        });
+      }
+      renderNav();
+
+      document.querySelectorAll("[data-subtab]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          document.querySelectorAll("[data-subtab]").forEach(function (p) {
+            p.setAttribute("aria-selected", p === el ? "true" : "false");
+          });
+        });
+      });
+
+      document.querySelectorAll("[data-pill]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          document.querySelectorAll("[data-pill]").forEach(function (p) {
+            p.setAttribute("aria-checked", p === el ? "true" : "false");
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

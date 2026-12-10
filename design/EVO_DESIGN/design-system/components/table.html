@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>表格与排行 · Evo Tracker 设计系统标本库</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("evo-ds-theme");
+        if (t === "official" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-top: 0;
+    }
+    .ops-table {
+      width: 100%;
+      min-width: 780px;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 13px;
+    }
+    .ops-table th, .ops-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: middle;
+    }
+    .ops-table thead th {
+      background: var(--sticky-head-bg);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .ops-table tbody tr:hover { background: var(--row-hover); }
+    .ops-ev-live-row { background: rgba(14, 107, 67, 0.07); }
+    html[data-theme="dark"] .ops-ev-live-row { background: rgba(92, 224, 166, 0.08); }
+
+    /* 行内渐变队徽芯片 */
+    .ops-team-plate {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: #10141E;
+      color: #FFFFFF;
+      vertical-align: middle;
+    }
+    html[data-theme="official"] .ops-team-plate {
+      border-color: rgba(10, 11, 13, 0.28);
+      background: #141926;
+    }
+    .ops-team-plate-bg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .ops-team-plate-bg img {
+      position: absolute;
+      left: -4px;
+      top: 50%;
+      width: 38px;
+      height: 38px;
+      transform: translateY(-50%) scale(1.22);
+      object-fit: contain;
+      -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,1) 0%, rgba(0,0,0,0.42) 60%, transparent 100%);
+      mask-image: linear-gradient(90deg, rgba(0,0,0,1) 0%, rgba(0,0,0,0.42) 60%, transparent 100%);
+    }
+    .ops-team-plate-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(16,20,30,0.05) 0%, rgba(16,20,30,0.75) 52%, rgba(16,20,30,0.96) 76%);
+    }
+    .ops-team-plate-chip {
+      height: 27px;
+      padding: 0 10px 0 38px;
+      max-width: 140px;
+    }
+    .ops-team-plate-label {
+      position: relative;
+      z-index: 2;
+      color: #FFFFFF;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .row-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    /* 素材池 Top-3 贡献榜与覆盖率表 */
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 860px) { .split-grid { grid-template-columns: 1fr; } }
+    .board {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--line);
+      background: var(--plane);
+    }
+    .board .row {
+      display: grid;
+      grid-template-columns: 56px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+      min-height: 58px;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .board .row:last-child { border-bottom: 0; }
+    .rank {
+      font-family: var(--latin);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .board .row.top1 .rank { color: var(--accent); }
+    .coverage {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      border: 1px solid var(--line);
+      background: var(--plane);
+    }
+    .coverage th, .coverage td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+    }
+    .coverage th { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+    .coverage .num { text-align: right; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header class="ds-top">
+    <div class="wrap ds-top-inner">
+      <a class="ds-brand" href="index.html">
+        <svg class="ds-logo" viewBox="256 240 512 544" aria-hidden="true">
+          <path fill="currentColor" d="M256 240L384 240L384 456L664 456L600 568L384 568L384 672L568 672L504 784L256 784Z" />
+          <path class="logo-top" d="M384 240L768 240L704 352L384 352Z" />
+        </svg>
+        <span class="ds-brand-name">EVO TRACKER</span>
+        <span class="ds-brand-tag">DESIGN SYSTEM</span>
+      </a>
+      <nav class="ds-nav" aria-label="标本库导航">
+        <a href="index.html">总览</a>
+        <a href="button.html">按钮</a>
+        <a href="card.html">卡片与铭牌</a>
+        <a href="chip.html">徽标与色标</a>
+        <a href="tabs.html">导航与页签</a>
+        <a href="table.html" aria-current="page">表格与排行</a>
+        <a href="curtain.html">欢迎幕布</a>
+      </nav>
+      <button type="button" class="ds-theme-btn" id="theme-toggle" aria-label="切换暗黑与官网浅色主题">
+        <span class="ds-theme-dot" aria-hidden="true"></span>
+        <span id="theme-label">暗黑 #0A0B0D</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="ds-hero">
+      <div class="ds-eyebrow">
+        <span class="slash" aria-hidden="true"></span>
+        <span>COMPONENTS · TABLES &amp; LEADERBOARDS</span>
+      </div>
+      <h1 class="ds-title">高密度数据表格与排行列表</h1>
+      <p class="ds-lead">
+        6px 斜切顶尺确立表格视觉边界，行内保持单行水平操作按钮与等宽数字对齐，进行中赛程使用翠绿低透明底纹高亮。
+      </p>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 1. Backstage 高密度赛程表</h2>
+        <span class="ds-class-ref">.table-rule · .ops-ev-live-row · .ops-team-plate-chip</span>
+      </div>
+      <div class="table-rule"></div>
+      <div class="table-wrap">
+        <table class="ops-table">
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>赛事</th>
+              <th>对阵双方</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="ops-ev-live-row">
+              <td class="latin">18:30</td>
+              <td>OWCS CN Stage 3</td>
+              <td>
+                <div style="display:inline-flex; align-items:center; gap:8px;">
+                  <span class="ops-team-plate ops-team-plate-chip" data-logo="df"><span class="ops-team-plate-bg"></span><span class="ops-team-plate-scrim"></span><span class="ops-team-plate-label">DF</span></span>
+                  <span class="latin muted">2 : 1</span>
+                  <span class="ops-team-plate ops-team-plate-chip" data-logo="fl"><span class="ops-team-plate-bg"></span><span class="ops-team-plate-scrim"></span><span class="ops-team-plate-label">FLCN</span></span>
+                </div>
+              </td>
+              <td><span class="badge b-solid-ok"><span class="sq"></span>进行中</span></td>
+              <td>
+                <div class="row-actions">
+                  <button type="button" class="btn btn-primary btn-xs">改比分</button>
+                  <button type="button" class="btn btn-ghost btn-xs">直播流</button>
+                  <button type="button" class="btn btn-danger-outline btn-xs">完赛</button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td class="latin">20:00</td>
+              <td>OWCS NA Playoffs</td>
+              <td>
+                <div style="display:inline-flex; align-items:center; gap:8px;">
+                  <span class="ops-team-plate ops-team-plate-chip" data-logo="lq"><span class="ops-team-plate-bg"></span><span class="ops-team-plate-scrim"></span><span class="ops-team-plate-label">TL</span></span>
+                  <span class="latin muted">VS</span>
+                  <span class="ops-team-plate ops-team-plate-chip" data-logo="df"><span class="ops-team-plate-bg"></span><span class="ops-team-plate-scrim"></span><span class="ops-team-plate-label">DF</span></span>
+                </div>
+              </td>
+              <td><span class="badge b-info"><span class="sq"></span>待开赛</span></td>
+              <td>
+                <div class="row-actions">
+                  <button type="button" class="btn btn-ghost btn-xs">编辑</button>
+                  <button type="button" class="btn btn-ghost btn-xs">选手</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 2. 素材池 Top-3 贡献榜与覆盖率表</h2>
+        <span class="ds-class-ref">.board · .coverage</span>
+      </div>
+      <div class="split-grid">
+        <div>
+          <div style="font-size:13px; font-weight:700; color:var(--muted); margin-bottom:10px;">Top-3 贡献榜 .board</div>
+          <div class="board">
+            <div class="row top1">
+              <span class="rank">01</span>
+              <div><strong>Kestrel_CN</strong><div class="muted" style="font-size:12px;">ZH-CN / EN-US</div></div>
+              <span class="latin" style="font-size:20px; font-weight:700;">428</span>
+            </div>
+            <div class="row">
+              <span class="rank">02</span>
+              <div><strong>SoraLab</strong><div class="muted" style="font-size:12px;">JA-JP / KO-KR</div></div>
+              <span class="latin" style="font-size:20px; font-weight:700;">315</span>
+            </div>
+            <div class="row">
+              <span class="rank">03</span>
+              <div><strong>Vortex_OW</strong><div class="muted" style="font-size:12px;">EN-US</div></div>
+              <span class="latin" style="font-size:20px; font-weight:700;">249</span>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div style="font-size:13px; font-weight:700; color:var(--muted); margin-bottom:10px;">语种覆盖率表 .coverage</div>
+          <table class="coverage">
+            <thead>
+              <tr>
+                <th>语种代码</th>
+                <th>已达标类别</th>
+                <th class="num">覆盖率</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="latin">ZH-CN</td><td>11 / 12</td><td class="num latin">91.7%</td></tr>
+              <tr><td class="latin">EN-US</td><td>10 / 12</td><td class="num latin">83.3%</td></tr>
+              <tr><td class="latin">KO-KR</td><td>8 / 12</td><td class="num latin">66.7%</td></tr>
+              <tr><td class="latin">JA-JP</td><td>5 / 12</td><td class="num latin">41.7%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap ds-footer">
+    <span>Evo Tracker 设计系统标本库 · 表格与排行</span>
+    <span class="mono">design-system/components/table.html</span>
+  </footer>
+
+  <script>
+    (function () {
+      var KEY = "evo-ds-theme";
+      var root = document.documentElement;
+      var btn = document.getElementById("theme-toggle");
+      var label = document.getElementById("theme-label");
+      function apply(theme) {
+        var next = theme === "official" ? "official" : "dark";
+        root.setAttribute("data-theme", next);
+        if (label) label.textContent = next === "dark" ? "暗黑 #0A0B0D" : "官网浅色 #FFFFFF";
+        try { localStorage.setItem(KEY, next); } catch (e) {}
+      }
+      apply(root.getAttribute("data-theme"));
+      if (btn) {
+        btn.addEventListener("click", function () {
+          apply(root.getAttribute("data-theme") === "dark" ? "official" : "dark");
+        });
+      }
+
+      var svgs = {
+        df: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><polygon points="32,4 58,16 52,48 32,60 12,48 6,16" fill="#D93636"/><polygon points="32,12 46,24 38,50 32,42 24,50 18,24" fill="#F4C464"/></svg>',
+        fl: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><polygon points="32,4 58,14 54,44 32,60 10,44 6,14" fill="#147D50"/><polygon points="18,20 46,16 38,32 50,36 22,50 28,34" fill="#5CE0A6"/></svg>',
+        lq: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><polygon points="32,4 58,16 52,48 32,60 12,48 6,16" fill="#0F47C4"/><polygon points="22,18 42,18 46,28 34,34 42,48 26,48 20,32" fill="#6B98F2"/></svg>'
+      };
+      document.querySelectorAll("[data-logo]").forEach(function (plate) {
+        var key = plate.getAttribute("data-logo");
+        var bg = plate.querySelector(".ops-team-plate-bg");
+        if (bg && svgs[key]) {
+          var img = document.createElement("img");
+          img.alt = "";
+          img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgs[key]);
+          bg.appendChild(img);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

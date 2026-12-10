@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>欢迎幕布 · Evo Tracker 设计系统标本库</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("evo-ds-theme");
+        if (t === "official" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .timing-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      border: 1px solid var(--line);
+      background: var(--plane);
+    }
+    .timing-table th, .timing-table td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+    }
+    .timing-table th { font-size: 12px; font-weight: 700; color: var(--muted); }
+
+    /* 首次入站欢迎幕布：逐字上浮去模糊淡入淡出 */
+    html[data-welcome] {
+      overflow: hidden;
+    }
+    .welcome-curtain {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: var(--white);
+      color: var(--black);
+      opacity: 1;
+      user-select: none;
+      cursor: pointer;
+      transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    html[data-theme="dark"] .welcome-curtain {
+      background: var(--black);
+      color: var(--white);
+    }
+    html[data-welcome="active"] .welcome-curtain,
+    html[data-welcome="hiding"] .welcome-curtain {
+      display: flex;
+    }
+    html[data-welcome="hiding"] .welcome-curtain {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .welcome-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      text-align: center;
+      max-width: min(720px, 92vw);
+    }
+    .welcome-curtain:not([data-phase]) .welcome-stage {
+      opacity: 0;
+    }
+    .welcome-mark {
+      display: inline-flex;
+      align-items: center;
+      gap: 13px;
+      opacity: 1;
+      transform: translateY(0) translateZ(0);
+    }
+    .welcome-logo { width: 32px; height: 34px; color: currentColor; flex: none; }
+    .welcome-logo .logo-top { fill: var(--blue); }
+    html[data-theme="dark"] .welcome-logo .logo-top { fill: var(--blue-hi); }
+    .welcome-brand {
+      font-family: var(--latin);
+      font-size: clamp(20px, 2.4vw, 25px);
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: 0.15em;
+      color: currentColor;
+      white-space: nowrap;
+    }
+    .welcome-msg {
+      font-size: clamp(32px, 4.8vw, 48px);
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: 0.04em;
+      min-height: 1.25em;
+    }
+    .welcome-letter {
+      display: inline-block;
+      opacity: 1;
+      transform: translateY(0) translateZ(0);
+      filter: none;
+      will-change: transform, opacity, filter;
+    }
+    .welcome-sub {
+      font-size: 14.5px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      color: #4E5A6E;
+      opacity: 1;
+      transform: translateY(0) translateZ(0);
+      filter: none;
+      min-height: 1.4em;
+    }
+    html[data-theme="dark"] .welcome-sub { color: #9AA6BA; }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .welcome-curtain[data-phase="in"] .welcome-mark {
+        animation: welcome-mark-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .welcome-curtain[data-phase="in"] .welcome-letter {
+        animation: welcome-letter-in 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--d, 0ms) both;
+      }
+      .welcome-curtain[data-phase="in"] .welcome-sub {
+        animation: welcome-sub-in 540ms cubic-bezier(0.16, 1, 0.3, 1) var(--sub-d, 260ms) both;
+      }
+      .welcome-curtain[data-phase="out"] .welcome-mark {
+        animation: welcome-mark-out 280ms cubic-bezier(0.7, 0, 0.84, 0) both;
+      }
+      .welcome-curtain[data-phase="out"] .welcome-letter {
+        animation: welcome-letter-out 380ms cubic-bezier(0.7, 0, 0.84, 0) var(--d-out, 0ms) both;
+      }
+      .welcome-curtain[data-phase="out"] .welcome-sub {
+        animation: welcome-sub-out 280ms cubic-bezier(0.7, 0, 0.84, 0) both;
+      }
+    }
+
+    @keyframes welcome-mark-in {
+      from { opacity: 0; transform: translateY(10px) translateZ(0); }
+      to { opacity: 1; transform: translateY(0) translateZ(0); }
+    }
+    @keyframes welcome-mark-out {
+      from { opacity: 1; transform: translateY(0) translateZ(0); }
+      to { opacity: 0; transform: translateY(-10px) translateZ(0); }
+    }
+    @keyframes welcome-letter-in {
+      from { opacity: 0; transform: translateY(20px) translateZ(0); filter: blur(5px); }
+      to { opacity: 1; transform: translateY(0) translateZ(0); filter: blur(0); }
+    }
+    @keyframes welcome-letter-out {
+      from { opacity: 1; transform: translateY(0) translateZ(0); filter: blur(0); }
+      to { opacity: 0; transform: translateY(-20px) translateZ(0); filter: blur(5px); }
+    }
+    @keyframes welcome-sub-in {
+      from { opacity: 0; transform: translateY(8px) translateZ(0); filter: blur(3px); }
+      to { opacity: 1; transform: translateY(0) translateZ(0); filter: blur(0); }
+    }
+    @keyframes welcome-sub-out {
+      from { opacity: 1; transform: translateY(0) translateZ(0); filter: blur(0); }
+      to { opacity: 0; transform: translateY(-8px) translateZ(0); filter: blur(3px); }
+    }
+  </style>
+</head>
+<body>
+  <header class="ds-top">
+    <div class="wrap ds-top-inner">
+      <a class="ds-brand" href="index.html">
+        <svg class="ds-logo" viewBox="256 240 512 544" aria-hidden="true">
+          <path fill="currentColor" d="M256 240L384 240L384 456L664 456L600 568L384 568L384 672L568 672L504 784L256 784Z" />
+          <path class="logo-top" d="M384 240L768 240L704 352L384 352Z" />
+        </svg>
+        <span class="ds-brand-name">EVO TRACKER</span>
+        <span class="ds-brand-tag">DESIGN SYSTEM</span>
+      </a>
+      <nav class="ds-nav" aria-label="标本库导航">
+        <a href="index.html">总览</a>
+        <a href="button.html">按钮</a>
+        <a href="card.html">卡片与铭牌</a>
+        <a href="chip.html">徽标与色标</a>
+        <a href="tabs.html">导航与页签</a>
+        <a href="table.html">表格与排行</a>
+        <a href="curtain.html" aria-current="page">欢迎幕布</a>
+      </nav>
+      <button type="button" class="ds-theme-btn" id="theme-toggle" aria-label="切换暗黑与官网浅色主题">
+        <span class="ds-theme-dot" aria-hidden="true"></span>
+        <span id="theme-label">暗黑 #0A0B0D</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="ds-hero">
+      <div class="ds-eyebrow">
+        <span class="slash" aria-hidden="true"></span>
+        <span>COMPONENTS · WELCOME CURTAIN</span>
+      </div>
+      <h1 class="ds-title">交互式欢迎幕布标本</h1>
+      <p class="ds-lead">
+        入站欢迎幕布自动继承当前主题底色，通过逐字上浮去模糊与有序离场完成身份问候。点击任意预览按钮可立即重播完整动效，点击幕布任意位置可提前跳过。
+      </p>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 1. 三类身份实时重播</h2>
+        <span class="ds-class-ref">.welcome-curtain · [data-phase="in" | "out"]</span>
+      </div>
+      <div class="ds-box" style="display:flex; flex-wrap:wrap; gap:12px;">
+        <button type="button" class="btn btn-primary" data-preview="dev">预览开发者问候</button>
+        <button type="button" class="btn btn-ai" data-preview="maintainer">预览维护者问候</button>
+        <button type="button" class="btn btn-ghost" data-preview="ops">预览纯赛管问候</button>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 2. 动效时序参数表</h2>
+        <span class="ds-class-ref">cubic-bezier(0.16, 1, 0.3, 1)</span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="timing-table">
+          <thead>
+            <tr>
+              <th>阶段</th>
+              <th>元素</th>
+              <th>时长与缓动</th>
+              <th>关键帧变化</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>入场 Mark</td>
+              <td class="mono">.welcome-mark</td>
+              <td class="latin">480ms · ease-out</td>
+              <td class="mono">translateY(10px) → 0, opacity 0 → 1</td>
+            </tr>
+            <tr>
+              <td>入场逐字</td>
+              <td class="mono">.welcome-letter</td>
+              <td class="latin">760ms · step 36ms</td>
+              <td class="mono">translateY(20px) + blur(5px) → 0</td>
+            </tr>
+            <tr>
+              <td>入场副标题</td>
+              <td class="mono">.welcome-sub</td>
+              <td class="latin">540ms · delay 260ms</td>
+              <td class="mono">translateY(8px) + blur(3px) → 0</td>
+            </tr>
+            <tr>
+              <td>停留阅读</td>
+              <td class="mono">hold</td>
+              <td class="latin">inDone + 700ms</td>
+              <td>全部字符入场落定后保持静止态等待阅读</td>
+            </tr>
+            <tr>
+              <td>离场消散</td>
+              <td class="mono">[data-phase="out"]</td>
+              <td class="latin">380ms · fill-mode: both + 240ms fade</td>
+              <td class="mono">translateY(-20px) + blur(5px), 全部消散后再淡出底板</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 3. 逐字拆解与时序调度片段</h2>
+        <span class="ds-class-ref">welcome-letter</span>
+      </div>
+      <pre class="ds-pre">Array.from(titleText).forEach(function (ch, idx) {
+  var span = document.createElement("span");
+  span.className = "welcome-letter";
+  span.textContent = ch === " " ? "\u00A0" : ch;
+  span.style.setProperty("--d", (idx * 36) + "ms");
+  span.style.setProperty("--d-out", (idx * 18) + "ms");
+  msgEl.appendChild(span);
+});</pre>
+    </section>
+  </main>
+
+  <div class="welcome-curtain" id="welcome-curtain" role="dialog" aria-modal="true" aria-label="欢迎问候幕布">
+    <div class="welcome-stage">
+      <div class="welcome-mark" aria-hidden="true">
+        <svg class="welcome-logo" viewBox="256 240 512 544" aria-hidden="true">
+          <path fill="currentColor" d="M256 240L384 240L384 456L664 456L600 568L384 568L384 672L568 672L504 784L256 784Z" />
+          <path class="logo-top" d="M384 240L768 240L704 352L384 352Z" />
+        </svg>
+        <span class="welcome-brand">EVO TRACKER</span>
+      </div>
+      <div class="welcome-msg" id="welcome-msg"></div>
+      <div class="welcome-sub" id="welcome-sub"></div>
+    </div>
+  </div>
+
+  <footer class="wrap ds-footer">
+    <span>Evo Tracker 设计系统标本库 · 欢迎幕布</span>
+    <span class="mono">design-system/components/curtain.html</span>
+  </footer>
+
+  <script>
+    (function () {
+      var KEY = "evo-ds-theme";
+      var root = document.documentElement;
+      var btn = document.getElementById("theme-toggle");
+      var label = document.getElementById("theme-label");
+      function apply(theme) {
+        var next = theme === "official" ? "official" : "dark";
+        root.setAttribute("data-theme", next);
+        if (label) label.textContent = next === "dark" ? "暗黑 #0A0B0D" : "官网浅色 #FFFFFF";
+        try { localStorage.setItem(KEY, next); } catch (e) {}
+      }
+      apply(root.getAttribute("data-theme"));
+      if (btn) {
+        btn.addEventListener("click", function () {
+          apply(root.getAttribute("data-theme") === "dark" ? "official" : "dark");
+        });
+      }
+
+      var presets = {
+        dev: {
+          title: "欢迎回来，开发者",
+          sub: "PR 审阅工作台与 CI 诊断视图已就绪 · 点击任意处跳过"
+        },
+        maintainer: {
+          title: "欢迎回来，维护者",
+          sub: "PR 合并队列与全站运营后台同步在线 · 点击任意处跳过"
+        },
+        ops: {
+          title: "欢迎回来，赛事运营",
+          sub: "赛程直播监控与战队库已就绪 · 点击任意处跳过"
+        }
+      };
+
+      var curtain = document.getElementById("welcome-curtain");
+      var msgEl = document.getElementById("welcome-msg");
+      var subEl = document.getElementById("welcome-sub");
+      var timers = [];
+
+      function clearTimers() {
+        timers.forEach(function (id) { clearTimeout(id); });
+        timers = [];
+      }
+
+      function closeCurtain() {
+        if (root.getAttribute("data-welcome") === "hiding") return;
+        clearTimers();
+        root.setAttribute("data-welcome", "hiding");
+        timers.push(setTimeout(function () {
+          root.removeAttribute("data-welcome");
+          curtain.removeAttribute("data-phase");
+        }, 250));
+      }
+
+      function playCurtain(roleKey) {
+        var data = presets[roleKey] || presets.dev;
+        clearTimers();
+        msgEl.innerHTML = "";
+        var chars = Array.from(data.title);
+        var stepIn = chars.length > 10 ? 26 : 36;
+        var stepOut = chars.length > 10 ? 14 : 18;
+        var subDelay = Math.min(420, chars.length * stepIn + 80);
+        chars.forEach(function (ch, idx) {
+          var span = document.createElement("span");
+          span.className = "welcome-letter";
+          span.textContent = ch === " " ? "\u00A0" : ch;
+          span.style.setProperty("--d", (idx * stepIn) + "ms");
+          span.style.setProperty("--d-out", (idx * stepOut) + "ms");
+          msgEl.appendChild(span);
+        });
+        subEl.textContent = data.sub;
+        subEl.style.setProperty("--sub-d", subDelay + "ms");
+
+        curtain.style.transition = "none";
+        curtain.removeAttribute("data-phase");
+        root.setAttribute("data-welcome", "active");
+        void curtain.offsetWidth;
+        curtain.style.transition = "";
+        curtain.setAttribute("data-phase", "in");
+
+        var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (reduced) {
+          timers.push(setTimeout(closeCurtain, 420));
+          return;
+        }
+        var inDone = Math.max(480, Math.max(0, chars.length - 1) * stepIn + 760, subDelay + 540);
+        var outDone = Math.max(280, Math.max(0, chars.length - 1) * stepOut + 380);
+        timers.push(setTimeout(function () {
+          curtain.setAttribute("data-phase", "out");
+          timers.push(setTimeout(closeCurtain, outDone + 20));
+        }, inDone + 700));
+      }
+
+      document.querySelectorAll("[data-preview]").forEach(function (trigger) {
+        trigger.addEventListener("click", function () {
+          playCurtain(trigger.getAttribute("data-preview"));
+        });
+      });
+      curtain.addEventListener("click", closeCurtain);
+      window.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && root.hasAttribute("data-welcome")) closeCurtain();
+      });
+    })();
+  </script>
+</body>
+</html>

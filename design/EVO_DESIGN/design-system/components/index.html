@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>总览 · Evo Tracker 设计系统标本库</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("evo-ds-theme");
+        if (t === "official" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .rhythm-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border: 1px solid var(--line);
+    }
+    @media (max-width: 820px) { .rhythm-strip { grid-template-columns: 1fr; } }
+    .rhythm-cell {
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 196px;
+    }
+    .rhythm-cell .tag {
+      display: inline-block;
+      align-self: flex-start;
+      padding: 2px 8px;
+      border: 1px solid var(--line-strong);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .rhythm-cell h3 { font-size: 22px; font-weight: 700; }
+    .rhythm-cell p { font-size: 13.5px; color: var(--muted); }
+    .rhythm-cell .hex { margin-top: auto; font-family: var(--mono); font-size: 12px; color: var(--faint); }
+
+    .swatch-group-title {
+      margin: 22px 0 10px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .swatch-group-title:first-child { margin-top: 0; }
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
+      gap: 10px;
+    }
+    .swatch {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--line);
+      background: var(--plane);
+    }
+    .swatch-chip {
+      height: 52px;
+      border-bottom: 1px solid var(--line);
+      position: relative;
+    }
+    .swatch-body {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .swatch-name { font-size: 13px; font-weight: 700; }
+    .swatch-token { font-family: var(--mono); font-size: 11.5px; color: var(--accent); }
+    .swatch-hex { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+
+    .anatomy-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 20px;
+      align-items: stretch;
+    }
+    @media (max-width: 860px) { .anatomy-grid { grid-template-columns: 1fr; } }
+    .anatomy-stage {
+      padding: 24px;
+      background: var(--plane);
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .anatomy-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .anatomy-item {
+      padding: 14px 16px;
+      background: var(--plane);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--accent);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .anatomy-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+
+    .type-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .type-table th, .type-table td {
+      padding: 14px 12px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: middle;
+    }
+    .type-table th {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--plane);
+    }
+
+    .portal-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 14px;
+    }
+    .portal-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 22px 20px 18px;
+      background: var(--plane);
+      border: 1px solid var(--line);
+      transition: border-color 0.14s, transform 0.14s var(--ease);
+    }
+    .portal-card::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 56px;
+      height: 6px;
+      background: var(--blue);
+      clip-path: polygon(0 0, 100% 0, calc(100% - 6px * var(--cut)) 100%, 0 100%);
+    }
+    .portal-card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+    }
+    .portal-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .portal-card h3 { font-size: 18px; font-weight: 700; }
+    .portal-card p { font-size: 13.5px; color: var(--muted); }
+    .portal-card .portal-go {
+      margin-top: auto;
+      padding-top: 6px;
+      font-family: var(--latin);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <header class="ds-top">
+    <div class="wrap ds-top-inner">
+      <a class="ds-brand" href="index.html">
+        <svg class="ds-logo" viewBox="256 240 512 544" aria-hidden="true">
+          <path fill="currentColor" d="M256 240L384 240L384 456L664 456L600 568L384 568L384 672L568 672L504 784L256 784Z" />
+          <path class="logo-top" d="M384 240L768 240L704 352L384 352Z" />
+        </svg>
+        <span class="ds-brand-name">EVO TRACKER</span>
+        <span class="ds-brand-tag">DESIGN SYSTEM</span>
+      </a>
+      <nav class="ds-nav" aria-label="标本库导航">
+        <a href="index.html" aria-current="page">总览</a>
+        <a href="button.html">按钮</a>
+        <a href="card.html">卡片与铭牌</a>
+        <a href="chip.html">徽标与色标</a>
+        <a href="tabs.html">导航与页签</a>
+        <a href="table.html">表格与排行</a>
+        <a href="curtain.html">欢迎幕布</a>
+      </nav>
+      <button type="button" class="ds-theme-btn" id="theme-toggle" aria-label="切换暗黑与官网浅色主题">
+        <span class="ds-theme-dot" aria-hidden="true"></span>
+        <span id="theme-label">暗黑 #0A0B0D</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="ds-hero">
+      <div class="ds-eyebrow">
+        <span class="slash" aria-hidden="true"></span>
+        <span>EVO TRACKER · UI SPECIMEN LIBRARY</span>
+      </div>
+      <h1 class="ds-title">Evo Tracker 设计系统组件标本库</h1>
+      <p class="ds-lead">
+        还原官网、素材池与 Backstage 运营后台统一的扁平几何语言：黑、白、蓝三平面交替，0px 锐利尖角，零投影，0.571 斜切母题，以及自托管 Chakra Petch 字体。所有标本零外部依赖，可在本地直接预览并对照真实 CSS 类名。
+      </p>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 三平面视觉节奏</h2>
+        <span class="ds-class-ref">.k · .w · .b</span>
+      </div>
+      <div class="rhythm-strip">
+        <div class="rhythm-cell k">
+          <span class="tag">.k · DARK PLANE</span>
+          <h3>纯黑平面</h3>
+          <p>用于首屏 Hero、夜间工作台与数据强调带。高对比文本与电光蓝高亮确保长时间审阅不刺眼。</p>
+          <div class="hex">--bg: #0A0B0D · --plane: #16181D · --accent: #6B98F2</div>
+        </div>
+        <div class="rhythm-cell w">
+          <span class="tag">.w · LIGHT PLANE</span>
+          <h3>官网白平面</h3>
+          <p>用于官网正文、PR 高密度表格与运营表单。极浅灰辅助平面区分信息层级，不用投影分隔。</p>
+          <div class="hex">--bg: #FFFFFF · --plane: #F3F5F8 · --accent: #0F47C4</div>
+        </div>
+        <div class="rhythm-cell b">
+          <span class="tag">.b · BRAND BLUE</span>
+          <h3>品牌蓝平面</h3>
+          <p>蓝只留给需要用户点击的行动点与必须记住的核心结论，在黑白交替中制造强视觉锚点。</p>
+          <div class="hex">--bg: #0F47C4 · --plane: #0C3BA6 · --fg: #FFFFFF</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 全量设计色卡</h2>
+        <span class="ds-class-ref">tokens.css :root</span>
+      </div>
+
+      <div class="swatch-group-title">品牌主色与中性平面</div>
+      <div class="swatch-grid">
+        <div class="swatch"><div class="swatch-chip" style="background:#0A0B0D"></div><div class="swatch-body"><div class="swatch-name">纯黑主底</div><div class="swatch-token">--black</div><div class="swatch-hex">#0A0B0D</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#16181D"></div><div class="swatch-body"><div class="swatch-name">暗黑次级面</div><div class="swatch-token">--k2</div><div class="swatch-hex">#16181D</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#1E222B"></div><div class="swatch-body"><div class="swatch-name">暗黑高亮面</div><div class="swatch-token">--k3</div><div class="swatch-hex">#1E222B</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#FFFFFF"></div><div class="swatch-body"><div class="swatch-name">纯白主底</div><div class="swatch-token">--white</div><div class="swatch-hex">#FFFFFF</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#F2F3F5"></div><div class="swatch-body"><div class="swatch-name">浅色次级面</div><div class="swatch-token">--w2</div><div class="swatch-hex">#F2F3F5</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#0F47C4"></div><div class="swatch-body"><div class="swatch-name">Evo 品牌蓝</div><div class="swatch-token">--blue</div><div class="swatch-hex">#0F47C4</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#6B98F2"></div><div class="swatch-body"><div class="swatch-name">暗黑强调蓝</div><div class="swatch-token">--blue-hi</div><div class="swatch-hex">#6B98F2</div></div></div>
+      </div>
+
+      <div class="swatch-group-title">语义状态色（深色高亮 / 浅色高对比）</div>
+      <div class="swatch-grid">
+        <div class="swatch"><div class="swatch-chip" style="background:#147D50"></div><div class="swatch-body"><div class="swatch-name">通过 / 正常 浅色</div><div class="swatch-token">--green</div><div class="swatch-hex">#147D50</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#5CE0A6"></div><div class="swatch-body"><div class="swatch-name">通过 / 正常 暗黑</div><div class="swatch-token">--green-hi</div><div class="swatch-hex">#5CE0A6</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#D93636"></div><div class="swatch-body"><div class="swatch-name">危险 / 阻断 浅色</div><div class="swatch-token">--red</div><div class="swatch-hex">#D93636</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#FF7878"></div><div class="swatch-body"><div class="swatch-name">危险 / 阻断 暗黑</div><div class="swatch-token">--red-hi</div><div class="swatch-hex">#FF7878</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#9E5E00"></div><div class="swatch-body"><div class="swatch-name">警告 / 待复核 浅色</div><div class="swatch-token">--amber</div><div class="swatch-hex">#9E5E00</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#F4C464"></div><div class="swatch-body"><div class="swatch-name">警告 / 待复核 暗黑</div><div class="swatch-token">--amber-hi</div><div class="swatch-hex">#F4C464</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#6A35C7"></div><div class="swatch-body"><div class="swatch-name">信息 / 外部协作者</div><div class="swatch-token">--purple / --purple-hi</div><div class="swatch-hex">#6A35C7 / #B894FF</div></div></div>
+      </div>
+
+      <div class="swatch-group-title">直播平台识别色（运营后台暗黑高亮值）</div>
+      <div class="swatch-grid">
+        <div class="swatch"><div class="swatch-chip" style="background:#FF8B3D"></div><div class="swatch-body"><div class="swatch-name">斗鱼 Douyu</div><div class="swatch-token">.plat-douyu</div><div class="swatch-hex">#D95700 / #FF8B3D</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#FFB04D"></div><div class="swatch-body"><div class="swatch-name">虎牙 Huya</div><div class="swatch-token">.plat-huya</div><div class="swatch-hex">#C26B00 / #FFB04D</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#FF7BA3"></div><div class="swatch-body"><div class="swatch-name">Bilibili 直播</div><div class="swatch-token">.plat-bilibili</div><div class="swatch-hex">#D63E6C / #FF7BA3</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#E2E7F0"></div><div class="swatch-body"><div class="swatch-name">抖音 Douyin</div><div class="swatch-token">.plat-douyin</div><div class="swatch-hex">#1A1D24 / #E2E7F0</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#B48AFF"></div><div class="swatch-body"><div class="swatch-name">Twitch</div><div class="swatch-token">.plat-twitch</div><div class="swatch-hex">#6E29D9 / #B48AFF</div></div></div>
+      </div>
+
+      <div class="swatch-group-title">素材池 Pool 4 档热度蓝</div>
+      <div class="swatch-grid">
+        <div class="swatch"><div class="swatch-chip" style="background:var(--plane)"></div><div class="swatch-body"><div class="swatch-name">Lv0 极缺 · 无样本</div><div class="swatch-token">.sh0</div><div class="swatch-hex">var(--plane)</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:rgba(15,71,196,0.20)"></div><div class="swatch-body"><div class="swatch-name">Lv1 起步 · 稀疏</div><div class="swatch-token">.sh1</div><div class="swatch-hex">rgba(15, 71, 196, 0.20)</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:rgba(15,71,196,0.58)"></div><div class="swatch-body"><div class="swatch-name">Lv2 接近达标</div><div class="swatch-token">.sh2</div><div class="swatch-hex">rgba(15, 71, 196, 0.58)</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:#0F47C4"></div><div class="swatch-body"><div class="swatch-name">Lv3 样本充足</div><div class="swatch-token">.sh3</div><div class="swatch-hex">#0F47C4</div></div></div>
+      </div>
+
+      <div class="swatch-group-title">想法池 5 色低饱和护栏</div>
+      <div class="swatch-grid">
+        <div class="swatch"><div class="swatch-chip" style="background:var(--rail-gray)"></div><div class="swatch-body"><div class="swatch-name">普通 / 归档</div><div class="swatch-token">--rail-gray</div><div class="swatch-hex">#58606E / #9AA2AE</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:var(--rail-blue)"></div><div class="swatch-body"><div class="swatch-name">进行中 / 排期</div><div class="swatch-token">--rail-blue</div><div class="swatch-hex">#5B7FC4 / #5474B0</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:var(--rail-green)"></div><div class="swatch-body"><div class="swatch-name">已落地 / 采纳</div><div class="swatch-token">--rail-green</div><div class="swatch-hex">#4C9475 / #428568</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:var(--rail-warn)"></div><div class="swatch-body"><div class="swatch-name">待确认 / 争议</div><div class="swatch-token">--rail-warn</div><div class="swatch-hex">#A3844B / #A68246</div></div></div>
+        <div class="swatch"><div class="swatch-chip" style="background:var(--rail-bad)"></div><div class="swatch-body"><div class="swatch-name">驳回 / 阻塞</div><div class="swatch-token">--rail-bad</div><div class="swatch-hex">#AE6262 / #B56262</div></div></div>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 0.571 几何斜切解剖图</h2>
+        <span class="ds-class-ref">--cut: 0.571 (64 / 112)</span>
+      </div>
+      <div class="anatomy-grid">
+        <div class="anatomy-stage">
+          <div style="font-size:13.5px; color:var(--muted);">
+            源于 Evo Logo 三道右端斜切横杠：水平位移 dx 与垂直高度 h 之比恒定为 <span class="ds-code">64 / 112 = 0.571</span>，对应约 60.26° 锐角切边。
+          </div>
+          <svg viewBox="0 0 460 170" width="100%" style="max-width:460px; display:block;" role="img" aria-label="0.571 斜切几何比例解剖图">
+            <rect x="1" y="1" width="458" height="168" fill="none" stroke="currentColor" stroke-opacity="0.2" />
+            <polygon points="36,34 340,34 276,146 36,146" fill="#0F47C4" />
+            <line x1="276" y1="34" x2="276" y2="146" stroke="#6B98F2" stroke-width="1.5" stroke-dasharray="4 3" />
+            <line x1="276" y1="34" x2="340" y2="34" stroke="#5CE0A6" stroke-width="2" />
+            <text x="292" y="25" fill="#5CE0A6" font-family="Chakra Petch, monospace" font-size="12" font-weight="700">dx = 64</text>
+            <text x="224" y="96" fill="#FFFFFF" font-family="Chakra Petch, monospace" font-size="12" font-weight="700">h = 112</text>
+            <text x="56" y="95" fill="#FFFFFF" font-family="Chakra Petch, sans-serif" font-size="18" font-weight="700">tan(θ) = 64 / 112 = 0.571</text>
+            <text x="352" y="96" fill="currentColor" fill-opacity="0.7" font-family="Chakra Petch, monospace" font-size="12">60.26°</text>
+          </svg>
+          <div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">6px 表格顶栏斜切标尺 <span class="ds-code">.table-rule</span></div>
+            <div class="table-rule"></div>
+          </div>
+        </div>
+        <div class="anatomy-list">
+          <div class="anatomy-item">
+            <div class="anatomy-item-head"><span>标题斜切块</span><span class="ds-code">.slash</span></div>
+            <div style="display:flex; align-items:center; gap:12px; font-size:20px; font-weight:700;">
+              <span class="slash" aria-hidden="true"></span>
+              <span>区块主标题前缀</span>
+            </div>
+            <div class="muted" style="font-size:12.5px;">双端并行斜切，宽 0.9em × 高 0.72em，随字号等比缩放。</div>
+          </div>
+          <div class="anatomy-item">
+            <div class="anatomy-item-head"><span>卡片左上角标</span><span class="ds-code">.ecard.need::before</span></div>
+            <div style="position:relative; padding:18px 14px 12px; background:var(--bg); border:1px solid var(--line);">
+              <span style="position:absolute; left:0; top:0; width:56px; height:6px; background:var(--blue); clip-path:polygon(0 0, 100% 0, calc(100% - 6px * var(--cut)) 100%, 0 100%);"></span>
+              <span style="font-size:13px; font-weight:700;">56 × 6px 右下斜切蓝条</span>
+            </div>
+          </div>
+          <div class="anatomy-item">
+            <div class="anatomy-item-head"><span>0px 锐利尖角规则</span><span class="ds-code">border-radius: 0</span></div>
+            <div class="muted" style="font-size:12.5px;">全站容器、按钮、徽标、输入框统一 0px 直角与零投影，以平面色差与 1px/2px 边框确立边界。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> Chakra Petch + 中文排版字阶</h2>
+        <span class="ds-class-ref">--latin · --sans · tabular-nums</span>
+      </div>
+      <div style="overflow-x:auto; border:1px solid var(--line);">
+        <table class="type-table">
+          <thead>
+            <tr>
+              <th>层级</th>
+              <th>字号 / 行高</th>
+              <th>字重与字体</th>
+              <th>预览样本</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="ds-code">Hero Title</span></td>
+              <td class="latin">44px / 1.18</td>
+              <td class="mono">700 · --latin + --sans</td>
+              <td style="font-size:32px; font-weight:700; line-height:1.15;"><span class="latin">EVO 2026</span> 赛事追踪</td>
+            </tr>
+            <tr>
+              <td><span class="ds-code">Section H2</span></td>
+              <td class="latin">20px / 1.3</td>
+              <td class="mono">700 · --sans</td>
+              <td style="font-size:20px; font-weight:700;">当前征集缺口清单</td>
+            </tr>
+            <tr>
+              <td><span class="ds-code">KPI Number</span></td>
+              <td class="latin">26px / 1.0</td>
+              <td class="mono">700 · --latin tabular-nums</td>
+              <td class="latin" style="font-size:26px; font-weight:700;">01 · 48 · 1,294</td>
+            </tr>
+            <tr>
+              <td><span class="ds-code">Body / Table</span></td>
+              <td class="latin">15px / 1.65</td>
+              <td class="mono">500 · --sans</td>
+              <td>支持本地直接打开预览，所有数字对齐不抖动。</td>
+            </tr>
+            <tr>
+              <td><span class="ds-code">Eyebrow / Meta</span></td>
+              <td class="latin">12px / 1.4</td>
+              <td class="mono">600 · --latin 0.14em</td>
+              <td class="latin" style="font-size:12px; font-weight:600; letter-spacing:0.14em; color:var(--muted);">PR #418 · MERGE READY · 60 FPS</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 子组件标本入口</h2>
+        <span class="ds-class-ref">6 个专项标本页</span>
+      </div>
+      <div class="portal-grid">
+        <a class="portal-card" href="button.html">
+          <div class="portal-card-top"><h3>按钮与开关</h3><span class="ds-code">button.html</span></div>
+          <p>覆盖黑、白、蓝三平面下的主按钮、幽灵按钮、AI 辅助、危险描边、尺寸变体、工作区切换器与分段控件。</p>
+          <span class="portal-go">查看标本 →</span>
+        </a>
+        <a class="portal-card" href="card.html">
+          <div class="portal-card-top"><h3>卡片与战队铭牌</h3><span class="ds-code">card.html</span></div>
+          <p>包含官网示意图卡、素材池缺口卡、Backstage Hero KPI 卡、后台审核紧凑卡与离线 SVG 渐变队徽铭牌。</p>
+          <span class="portal-go">查看标本 →</span>
+        </a>
+        <a class="portal-card" href="chip.html">
+          <div class="portal-card-top"><h3>徽标、平台与热度矩阵</h3><span class="ds-code">chip.html</span></div>
+          <p>语义状态徽标、5 大直播平台色标、Pool 4 档热度图矩阵、斜切标与想法池 5 色护栏列表。</p>
+          <span class="portal-go">查看标本 →</span>
+        </a>
+        <a class="portal-card" href="tabs.html">
+          <div class="portal-card-top"><h3>导航栏与多级页签</h3><span class="ds-code">tabs.html</span></div>
+          <p>方案 A 双层极简横栏与悬停直达下拉菜单、子页签、单选胶囊组以及官网左到右扫线动效。</p>
+          <span class="portal-go">查看标本 →</span>
+        </a>
+        <a class="portal-card" href="table.html">
+          <div class="portal-card-top"><h3>高密度表格与排行</h3><span class="ds-code">table.html</span></div>
+          <p>Backstage 表头与 6px 斜切标尺、进行中赛程绿底高亮、行内队徽芯片、贡献榜 Top-3 与覆盖率表。</p>
+          <span class="portal-go">查看标本 →</span>
+        </a>
+        <a class="portal-card" href="curtain.html">
+          <div class="portal-card-top"><h3>交互式欢迎幕布</h3><span class="ds-code">curtain.html</span></div>
+          <p>支持开发者、维护者、纯赛管三类身份实时重播逐字浮现与消散动画，附完整时序参数与源码。</p>
+          <span class="portal-go">查看标本 →</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap ds-footer">
+    <span>Evo Tracker 设计系统标本库 · 零外部依赖 · 本地 file:// 可直接预览</span>
+    <span class="mono">design-system/components/index.html</span>
+  </footer>
+
+  <script>
+    (function () {
+      var KEY = "evo-ds-theme";
+      var root = document.documentElement;
+      var btn = document.getElementById("theme-toggle");
+      var label = document.getElementById("theme-label");
+      function apply(theme) {
+        var next = theme === "official" ? "official" : "dark";
+        root.setAttribute("data-theme", next);
+        if (label) label.textContent = next === "dark" ? "暗黑 #0A0B0D" : "官网浅色 #FFFFFF";
+        try { localStorage.setItem(KEY, next); } catch (e) {}
+      }
+      apply(root.getAttribute("data-theme"));
+      if (btn) {
+        btn.addEventListener("click", function () {
+          apply(root.getAttribute("data-theme") === "dark" ? "official" : "dark");
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

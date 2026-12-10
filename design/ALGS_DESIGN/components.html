@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ALGS DESIGN · ApexNexus</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Teko:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./tokens.css" />
+    <style>
+      body { margin: 0; padding: 32px; }
+      .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+      .hero { padding: 48px 32px; border: 1px solid var(--line); background:
+        linear-gradient(120deg, rgba(225,6,0,.22), transparent 55%), url("../../frontend/public/assets/algs/stage.jpg") center/cover; }
+      .hero h1 { font-size: var(--text-wordmark); margin: 8px 0; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      .chip { border: 1px solid var(--line); padding: 4px 8px; font: 10px var(--font-mono); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th { text-align: left; font: 10px var(--font-mono); letter-spacing: .18em; color: var(--muted); padding: 8px; border-bottom: 1px solid var(--line); }
+      td { padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,.06); }
+      tr:hover td { background: var(--panel-2); }
+      .rank { color: var(--accent); font-family: var(--font-display); font-size: 20px; }
+    </style>
+  </head>
+  <body class="algs-surface">
+    <div class="hero algs-cut">
+      <div class="algs-eyebrow">Apex Legends Global Series · Community</div>
+      <h1 class="algs-display">ALGS<br />YEAR 6</h1>
+      <p style="max-width: 520px; color: var(--muted)">The biggest season yet. 20 squads, one stage, one command hub.</p>
+      <div class="row" style="margin-top: 18px">
+        <button class="algs-btn">Register here</button>
+        <button class="algs-btn algs-btn--ghost">Event schedule</button>
+      </div>
+    </div>
+
+    <h2 class="algs-display" style="font-size: var(--text-section); margin: 40px 0 12px">Compete in the series</h2>
+    <div class="grid">
+      <article class="algs-card">
+        <div class="algs-eyebrow">Split 1 · Pro League</div>
+        <h3 class="algs-display" style="font-size: 28px; margin: 8px 0">Opening weekend</h3>
+        <p style="color: var(--muted); font-size: 13px">20 squads · Match Point · 6 games</p>
+        <div class="row"><span class="chip">Live</span><span class="chip">Group A/B</span></div>
+      </article>
+      <article class="algs-card">
+        <div class="algs-eyebrow">Player spotlight</div>
+        <h3 class="algs-display" style="font-size: 28px; margin: 8px 0">101 wins</h3>
+        <p style="color: var(--muted); font-size: 13px">Total ALGS match wins · Team Liquid</p>
+      </article>
+      <article class="algs-card">
+        <div class="algs-eyebrow">Championship points</div>
+        <table>
+          <thead><tr><th>#</th><th>Player</th><th>Points</th></tr></thead>
+          <tbody>
+            <tr><td class="rank">01</td><td>ZachMazer</td><td>2,750</td></tr>
+            <tr><td class="rank">02</td><td>Carter</td><td>2,730</td></tr>
+            <tr><td class="rank">03</td><td>LOTTR</td><td>2,730</td></tr>
+          </tbody>
+        </table>
+      </article>
+    </div>
+
+    <div class="algs-ticker" style="margin-top: 40px">
+      <span style="padding: 0 20px">NEXT MATCH · ApexNexus Community Cup · 20:00</span>
+      <span style="padding: 0 20px; opacity: .8">LIVE · 6/20 SQUADS</span>
+      <span style="padding: 0 20px">MATCH POINT · 50 PTS</span>
+    </div>
+  </body>
+</html>

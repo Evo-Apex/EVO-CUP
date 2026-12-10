@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>徽标与色标 · Evo Tracker 设计系统标本库</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("evo-ds-theme");
+        if (t === "official" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* 5 大直播平台色标 */
+    .plat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border: 1px solid var(--line-strong);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      background: var(--bg);
+    }
+    .plat-pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      background: currentColor;
+      flex: none;
+    }
+    .plat-douyu { color: #D95700; border-color: rgba(217, 87, 0, 0.45); }
+    .plat-huya { color: #C26B00; border-color: rgba(194, 107, 0, 0.45); }
+    .plat-bilibili { color: #D63E6C; border-color: rgba(214, 62, 108, 0.45); }
+    .plat-douyin { color: #1A1D24; border-color: rgba(26, 29, 36, 0.45); }
+    .plat-twitch { color: #6E29D9; border-color: rgba(110, 41, 217, 0.45); }
+    html[data-theme="dark"] .plat-douyu { color: #FF8B3D; border-color: rgba(255, 139, 61, 0.45); }
+    html[data-theme="dark"] .plat-huya { color: #FFB04D; border-color: rgba(255, 176, 77, 0.45); }
+    html[data-theme="dark"] .plat-bilibili { color: #FF7BA3; border-color: rgba(255, 123, 163, 0.45); }
+    html[data-theme="dark"] .plat-douyin { color: #E2E7F0; border-color: rgba(226, 231, 240, 0.40); }
+    html[data-theme="dark"] .plat-twitch { color: #B48AFF; border-color: rgba(180, 138, 255, 0.45); }
+
+    /* Pool 4 档热度图矩阵 */
+    .sm-wrap { overflow-x: auto; }
+    .sm {
+      width: 100%;
+      max-width: 640px;
+      border-collapse: separate;
+      border-spacing: 4px;
+      table-layout: fixed;
+    }
+    .sm th {
+      padding: 4px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      text-align: left;
+    }
+    .sm thead th { text-align: center; font-family: var(--latin); }
+    .sm th.ev { width: 112px; }
+    .sq {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 30px;
+      border: 0;
+      background: var(--c);
+      color: var(--t);
+      font-family: var(--latin);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      outline: 2px solid transparent;
+      transition: outline-color 0.12s;
+    }
+    .sq:hover { outline-color: var(--fg); }
+    .sh0 { --c: var(--bg); --t: var(--muted); border: 1px solid var(--line); }
+    .sh1 { --c: rgba(15, 71, 196, 0.20); --t: var(--fg); }
+    .sh2 { --c: rgba(15, 71, 196, 0.58); --t: var(--white); }
+    .sh3 { --c: var(--blue); --t: var(--white); }
+
+    /* 想法池 5 色灰调护栏 */
+    .rail-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+    }
+    .rail-item {
+      padding: 12px 14px;
+      background: var(--plane);
+      border: 1px solid var(--line);
+      border-inline-start: 4px solid var(--rail-color, var(--rail-gray));
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .rail-item-title { font-size: 14px; font-weight: 700; }
+    .rail-item-meta { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header class="ds-top">
+    <div class="wrap ds-top-inner">
+      <a class="ds-brand" href="index.html">
+        <svg class="ds-logo" viewBox="256 240 512 544" aria-hidden="true">
+          <path fill="currentColor" d="M256 240L384 240L384 456L664 456L600 568L384 568L384 672L568 672L504 784L256 784Z" />
+          <path class="logo-top" d="M384 240L768 240L704 352L384 352Z" />
+        </svg>
+        <span class="ds-brand-name">EVO TRACKER</span>
+        <span class="ds-brand-tag">DESIGN SYSTEM</span>
+      </a>
+      <nav class="ds-nav" aria-label="标本库导航">
+        <a href="index.html">总览</a>
+        <a href="button.html">按钮</a>
+        <a href="card.html">卡片与铭牌</a>
+        <a href="chip.html" aria-current="page">徽标与色标</a>
+        <a href="tabs.html">导航与页签</a>
+        <a href="table.html">表格与排行</a>
+        <a href="curtain.html">欢迎幕布</a>
+      </nav>
+      <button type="button" class="ds-theme-btn" id="theme-toggle" aria-label="切换暗黑与官网浅色主题">
+        <span class="ds-theme-dot" aria-hidden="true"></span>
+        <span id="theme-label">暗黑 #0A0B0D</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="ds-hero">
+      <div class="ds-eyebrow">
+        <span class="slash" aria-hidden="true"></span>
+        <span>COMPONENTS · BADGES, PLATFORMS &amp; HEATMAP</span>
+      </div>
+      <h1 class="ds-title">语义徽标、平台色标与热度矩阵</h1>
+      <p class="ds-lead">
+        所有状态标签均以文字 + 方块指示符 + 边框色三重编码，不单独依赖颜色传递关键状态。
+      </p>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 1. 语义状态徽标</h2>
+        <span class="ds-class-ref">.b-ok · .b-warn · .b-err · .b-info · .b-solid-ok</span>
+      </div>
+      <div class="ds-box chip-row">
+        <span class="badge b-ok"><span class="sq"></span>CI 通过 · b-ok</span>
+        <span class="badge b-warn"><span class="sq"></span>待复核 · b-warn</span>
+        <span class="badge b-err"><span class="sq"></span>阻断 / 失败 · b-err</span>
+        <span class="badge b-info"><span class="sq"></span>外部协作 · b-info</span>
+        <span class="badge b-solid-ok"><span class="sq"></span>已上线 · b-solid-ok</span>
+        <span class="badge b-blue"><span class="sq"></span>P1 优先 · b-blue</span>
+        <span class="badge"><span class="sq"></span>默认中性 · badge</span>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 2. 5 大直播平台色标</h2>
+        <span class="ds-class-ref">.plat-douyu ~ .plat-twitch</span>
+      </div>
+      <div class="ds-box chip-row">
+        <span class="plat-pill plat-douyu">斗鱼 Douyu</span>
+        <span class="plat-pill plat-huya">虎牙 Huya</span>
+        <span class="plat-pill plat-bilibili">Bilibili 直播</span>
+        <span class="plat-pill plat-douyin">抖音 Douyin</span>
+        <span class="plat-pill plat-twitch">Twitch</span>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 3. Pool 4 档热度图矩阵</h2>
+        <span class="ds-class-ref">.sm · .sq · .sh0 ~ .sh3</span>
+      </div>
+      <div class="ds-box">
+        <div class="sm-wrap">
+          <table class="sm" aria-label="语言与界面样本覆盖热度矩阵">
+            <thead>
+              <tr>
+                <th class="ev">识别界面</th>
+                <th>ZH-CN</th>
+                <th>EN-US</th>
+                <th>KO-KR</th>
+                <th>JA-JP</th>
+                <th>ES-LA</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th>赛后结算</th>
+                <td><button type="button" class="sq sh3">54</button></td>
+                <td><button type="button" class="sq sh2">32</button></td>
+                <td><button type="button" class="sq sh1">12</button></td>
+                <td><button type="button" class="sq sh0">0</button></td>
+                <td><button type="button" class="sq sh0">2</button></td>
+              </tr>
+              <tr>
+                <th>禁用面板</th>
+                <td><button type="button" class="sq sh2">28</button></td>
+                <td><button type="button" class="sq sh3">46</button></td>
+                <td><button type="button" class="sq sh2">25</button></td>
+                <td><button type="button" class="sq sh1">9</button></td>
+                <td><button type="button" class="sq sh1">6</button></td>
+              </tr>
+              <tr>
+                <th>局内 Tab</th>
+                <td><button type="button" class="sq sh3">61</button></td>
+                <td><button type="button" class="sq sh3">50</button></td>
+                <td><button type="button" class="sq sh2">39</button></td>
+                <td><button type="button" class="sq sh2">22</button></td>
+                <td><button type="button" class="sq sh1">11</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="chip-row" style="margin-top:14px; font-size:12.5px; color:var(--muted);">
+          <span>图例：</span>
+          <span class="badge"><span style="width:10px;height:10px;background:var(--bg);border:1px solid var(--line);"></span>.sh0 极缺</span>
+          <span class="badge"><span style="width:10px;height:10px;background:rgba(15,71,196,0.20);"></span>.sh1 稀疏</span>
+          <span class="badge"><span style="width:10px;height:10px;background:rgba(15,71,196,0.58);"></span>.sh2 接近</span>
+          <span class="badge"><span style="width:10px;height:10px;background:var(--blue);"></span>.sh3 充足</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 4. 斜切标与想法池 5 色灰调护栏</h2>
+        <span class="ds-class-ref">.slash · --rail-*</span>
+      </div>
+      <div class="ds-box" style="margin-bottom:14px;">
+        <div class="chip-row">
+          <span style="display:inline-flex; align-items:center; gap:8px; font-size:18px; font-weight:700;">
+            <span class="slash" aria-hidden="true"></span> 大号标题斜切标
+          </span>
+          <span style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:700;">
+            <span class="slash" aria-hidden="true"></span> 行内小号斜切标
+          </span>
+        </div>
+      </div>
+      <div class="rail-list">
+        <div class="rail-item" style="--rail-color:var(--rail-gray);">
+          <div class="rail-item-title">普通 / 归档提案</div>
+          <div class="rail-item-meta mono">--rail-gray</div>
+        </div>
+        <div class="rail-item" style="--rail-color:var(--rail-blue);">
+          <div class="rail-item-title">已排期 / 开发中</div>
+          <div class="rail-item-meta mono">--rail-blue</div>
+        </div>
+        <div class="rail-item" style="--rail-color:var(--rail-green);">
+          <div class="rail-item-title">已落地 / 采纳上线</div>
+          <div class="rail-item-meta mono">--rail-green</div>
+        </div>
+        <div class="rail-item" style="--rail-color:var(--rail-warn);">
+          <div class="rail-item-title">待讨论 / 边界争议</div>
+          <div class="rail-item-meta mono">--rail-warn</div>
+        </div>
+        <div class="rail-item" style="--rail-color:var(--rail-bad);">
+          <div class="rail-item-title">暂不采纳 / 阻塞</div>
+          <div class="rail-item-meta mono">--rail-bad</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap ds-footer">
+    <span>Evo Tracker 设计系统标本库 · 徽标与色标</span>
+    <span class="mono">design-system/components/chip.html</span>
+  </footer>
+
+  <script>
+    (function () {
+      var KEY = "evo-ds-theme";
+      var root = document.documentElement;
+      var btn = document.getElementById("theme-toggle");
+      var label = document.getElementById("theme-label");
+      function apply(theme) {
+        var next = theme === "official" ? "official" : "dark";
+        root.setAttribute("data-theme", next);
+        if (label) label.textContent = next === "dark" ? "暗黑 #0A0B0D" : "官网浅色 #FFFFFF";
+        try { localStorage.setItem(KEY, next); } catch (e) {}
+      }
+      apply(root.getAttribute("data-theme"));
+      if (btn) {
+        btn.addEventListener("click", function () {
+          apply(root.getAttribute("data-theme") === "dark" ? "official" : "dark");
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
