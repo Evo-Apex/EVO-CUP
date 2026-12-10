@@ -1,4 +1,4 @@
-﻿{
+{
     "name": "apexnexus-web",
     "private": true,
     "version": "1.0.0",
@@ -9,6 +9,7 @@
         "preview": "vite preview",
         "perf:load": "node scripts/load-test.mjs",
         "perf:vitals": "node scripts/web-vitals.mjs",
+        "test:e2e": "node scripts/e2e-smoke.mjs",
         "typecheck": "tsc -p tsconfig.json --noEmit"
     },
     "dependencies": {
