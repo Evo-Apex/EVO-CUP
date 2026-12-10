@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { AnalyticsTracker } from "@/components/analytics/AnalyticsTracker";
+import { AuthBootstrap } from "@/components/auth/AuthBootstrap";
 import { CommandPalette } from "@/components/ux/CommandPalette";
 import { PageSkeleton } from "@/components/ux/PageSkeleton";
 import { WelcomeCurtain } from "@/components/ux/WelcomeCurtain";
@@ -47,6 +48,7 @@ export default function App() {
     <>
       {/* 开场幕布：只在本次会话第一次访问、且未关闭动效时播放 */}
       <WelcomeCurtain />
+      <AuthBootstrap />
 
       <Suspense
         fallback={

@@ -46,7 +46,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
 
-  if (response.status === 401 && authToken && !path.startsWith("/auth/")) {
+  if (response.status === 401 && authToken && !path.startsWith("/auth/login") && !path.startsWith("/auth/register")) {
     authToken = null;
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("apexnexus.auth");
