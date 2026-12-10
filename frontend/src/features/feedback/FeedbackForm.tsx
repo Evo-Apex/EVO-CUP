@@ -57,6 +57,55 @@ function Counter({ value, max }: { value: number; max: number }) {
 }
 
 /**
+ * 回执持久化：sessionStorage 里的键。
+ * 刷新页面后仍能看到回执号（页面文案承诺「追问时附上回执号」），
+ * 「再提一条 / 清除回执」会把它清掉；7 天后自动过期。
+ */
+const RECEIPT_STORAGE_KEY = "apexnexus.feedback.receipt";
+const RECEIPT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function readStoredReceipt(): FeedbackReceipt | null {
+  try {
+    const raw = window.sessionStorage.getItem(RECEIPT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<FeedbackReceipt> | null;
+    if (
+      !parsed ||
+      typeof parsed.code !== "string" ||
+      typeof parsed.title !== "string" ||
+      typeof parsed.at !== "string" ||
+      (parsed.type !== "bug" && parsed.type !== "feature" && parsed.type !== "other")
+    ) {
+      return null;
+    }
+    const age = Date.now() - new Date(parsed.at).getTime();
+    if (!Number.isFinite(age) || age < 0 || age > RECEIPT_TTL_MS) {
+      window.sessionStorage.removeItem(RECEIPT_STORAGE_KEY);
+      return null;
+    }
+    return {
+      code: parsed.code,
+      type: parsed.type,
+      title: parsed.title,
+      page: typeof parsed.page === "string" ? parsed.page : "",
+      contact: typeof parsed.contact === "string" ? parsed.contact : "",
+      at: parsed.at,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredReceipt(receipt: FeedbackReceipt | null) {
+  try {
+    if (receipt) window.sessionStorage.setItem(RECEIPT_STORAGE_KEY, JSON.stringify(receipt));
+    else window.sessionStorage.removeItem(RECEIPT_STORAGE_KEY);
+  } catch {
+    // 隐私模式或存储不可用：回执只留在内存里，不影响提交本身。
+  }
+}
+
+/**
  * 左侧反馈表单：RHF + Zod。
  * 登录与否都能提交——未登录走匿名通道，联系方式只用于回访。
  */
@@ -65,7 +114,7 @@ export function FeedbackForm() {
   const user = useAuthStore((state) => state.user);
   const currentPath = `${location.pathname}${location.search}`;
 
-  const [receipt, setReceipt] = useState<FeedbackReceipt | null>(null);
+  const [receipt, setReceipt] = useState<FeedbackReceipt | null>(() => readStoredReceipt());
   /** 上一次自动带入的路径：用户手改过就不再覆盖。 */
   const autoPageRef = useRef(currentPath);
 
@@ -97,14 +146,16 @@ export function FeedbackForm() {
         page: values.page,
       }),
     onSuccess: (created, values) => {
-      setReceipt({
+      const next: FeedbackReceipt = {
         code: buildReceiptCode(created?.id),
         type: values.type,
         title: values.title,
         page: values.page,
         contact: values.contact,
         at: new Date().toISOString(),
-      });
+      };
+      setReceipt(next);
+      writeStoredReceipt(next);
       toast.success("反馈已提交，正在分诊");
     },
     onError: (error: Error) => toast.error(error.message),
@@ -120,7 +171,14 @@ export function FeedbackForm() {
 
   const handleAgain = () => {
     setReceipt(null);
+    writeStoredReceipt(null);
     resetForm();
+  };
+
+  const handleClearReceipt = () => {
+    setReceipt(null);
+    writeStoredReceipt(null);
+    resetForm("回执已清除");
   };
 
   const useCurrentPage = () => {
@@ -156,7 +214,7 @@ export function FeedbackForm() {
 
       <div className="p-5">
         {receipt ? (
-          <FeedbackSuccess receipt={receipt} onAgain={handleAgain} />
+          <FeedbackSuccess receipt={receipt} onAgain={handleAgain} onClear={handleClearReceipt} />
         ) : (
           <form className="space-y-4" onSubmit={submit} noValidate>
             {/* 类型：原生 radio + 样式化标签，键盘方向键可用 */}

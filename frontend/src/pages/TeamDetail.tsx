@@ -25,6 +25,7 @@ import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { EmptyState, TeamLogo } from "@/components/hud";
 import { Seo } from "@/components/Seo";
 import { ShareMenu } from "@/components/share/ShareMenu";
+import { DetailErrorState } from "@/components/ux/DetailErrorState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -38,7 +39,7 @@ import {
   RoleBadge,
   TeamSlotGrid,
 } from "@/features/team/shared";
-import { api, qk } from "@/lib/api";
+import { ApiError, api, qk } from "@/lib/api";
 import { formatFullDateTime, fromNow } from "@/lib/format";
 import type { TeamMemberView, TeamView } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
@@ -166,27 +167,31 @@ export default function TeamDetail() {
   }
 
   if (teamQuery.isError || !team) {
+    const notFound = teamQuery.error instanceof ApiError && teamQuery.error.status === 404;
+    const errorTitle = notFound ? "战队不存在" : "战队信息读取失败";
     return (
-      <EmptyState
-        title="战队信息读取失败"
-        description={
-          teamQuery.isError ? (teamQuery.error as Error).message : "该战队可能已经解散，或链接已失效。"
-        }
-        icon={<ShieldAlert className="h-6 w-6" />}
-        action={
-          <div className="flex flex-wrap justify-center gap-2">
-            <Link to="/teams">
-              <Button variant="secondary">
-                <ArrowLeft className="h-4 w-4" />
-                返回战队列表
-              </Button>
-            </Link>
-            <Button variant="ghost" onClick={() => void teamQuery.refetch()}>
-              重新加载
-            </Button>
-          </div>
-        }
-      />
+      <>
+        <Seo
+          title={errorTitle}
+          description="这支战队可能已经解散，或者链接里的 ID 不正确。去战队名录看看还在招募的队伍吧。"
+          canonicalPath="/teams"
+          noIndex
+        />
+        <DetailErrorState
+          eyebrow={notFound ? "SQUAD / 404" : "SQUAD / LOAD FAILED"}
+          title={errorTitle}
+          description={
+            notFound
+              ? "这支战队可能已经解散，或者链接里的 ID 不正确。去战队名录看看还在招募的队伍吧。"
+              : (teamQuery.error as Error | null)?.message || "该战队可能已经解散，或链接已失效。"
+          }
+          backTo="/teams"
+          backLabel="返回战队列表"
+          onRetry={() => void teamQuery.refetch()}
+          retrying={teamQuery.isFetching}
+          icon={<ShieldAlert className="h-6 w-6" />}
+        />
+      </>
     );
   }
 

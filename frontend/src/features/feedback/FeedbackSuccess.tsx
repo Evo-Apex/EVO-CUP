@@ -1,4 +1,4 @@
-import { Check, Send } from "lucide-react";
+import { Check, Eraser, Send } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Badge } from "@/components/ui/badge";
@@ -44,9 +44,12 @@ function formatMoment(iso: string): string {
 export function FeedbackSuccess({
   receipt,
   onAgain,
+  onClear,
 }: {
   receipt: FeedbackReceipt;
   onAgain: () => void;
+  /** 清除本地保存的回执，回到空白表单。 */
+  onClear?: () => void;
 }) {
   const rows: { label: string; value: string }[] = [
     { label: "回执号", value: receipt.code },
@@ -70,6 +73,7 @@ export function FeedbackSuccess({
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-muted">
             已进入分诊队列，按「提交 → 分诊 → 处理」推进。追问时附上回执号，我们能直接翻到这条记录。
+            回执保存在本标签页，刷新后仍能看到。
           </p>
         </div>
       </div>
@@ -104,6 +108,18 @@ export function FeedbackSuccess({
             回首页
           </Button>
         </Link>
+        {onClear ? (
+          <Button
+            type="button"
+            size="lg"
+            variant="ghost"
+            onClick={onClear}
+            aria-label="清除回执并返回空白表单"
+          >
+            <Eraser className="h-4 w-4" />
+            清除回执
+          </Button>
+        ) : null}
         <Badge tone="success" className="ml-auto">
           已入队
         </Badge>

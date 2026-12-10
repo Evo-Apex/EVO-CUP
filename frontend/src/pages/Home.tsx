@@ -347,8 +347,8 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
       />
 
       <div className="relative z-10 mx-auto w-full max-w-[1680px] px-4 pb-10 pt-12 sm:px-6 lg:px-10 lg:pb-14 lg:pt-16">
-        <div className="grid grid-cols-12 items-end gap-8 lg:gap-10">
-          <div className="col-span-12 lg:col-span-7">
+        <div className="grid grid-cols-12 items-end gap-y-8 gap-x-2 lg:gap-10">
+          <div className="col-span-12 min-w-0 lg:col-span-7">
             <div className="algs-kicker">01 / {t("home.eyebrow")}</div>
             <h1 className="algs-wordmark mt-1">
               APEX<span>NEXUS</span>
@@ -379,7 +379,7 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
             </div>
           </div>
 
-          <div className="col-span-12 lg:col-span-5">
+          <div className="col-span-12 min-w-0 lg:col-span-5">
             <Link to={featuredHref} className="algs-feature group block">
               <div className="relative h-40 overflow-hidden border-b border-white/10 sm:h-44">
                 <img
@@ -588,8 +588,8 @@ function ApexSchedule({
         action={<ArrowLink to="/calendar">作战日历</ArrowLink>}
       />
 
-      <div className="grid grid-cols-12 gap-8">
-        <div className="col-span-12 lg:col-span-8">
+      <div className="grid grid-cols-12 gap-y-8 gap-x-2 lg:gap-8">
+        <div className="col-span-12 min-w-0 lg:col-span-8">
           <div className="overflow-x-auto">
             <table className="algs-table min-w-[560px]">
               <thead>
@@ -892,7 +892,7 @@ function ApexWhatIs({ live }: { live: LiveProps }) {
 
   return (
     <section className="algs-block py-14 lg:py-20">
-      <div className="grid grid-cols-12 items-center gap-8 lg:gap-12">
+      <div className="grid grid-cols-12 items-center gap-y-8 gap-x-2 lg:gap-12">
         <div className="col-span-12 lg:col-span-6">
           <div className="algs-eyebrow">06 / WHAT IS APEXNEXUS</div>
           <h2 className="algs-block-title mt-3">
@@ -2064,8 +2064,8 @@ export default function Home() {
         <div className="scanline absolute inset-0" />
 
         <div className="relative mx-auto w-full max-w-[1680px] px-4 py-14 sm:px-6 lg:px-10 lg:py-16">
-          <div className="grid grid-cols-12 gap-8">
-            <div className={cn("col-span-12", magazine ? "lg:col-span-5" : "lg:col-span-4")}>
+          <div className="grid grid-cols-12 gap-y-8 gap-x-2 lg:gap-8">
+            <div className={cn("col-span-12 min-w-0", magazine ? "lg:col-span-5" : "lg:col-span-4")}>
               <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">
                 05 / LEGEND LINEUP
               </div>
@@ -2170,7 +2170,7 @@ export default function Home() {
         )}
       >
         <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-30" />
-        <div className="relative grid grid-cols-12 gap-8 p-6 sm:p-10">
+        <div className="relative grid grid-cols-12 gap-y-8 gap-x-2 p-6 sm:p-10 lg:gap-8">
           <div className={cn("col-span-12", magazine ? "lg:col-span-5" : "lg:col-span-3")}>
             <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-ion">
               07 / MATCH FLOW

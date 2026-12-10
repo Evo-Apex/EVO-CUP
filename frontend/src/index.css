@@ -841,6 +841,16 @@
   text-transform: uppercase;
   color: var(--muted);
 }
+/* 窄屏：长串全大写字标靠收紧字距 + 允许在分隔符处换行，避免把 320px 撑出横向滚动 */
+@media (max-width: 639px) {
+  .algs-kicker {
+    letter-spacing: 0.2em;
+  }
+  .algs-subline {
+    letter-spacing: 0.12em;
+    overflow-wrap: anywhere;
+  }
+}
 [data-mode="light"] .algs-wordmark { color: #0a0a0b; }
 @media (max-width: 640px) {
   .algs-wordmark { font-size: 64px; }
@@ -966,7 +976,7 @@
   line-height: 1.4;
   letter-spacing: 0.3em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--muted) 62%, transparent);
+  color: color-mix(in srgb, var(--muted) 85%, transparent);
 }
 .algs-side-link {
   display: flex;
@@ -1028,6 +1038,22 @@
 .algs-side-foot {
   border-top: 1px solid var(--line);
   padding: 0.85rem 1rem 1.1rem;
+}
+
+/* 移动端抽屉复用 .algs-side-* 的类，但它不在固定深色的 .algs-side 里，
+   颜色直接吃当前上下文的 --fg / --muted（亮色模式下 9px 分组标题与未激活项
+   会掉到 2~3:1）。这里统一按 --fg 抬一档，深底浅底都能读清。 */
+[data-mode="light"] .algs-drawer .algs-side-group-title {
+  color: color-mix(in srgb, var(--fg) 72%, transparent);
+}
+[data-mode="light"] .algs-drawer .algs-side-link {
+  color: color-mix(in srgb, var(--fg) 88%, transparent);
+}
+[data-mode="light"] .algs-drawer .algs-side-sub-link {
+  color: color-mix(in srgb, var(--fg) 76%, transparent);
+}
+[data-mode="light"] .algs-drawer .algs-side-toggle {
+  color: color-mix(in srgb, var(--fg) 72%, transparent);
 }
 
 /* -------------------------------------------------------------------------- */

@@ -1,5 +1,5 @@
 import { LogIn, Plus, RefreshCw, Share2, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -14,6 +14,7 @@ import { hallBoardUrl, shareLink } from "@/features/hall/HallShare";
 import { POST_TYPES, postTypeMeta } from "@/features/hall/meta";
 import { PostDetailDialog } from "@/features/hall/PostDetailDialog";
 import { useHallLike, useHallList, useQueryErrorToast } from "@/features/hall/hooks";
+import { POSITION_VALUES } from "@/features/team/shared";
 import type { HallPost, HallPostType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
@@ -34,30 +35,74 @@ const EMPTY_COPY: Record<HallPostType, { title: string; description: string }> =
   },
 };
 
+/** URL 里的分类做白名单校验：坏链接回落到「招募」，不把非法参数发给后端。 */
+function parseHallType(raw: string | null): HallPostType {
+  return raw === "lfg" || raw === "clip" || raw === "recruit" ? raw : "recruit";
+}
+
+/** 位置同理：只有后端认识的定位值才保留，其余一律视为「全部位置」。 */
+function parseHallRole(raw: string | null): string {
+  return raw && (POSITION_VALUES as readonly string[]).includes(raw) ? raw : "all";
+}
+
+/** 首屏筛选：类型 / 位置 / 段位 / 关键词全部从 query string 恢复。 */
+function readInitialFilters(params: URLSearchParams): HallFilterState {
+  return {
+    role: parseHallRole(params.get("role")),
+    rank: params.get("rank") ?? "",
+    q: params.get("q") ?? "",
+  };
+}
+
 export default function Hall() {
   const token = useAuthStore((state) => state.token);
   const user = useAuthStore((state) => state.user);
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialType = searchParams.get("type");
-  const [type, setType] = useState<HallPostType>(
-    initialType === "lfg" || initialType === "clip" || initialType === "recruit" ? initialType : "recruit",
-  );
-  const [filters, setFilters] = useState<HallFilterState>(EMPTY_FILTER);
-  const [rankTerm, setRankTerm] = useState("");
-  const [queryTerm, setQueryTerm] = useState("");
+  const [type, setType] = useState<HallPostType>(() => parseHallType(searchParams.get("type")));
+  const [filters, setFilters] = useState<HallFilterState>(() => readInitialFilters(searchParams));
+  // 首屏就用地址栏里的值发请求，避免先请求一遍全量再筛，刷新时列表不会闪。
+  const [rankTerm, setRankTerm] = useState(() => (searchParams.get("rank") ?? "").trim());
+  const [queryTerm, setQueryTerm] = useState(() => (searchParams.get("q") ?? "").trim());
   const [createOpen, setCreateOpen] = useState(false);
 
-  // 输入保持即时反馈，请求按 350/400ms 防抖发出，避免每敲一个字打一次接口。
-  useEffect(() => {
-    const timer = window.setTimeout(() => setRankTerm(filters.rank.trim()), 350);
-    return () => window.clearTimeout(timer);
-  }, [filters.rank]);
+  // 当前筛选的规范化键：和地址栏对齐后不再重复写 history / 触发导航。
+  const filterKey = `${type}|${filters.role}|${filters.rank.trim()}|${filters.q.trim()}`;
+  const syncedFilterRef = useRef(filterKey);
 
+  // 输入保持即时反馈，请求与地址栏统一按 350ms 防抖：既不每敲一个字打一次接口，
+  // 也不每敲一个字写一条 history。筛选（type/role/rank/q）落进 query string，
+  // 且始终基于 prev 改写，不会丢掉 `?post=` 详情弹窗参数。
   useEffect(() => {
-    const timer = window.setTimeout(() => setQueryTerm(filters.q.trim()), 400);
+    const timer = window.setTimeout(() => {
+      const rank = filters.rank.trim();
+      const q = filters.q.trim();
+      setRankTerm(rank);
+      setQueryTerm(q);
+
+      const key = `${type}|${filters.role}|${rank}|${q}`;
+      if (syncedFilterRef.current === key) return;
+      syncedFilterRef.current = key;
+
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          // 默认分类不写参数，URL 更干净；其余筛选都落进 query string。
+          if (type === "recruit") next.delete("type");
+          else next.set("type", type);
+          if (filters.role === "all") next.delete("role");
+          else next.set("role", filters.role);
+          if (rank) next.set("rank", rank);
+          else next.delete("rank");
+          if (q) next.set("q", q);
+          else next.delete("q");
+          return next;
+        },
+        { replace: true },
+      );
+    }, 350);
     return () => window.clearTimeout(timer);
-  }, [filters.q]);
+  }, [type, filters.role, filters.rank, filters.q, setSearchParams]);
 
   const listQuery = useHallList({
     type,

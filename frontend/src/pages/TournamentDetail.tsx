@@ -1,8 +1,7 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   CalendarClock,
   ChevronLeft,
   Clock,
@@ -29,13 +28,14 @@ import {
 import { Aurora } from "@/components/fx/Aurora";
 import { Seo } from "@/components/Seo";
 import { ShareMenu } from "@/components/share/ShareMenu";
+import { DetailErrorState } from "@/components/ux/DetailErrorState";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
 import SharePoster from "@/features/tournament/SharePoster";
 import StandingsTable from "@/features/tournament/StandingsTable";
 import { useSecondTick, useTournamentStream } from "@/features/tournament/useTournamentStream";
-import { api, qk } from "@/lib/api";
+import { ApiError, api, qk } from "@/lib/api";
 import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
@@ -184,16 +184,16 @@ export default function TournamentDetail() {
 
   if (!tournamentId) {
     return (
-      <EmptyState
-        icon={<AlertTriangle className="h-8 w-8" />}
-        title="赛事地址无效"
-        description="链接缺少赛事标识，请从赛事列表重新进入。"
-        action={
-          <Link to="/tournaments">
-            <Button variant="secondary">返回赛事列表</Button>
-          </Link>
-        }
-      />
+      <>
+        <Seo title="赛事地址无效" description="链接缺少赛事标识，请从赛事列表重新进入。" canonicalPath="/tournaments" noIndex />
+        <DetailErrorState
+          eyebrow="TOURNAMENT / INVALID LINK"
+          title="赛事地址无效"
+          description="链接缺少赛事标识，请从赛事列表重新进入。"
+          backTo="/tournaments"
+          backLabel="返回赛事列表"
+        />
+      </>
     );
   }
 
@@ -210,17 +210,31 @@ export default function TournamentDetail() {
   }
 
   if (detailQuery.isError || !detailQuery.data) {
+    const notFound = detailQuery.error instanceof ApiError && detailQuery.error.status === 404;
+    const errorTitle = notFound ? "赛事不存在" : "赛事加载失败";
     return (
-      <EmptyState
-        icon={<AlertTriangle className="h-8 w-8" />}
-        title="赛事加载失败"
-        description={
-          detailQuery.error
-            ? (detailQuery.error as Error).message
-            : "未能获取赛事信息，可能已被删除或链接已失效。"
-        }
-        action={<Button onClick={refetchAll}>重新加载</Button>}
-      />
+      <>
+        <Seo
+          title={errorTitle}
+          description="这场比赛可能已经被撤下，或者链接拼错了。去赛事列表看看正在进行的比赛吧。"
+          canonicalPath="/tournaments"
+          noIndex
+        />
+        <DetailErrorState
+          eyebrow={notFound ? "TOURNAMENT / 404" : "TOURNAMENT / LOAD FAILED"}
+          title={errorTitle}
+          description={
+            notFound
+              ? "这场比赛可能已经被撤下，或者链接拼错了。去赛事列表看看正在进行的比赛吧。"
+              : (detailQuery.error as Error | null)?.message ||
+                "未能获取赛事信息，可能已被删除或链接已失效。"
+          }
+          backTo="/tournaments"
+          backLabel="返回赛事列表"
+          onRetry={refetchAll}
+          retrying={detailQuery.isFetching}
+        />
+      </>
     );
   }
 

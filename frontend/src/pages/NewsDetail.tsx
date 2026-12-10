@@ -1,24 +1,23 @@
-﻿import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   Clock,
   FileText,
   Pin,
-  RefreshCw,
   UserRound,
 } from "lucide-react";
 
 import { Seo } from "@/components/Seo";
 import { ShareMenu } from "@/components/share/ShareMenu";
+import { DetailErrorState } from "@/components/ux/DetailErrorState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { EmptyState, SectionTitle } from "@/components/hud";
+import { SectionTitle } from "@/components/hud";
 import { NewsBody } from "@/features/news/NewsBody";
 import {
   NewsCard,
@@ -146,15 +145,12 @@ export default function NewsDetail() {
     return (
       <>
         {seo}
-        <EmptyState
-          icon={<AlertTriangle className="h-8 w-8" />}
+        <DetailErrorState
+          eyebrow="NEWS / INVALID LINK"
           title={t("news.invalidSlug", "资讯地址无效")}
           description="链接里缺少资讯标识，请从资讯列表重新进入。"
-          action={
-            <Link to="/news">
-              <Button variant="secondary">返回资讯列表</Button>
-            </Link>
-          }
+          backTo="/news"
+          backLabel="返回资讯列表"
         />
       </>
     );
@@ -188,33 +184,27 @@ export default function NewsDetail() {
 
   if (detailQuery.isError || !post) {
     const notFound = detailQuery.error instanceof ApiError && detailQuery.error.status === 404;
+    const errorTitle = notFound ? t("news.notFound", "这篇情报不存在") : t("news.detailError", "情报读取失败");
     return (
       <>
-        {seo}
-        <EmptyState
-          icon={<AlertTriangle className="h-8 w-8" />}
-          title={notFound ? t("news.notFound", "这篇情报不存在") : t("news.detailError", "情报读取失败")}
+        <Seo
+          title={errorTitle}
+          description="它可能还没发布，或者已经被裁判组下架。去资讯列表看看别的情报吧。"
+          canonicalPath="/news"
+          noIndex
+        />
+        <DetailErrorState
+          eyebrow={notFound ? "NEWS / 404" : "NEWS / LOAD FAILED"}
+          title={errorTitle}
           description={
             notFound
               ? "它可能还没发布，或者已经被裁判组下架。去资讯列表看看别的情报吧。"
-              : (detailQuery.error as Error)?.message || "网络或服务异常，稍后重试一次。"
+              : (detailQuery.error as Error | null)?.message || "网络或服务异常，稍后重试一次。"
           }
-          action={
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <Link to="/news">
-                <Button variant="secondary">
-                  <ChevronLeft className="h-4 w-4" />
-                  返回资讯列表
-                </Button>
-              </Link>
-              {notFound ? null : (
-                <Button onClick={() => void detailQuery.refetch()}>
-                  <RefreshCw className="h-4 w-4" />
-                  {t("common.retry", "重试")}
-                </Button>
-              )}
-            </div>
-          }
+          backTo="/news"
+          backLabel="返回资讯列表"
+          onRetry={() => void detailQuery.refetch()}
+          retrying={detailQuery.isFetching}
         />
       </>
     );

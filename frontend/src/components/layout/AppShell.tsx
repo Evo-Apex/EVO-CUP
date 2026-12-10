@@ -726,7 +726,7 @@ export function AppShell() {
                   className="overflow-hidden border-t border-line/70 bg-void/95 lg:hidden"
                 >
                   {isApex ? (
-                    <div className="max-h-[70vh] overflow-y-auto px-3 py-3">
+                    <div className="algs-drawer max-h-[70vh] overflow-y-auto px-3 py-3">
                       <SidebarNav
                         seriesOpen={seriesOpen}
                         onToggleSeries={() => setSeriesOpen((open) => !open)}

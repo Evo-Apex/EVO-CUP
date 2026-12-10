@@ -1,5 +1,5 @@
-﻿import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Newspaper, Pin, RefreshCw, Signal } from "lucide-react";
@@ -134,8 +134,33 @@ function NewsRail({
 
 export default function News() {
   const { t } = useTranslation();
-  const [activeTag, setActiveTag] = useState("");
-  const [keyword, setKeyword] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  // 标签与关键词都能从 /news?tag=xxx&q=yyy 恢复，分享/刷新不丢筛选。
+  const [activeTag, setActiveTag] = useState(() => searchParams.get("tag") ?? "");
+  const [keyword, setKeyword] = useState(() => searchParams.get("q") ?? "");
+  const syncedFilterRef = useRef(`${activeTag}|${keyword}`);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const tag = activeTag.trim();
+      const q = keyword.trim();
+      const key = `${tag}|${q}`;
+      if (syncedFilterRef.current === key) return;
+      syncedFilterRef.current = key;
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (tag) next.set("tag", tag);
+          else next.delete("tag");
+          if (q) next.set("q", q);
+          else next.delete("q");
+          return next;
+        },
+        { replace: true },
+      );
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [activeTag, keyword, setSearchParams]);
 
   const listQuery = useQuery({
     queryKey: qk.news(activeTag || undefined),

@@ -250,8 +250,8 @@ export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
                 </div>
               </div>
             </div>
-            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-line/60 pt-2">
-              <RankTag tier={member.rankTier} rp={member.rankRp} />
+            <div className="mt-2.5 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line/60 pt-2">
+              <RankTag tier={member.rankTier} rp={member.rankRp} className="min-w-0" />
               {member.preferredRoles && member.preferredRoles.length > 0 ? (
                 <PositionBadge role={member.preferredRoles[0]} />
               ) : null}
