@@ -36,9 +36,9 @@ const SKIN_PREVIEW: Record<Skin, { dark: PreviewPalette; light: PreviewPalette }
       onAccent: "#ffffff",
     },
     light: {
-      bg: "#f4f5f7",
-      panel: "#ffffff",
-      panel2: "#eaecef",
+      bg: "#f2e6d8",
+      panel: "#fbf1e5",
+      panel2: "#ead8c6",
       fg: "#111318",
       muted: "#4b5563",
       accent: "#da292a",

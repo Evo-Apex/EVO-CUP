@@ -104,11 +104,11 @@
 /* Apex · 暖象牙 —— 墨字、深红 */
 [data-skin="apex"][data-mode="light"] {
   color-scheme: light;
-  --bg: #f4f5f7;
-  --panel: #ffffff;
-  --panel2: #eaecef;
-  --line: #d5d8e0;
-  --line-strong: #c3c8d2;
+  --bg: #f2e6d8;
+  --panel: #fbf1e5;
+  --panel2: #ead8c6;
+  --line: #dccbb8;
+  --line-strong: #cdb9a3;
   --accent: #da292a;
   --accent-text: #b91c1c;
   --accent-soft: #b91c1c;
@@ -116,7 +116,7 @@
   --accent-3: #ff8a00;
   --success: #059669;
   --warning: #d97706;
-  --muted-weak: #9ca3af;
+  --muted-weak: #8a7566;
   --on-accent: #ffffff;
   --fg: #111318;
   --muted: #4b5563;
