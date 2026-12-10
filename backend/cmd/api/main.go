@@ -49,6 +49,9 @@ func main() {
 		if err := service.SeedDemo(svc); err != nil {
 			log.Printf("seed: %v", err)
 		}
+		if err := service.SeedExtraDemo(svc); err != nil {
+			log.Printf("seed-extra: %v", err)
+		}
 	}
 
 	svc.StartJobs(ctx, 30*time.Second)
