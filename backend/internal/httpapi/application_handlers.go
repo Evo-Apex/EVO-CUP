@@ -16,8 +16,7 @@ type applicationHandler struct {
 // create 提交办赛申请（需登录）。
 func (h *applicationHandler) create(c *gin.Context) {
 	var in service.ApplicationInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	item, err := h.svc.CreateTournamentApplication(currentUser(c), in)
@@ -65,8 +64,7 @@ func (h *applicationHandler) adminReview(c *gin.Context) {
 		return
 	}
 	var in applicationReviewInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	item, tournamentID, err := h.svc.ReviewTournamentApplication(currentUser(c), id, in.Status, in.ReviewNote)

@@ -11,10 +11,33 @@ import (
 )
 
 // NewRouter 装配全部 HTTP 路由。
+//
+// 中间件顺序是安全语义的一部分，不要随手调换：
+//  1. requestID        先发 ID，后面所有日志/错误都能带上它；
+//  2. accessLog        包住整条链，才能记到最终状态码与耗时；
+//  3. gin.Recovery     panic 后转 500，日志里仍有请求 ID；
+//  4. hideServer       抹掉 Server / X-Powered-By；
+//  5. securityHeaders  安全基线头（HSTS 只在 https 上下发）；
+//  6. cors             严格放行配置内的 origin，预检直接 204，不进后续逻辑；
+//  7. bodyLimit        JSON 1MB 上限，超限 413；
+//  8. rateLimit        内存令牌桶，按 IP + 路由组记账，超限 429 + Retry-After。
 func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery(), cors(cfg.CORSOrigins))
+
+	resolver := newIPResolver(cfg.TrustedProxies)
+	limiter := newRateLimiter(resolver, cfg.RateLimitEnabled)
+
+	router.Use(
+		requestID(),
+		accessLog(resolver),
+		gin.Recovery(),
+		hideServer(),
+		securityHeaders(),
+		cors(cfg.CORSOrigins),
+		bodyLimit(maxJSONBody),
+		limiter.middleware(),
+	)
 
 	auth := &authHandler{svc: svc}
 	teams := &teamHandler{svc: svc}
@@ -30,6 +53,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	analytics := &analyticsHandler{svc: svc}
 	applications := &applicationHandler{svc: svc}
 	spectators := &spectatorHandler{svc: svc}
+	drops := &dropHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -42,7 +66,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 
 	api := router.Group("/api")
 
-	// 公开：赛事与积分榜
+	// 公开：赛事与积分榜（列表类带 ETag，见 respondPublicJSON）
 	api.GET("/tournaments", tournaments.list)
 	api.GET("/tournaments/:id", authOptional(svc), tournaments.detail)
 	api.GET("/tournaments/:id/registrations", tournaments.registrations)
@@ -78,7 +102,9 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.POST("/feedback", authOptional(svc), feedback.create)
 	api.POST("/analytics/track", authOptional(svc), analytics.track)
 
-	// 跳点板：查看公开，选点需队长登录
+	// 跳点板：查看公开，选点需队长登录，重置属管理员写操作（挂在下方 /admin 组）
+	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
+	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
 
 	// 认证
 	api.POST("/auth/register", auth.register)
@@ -125,11 +151,12 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	notifications.POST("/read-all", notices.markAllRead)
 	notifications.POST("/:id/read", notices.markRead)
 
-	// 管理员
+	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
 	admin := api.Group("/admin", authRequired(svc), adminOnly())
 	admin.POST("/tournaments", tournaments.create)
 	admin.PATCH("/tournaments/:id", tournaments.update)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
+	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
 	admin.DELETE("/matches/:id", tournaments.deleteMatch)
 

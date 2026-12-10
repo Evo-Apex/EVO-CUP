@@ -54,8 +54,7 @@ func (h *hallHandler) detail(c *gin.Context) {
 // create 发帖（需登录）。
 func (h *hallHandler) create(c *gin.Context) {
 	var in service.HallPostInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	post, err := h.svc.CreateHallPost(currentUser(c), in)
@@ -91,8 +90,7 @@ func (h *hallHandler) comment(c *gin.Context) {
 		return
 	}
 	var in hallCommentInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	comment, err := h.svc.AddHallComment(currentUser(c), id, in.Body)

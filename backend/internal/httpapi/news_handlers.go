@@ -20,7 +20,7 @@ func (h *newsHandler) list(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, res)
+	respondPublicJSON(c, http.StatusOK, res)
 }
 
 // detail 按 slug 返回单篇已发布资讯。
@@ -50,8 +50,7 @@ func (h *newsHandler) adminList(c *gin.Context) {
 // create 新建资讯，状态默认 draft。
 func (h *newsHandler) create(c *gin.Context) {
 	var in service.CreateNewsInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	view, err := h.svc.CreateNews(currentUser(c), in)
@@ -70,8 +69,7 @@ func (h *newsHandler) update(c *gin.Context) {
 		return
 	}
 	var in service.NewsPatch
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	view, err := h.svc.UpdateNews(currentUser(c), id, in)

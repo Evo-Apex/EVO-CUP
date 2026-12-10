@@ -16,8 +16,7 @@ type analyticsHandler struct {
 // track 记录一次浏览事件：无需登录，登录时自动带上 userId。
 func (h *analyticsHandler) track(c *gin.Context) {
 	var in service.AnalyticsTrackInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	if err := h.svc.TrackAnalytics(currentUser(c), in); err != nil {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,6 +28,9 @@ func main() {
 		log.Printf("dotenv: 未读取到 .env（容器内可忽略）：%v", err)
 	}
 	cfg := config.Load()
+	if strings.Contains(cfg.JWTSecret, "change-me") || cfg.JWTSecret == "apexnexus-dev-secret" {
+		log.Printf("SECURITY WARNING: JWT_SECRET 仍是演示值，上线前必须替换为 32 字节以上随机密钥")
+	}
 
 	db, err := database.Open(cfg.DatabaseURL)
 	if err != nil {
@@ -42,7 +46,12 @@ func main() {
 
 	// 读缓存单独一条连接：连不上只打日志，缓存层自己会熔断降级，业务照常启动。
 	if cacheClient := buildCacheClient(cfg); cacheClient != nil {
-		svc.AttachCache(cacheClient)
+		svc.AttachCache(cacheClient, cfg.CacheL1TTL)
+		if cfg.CacheL1TTL > 0 {
+			log.Printf("cache-l1: 进程内 L1 已启用，TTL=%s（挡在 Redis 前）", cfg.CacheL1TTL)
+		} else {
+			log.Println("cache-l1: 进程内 L1 未启用（CACHE_L1_TTL_MS=0），只走 Redis")
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -62,6 +71,8 @@ func main() {
 	svc.StartJobs(ctx, 30*time.Second)
 
 	router := httpapi.NewRouter(svc, cfg)
+	log.Printf("security: 限流=%v 可信代理=%v CORS=%v",
+		cfg.RateLimitEnabled, cfg.TrustedProxies, cfg.CORSOrigins)
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           router,

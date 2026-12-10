@@ -95,8 +95,8 @@ func (s *Service) ApplyForSpectator(user *model.User, tournamentRef string) (*Sp
 			Count(&participantCount).Error; err != nil {
 			return err
 		}
-		if participantCount > 0 {
-			return Conflict("你已报名参赛，无需再申请观战")
+		if err := AuthorizeSpectatorApply(int(participantCount)); err != nil {
+			return err
 		}
 
 		var existing model.SpectatorApplication
@@ -290,6 +290,23 @@ func countSpectators(db *gorm.DB, tournamentID string) (int, error) {
 	if err := db.Model(&model.SpectatorApplication{}).
 		Where("tournament_id = ? AND status = ?", tournamentID, model.SpectatorApproved).
 		Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return int(count), nil
+}
+
+// approvedSpectatorsForTeams 统计「这些队伍的在籍成员」里已通过本场观战的人数。
+//
+// 用于观战 / 参赛互斥的正向检查：报名前先看队里有没有人已经占了观战席位，
+// 有就整队拒绝，否则同一个人可以既以观战身份进房、又以选手身份拿房间码。
+func (s *Service) approvedSpectatorsForTeams(tournamentID, teamID string) (int, error) {
+	var count int64
+	err := s.DB.Table("spectator_applications").
+		Joins("JOIN team_members ON team_members.user_id = spectator_applications.user_id").
+		Where("spectator_applications.tournament_id = ? AND spectator_applications.status = ? AND team_members.team_id = ?",
+			tournamentID, model.SpectatorApproved, teamID).
+		Count(&count).Error
+	if err != nil {
 		return 0, err
 	}
 	return int(count), nil

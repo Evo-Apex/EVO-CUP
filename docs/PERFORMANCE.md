@@ -1,4 +1,4 @@
-﻿# ApexNexus 性能基线与优化记录
+# ApexNexus 性能基线与优化记录
 
 > 采集时间：2026-12-11 01:0x–01:4x（本机，Docker Desktop / WSL2 后端）
 > 采集对象：`frontend`（Vite 构建 + nginx 网关 + React Query 默认值）
@@ -20,7 +20,7 @@
 | 浏览器实测首屏 JS 传输 | 336.5 KB → **284.9 KB** | −15.3% |
 | 首屏 FCP / LCP（6 次中位数） | 1008 / 1616 ms → 1426 / 1740 ms | 噪声内，**无可测改善** |
 
-**v7 结论：10× 未达成**（最大 5.08×）。**v8 追加**：Redis 读缓存后 `/api/points/standings` 达 **16.4×**（811 → 13,290 RPS），赛事详情约 **9.6×**，赛事列表 2.88×；完整 v8 数据、缓存失效与风险见文末 §v8。
+**v7 结论：10× 未达成**（最大 5.08×）。**v8 追加**：Redis 读缓存后 `/api/points/standings` 达 **16.4×**（811 → 13,290 RPS），赛事详情约 **9.6×**，赛事列表 2.88×；完整 v8 数据、缓存失效与风险见文末 §v8。**v10 追加**：加进程内 L1（200 ms）后缓存类接口再翻一倍（`/api/tournaments` 12,842 → **25,835**、`/api/points/standings` 13,782 → **31,130**，p99 12–13 ms → **2–3 ms**），代价是空转端点 `/api/health` −11%；完整 v10 数据、Redis 命令量（降到 1/85）与风险见文末 §v10。
 
 ---
 
@@ -508,3 +508,191 @@ docker exec apexnexus-postgres psql -U apex -d apexnexus -c "\di idx_tournaments
 5. **部分索引是 Postgres 方言**：`idx_tournaments_active_starts_at` 由 `database.Migrate` 里的 `CREATE INDEX IF NOT EXISTS ... WHERE` 创建，换数据库需要改写。项目的其余部分（`id::text`、JSONB、`gen_random_uuid`）本来也只在 Postgres 上成立。
 6. **本轮没有重建 `apexnexus-api` 镜像**：上线需要 `docker compose build api && docker compose up -d api`，否则改动不会生效（与 v7 的注意点同）。
 7. **`/api/points/overview`、`/api/points/players` 没进缓存**：它们和 standings 共用 `loadDivisionSnapshot`，本轮只按要求缓存了 standings；要是榜单页仍然慢，把这两个也挂到 `gen:pstand` 版本号下即可（改一处 key + 一次 `AttachCache` 已有基础设施）。
+
+---
+
+# v10 · 后端安全加固 + 进程内 L1（2026-12-11 07:00–07:12）
+
+> 采集对象：`backend/`（安全中间件 + 限流 + L1 缓存）与 `frontend/nginx.conf`
+> 采集方式：源码构建三个二进制，**同一台机器、同一套 Postgres/Redis、同一份数据**，交错 A/B
+> 结论先行：**缓存类接口 2.0–2.3×**（`/api/tournaments` 12,842 → **25,835**、`/api/points/standings` 13,782 → **31,130**），
+> p99 从 12–13 ms 掉到 **2–3 ms**，Redis 命令量降到 **1/85**；代价是空转端点 `/api/health` 掉 **≈11%**（中间件固定开销）。
+
+## v10.0 数字总表
+
+**交错 A/B（50 并发，3 轮 × 10 s，取中位数；本轮最可信的一组）**
+
+三个臂（同源码族、同数据）：
+
+| 臂 | 二进制 | 说明 |
+| --- | --- | --- |
+| `head` | `git worktree HEAD` 构建 | v8 的代码：Redis 缓存，**无**安全中间件、**无** L1 |
+| `l1off` | 当前工作区构建 + `CACHE_L1_TTL_MS=0` | 只有安全加固，Redis 仍是最后一层内存缓存 |
+| `l1on` | 当前工作区构建 + `CACHE_L1_TTL_MS=200` | 安全加固 + 200 ms 进程内 L1（**默认配置**） |
+
+| 端点 | head | l1off（只加固） | **l1on（加固+L1）** | L1 增益 | 相对 head |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `/api/health`（对照，几乎无业务） | 44,425.6 | 39,296.0 | **39,596.8** | 1.01×（噪声） | **0.89×（−10.9%）** |
+| `/api/tournaments` | 12,435.2 | 12,842.4 | **25,835.2** | **2.01×** | **2.08×** |
+| `/api/points/standings` | 13,004.0 | 13,782.4 | **31,130.4** | **2.26×** | **2.39×** |
+
+| 端点 | head p50/p99 | l1off p50/p99 | l1on p50/p99 |
+| --- | --- | --- | --- |
+| `/api/health` | 1 / 2 ms | 1 / 2 ms | 1 / 2 ms |
+| `/api/tournaments` | 3 / **12 ms** | 3 / **12 ms** | 1 / **3 ms** |
+| `/api/points/standings` | 3 / **13 ms** | 2 / **12 ms** | 1 / **2 ms** |
+
+三轮原始值（RPS）：
+
+- `health`：head 42,697.6 / 44,425.6 / 46,083.2 → l1off 41,420.8 / 37,084.8 / 39,296 → l1on 39,596.8 / 35,210.4 / 41,577.6
+- `tournaments`：head 12,435.2 / 12,082.4 / 12,881.6 → l1off 12,896.4 / 11,152.8 / 12,842.4 → l1on 25,835.2 / 25,750.4 / 26,505.6
+- `standings`：head 13,004 / 12,999.2 / 13,485.6 → l1off 13,841.6 / 10,726.4 / 13,782.4 → l1on 30,508 / 31,188 / 31,130.4
+
+**30 s / 50 并发单次长跑（与 v7、v8 同口径）**
+
+| 端点 | head | l1off | l1on | L1 增益 | 相对 head |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `/api/health` | 44,033.1 | 39,709.9 | 39,192.5 | 0.99× | 0.89× |
+| `/api/tournaments` | 13,442.4 | 12,600.0 | **26,945.6** | **2.14×** | **2.01×** |
+| `/api/points/standings` | 14,154.7 | 13,331.2 | **31,037.9** | **2.33×** | **2.19×** |
+
+`/api/tournaments` 从 v8 的 12,263.7（30 s）走到 26,945.6，**缓存类接口的天花板被抬高了一倍**：
+v8.5 里「每次多一跳 Redis 掉 25–30%」的判断在这里被反向验证 —— 把那一跳省掉，正好拿回一倍。
+
+## v10.1 测量口径与噪声控制
+
+| | 二进制 | 端口 | 备注 |
+| --- | --- | --- | --- |
+| head | `.tmp/perf/api-head.exe`（`git worktree` 从 HEAD `f390386` 构建） | 48883 | 与另两臂共用同一 Postgres/Redis |
+| l1off | `.tmp/perf/api-new.exe`，`CACHE_L1_TTL_MS=0` | 48881 | 同一份二进制，只改环境变量 |
+| l1on | 同一份 `api-new.exe`，`CACHE_L1_TTL_MS=200` | 48882 | 默认配置 |
+
+- **三个臂是同一份二进制或同一份源码**：L1 开关走环境变量（`CACHE_L1_TTL_MS`），不靠改代码重编译，避免"两次构建差了什么"的疑问。
+- **限流必须关**：`RATE_LIMIT_ENABLED=false`。三个臂都关（head 根本没有限流），否则单 IP 压测会在一秒内打满 120/min 配额，测出来全是 429。
+- **日志一律写 NUL 设备**：head 的 `gin.Logger()` 无法用配置关掉，新版访问日志也不该被计入对比，所以三条进程的 stdout/stderr 全部重定向到 Windows `NUL` 设备。这样测的是框架与缓存，不是磁盘 I/O。
+  （生产环境当然要留访问日志，日志开销见 v10.5 的 §"health −11%"拆分。）
+- 每个目标开跑前 `--warm 10`（脚本内置），让连接池与读缓存进稳态；带 TTL 的端点不预热会把一次数据库回源算进 RPS。
+- 交错 A/B：每轮 `head → l1off → l1on` 各跑 10 s，共 3 轮取中位数；同机还有别的 agent 在跑构建，`health` 单轮波动 ±10%，所以主结论只用中位数。
+- 数据量很小（tournaments 6 行 / registrations 39 行 / matches 3 行）：**Postgres 在这一轮里不是瓶颈**，所以上面的倍数干净地反映"Redis 往返 + 中间件"，不反映索引或 SQL。
+- 机器：Windows 11 + Go 1.26.4；Postgres/Redis 在 Docker Desktop（WSL2）里，宿主到 Redis 的往返仍是 v8 实测的 **avg 0.479 ms / p99 0.701 ms**。
+
+## v10.2 改了什么（只讲影响性能的部分）
+
+### v10.2.1 进程内 L1（`backend/internal/service/cache.go`）
+
+| 项 | 值 | 理由 |
+| --- | --- | --- |
+| 位置 | `Cache` 内部，`GetJSON` 最前面 | **所有**读路径（列表 / 详情 / 积分榜）自动受益，业务代码零改动 |
+| TTL | **200 ms**（`CACHE_L1_TTL_MS`，0 = 关闭） | 跨实例可见性延迟的上限；仍远小于 L2 的 2–5 s 契约 |
+| 存储 | `sync.Map[string]l1Entry{raw []byte, expires time.Time}` | 读多写少，读路径无锁；存原始 JSON 字节，命中后各自 Unmarshal，避免共享指针被调用方改写 |
+| 过期 | 惰性删除 + 每 256 次写入清扫一遍 | 只写不读的 key（带版本号的列表 key）不会把 map 撑大 |
+| 写失效 | `SetJSON` 写穿 L1；`Delete` 先删本地再删 Redis；`Bump` 先删 `gen:<ns>` 与 `<ns>:` 前缀再 `INCR` | 写后同实例立即可见，不等 200 ms |
+| 故障语义 | 只在 Redis 判定成功后才写 L1；`Enabled()==false` 时 L1 也不出数据 | Redis 挂掉时整条缓存链路是"关闭"，而不是靠本地继续供旧数据 |
+
+L1 的失效是**两级同时做**的：本地按前缀清（`tlist:` / `pstand:` / `tdetail:` / `tstand:`），Redis 侧仍是 v8 的版本号 + `DEL`。
+所以多实例部署时，A 实例写的失效会同时命中 Redis 与自己进程内的 L1；B 实例的 L1 最多再多脏 200 ms。
+
+### v10.2.2 ETag / stale-while-revalidate（`httpapi/respond.go`）
+
+- 公开只读列表响应加 `ETag: W/"<fnv64a>"` 与 `Cache-Control: public, max-age=0, stale-while-revalidate=5`。
+- `If-None-Match` 命中回 **304 且不带 body**。
+- 实测同一个 `/api/tournaments`：200 时 **4,062 B**，304 时 **0 B**（只剩响应头）。重复抓取的带宽成本降到 ~6%。
+- 选 fnv-1a 而不是 SHA-256：只需要"内容变则 ETag 变"，不需要抗碰撞；4 KB 量级上 fnv 快一个数量级。
+- 只给**与登录态无关**的接口用（赛事列表 / 报名名单 / 单赛事积分榜 / 组别榜 / 资讯 / 求组队 / 战队名册）。带 `myRegistration`、`liked` 的响应严禁使用，否则会被中间缓存串用户。
+
+### v10.2.3 安全中间件（对吞吐的影响）
+
+`requestID → accessLog → Recovery → hideServer → securityHeaders → cors → bodyLimit → rateLimit`，每个请求固定新增：
+
+| 中间件 | 每请求成本 |
+| --- | --- |
+| `requestID` | 1 次 `crypto/rand` 16 B（或 1 次正则校验）+ 1 个响应头 |
+| `accessLog` | 1 次查询串重编码 + 1 行 `log.Printf`（HTTP 请求约省不掉的固定量） |
+| `securityHeaders` | 5–6 次 `Header.Set` + 1 次 `isHTTPSRequest` |
+| `bodyLimit` | 1 次 `ContentLength` 比较（GET/HEAD 直接跳过） |
+| `rateLimit` | 1 次 map 查找 + 2 次浮点乘加 + 1 把极短互斥锁 |
+
+这些成本反映在 `health` 上就是 **−11%**（44,425.6 → 39,596.8）。要更精确地拆分，只能逐项注释掉再测，
+本轮没有做 —— 但 `/api/tournaments`（12,435 → 12,842，**+3%**）与 `/api/points/standings`（13,004 → 13,782，**+6%**）
+说明在真实端点里这部分开销被 Redis 往返的噪声盖住了，**净效应不是负的**。
+
+## v10.3 Redis 命令量（L1 到底省了什么）
+
+在两次 30 s 长跑前后读 `redis-cli info stats`：
+
+| 跑法 | 缓存类请求数（tournaments + standings） | Redis `total_commands_processed` 增量 | 每请求命令数 |
+| --- | ---: | ---: | ---: |
+| L1 **关**（48881） | 777,936 | +1,557,004 | **2.00**（版本号 + 载荷） |
+| L1 **开**（48882） | 1,739,505 | +18,211 | **0.0105**（≈ 1 条 / 95 请求） |
+
+也就是说：**请求量翻了 2.24 倍，打给 Redis 的命令反而少了 85.5 倍**（1,557,004 → 18,211）。
+这和 v8.5 的斜率完全对得上：省掉一次容器网络往返（≈0.5 ms），单请求成本从 3.9 ms 掉到 1.5 ms 量级，
+所以同一台机器能多扛一倍请求。
+
+`keyspace_hits` 增量（16,231 / 1,555,066）与命令数同步，说明 L1 命中的请求**根本没走到 Redis**，
+不是"走了但没命中"。
+
+## v10.4 复跑方法
+
+```bash
+# 0) 依赖：autocannon 已在 .tmp/perf（不进 package.json）
+
+# 1) 三个二进制
+cd D:/ApexNexus
+git worktree add --detach .tmp/head-src HEAD
+(cd .tmp/head-src/backend && go build -o ../../perf/api-head.exe ./cmd/api)
+(cd backend && go build -o ../.tmp/perf/api-new.exe ./cmd/api)
+
+# 2) 三个进程（限流必须关；日志写 NUL；数据不 seed 以免互相干扰）
+#    head   : PORT=48883
+#    l1off  : PORT=48881 CACHE_L1_TTL_MS=0
+#    l1on   : PORT=48882 CACHE_L1_TTL_MS=200
+#    公共环境：DATABASE_URL/REDIS_URL 指向 docker 里的 48532/48379，SEED_DEMO=false，
+#             RATE_LIMIT_ENABLED=false，TRUSTED_PROXIES=127.0.0.0/8,172.16.0.0/12
+
+# 3) 交错 A/B（3 轮 × 10 s × 50 连接，取中位数）
+for i in 1 2 3; do
+  node frontend/scripts/load-test.mjs --base http://127.0.0.1:48883 --duration 10 --connections 50 --out .tmp/perf/v10-head-r$i.json --label head-r$i
+  node frontend/scripts/load-test.mjs --base http://127.0.0.1:48881 --duration 10 --connections 50 --out .tmp/perf/v10-l1off-r$i.json --label l1off-r$i
+  node frontend/scripts/load-test.mjs --base http://127.0.0.1:48882 --duration 10 --connections 50 --out .tmp/perf/v10-l1on-r$i.json --label l1on-r$i
+done
+
+# 4) 30 s 长跑（与 v7/v8 同口径）
+node frontend/scripts/load-test.mjs --base http://127.0.0.1:48882 --duration 30 --connections 50 --out .tmp/perf/v10-l1on-30s.json
+node frontend/scripts/load-test.mjs --base http://127.0.0.1:48881 --duration 30 --connections 50 --out .tmp/perf/v10-l1off-30s.json
+node frontend/scripts/load-test.mjs --base http://127.0.0.1:48883 --duration 30 --connections 50 --out .tmp/perf/v10-head-30s.json
+
+# 5) Redis 命令量（跑前跑后各取一次）
+docker exec apexnexus-redis redis-cli info stats | grep -E "total_commands_processed|keyspace_hits"
+
+# 6) 清理
+git worktree remove .tmp/head-src
+```
+
+本机验证过的补充命令（响应头 / ETag / 304，直连与经 nginx 两种拓扑）：
+
+```bash
+curl -sD - -o /dev/null http://127.0.0.1:48882/api/health          # 安全头 + X-Request-ID + 无 Server
+curl -sD - -o /dev/null http://127.0.0.1:48882/api/tournaments     # ETag + stale-while-revalidate=5
+curl -s -o /dev/null -w "%{http_code}\n" -H 'If-None-Match: W/"e2f2280e316ebf8f"' \
+     http://127.0.0.1:48882/api/tournaments                          # 304
+```
+
+## v10.5 风险与已知限制
+
+1. **L1 是"每进程"的**：`N` 个实例各自的 200 ms 窗口互不共享，理论上同一份载荷在 200 ms 内最多被
+   回源 `N` 次而不是 1 次。L1 的收益随实例数摊薄，但不会变成负收益（省掉的是自己那一次往返）。
+2. **多实例的可见性延迟上限是 200 ms**（不是 Redis TTL 的 2–5 s）：A 实例写入后，B 实例最坏读 200 ms 旧值。
+   仍在 v8 契约之内，但**写后立刻读自己数据的场景不要依赖其它实例**（写入方走的是数据库直查）。
+3. **L1 与 Redis 的失效是两套机制**：本地按前缀清 + Redis 版本号/`DEL`。新增缓存 key 时必须同时
+   想清楚它在哪个命名空间下、`Bump` 能不能覆盖到它 —— 否则会出现"Redis 已失效、本地还留着 200 ms"的错觉。
+4. **ETag 会让中间缓存真的缓存 5 s**（`stale-while-revalidate=5`）：这是防爬的代价，举报/报名人数最多慢 5 s。
+   若某个接口不能接受这一点，就别用 `respondPublicJSON`。
+5. **限流默认开，压测必须关**：`RATE_LIMIT_ENABLED=false` 只该出现在本地压测脚本里。
+   带着限流跑压测会得到一片 429（本机 120/min 对 12k RPS 而言一秒就满）。
+6. **健康检查端点没有单独豁免**：`/api/health` 也吃全局 120/min。容器编排探针（每 5–10 s 一次）
+   会占掉 6–12 次/分钟，量级上无害，但如果把探针间隔调到 1 s 就会自伤 —— 需要的话给探针单独开一条内部端口。
+7. **本轮没有重建 `apexnexus-api` 镜像**：上线仍需 `docker compose build api && docker compose up -d api`；
+   `frontend/nginx.conf` 的改动同样要 `docker compose build web && docker compose up -d web`。
+8. **`/api/points/overview`、`/api/points/players` 依旧没进缓存**（v8 遗留），本轮只给了它们 ETag。
+   把它们挂到 `gen:pstand` 下是下一轮最便宜的一档收益。

@@ -14,8 +14,7 @@ type authHandler struct {
 
 func (h *authHandler) register(c *gin.Context) {
 	var in service.RegisterInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	result, err := h.svc.RegisterUser(in)
@@ -28,8 +27,7 @@ func (h *authHandler) register(c *gin.Context) {
 
 func (h *authHandler) login(c *gin.Context) {
 	var in service.LoginInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	result, err := h.svc.LoginUser(in)
@@ -48,8 +46,7 @@ func (h *authHandler) me(c *gin.Context) {
 func (h *authHandler) updateProfile(c *gin.Context) {
 	user := currentUser(c)
 	var in service.ProfileInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	updated, err := h.svc.UpdateProfile(user.ID, in)

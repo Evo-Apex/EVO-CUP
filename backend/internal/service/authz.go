@@ -1,0 +1,182 @@
+package service
+
+import (
+	"time"
+
+	"github.com/YtMour/ApexNexus/backend/internal/model"
+)
+
+// 本文件把「谁能对哪支队伍 / 哪条报名 / 哪个跳点做什么」的判定集中成纯函数：
+// 只吃内存里的模型对象，不碰数据库。
+//
+// 为什么要单独抽出来：
+//   - 这些规则散在业务流程里时，只能靠「起一个 Postgres 跑集成测试」来验证，
+//     而本仓库的单测是不依赖外部服务的；
+//   - 抽出来以后可以直接构造 model.Team / model.User 断言 403/409，
+//     权限回归会变成一条几毫秒的断言，而不是一次人工点页面。
+//
+// 约定：返回 nil 表示放行，返回 *AppError 表示拒绝并可直接映射成 HTTP 状态码。
+
+// IsAdmin 判断是否为管理员。所有后台写操作先过这一层。
+func IsAdmin(user *model.User) bool {
+	return user != nil && user.Role == model.RoleAdmin
+}
+
+// AuthorizeTeamRoleChange 校验「调整队内角色」的权限：只有本队队长可以。
+func AuthorizeTeamRoleChange(team *model.Team, actorID string) error {
+	if team == nil {
+		return NotFound("战队不存在")
+	}
+	if actorID == "" {
+		return Unauthorized("请先登录")
+	}
+	if !isTeamCaptain(team, actorID) {
+		return Forbidden("仅队长可调整队内角色")
+	}
+	return nil
+}
+
+// AuthorizeTeamMemberRemoval 校验「移除成员」的权限：
+// 队长可以移除任何队员，普通队员只能移除自己，非本队成员一律拒绝。
+func AuthorizeTeamMemberRemoval(team *model.Team, actorID, targetUserID string) error {
+	if team == nil {
+		return NotFound("战队不存在")
+	}
+	if actorID == "" {
+		return Unauthorized("请先登录")
+	}
+	if !isTeamMember(team, actorID) {
+		return Forbidden("你不在该战队中")
+	}
+	if !isTeamCaptain(team, actorID) && actorID != targetUserID {
+		return Forbidden("仅队长可移除其他成员")
+	}
+	if !isTeamMember(team, targetUserID) {
+		return NotFound("该玩家不在战队中")
+	}
+	return nil
+}
+
+// AuthorizeTournamentRegistration 校验报名提交权限：只有本队队长可以替队伍报名。
+func AuthorizeTournamentRegistration(team *model.Team, user *model.User) error {
+	if user == nil || user.ID == "" {
+		return Unauthorized("请先登录")
+	}
+	if team == nil {
+		return NotFound("战队不存在")
+	}
+	if !isTeamCaptain(team, user.ID) {
+		return Forbidden("仅队长可提交报名")
+	}
+	return nil
+}
+
+// AuthorizeRegisterAsParticipant 是「观战 / 参赛互斥」的正向闸门：
+// 队伍里任何一人已经通过本场观战，就不允许这支队伍再报名参赛，
+// 否则同一个人既能以观战身份旁听、又能以选手身份拿到房间码，
+// 观战通道与参赛通道的分流就名存实亡。
+func AuthorizeRegisterAsParticipant(approvedSpectators int) error {
+	if approvedSpectators > 0 {
+		return Conflict("队伍成员已通过本场观战申请，请先撤回观战再报名")
+	}
+	return nil
+}
+
+// AuthorizeSpectatorApply 是「观战 / 参赛互斥」的反向闸门：
+// 已在报名名单里的用户不得再申请观战。
+func AuthorizeSpectatorApply(participantTeams int) error {
+	if participantTeams > 0 {
+		return Conflict("你已报名参赛，无需再申请观战")
+	}
+	return nil
+}
+
+// AuthorizeCheckinWindow 校验签到的「时间窗 + 赛事状态」。
+//
+// 之前的实现只看了 status 与 startsAt，漏了 checkinOpensAt：
+// 管理员一旦提前把赛事切到 checkin，选手就能提前签到，候补递补的时序会全乱。
+func AuthorizeCheckinWindow(t *model.Tournament, now time.Time) error {
+	if t == nil {
+		return NotFound("赛事不存在")
+	}
+	if t.Status != model.TStatusCheckin {
+		return Conflict("签到通道尚未开启或已关闭")
+	}
+	if !now.Before(t.StartsAt) {
+		return Conflict("赛事已开始，签到关闭")
+	}
+	if now.Before(t.CheckinOpensAt) {
+		return Conflict("签到通道将于开赛前 30 分钟开启")
+	}
+	return nil
+}
+
+// AuthorizeCheckin 校验签到的主体资格：必须是本队报名、已转正、且由队长操作。
+func AuthorizeCheckin(reg *model.Registration, user *model.User) error {
+	if user == nil || user.ID == "" {
+		return Unauthorized("请先登录")
+	}
+	if reg == nil {
+		return NotFound("你所在的战队没有报名本赛事")
+	}
+	if reg.Status != model.RegConfirmed {
+		return Conflict("只有已转正的队伍可以签到")
+	}
+	if !isTeamCaptain(reg.Team, user.ID) {
+		return Forbidden("仅队长可执行签到")
+	}
+	return nil
+}
+
+// AuthorizeRoomCode 校验房间码的可见性：已确认 + 已签到 + 已到解锁时间。
+//
+// 三个条件缺一不可 —— 房间码是「能不能进比赛房间」的唯一凭据，
+// 漏掉 is_checked_in 就等于把房间码发给所有报名成功但根本没签到的人。
+func AuthorizeRoomCode(reg *model.Registration, user *model.User, unlocked bool) error {
+	if user == nil || user.ID == "" {
+		return Unauthorized("请先登录")
+	}
+	if reg == nil || reg.Status != model.RegConfirmed || !reg.IsCheckedIn {
+		return Forbidden("房间码仅对已确认且已签到的队伍成员可见")
+	}
+	if !unlocked {
+		return Forbidden("房间码将在开赛前 5 分钟解锁")
+	}
+	return nil
+}
+
+// AuthorizeDropPick 校验跳点选点资格：回合必须进行中、必须轮到本队、且操作人必须是队长。
+//
+// team 传的是「当前顺位队伍」的模型，viewerID 是操作人；
+// 只判断 myTeamID == currentTeamID 是不够的 —— 那只是「你队轮到了」，
+// 并不代表「你是队长」，普通队员必须被挡住。
+func AuthorizeDropPick(phase, currentTeamID, myTeamID, viewerID string, team *model.Team) error {
+	if viewerID == "" {
+		return Unauthorized("请先登录")
+	}
+	if phase != dropPhasePicking {
+		return Conflict("选点已经结束")
+	}
+	if currentTeamID == "" {
+		return Conflict("当前没有轮到任何队伍")
+	}
+	if currentTeamID != myTeamID {
+		return Forbidden("还没轮到你队选点")
+	}
+	if team == nil || !isTeamCaptain(team, viewerID) {
+		return Forbidden("仅队长可选点")
+	}
+	return nil
+}
+
+// AuthorizeTournamentAdmin 是后台写操作的统一守卫。
+// 路由层已经有 adminOnly，这里是第二道：服务层单独被调用时也不会漏。
+func AuthorizeTournamentAdmin(actor *model.User) error {
+	if actor == nil || actor.ID == "" {
+		return Unauthorized("请先登录")
+	}
+	if !IsAdmin(actor) {
+		return Forbidden("仅管理员可执行此操作")
+	}
+	return nil
+}

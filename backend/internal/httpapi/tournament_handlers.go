@@ -25,7 +25,7 @@ func (h *tournamentHandler) list(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
 }
 
 func (h *tournamentHandler) detail(c *gin.Context) {
@@ -52,8 +52,7 @@ func (h *tournamentHandler) register(c *gin.Context) {
 		return
 	}
 	var in service.RegistrationInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	reg, err := h.svc.RegisterForTournamentWithDetails(currentUser(c), id, in)
@@ -112,7 +111,8 @@ func (h *tournamentHandler) registrations(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
+	// 公开报名名单：QQ / 段位截图 / 徽章 / 阵容一律是空值，可安全地做 ETag 复用。
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
 }
 
 func (h *tournamentHandler) standings(c *gin.Context) {
@@ -126,10 +126,10 @@ func (h *tournamentHandler) standings(c *gin.Context) {
 		return
 	}
 	if standings == nil {
-		respondOK(c, http.StatusOK, nil)
+		respondPublicJSON(c, http.StatusOK, nil)
 		return
 	}
-	respondOK(c, http.StatusOK, standings)
+	respondPublicJSON(c, http.StatusOK, standings)
 }
 
 func (h *tournamentHandler) matches(c *gin.Context) {
@@ -147,8 +147,7 @@ func (h *tournamentHandler) matches(c *gin.Context) {
 
 func (h *tournamentHandler) create(c *gin.Context) {
 	var in service.CreateTournamentInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确：%v", err))
+	if !bindJSON(c, &in) {
 		return
 	}
 	tournament, err := h.svc.CreateTournament(currentUser(c).ID, in)
@@ -167,8 +166,7 @@ func (h *tournamentHandler) update(c *gin.Context) {
 		return
 	}
 	var in service.TournamentPatch
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	tournament, err := h.svc.UpdateTournament(currentUser(c).ID, id, in)
@@ -199,8 +197,7 @@ func (h *tournamentHandler) createMatch(c *gin.Context) {
 		return
 	}
 	var in createMatchInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	match, err := h.svc.CreateMatch(currentUser(c).ID, id, in.MapName)
@@ -221,8 +218,7 @@ func (h *tournamentHandler) submitResults(c *gin.Context) {
 		return
 	}
 	var in submitResultsInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	standings, err := h.svc.SubmitResults(currentUser(c).ID, id, in.Results)

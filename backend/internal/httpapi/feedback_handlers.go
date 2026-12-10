@@ -16,8 +16,7 @@ type feedbackHandler struct {
 // create 提交反馈：登录可选，匿名也能提。
 func (h *feedbackHandler) create(c *gin.Context) {
 	var in service.FeedbackInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	item, err := h.svc.CreateFeedback(currentUser(c), in)
@@ -49,8 +48,7 @@ func (h *feedbackHandler) adminUpdateStatus(c *gin.Context) {
 		return
 	}
 	var in feedbackStatusInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	item, err := h.svc.AdminUpdateFeedbackStatus(currentUser(c), id, in.Status)

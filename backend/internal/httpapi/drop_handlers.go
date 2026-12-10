@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"errors"
-	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -44,8 +42,7 @@ func (h *dropHandler) pick(c *gin.Context) {
 		return
 	}
 	var in dropPickInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	board, err := h.svc.PickDropPOI(currentUser(c), id, in.POI)
@@ -67,8 +64,8 @@ func (h *dropHandler) reset(c *gin.Context) {
 		return
 	}
 	var in dropResetInput
-	if err := c.ShouldBindJSON(&in); err != nil && !errors.Is(err, io.EOF) {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	// reset 允许空 body（等价于「只清空选点、不换地图」）。
+	if !bindJSONOptional(c, &in) {
 		return
 	}
 	board, err := h.svc.ResetDropBoard(currentUser(c), id, in.Map)

@@ -18,7 +18,7 @@ func (h *lftHandler) list(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": posts})
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": posts})
 }
 
 func (h *lftHandler) me(c *gin.Context) {
@@ -32,8 +32,7 @@ func (h *lftHandler) me(c *gin.Context) {
 
 func (h *lftHandler) upsert(c *gin.Context) {
 	var in service.LFTInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	post, err := h.svc.UpsertLFT(currentUser(c).ID, in)
@@ -59,8 +58,7 @@ type inviteInput struct {
 
 func (h *lftHandler) invite(c *gin.Context) {
 	var in inviteInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	invite, err := h.svc.InviteLFT(currentUser(c).ID, in.TeamID, in.UserID)

@@ -10,28 +10,8 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/service"
 )
 
-func cors(origins []string) gin.HandlerFunc {
-	allowed := map[string]bool{}
-	for _, origin := range origins {
-		allowed[origin] = true
-	}
-	return func(c *gin.Context) {
-		origin := c.GetHeader("Origin")
-		if origin != "" && (len(allowed) == 0 || allowed[origin]) {
-			c.Header("Access-Control-Allow-Origin", origin)
-			c.Header("Vary", "Origin")
-			c.Header("Access-Control-Allow-Credentials", "true")
-			c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept")
-			c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-			c.Header("Access-Control-Max-Age", "600")
-		}
-		if c.Request.Method == http.MethodOptions {
-			c.AbortWithStatus(http.StatusNoContent)
-			return
-		}
-		c.Next()
-	}
-}
+// 本文件只剩「身份」相关的中间件：CORS / 安全头 / 限流 / 日志等每个请求都要过的
+// 基线处理都在 security.go 与 ratelimit.go 里。
 
 // authRequired 强制登录。
 func authRequired(svc *service.Service) gin.HandlerFunc {
@@ -59,15 +39,28 @@ func authOptional(svc *service.Service) gin.HandlerFunc {
 }
 
 // adminOnly 必须在 authRequired 之后使用。
+//
+// 判定逻辑抽到 service.IsAdmin，测试里可以不查库直接把 ctxUser 设成 player 验证 403，
+// 不用伪造 JWT。
 func adminOnly() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		user := currentUser(c)
-		if user == nil || user.Role != model.RoleAdmin {
-			respondError(c, service.E(http.StatusForbidden, "forbidden", "仅管理员可执行此操作"))
+		if err := authorizeAdmin(currentUser(c)); err != nil {
+			respondError(c, err)
 			return
 		}
 		c.Next()
 	}
+}
+
+// authorizeAdmin 是 adminOnly 的纯判定部分。
+func authorizeAdmin(user *model.User) error {
+	if user == nil {
+		return service.Unauthorized("请先登录")
+	}
+	if !service.IsAdmin(user) {
+		return service.E(http.StatusForbidden, "forbidden", "仅管理员可执行此操作")
+	}
+	return nil
 }
 
 func bearer(c *gin.Context) string {

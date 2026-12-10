@@ -44,8 +44,7 @@ func (h *adminHandler) updateUserRole(c *gin.Context) {
 		return
 	}
 	var in updateRoleInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	user, err := h.svc.AdminUpdateUserRole(currentUser(c), id, in.Role)

@@ -728,11 +728,20 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	if err := s.DB.Preload("Members.User").First(&team, "id = ?", teamID).Error; err != nil {
 		return nil, NotFound("战队不存在")
 	}
-	if !isTeamCaptain(&team, user.ID) {
-		return nil, Forbidden("仅队长可提交报名")
+	if err := AuthorizeTournamentRegistration(&team, user); err != nil {
+		return nil, err
 	}
 	if countStarters(&team) < maxStartersPerTeam {
 		return nil, BadRequest("报名需要 3 名主力到齐（当前 %d/3）", countStarters(&team))
+	}
+
+	// 观战 / 参赛互斥（正向）：队里只要有一人已通过本场观战，就不允许整队再报名。
+	spectatorCount, err := s.approvedSpectatorsForTeams(t.ID, team.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := AuthorizeRegisterAsParticipant(spectatorCount); err != nil {
+		return nil, err
 	}
 
 	contactQQ, err := normalizeContactQQ(in.ContactQQ)
@@ -957,10 +966,11 @@ func (s *Service) registrationView(reg *model.Registration, includePrivate bool)
 
 // WithdrawFromTournament 队长退赛，触发候补自动递补。
 func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) error {
-	var t model.Tournament
-	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
-		return NotFound("赛事不存在")
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return err
 	}
+	tournamentID = t.ID
 	if t.Status == model.TStatusOngoing || t.Status == model.TStatusFinished {
 		return Conflict("赛事已开始，无法退赛")
 	}
@@ -996,29 +1006,21 @@ func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) 
 
 // CheckIn 队长为全队签到。
 func (s *Service) CheckIn(user *model.User, tournamentID string) (*RegistrationView, error) {
-	var t model.Tournament
-	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
-		return nil, NotFound("赛事不存在")
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
 	}
-	if t.Status != model.TStatusCheckin {
-		return nil, Conflict("签到通道尚未开启或已关闭")
-	}
+	tournamentID = t.ID
 	now := time.Now().UTC()
-	if !now.Before(t.StartsAt) {
-		return nil, Conflict("赛事已开始，签到关闭")
+	if err := AuthorizeCheckinWindow(t, now); err != nil {
+		return nil, err
 	}
 	reg, err := s.registrationForUser(tournamentID, user.ID)
 	if err != nil {
 		return nil, err
 	}
-	if reg == nil {
-		return nil, NotFound("你所在的战队没有报名本赛事")
-	}
-	if reg.Status != model.RegConfirmed {
-		return nil, Conflict("只有已转正的队伍可以签到")
-	}
-	if !isTeamCaptain(reg.Team, user.ID) {
-		return nil, Forbidden("仅队长可执行签到")
+	if err := AuthorizeCheckin(reg, user); err != nil {
+		return nil, err
 	}
 	if reg.IsCheckedIn {
 		return s.registrationView(reg, true), nil
@@ -1039,10 +1041,11 @@ func (s *Service) CheckIn(user *model.User, tournamentID string) (*RegistrationV
 
 // RoomCode 返回自定义房间密码；仅 CONFIRMED + CHECKED_IN 的队伍成员可见。
 func (s *Service) RoomCode(user *model.User, tournamentID string) (string, error) {
-	var t model.Tournament
-	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
-		return "", NotFound("赛事不存在")
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return "", err
 	}
+	tournamentID = t.ID
 	// 管理员（裁判）可直接查看房间码，便于下发与排障。
 	if user.Role == model.RoleAdmin {
 		if strings.TrimSpace(t.RoomCode) == "" {
@@ -1054,11 +1057,9 @@ func (s *Service) RoomCode(user *model.User, tournamentID string) (string, error
 	if err != nil {
 		return "", err
 	}
-	if reg == nil || reg.Status != model.RegConfirmed || !reg.IsCheckedIn {
-		return "", Forbidden("房间码仅对已确认且已签到的队伍成员可见")
-	}
-	if !s.roomCodeUnlocked(&t) {
-		return "", Forbidden("房间码将在开赛前 5 分钟解锁")
+	// 已确认 + 已签到 + 已解锁，三条同时满足才给码。
+	if err := AuthorizeRoomCode(reg, user, s.roomCodeUnlocked(t)); err != nil {
+		return "", err
 	}
 	if strings.TrimSpace(t.RoomCode) == "" {
 		return "", NotFound("房主尚未填写房间码")

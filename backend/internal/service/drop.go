@@ -152,18 +152,9 @@ func (s *Service) PickDropPOI(user *model.User, tournamentID, poi string) (*Drop
 	if err != nil {
 		return nil, err
 	}
-	if board.Phase != dropPhasePicking {
-		return nil, Conflict("选点已经结束")
-	}
-	if board.CurrentTeamID == "" {
-		return nil, Conflict("当前没有轮到任何队伍")
-	}
-	if board.CurrentTeamID != board.MyTeamID {
-		return nil, Forbidden("还没轮到你队选点")
-	}
 	team := state.teams[board.CurrentTeamID]
-	if team == nil || !isTeamCaptain(team, user.ID) {
-		return nil, Forbidden("仅队长可选点")
+	if err := AuthorizeDropPick(board.Phase, board.CurrentTeamID, board.MyTeamID, user.ID, team); err != nil {
+		return nil, err
 	}
 
 	point := strings.TrimSpace(poi)
@@ -206,9 +197,12 @@ func (s *Service) PickDropPOI(user *model.User, tournamentID, poi string) (*Drop
 }
 
 // ResetDropBoard 清空选点与顺序（可选同时换地图），供管理员重开跳点板。
+//
+// 这里必须自己再校验一次管理员：路由层挂在 adminOnly 下，但服务层被其它路径
+// （脚本、内部任务）直接调用时不能默默放行 —— 清空别人的选点是纯破坏性写操作。
 func (s *Service) ResetDropBoard(actor *model.User, tournamentID, mapKey string) (*DropBoard, error) {
-	if actor == nil {
-		return nil, Unauthorized("请先登录")
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, err
 	}
 	state, err := s.loadDropState(tournamentID)
 	if err != nil {

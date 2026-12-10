@@ -285,8 +285,8 @@ func (s *Service) UpdateMemberRole(actorID, teamID, targetUserID, role string) (
 	if err := s.DB.Preload("Members").First(&team, "id = ?", teamID).Error; err != nil {
 		return nil, NotFound("战队不存在")
 	}
-	if !isTeamCaptain(&team, actorID) {
-		return nil, Forbidden("仅队长可调整队内角色")
+	if err := AuthorizeTeamRoleChange(&team, actorID); err != nil {
+		return nil, err
 	}
 	memberRole := model.MemberRole(role)
 	switch memberRole {
@@ -352,12 +352,8 @@ func (s *Service) RemoveTeamMember(actorID, teamID, targetUserID string) error {
 	if err := s.DB.Preload("Members").First(&team, "id = ?", teamID).Error; err != nil {
 		return NotFound("战队不存在")
 	}
-	isCaptain := isTeamCaptain(&team, actorID)
-	if !isCaptain && actorID != targetUserID {
-		return Forbidden("仅队长可移除其他成员")
-	}
-	if !isTeamMember(&team, targetUserID) {
-		return NotFound("该玩家不在战队中")
+	if err := AuthorizeTeamMemberRemoval(&team, actorID, targetUserID); err != nil {
+		return err
 	}
 	if targetUserID == team.CaptainID && len(team.Members) > 1 {
 		return BadRequest("队长请先转让队长身份，或让所有队员先离队")

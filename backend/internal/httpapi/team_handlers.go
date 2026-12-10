@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -14,8 +15,7 @@ type teamHandler struct {
 
 func (h *teamHandler) create(c *gin.Context) {
 	var in service.CreateTeamInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	team, err := h.svc.CreateTeam(currentUser(c), in)
@@ -32,7 +32,8 @@ func (h *teamHandler) list(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": teams})
+	// 公开名册不含邀请码（buildTeamView false），可以与登录态无关地做 ETag。
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": teams})
 }
 
 func (h *teamHandler) mine(c *gin.Context) {
@@ -62,7 +63,13 @@ func (h *teamHandler) detail(c *gin.Context) {
 }
 
 func (h *teamHandler) lookup(c *gin.Context) {
-	team, err := h.svc.FindTeamByInviteCode(c.Query("code"))
+	// 路由是 /api/invite-codes/:code，邀请码在路径参数里；
+	// 同时兼容旧的 ?code= 写法（早期前端与文档里出现过）。
+	code := strings.TrimSpace(c.Param("code"))
+	if code == "" {
+		code = strings.TrimSpace(c.Query("code"))
+	}
+	team, err := h.svc.FindTeamByInviteCode(code)
 	if err != nil {
 		respondError(c, err)
 		return
@@ -76,8 +83,7 @@ type joinTeamInput struct {
 
 func (h *teamHandler) join(c *gin.Context) {
 	var in joinTeamInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	team, err := h.svc.JoinTeamByCode(currentUser(c).ID, in.Code)
@@ -102,8 +108,7 @@ func (h *teamHandler) updateMemberRole(c *gin.Context) {
 		return
 	}
 	var in memberRoleInput
-	if err := c.ShouldBindJSON(&in); err != nil {
-		respondError(c, service.BadRequest("请求格式不正确"))
+	if !bindJSON(c, &in) {
 		return
 	}
 	team, err := h.svc.UpdateMemberRole(currentUser(c).ID, teamID, userID, in.Role)
