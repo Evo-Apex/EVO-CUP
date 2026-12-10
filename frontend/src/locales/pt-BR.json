@@ -11,7 +11,10 @@
                 "profile":  "Perfil",
                 "login":  "Entrar",
                 "register":  "Cadastrar",
-                "logout":  "Sair"
+                "logout":  "Sair",
+                "hall":  "Sala de esquadras",
+                "tools":  "Ferramentas",
+                "feedback":  "Feedback"
             },
     "common":  {
                    "loading":  "Carregando",

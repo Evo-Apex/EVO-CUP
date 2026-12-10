@@ -11,7 +11,10 @@
                 "profile":  "Profile",
                 "login":  "Sign in",
                 "register":  "Sign up",
-                "logout":  "Sign out"
+                "logout":  "Sign out",
+                "hall":  "Squad Hall",
+                "tools":  "Tools",
+                "feedback":  "Feedback"
             },
     "common":  {
                    "loading":  "Loading",

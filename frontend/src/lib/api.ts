@@ -1,4 +1,4 @@
-let authToken: string | null = null;
+﻿let authToken: string | null = null;
 
 /** 由 auth store 在登录/恢复会话时写入。 */
 export function setAuthToken(token: string | null) {
@@ -96,6 +96,11 @@ export const qk = {
   newsDetail: (slug: string) => ["news", "detail", slug] as const,
   points: (division: string, tab: string) => ["points", division, tab] as const,
   admin: (resource: string, params?: string) => ["admin", resource, params ?? ""] as const,
+  hall: (type?: string) => ["hall", type ?? "all"] as const,
+  hallDetail: (id: string) => ["hall", "detail", id] as const,
+  dropBoard: (tournamentId: string) => ["drop-board", tournamentId] as const,
+  feedback: () => ["feedback"] as const,
+  adminAnalytics: (days: number) => ["admin", "analytics", String(days)] as const,
   notifications: () => ["notifications"] as const,
   adminAudit: (limit?: number) => ["admin", "audit", String(limit ?? 50)] as const,
 };

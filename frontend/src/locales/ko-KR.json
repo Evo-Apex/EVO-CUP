@@ -11,7 +11,10 @@
                 "profile":  "프로필",
                 "login":  "로그인",
                 "register":  "회원가입",
-                "logout":  "로그아웃"
+                "logout":  "로그아웃",
+                "hall":  "스쿼드 홀",
+                "tools":  "도구",
+                "feedback":  "피드백"
             },
     "common":  {
                    "loading":  "불러오는 중",

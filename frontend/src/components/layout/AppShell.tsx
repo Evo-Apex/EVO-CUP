@@ -14,6 +14,7 @@ import {
   Trophy,
   UserRound,
   Users,
+  UsersRound,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -43,6 +44,7 @@ const NAV: NavEntry[] = [
   { to: "/points", labelKey: "nav.points", icon: BarChart3 },
   { to: "/teams", labelKey: "nav.teams", icon: Users },
   { to: "/lft", labelKey: "nav.lft", icon: Swords },
+  { to: "/hall", labelKey: "nav.hall", icon: UsersRound },
 ];
 
 const ADMIN_HREF = "/admin";
@@ -54,6 +56,8 @@ const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] 
       { to: "/tournaments", label: "赛事矩阵" },
       { to: "/calendar", label: "作战日历" },
       { to: "/lft", label: "自由人大厅" },
+      { to: "/tools", label: "工具箱" },
+      { to: "/feedback", label: "反馈建议" },
     ],
   },
   {

@@ -353,3 +353,83 @@ export interface AuditLog {
   detail: string;
   createdAt: string;
 }
+
+export type HallPostType = "recruit" | "lfg" | "clip";
+
+export interface HallPost {
+  id: string;
+  type: HallPostType;
+  title: string;
+  body: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  teamId?: string;
+  teamName?: string;
+  teamTag?: string;
+  rankTier: string;
+  positions: string[];
+  region: string;
+  contact: string;
+  mediaUrl: string;
+  coverUrl: string;
+  slots: number;
+  status: string;
+  likes: number;
+  commentCount: number;
+  liked: boolean;
+  createdAt: string;
+}
+
+export interface HallComment {
+  id: string;
+  postId: string;
+  userId: string;
+  username: string;
+  avatarUrl: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface DropTeam {
+  order: number;
+  teamId: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  poi?: string | null;
+  pickedAt?: string | null;
+}
+
+export interface DropBoard {
+  tournamentId: string;
+  map: string;
+  mapName: string;
+  phase: string;
+  currentOrder: number;
+  currentTeamId?: string | null;
+  myTeamId?: string | null;
+  canPick: boolean;
+  teams: DropTeam[];
+}
+
+export interface FeedbackItem {
+  id: string;
+  type: "bug" | "feature" | "other";
+  title: string;
+  body: string;
+  contact: string;
+  page: string;
+  status: "new" | "triaged" | "resolved";
+  userId?: string;
+  username?: string;
+  createdAt: string;
+}
+
+export interface AnalyticsSummary {
+  days: number;
+  totals: { pageviews: number; sessions: number; visitors: number; registrations: number; users: number; hallPosts: number; feedback: number };
+  daily: { date: string; pageviews: number; sessions: number }[];
+  topPages: { path: string; views: number }[];
+  topReferrers: { referrer: string; views: number }[];
+}

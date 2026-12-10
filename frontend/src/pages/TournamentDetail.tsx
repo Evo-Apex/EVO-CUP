@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   Clock,
   KeyRound,
+  MapPin,
   RefreshCw,
   ShieldCheck,
   Trophy,
@@ -311,6 +312,14 @@ export default function TournamentDetail() {
               {tournament.roomCodeUnlocked ? <Badge tone="ion">房间码已解锁</Badge> : null}
             </div>
             <div className="flex items-start gap-2">
+              {tournament.myRegistration?.status === "confirmed" ? (
+                <Link to={`/tournaments/${tournament.id}/drop`}>
+                  <Button variant="secondary" size="sm">
+                    <MapPin className="h-3.5 w-3.5" />
+                    跳点作战板
+                  </Button>
+                </Link>
+              ) : null}
               <Button
                 variant="ghost"
                 size="icon"

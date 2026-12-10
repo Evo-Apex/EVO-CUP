@@ -2,15 +2,22 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { AppShell } from "@/components/layout/AppShell";
+import { AnalyticsTracker } from "@/components/analytics/AnalyticsTracker";
 import { CommandPalette } from "@/components/ux/CommandPalette";
 import { PageSkeleton } from "@/components/ux/PageSkeleton";
 import { WelcomeCurtain } from "@/components/ux/WelcomeCurtain";
 import { useAuthStore } from "@/store/auth";
 
+import { ThemeEntry } from "@/components/theme/ThemeEntry";
+
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
+const DropMap = lazy(() => import("@/pages/DropMap"));
+const Feedback = lazy(() => import("@/pages/Feedback"));
+const Hall = lazy(() => import("@/pages/Hall"));
 const Home = lazy(() => import("@/pages/Home"));
+const Tools = lazy(() => import("@/pages/Tools"));
 const Lft = lazy(() => import("@/pages/Lft"));
 const News = lazy(() => import("@/pages/News"));
 const NewsDetail = lazy(() => import("@/pages/NewsDetail"));
@@ -59,6 +66,10 @@ export default function App() {
             <Route path="teams" element={<Teams />} />
             <Route path="teams/:id" element={<TeamDetail />} />
             <Route path="lft" element={<Lft />} />
+            <Route path="hall" element={<Hall />} />
+            <Route path="tools" element={<Tools />} />
+            <Route path="feedback" element={<Feedback />} />
+            <Route path="tournaments/:id/drop" element={<DropMap />} />
             <Route
               path="profile"
               element={
@@ -78,12 +89,16 @@ export default function App() {
               </RequireAuth>
             }
           />
-          <Route path="/login" element={<AuthPage mode="login" />} />
+          <Route path="/evo/*" element={<ThemeEntry skin="evo" />} />
+        <Route path="/ember/*" element={<ThemeEntry skin="ember" />} />
+        <Route path="/apex/*" element={<ThemeEntry skin="apex" />} />
+        <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
         </Routes>
       </Suspense>
 
       {/* ⌘K 命令面板：用到 useNavigate，必须挂在 Router 内部 */}
+      <AnalyticsTracker />
       <CommandPalette />
     </>
   );

@@ -11,7 +11,10 @@
                 "profile":  "Perfil",
                 "login":  "Iniciar sesión",
                 "register":  "Registrarse",
-                "logout":  "Cerrar sesión"
+                "logout":  "Cerrar sesión",
+                "hall":  "Sala de escuadras",
+                "tools":  "Herramientas",
+                "feedback":  "Comentarios"
             },
     "common":  {
                    "loading":  "Cargando",

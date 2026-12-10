@@ -11,7 +11,10 @@
                 "profile":  "个人档案",
                 "login":  "登录",
                 "register":  "注册",
-                "logout":  "退出登录"
+                "logout":  "退出登录",
+                "hall":  "组队大厅",
+                "tools":  "工具箱",
+                "feedback":  "反馈建议"
             },
     "common":  {
                    "loading":  "加载中",

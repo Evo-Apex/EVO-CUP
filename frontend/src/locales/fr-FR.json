@@ -11,7 +11,10 @@
                 "profile":  "Profil",
                 "login":  "Connexion",
                 "register":  "Inscription",
-                "logout":  "Déconnexion"
+                "logout":  "Déconnexion",
+                "hall":  "Hall des escouades",
+                "tools":  "Outils",
+                "feedback":  "Retours"
             },
     "common":  {
                    "loading":  "Chargement",

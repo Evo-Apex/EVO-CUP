@@ -11,7 +11,10 @@
                 "profile":  "プロフィール",
                 "login":  "ログイン",
                 "register":  "新規登録",
-                "logout":  "ログアウト"
+                "logout":  "ログアウト",
+                "hall":  "スクワッドホール",
+                "tools":  "ツール",
+                "feedback":  "フィードバック"
             },
     "common":  {
                    "loading":  "読み込み中",

@@ -11,7 +11,10 @@
                 "profile":  "Profil",
                 "login":  "Anmelden",
                 "register":  "Registrieren",
-                "logout":  "Abmelden"
+                "logout":  "Abmelden",
+                "hall":  "Squad-Halle",
+                "tools":  "Werkzeuge",
+                "feedback":  "Feedback"
             },
     "common":  {
                    "loading":  "Lädt",
