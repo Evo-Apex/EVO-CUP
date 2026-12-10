@@ -440,6 +440,42 @@ type AnalyticsEvent struct {
 	CreatedAt time.Time `gorm:"index" json:"createdAt"`
 }
 
+// ApplicationStatus 是社区办赛申请的审核状态。
+type ApplicationStatus string
+
+const (
+	ApplicationPending  ApplicationStatus = "pending"  // 待审核
+	ApplicationApproved ApplicationStatus = "approved" // 已通过（自动落地一场 draft 赛事）
+	ApplicationRejected ApplicationStatus = "rejected" // 已拒绝
+)
+
+// Valid 判断审核状态取值是否合法。
+func (s ApplicationStatus) Valid() bool {
+	switch s {
+	case ApplicationPending, ApplicationApproved, ApplicationRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// TournamentApplication 是社区玩家提交的办赛申请。
+// 审核通过时后台据此自动创建一场 draft 赛事（见 service.ReviewTournamentApplication）。
+type TournamentApplication struct {
+	ID          string            `gorm:"type:uuid;primaryKey" json:"id"`
+	ApplicantID string            `gorm:"type:uuid;index;not null" json:"applicantId"`
+	Title       string            `gorm:"size:120;not null" json:"title"`
+	Description string            `gorm:"size:2000" json:"description"`
+	Format      Format            `gorm:"size:16;not null;default:points" json:"format"`
+	MaxTeams    int               `gorm:"not null;default:20" json:"maxTeams"`
+	ScheduledAt time.Time         `json:"scheduledAt"`
+	Contact     string            `gorm:"size:160" json:"contact"`
+	Status      ApplicationStatus `gorm:"size:16;not null;default:pending;index" json:"status"`
+	ReviewNote  string            `gorm:"size:500" json:"reviewNote"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
+}
+
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。
 func (User) TableName() string         { return "users" }
 func (Team) TableName() string         { return "teams" }
@@ -461,5 +497,7 @@ func (HallComment) TableName() string    { return "hall_comments" }
 func (Feedback) TableName() string       { return "feedbacks" }
 func (DropPick) TableName() string       { return "drop_picks" }
 func (AnalyticsEvent) TableName() string { return "analytics_events" }
+
+func (TournamentApplication) TableName() string { return "tournament_applications" }
 
 var ErrNotFound = errors.New("not found")

@@ -52,5 +52,6 @@ func Migrate(db *gorm.DB) error {
 		&model.Feedback{},
 		&model.DropPick{},
 		&model.AnalyticsEvent{},
+		&model.TournamentApplication{},
 	)
 }

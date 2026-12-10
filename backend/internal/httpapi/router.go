@@ -1,4 +1,4 @@
-﻿package httpapi
+package httpapi
 
 import (
 	"net/http"
@@ -28,6 +28,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	hall := &hallHandler{svc: svc}
 	feedback := &feedbackHandler{svc: svc}
 	analytics := &analyticsHandler{svc: svc}
+	applications := &applicationHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -69,6 +70,9 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.POST("/hall/:id/comments", authRequired(svc), hall.comment)
 	api.DELETE("/hall/:id", authRequired(svc), hall.remove)
 
+	// 社区办赛申请：提交需登录，个人列表在 /me 下，审核在 /admin 下
+	api.POST("/tournament-applications", authRequired(svc), applications.create)
+
 	// 反馈：登录可选（支持匿名）；埋点：无需登录
 	api.POST("/feedback", authOptional(svc), feedback.create)
 	api.POST("/analytics/track", authOptional(svc), analytics.track)
@@ -88,6 +92,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	me.PUT("/lft", lft.upsert)
 	me.DELETE("/lft", lft.close)
 	me.GET("/invites", lft.invites)
+	me.GET("/tournament-applications", applications.mine)
 
 	// 战队
 	api.GET("/teams", teams.list)
@@ -141,6 +146,10 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	admin.GET("/feedback", feedback.adminList)
 	admin.PATCH("/feedback/:id", feedback.adminUpdateStatus)
 	admin.GET("/analytics", analytics.report)
+
+	// 管理员：社区办赛申请审核（通过即自动建 draft 赛事）
+	admin.GET("/tournament-applications", applications.adminList)
+	admin.PATCH("/tournament-applications/:id", applications.adminReview)
 
 	return router
 }
