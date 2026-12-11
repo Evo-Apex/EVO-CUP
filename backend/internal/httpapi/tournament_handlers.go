@@ -276,6 +276,142 @@ func (h *tournamentHandler) remove(c *gin.Context) {
 	noContent(c)
 }
 
+// ---------------------------------------------------------------------------
+// 赛事运营闭环三件套：复制赛事 / 成绩 CSV 导出导入 / 单队判负置零
+//
+// 鉴权是两层：路由组已挂 authRequired + adminOnly（由 lead 统一装配），
+// 服务层每个方法再走一次 AuthorizeTournamentAdmin —— 服务层被内部脚本单独调用时也不会漏判。
+// 写操作的审计统一在这层写：服务层不知道「谁点的按钮」之外的信息（IP / UA），
+// 而审计的价值恰恰在于运营能对着时间点复盘。
+// ---------------------------------------------------------------------------
+
+// clone 复制赛事：POST /api/admin/tournaments/:id/clone
+//
+// 回 201 + 新赛事视图（状态固定 draft）。源赛事可以是任意状态：
+// 复制的意义就是把一场跑通的配置原样再来一遍。
+func (h *tournamentHandler) clone(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in service.CloneTournamentInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	view, err := h.svc.CloneTournament(currentUser(c), id, in)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(currentUser(c), "tournament.clone", "tournament", view.ID,
+		"复制赛事：源 "+id+" → 「"+view.Title+"」（"+view.Slug+"）")
+	respondOK(c, http.StatusCreated, view)
+}
+
+// pathMatchID 读取单局 ID：优先 matchId，回落 id。
+//
+// 为什么要两个名字都认：后台已有的 POST /api/admin/matches/:id/results 把同一段
+// 绑定成了 :id，而新接口按语义写的是 :matchId。同一个 HTTP 方法下两条路由如果
+// 通配符名字不一致，gin 在注册时就会冲突并 panic；让 handler 兼容两种名字后，
+// 接线那边无论沿用 :id 还是新写 :matchId 都能跑，不会变成启动失败或空 ID 的 500。
+func pathMatchID(c *gin.Context) (string, bool) {
+	for _, name := range []string{"matchId", "id"} {
+		if value := strings.TrimSpace(c.Param(name)); value != "" {
+			return value, true
+		}
+	}
+	respondError(c, service.BadRequest("缺少路径参数 matchId"))
+	return "", false
+}
+
+// exportMatchResultsCSV 导出单局成绩：GET /api/admin/tournaments/:id/matches/:matchId/results.csv
+//
+// 直接回 text/csv 而不是 JSON 包一层：裁判要的是能双击打开的表格文件。
+// 该局还没成绩时导出的是「已确认队伍 + 空 placement/kills」的录入模板（见服务层）。
+func (h *tournamentHandler) exportMatchResultsCSV(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	matchID, ok := pathMatchID(c)
+	if !ok {
+		return
+	}
+	csvText, filename, err := h.svc.ExportMatchResultsCSV(currentUser(c), id, matchID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	header := c.Writer.Header()
+	header.Set("Content-Type", "text/csv; charset=utf-8")
+	// filename 只由 slug + 局号拼装（服务层 resultsCSVFilename），不含用户输入，
+	// 因此这里直接拼接不会引入响应头注入。
+	header.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	// 成绩随时可能被改判：导出结果不进浏览器 / 代理缓存。
+	header.Set("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(csvText))
+}
+
+// importResultsCSVInput 是成绩导入的入参：csv 字段直接放整份 CSV 文本。
+//
+// 为什么不收 multipart 文件：前端已经在浏览器里读到文本了，多一层文件上传只增加
+// 体积上限与临时文件清理的坑；bodyLimit（1MB）对 20 行成绩表足够宽裕。
+type importResultsCSVInput struct {
+	CSV string `json:"csv"`
+}
+
+// importMatchResults 用 CSV 整局替换某局成绩：POST /api/admin/tournaments/:id/matches/:matchId/results/import
+//
+// 回最新积分榜（与录分接口同一个 StandingsView），前端拿到就能直接刷新榜单。
+// 任何一行非法都是 400 且带物理行号，整批不落库。
+func (h *tournamentHandler) importMatchResults(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	matchID, ok := pathMatchID(c)
+	if !ok {
+		return
+	}
+	var in importResultsCSVInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	standings, err := h.svc.ImportMatchResultsCSV(currentUser(c), id, matchID, in.CSV)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	// 审计只记「对哪一局做了什么 + 事后积分榜规模」：CSV 全文可达 1MB，
+	// 塞进 detail（500 字）既存不下也会把审计表刷成噪声。
+	h.svc.RecordAudit(currentUser(c), "match.results.import", "match", matchID,
+		fmt.Sprintf("CSV 导入单局成绩：赛事 %s，导入后积分榜 %d 行", id, len(standings.Rows)))
+	respondOK(c, http.StatusOK, standings)
+}
+
+// zeroTeamResult 单队判负置零：POST /api/admin/matches/:matchId/results/:teamId/zero
+//
+// 注意这里没有赛事路径段：matchId 是全局 UUID，服务层按单局反查赛事，
+// 再校验队伍属于该赛事的已确认名单 —— 少一段路径也就少一处「两段不匹配」的可能。
+func (h *tournamentHandler) zeroTeamResult(c *gin.Context) {
+	matchID, ok := pathMatchID(c)
+	if !ok {
+		return
+	}
+	teamID, ok := pathID(c, "teamId")
+	if !ok {
+		return
+	}
+	standings, err := h.svc.ZeroTeamMatchResult(currentUser(c), matchID, teamID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(currentUser(c), "match.result.zero", "match", matchID,
+		"单队判负置零：队伍 "+teamID+"（赛事 "+standings.TournamentID+"）")
+	respondOK(c, http.StatusOK, standings)
+}
+
 // stream 是 SSE 实时积分榜通道：裁判录分后前端免刷新跳分。
 func (h *tournamentHandler) stream(c *gin.Context) {
 	id, ok := pathID(c, "id")

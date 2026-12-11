@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import {
   CalendarClock,
   ClipboardList,
+  Copy,
   Crown,
   ExternalLink,
   Loader2,
@@ -237,6 +238,32 @@ const editSchema = z
   .superRefine(capMaxTeamsByMode);
 
 type EditValues = z.infer<typeof editSchema>;
+
+/**
+ * 复制赛事只让改两件事：新标题与开赛时间。
+ * 为什么单独一套 schema：复制不需要编辑页那十几个字段，字段越少越不容易在
+ * 「原赛事已开赛 / 已结束」这类状态下被无关校验挡住。
+ */
+const cloneSchema = z.object({
+  title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
+  startsAt: startsAtField,
+});
+
+type CloneValues = z.infer<typeof cloneSchema>;
+
+const CLONE_SUFFIX = "（副本）";
+/** 复制出来的赛事默认一周后开赛，别跟原赛事挤同一场。 */
+const CLONE_START_OFFSET_MS = 7 * 24 * 60 * 60 * 1000;
+
+function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
+  const base = tournament?.title?.trim() ?? "";
+  // 标题上限 60 字符：加后缀前先截断原名，否则预填就超长、一点提交就报校验错
+  const title = base ? `${base.slice(0, 60 - CLONE_SUFFIX.length)}${CLONE_SUFFIX}` : "";
+  return {
+    title,
+    startsAt: toLocalInput(new Date(Date.now() + CLONE_START_OFFSET_MS)),
+  };
+}
 
 /** 编辑前的原值快照：保存时只提交真正改动过的字段。 */
 interface EditSnapshot {
@@ -1036,6 +1063,133 @@ function EditTournamentDialog({
 }
 
 /* -------------------------------------------------------------------------- */
+/* 复制赛事：让下一届赛事不用从零重建配置                                       */
+/* -------------------------------------------------------------------------- */
+
+function CloneTournamentDialog({
+  open,
+  tournament,
+  onOpenChange,
+}: {
+  open: boolean;
+  tournament: AdminTournament | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const defaults = useMemo(() => buildCloneDefaults(tournament), [tournament]);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<CloneValues>({
+    resolver: zodResolver(cloneSchema),
+    defaultValues: defaults,
+    mode: "onSubmit",
+  });
+
+  useEffect(() => {
+    // 每次打开（或换成另一场赛事）都按当前赛事重新预填：
+    // 标题默认「原名 +（副本）」，开赛时间默认现在 +7 天。
+    if (open) reset(buildCloneDefaults(tournament));
+  }, [open, tournament?.id, reset]);
+
+  const mutation = useMutation({
+    mutationFn: (vars: { id: string; payload: { title: string; startsAt: string } }) =>
+      api.post<TournamentView>(`/admin/tournaments/${vars.id}/clone`, vars.payload),
+    onSuccess: (created) => {
+      toast.success(`已复制为《${created.title}》，去编辑里补资料就能开放报名`);
+      void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
+      // 公共赛事列表的缓存键是 ["tournaments", 「status/kind 组合」]，
+      // 用前缀 ["tournaments"] 失效才能一次刷掉所有筛选组合（含 ?kind=）。
+      void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "复制失败");
+    },
+  });
+
+  const onSubmit = handleSubmit((values) => {
+    if (!tournament) return;
+    mutation.mutate({
+      id: tournament.id,
+      payload: {
+        title: values.title.trim(),
+        startsAt: new Date(values.startsAt).toISOString(),
+      },
+    });
+  });
+
+  const pending = mutation.isPending;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="复制赛事"
+      description="按当前赛事复制一份新的：原赛事不受影响，复制件自己排期。"
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            取消
+          </Button>
+          <Button type="submit" form="clone-tournament-form" disabled={pending || !tournament}>
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />}
+            {pending ? "复制中" : "确认复制"}
+          </Button>
+        </>
+      }
+    >
+      <form id="clone-tournament-form" className="space-y-4" onSubmit={onSubmit} noValidate>
+        <div className="border border-line bg-void/40 px-3 py-2.5">
+          <div className="truncate font-display text-[14px] font-semibold text-ink">
+            {tournament?.title ?? "——"}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            <span className="lowercase">/{tournament?.slug ?? ""}</span>
+            <span>·</span>
+            <span>{statusLabel(tournament?.status)}</span>
+            <span>·</span>
+            <span>
+              已确认 {tournament?.confirmedCount ?? 0} / {tournament?.maxTeams ?? 0} 队
+            </span>
+          </div>
+        </div>
+
+        <Field>
+          <Label htmlFor="ct-title">
+            新赛事标题 <span className="text-ember">*</span>
+          </Label>
+          <Input
+            id="ct-title"
+            placeholder="例：ApexNexus 冬季邀请赛（副本）"
+            maxLength={60}
+            {...register("title")}
+          />
+          <FieldError>{errors.title?.message}</FieldError>
+        </Field>
+
+        <Field>
+          <Label htmlFor="ct-start">开赛时间</Label>
+          <Input id="ct-start" type="datetime-local" {...register("startsAt")} />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            默认现在 +7 天，至少需在 10 分钟之后
+          </p>
+          <FieldError>{errors.startsAt?.message}</FieldError>
+        </Field>
+
+        <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
+          赛制、模式、组别、跳点设置等配置会按服务端实现从原赛事带过来；报名名单、对局与已录成绩不会跟着复制。
+        </p>
+      </form>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* 删除赛事                                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -1142,6 +1296,7 @@ export default function Tournaments() {
   const [editing, setEditing] = useState<AdminTournament | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminTournament | null>(null);
+  const [cloning, setCloning] = useState<AdminTournament | null>(null);
   const [scoreTarget, setScoreTarget] = useState<AdminTournament | null>(null);
 
   const tournamentsQuery = useQuery({
@@ -1431,6 +1586,16 @@ export default function Tournaments() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        className="h-8 w-8"
+                        title="复制"
+                        aria-label={`复制《${tournament.title}》为一场新赛事`}
+                        onClick={() => setCloning(tournament)}
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
                         className="h-8 w-8 text-ember hover:bg-ember/10"
                         title="删除"
                         aria-label={`删除《${tournament.title}》`}
@@ -1511,6 +1676,14 @@ export default function Tournaments() {
         tournament={deleting}
         onOpenChange={(open) => {
           if (!open) setDeleting(null);
+        }}
+      />
+
+      <CloneTournamentDialog
+        open={cloning !== null}
+        tournament={cloning}
+        onOpenChange={(open) => {
+          if (!open) setCloning(null);
         }}
       />
 

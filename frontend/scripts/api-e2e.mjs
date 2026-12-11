@@ -365,6 +365,102 @@ async function main() {
   const delWord = await call("DELETE", `/admin/chat/blocklist/${addWord.data?.data?.item?.id ?? addWord.data?.data?.id}`, undefined, adminToken);
   check("删除动态词", delWord.status, 204);
 
+  section("9.6 赛事复制 / CSV 导入导出 / 判负置零");
+  // 用一场专门造出来的 ongoing 赛事测：演示库里没有稳定处于 ongoing 的场次
+  // （jobs 会按时间自动结算），拿它测 CSV 会随机 409。
+  const csvStartsAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+  const csvTour = await call("POST", "/admin/tournaments", {
+    title: `E2E CSV 赛 ${stamp}`, startsAt: csvStartsAt, maxTeams: 20, format: "points", mode: "battle_royale",
+  }, adminToken);
+  check("建 CSV 测试赛事", csvTour.status, 201);
+  const csvTourId = csvTour.data?.data?.id ?? "";
+  await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "registering" }, adminToken);
+  const csvReg = await call("POST", `/tournaments/${csvTourId}/register`, { teamId, contactQq: "123456789", lastRankScreenshotUrl: "https://example.com/rank.png" }, tokenA);
+  check("测试队伍报名", csvReg.status, 201);
+  await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "ongoing" }, adminToken);
+  await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "ongoing" }, adminToken);
+
+  const clone = await call("POST", `/admin/tournaments/${csvTourId}/clone`, { title: `E2E 副本 ${stamp}` }, adminToken);
+  check("复制赛事", clone.status, 201);
+  check("副本状态=draft", clone.data?.data?.status, "draft");
+  check("副本沿用模式", clone.data?.data?.mode, "battle_royale");
+  await call("DELETE", `/admin/tournaments/${clone.data?.data?.id}`, undefined, adminToken);
+
+  const newMatch = await call("POST", `/admin/tournaments/${csvTourId}/matches`, { mapName: "Storm Point" }, adminToken);
+  check("创建测试对局", newMatch.status, 201);
+  const matchId = newMatch.data?.data?.id ?? "";
+
+  const csvRes = await fetch(`${BASE}/admin/tournaments/${csvTourId}/matches/${matchId}/results.csv`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  check("导出 CSV 状态", csvRes.status, 200);
+  check("导出 Content-Type", String(csvRes.headers.get("content-type") ?? "").includes("text/csv"), true);
+  const template = await csvRes.text();
+  check("CSV 含表头 teamId", template.split("\n")[0].includes("teamId"), true);
+
+  const csvLines = ["teamId,teamName,placement,kills"];
+  csvLines.push(`${teamId},E2E Squad,${1},3`);
+  const imported = await call("POST", `/admin/tournaments/${csvTourId}/matches/${matchId}/results/import`, { csv: csvLines.join("\n") }, adminToken);
+  check("导入 CSV", imported.status, 200);
+  const badCsv = await call("POST", `/admin/tournaments/${csvTourId}/matches/${matchId}/results/import`, { csv: "teamId,teamName,placement,kills\nffffffff-ffff-ffff-ffff-ffffffffffff,Bad,1,0" }, adminToken);
+  check("非法 CSV 被拒", badCsv.status, 400);
+  const zero = await call("POST", `/admin/matches/${matchId}/results/${teamId}/zero`, {}, adminToken);
+  check("单队判负置零", zero.status, 200);
+  await call("DELETE", `/admin/matches/${matchId}`, undefined, adminToken);
+  await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "registering" }, adminToken);
+  await call("DELETE", `/admin/tournaments/${csvTourId}`, undefined, adminToken);
+
+  section("9.8 回归巡检：公开 + 登录 + 后台只读接口");
+  const publicPaths = [
+    "/tournaments",
+    "/tournaments?kind=official",
+    "/tournaments?mode=battle_royale",
+    `/tournaments/${ladderId}`,
+    `/tournaments/${ladderId}/registrations`,
+    `/tournaments/${ladderId}/standings`,
+    `/tournaments/${ladderId}/matches`,
+    "/calendar",
+    "/news",
+    "/points/overview",
+    "/points/standings?division=challenger",
+    "/points/players?division=challenger",
+    "/hall",
+    "/lft",
+    "/teams",
+  ];
+  for (const path of publicPaths) {
+    const res = await call("GET", path);
+    check(`公开 ${path}`, res.status, 200);
+  }
+  const authPaths = ["/auth/me", "/me/teams", "/me/invites", "/me/lft", "/me/tournament-applications", "/chat/state?room=global", "/chat/messages?room=global&limit=5"];
+  for (const path of authPaths) {
+    const res = await call("GET", path, undefined, tokenA);
+    check(`登录 ${path}`, res.status, 200);
+  }
+  const adminPaths = [
+    "/admin/stats",
+    "/admin/tournaments",
+    "/admin/users?limit=5",
+    "/admin/teams?limit=5",
+    `/admin/registrations?tournamentId=${ladderId}`,
+    "/admin/audit?limit=5",
+    "/admin/audit/filtered?limit=5",
+    "/admin/todos",
+    "/admin/chat/messages?limit=5",
+    "/admin/chat/mutes",
+    "/admin/chat/moderation-events?limit=5",
+    "/admin/chat/blocklist",
+    "/admin/chat/word-suggestions?limit=5",
+    "/admin/tournament-applications?limit=5",
+    "/admin/news",
+    "/admin/feedback?limit=5",
+    "/admin/analytics?days=7",
+  ];
+  for (const path of adminPaths) {
+    const res = await call("GET", path, undefined, adminToken);
+    check(`后台 ${path}`, res.status, 200);
+  }
+
   section("10. 收尾");
   await call("DELETE", `/teams/${teamId}/members/${userBId}`, undefined, tokenB);
   const delC = await call("DELETE", `/admin/users/${userCId}`, undefined, adminToken);

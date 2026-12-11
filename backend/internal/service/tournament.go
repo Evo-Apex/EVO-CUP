@@ -1,11 +1,14 @@
 package service
 
 import (
+	"encoding/csv"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1783,4 +1786,635 @@ func (s *Service) TournamentStandings(tournamentID string) (*StandingsView, erro
 		_ = s.Cache.SetJSON(s.ctx(), key, view, tournamentStandingsTTL)
 	}
 	return view, nil
+}
+
+// ---------------------------------------------------------------------------
+// 赛事运营闭环三件套：复制赛事 / 成绩 CSV 导出导入 / 单队判负置零
+//
+// 为什么集中追加在本文件末尾：这三件事都围绕「赛事 + 单局 + 成绩」这一个聚合根，
+// 复用 loadTournament / tournamentRules / ComputeStandings / SubmitResults。
+// 计分必须只有一份实现（scoring.Compute 经 SubmitResults），运营侧的导入与置零
+// 只是它的两张不同的输入脸 —— 任何一处单独重写，都会和录分页的数字慢慢漂移。
+// ---------------------------------------------------------------------------
+
+const (
+	// 复制赛事的标题口径与 CreateTournament 完全一致（4-60 字）。
+	cloneTitleMinRunes = 4
+	cloneTitleMaxRunes = 60
+	// cloneTitleSuffix 是缺省标题后缀（「原名 · 副本」），前后各留一个空格。
+	cloneTitleSuffix = " · 副本"
+	// cloneDefaultOffset 是缺省开赛时间：源赛事时间 +7 天，正好隔一周复跑一场。
+	cloneDefaultOffset = 7 * 24 * time.Hour
+
+	// importResultsMaxKills 是 CSV 导入的击杀硬顶。
+	//
+	// 比 SubmitResults 的 99 更紧：导入是批量写，一行填错就污染整局，
+	// 而 30 已经远超 ALGS 单局任何一支队伍的实际击杀量级。
+	importResultsMaxKills = 30
+	// importResultsMaxPlacement 是名次硬顶：单局最多 20 队，与 scoring 的 20 档分表对齐。
+	importResultsMaxPlacement = 20
+	// resultsCSVFilenameFormat 是导出文件名：<slug>-match-<n>-results.csv。
+	resultsCSVFilenameFormat = "%s-match-%d-results.csv"
+
+	// notifyTypeResultZeroed 是「单局判负置零」的通知类型。
+	//
+	// 不塞进 notification.go 的常量表：那份清单归别处维护（同 registration_admin.go 的做法）。
+	// 取值沿用 match_* 前缀，前端通知铃铛对未知类型原样回显，不会被错标成「未签到判负」。
+	notifyTypeResultZeroed = "match_result_zeroed"
+)
+
+// CloneTournamentInput 是 POST /api/admin/tournaments/:id/clone 的入参。
+// 两个字段都可缺省：标题回落「原名 · 副本」，开赛时间回落源赛事 +7 天。
+type CloneTournamentInput struct {
+	Title    string     `json:"title"`
+	StartsAt *time.Time `json:"startsAt"`
+}
+
+// CloneTournament 把一场现有赛事复制成一场全新的 draft。
+//
+// 复制范围只包含「配置」：来源 / 模式 / 人数 / 赛制 / 组别 / 队数 / 局数 / 赛点门槛 /
+// 击杀上限 / 自定义分表 / 跳点地图与模式 / 简介 / 封面。
+// 报名、比赛、成绩与选点一律不复制 —— 副本的意义是「同一套规则再来一场」，
+// 把上一场的成绩带过去会让积分榜一开局就有分，等于历史数据串场。
+func (s *Service) CloneTournament(actor *model.User, tournamentID string, in CloneTournamentInput) (*TournamentView, error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, err
+	}
+	src, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	title, err := cloneTournamentTitle(src.Title, in.Title)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	startsAt := defaultCloneStartsAt(src.StartsAt, now)
+	if in.StartsAt != nil {
+		picked := in.StartsAt.UTC()
+		if picked.IsZero() {
+			return nil, BadRequest("请选择开赛时间")
+		}
+		// 与 CreateTournament 同一口径：开赛时间至少在 10 分钟之后。
+		// 否则签到窗口（开赛前 30~5 分钟）建出来就已经过去，报名也会被立即关掉。
+		if picked.Before(now.Add(10 * time.Minute)) {
+			return nil, BadRequest("开赛时间至少需在 10 分钟之后")
+		}
+		startsAt = picked
+	}
+
+	clone := newTournamentClone(src, title, startsAt, actor.ID, s.uniqueSlug(title))
+	if err := s.DB.Create(clone).Error; err != nil {
+		return nil, ErrFromDB(err, "复制赛事失败")
+	}
+	// 新赛事会出现在列表的 draft 里（后台列表），列表缓存必须失效。
+	s.InvalidateTournaments(clone.ID)
+	view, _, err := s.TournamentDetail(clone.ID, actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
+// cloneTournamentTitle 决定副本标题：显式传了就用传的，否则「原名 · 副本」。
+//
+// 单独抽成纯函数是为了不启数据库就能测：标题规则是「复制」这个动作唯一的用户输入校验。
+func cloneTournamentTitle(sourceTitle, raw string) (string, error) {
+	title := strings.TrimSpace(raw)
+	if title == "" {
+		base := strings.TrimSpace(sourceTitle)
+		if base == "" {
+			base = "赛事"
+		}
+		// 源标题上限是 120 字，直接拼后缀会顶破 60 字上限；
+		// 多出来的部分按字符裁掉，「复制」这个动作本身不能因为标题超长而失败。
+		baseRunes := []rune(base)
+		if limit := cloneTitleMaxRunes - len([]rune(cloneTitleSuffix)); len(baseRunes) > limit {
+			baseRunes = baseRunes[:limit]
+		}
+		title = strings.TrimSpace(string(baseRunes)) + cloneTitleSuffix
+	}
+	if n := len([]rune(title)); n < cloneTitleMinRunes || n > cloneTitleMaxRunes {
+		return "", BadRequest("赛事标题需为 %d-%d 个字符", cloneTitleMinRunes, cloneTitleMaxRunes)
+	}
+	return title, nil
+}
+
+// defaultCloneStartsAt 计算缺省开赛时间：源赛事 +7 天。
+//
+// 源赛事可能是上赛季的老场次：+7 天后仍在过去，克隆出来的 draft 一旦切到 registering
+// 就会被「赛事已开始，无法报名」直接挡住。这种情况回落到「现在 +7 天」，保证副本可用。
+func defaultCloneStartsAt(sourceStartsAt, now time.Time) time.Time {
+	candidate := sourceStartsAt.UTC().Add(cloneDefaultOffset)
+	if candidate.Before(now.Add(10 * time.Minute)) {
+		return now.Add(cloneDefaultOffset)
+	}
+	return candidate
+}
+
+// newTournamentClone 按源赛事组装副本实体（不落库，便于单测断言字段拷贝）。
+//
+// slug 由调用方传入：它需要查库去重（uniqueSlug），是这个纯函数唯一的外部依赖。
+func newTournamentClone(src *model.Tournament, title string, startsAt time.Time, actorID, slug string) *model.Tournament {
+	format := src.Format
+	if format != model.FormatPoints && format != model.FormatMatchPoint {
+		format = model.FormatPoints
+	}
+	mode := modeOrDefault(src.Mode)
+	maxTeams := src.MaxTeams
+	if maxTeams < 2 {
+		// 老数据 / 测试夹具可能是 0：照抄会让副本一个队都装不下。
+		maxTeams = mode.DefaultMaxTeams()
+	}
+	totalMatches := src.TotalMatches
+	if totalMatches <= 0 {
+		totalMatches = 6
+	}
+	threshold := src.MatchPointThreshold
+	if format == model.FormatMatchPoint && threshold <= 0 {
+		threshold = 50
+	}
+	// 自定义分表必须是恰好 20 档才生效（scoring.Normalize 会补零），
+	// 深拷贝一份，避免副本与源赛事共享同一段底层数组，改一边动到另一边。
+	custom := model.IntList(nil)
+	if len(src.CustomPoints) == 20 {
+		custom = model.IntList(append([]int{}, src.CustomPoints...))
+	}
+	return &model.Tournament{
+		ID:    uuid.NewString(),
+		Slug:  slug,
+		Title: title,
+		// 简介与封面属于内容字段：复制过来省得运营重填，改了也不影响历史赛事。
+		Description:         src.Description,
+		CoverURL:            src.CoverURL,
+		StartsAt:            startsAt,
+		CheckinOpensAt:      startsAt.Add(-checkinLead),
+		CheckinClosesAt:     startsAt.Add(-checkinCutoff),
+		MaxTeams:            maxTeams,
+		Kind:                kindOrDefault(src.Kind),
+		Mode:                mode,
+		TeamSize:            teamSizeOrDefault(src.TeamSize),
+		Format:              format,
+		Division:            model.Division(divisionOrDefault(src.Division)),
+		MatchPointThreshold: threshold,
+		KillsCapPerMatch:    src.KillsCapPerMatch,
+		TotalMatches:        totalMatches,
+		CustomPoints:        custom,
+		// 房间码 / 跳点顺序 / 报名 / 比赛 / 选点全部不复制：
+		// 它们描述的是「这一场已经发生过什么」，带过去只会让副本看起来已经开赛。
+		DropMap:   dropMapKey(src.DropMap),
+		DropMode:  dropModeOrDefault(src.DropMode),
+		Status:    model.TStatusDraft,
+		CreatedBy: actorID,
+	}
+}
+
+// resultsCSVRow 是成绩 CSV 的一行（导出与导入共用）。
+type resultsCSVRow struct {
+	TeamID    string
+	TeamName  string
+	Placement int
+	Kills     int
+	// Template 为 true 表示这是「录入模板」行：placement / kills 留空等裁判填。
+	Template bool
+}
+
+// loadTournamentMatch 按赛事（uuid / slug）+ 单局 ID 加载，并校验该局属于这场赛事。
+//
+// 归属校验不能省：matchId 是全局 UUID，只要路径里的赛事与单局上的赛事不一致，
+// 「用 A 赛事的权限操作 B 赛事的成绩」就成立了 —— 这是最典型的越权写入口。
+func (s *Service) loadTournamentMatch(tournamentRef, matchID string) (*model.Tournament, *model.Match, error) {
+	t, err := s.loadTournament(tournamentRef)
+	if err != nil {
+		return nil, nil, err
+	}
+	var match model.Match
+	if err := s.DB.First(&match, "id = ?", strings.TrimSpace(matchID)).Error; err != nil {
+		return nil, nil, NotFound("单局不存在")
+	}
+	if match.TournamentID != t.ID {
+		return nil, nil, NotFound("该单局不属于本赛事")
+	}
+	return t, &match, nil
+}
+
+// resultsCSVFilename 生成导出文件名：<slug>-match-<n>-results.csv。
+// 只用 slug 与局号拼装，不含用户输入，因此可以直接放进 Content-Disposition。
+func resultsCSVFilename(slug string, matchNumber int) string {
+	if strings.TrimSpace(slug) == "" {
+		slug = "tournament"
+	}
+	return fmt.Sprintf(resultsCSVFilenameFormat, slug, matchNumber)
+}
+
+// ExportMatchResultsCSV 导出某局的成绩 CSV（裁判在 Excel 里改完再导回来）。
+//
+// 该局已有成绩 → 导出真实成绩（按名次升序）；
+// 该局还没成绩 → 导出「该赛事已确认队伍 + 空 placement/kills」的录入模板，
+// 裁判只需要填两列，teamId 由系统填好，避免手工拼 UUID 拼错。
+func (s *Service) ExportMatchResultsCSV(actor *model.User, tournamentRef, matchID string) (string, string, error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return "", "", err
+	}
+	t, match, err := s.loadTournamentMatch(tournamentRef, matchID)
+	if err != nil {
+		return "", "", err
+	}
+	rows, err := s.matchResultsCSVRows(t, match)
+	if err != nil {
+		return "", "", err
+	}
+	csvText, err := encodeMatchResultsCSV(rows)
+	if err != nil {
+		return "", "", E(500, "csv_encode", "导出成绩 CSV 失败")
+	}
+	return csvText, resultsCSVFilename(t.Slug, match.MatchNumber), nil
+}
+
+// matchResultsCSVRows 读出该局的导出行：优先真实成绩，没有成绩才回落录入模板。
+func (s *Service) matchResultsCSVRows(t *model.Tournament, match *model.Match) ([]resultsCSVRow, error) {
+	var results []model.MatchResult
+	if err := s.DB.Where("match_id = ?", match.ID).Order("placement ASC").Find(&results).Error; err != nil {
+		return nil, err
+	}
+	if len(results) > 0 {
+		ids := make([]string, 0, len(results))
+		for i := range results {
+			ids = append(ids, results[i].TeamID)
+		}
+		teams, err := s.teamsByIDs(ids)
+		if err != nil {
+			return nil, err
+		}
+		rows := make([]resultsCSVRow, 0, len(results))
+		for i := range results {
+			row := resultsCSVRow{
+				TeamID:    results[i].TeamID,
+				Placement: results[i].Placement,
+				Kills:     results[i].Kills,
+			}
+			if team := teams[results[i].TeamID]; team != nil {
+				row.TeamName = team.Name
+			}
+			rows = append(rows, row)
+		}
+		sortResultsCSVRows(rows)
+		return rows, nil
+	}
+
+	// 只导出 confirmed：候补还没进房间，导出来会让裁判以为他们要打。
+	var regs []model.Registration
+	if err := s.DB.Preload("Team").
+		Where("tournament_id = ? AND status = ?", t.ID, model.RegConfirmed).
+		Find(&regs).Error; err != nil {
+		return nil, err
+	}
+	rows := make([]resultsCSVRow, 0, len(regs))
+	for i := range regs {
+		row := resultsCSVRow{TeamID: regs[i].TeamID, Template: true}
+		if regs[i].Team != nil {
+			row.TeamName = regs[i].Team.Name
+		}
+		rows = append(rows, row)
+	}
+	sortResultsCSVRows(rows)
+	return rows, nil
+}
+
+// sortResultsCSVRows 按名次升序排列；没有名次的模板行统一排到最后。
+//
+// 稳定排序 + 队名兜底：名次相同的行（模板行都是 0）顺序固定，
+// 同一份数据导出两次字节级一致，裁判 diff 时才不会满屏红绿。
+func sortResultsCSVRows(rows []resultsCSVRow) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		pa, pb := a.Placement, b.Placement
+		if pa <= 0 {
+			pa = importResultsMaxPlacement + 1
+		}
+		if pb <= 0 {
+			pb = importResultsMaxPlacement + 1
+		}
+		if pa != pb {
+			return pa < pb
+		}
+		if a.TeamName != b.TeamName {
+			return a.TeamName < b.TeamName
+		}
+		return a.TeamID < b.TeamID
+	})
+}
+
+// encodeMatchResultsCSV 把行编码成 CSV 文本：表头固定，行尾固定 \n。
+//
+// 为什么显式关掉 UseCRLF：Windows 的 Excel 存 CSV 喜欢写 \r\n，
+// 但导出侧统一 \n 才能让 Linux/macOS 的 diff、脚本与 git 都干净可比。
+func encodeMatchResultsCSV(rows []resultsCSVRow) (string, error) {
+	var buf strings.Builder
+	writer := csv.NewWriter(&buf)
+	writer.UseCRLF = false
+	if err := writer.Write([]string{"teamId", "teamName", "placement", "kills"}); err != nil {
+		return "", err
+	}
+	for _, row := range rows {
+		record := []string{row.TeamID, row.TeamName, "", ""}
+		if !row.Template {
+			record[2] = strconv.Itoa(row.Placement)
+			record[3] = strconv.Itoa(row.Kills)
+		}
+		if err := writer.Write(record); err != nil {
+			return "", err
+		}
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+// importConstraints 是 CSV 导入的校验口径。
+type importConstraints struct {
+	// MaxPlacement 是名次上限：取赛事的 maxTeams，缺省 / 超过 20 时按 20 处理。
+	MaxPlacement int
+	// KillsCap 是该赛事单局击杀计分上限（0 = 不封顶，但仍受 30 的硬顶约束）。
+	KillsCap int
+	// Confirmed 是该赛事已确认队伍的团队 ID 集合。
+	Confirmed map[string]bool
+}
+
+// normalized 把口径夹到合法区间，避免调用方传 0 / 负数时校验被绕过。
+func (c importConstraints) normalized() importConstraints {
+	if c.MaxPlacement <= 0 || c.MaxPlacement > importResultsMaxPlacement {
+		c.MaxPlacement = importResultsMaxPlacement
+	}
+	if c.KillsCap < 0 {
+		c.KillsCap = 0
+	}
+	if c.Confirmed == nil {
+		c.Confirmed = map[string]bool{}
+	}
+	return c
+}
+
+// parseMatchResultsCSV 解析并校验成绩 CSV，产出可直接交给 SubmitResults 的录入项。
+//
+// 为什么先全部解析完再返回：导入的契约是「任一行非法，整批不落库」。
+// 解析阶段就把全部行验一遍，任何错误都带物理行号返回，库里一行都不动。
+func parseMatchResultsCSV(csvText string, raw importConstraints) ([]ResultInput, error) {
+	constraints := raw.normalized()
+
+	// 去 BOM：Excel「另存为 CSV UTF-8」会在文件头写 EF BB BF，
+	// 不清掉的话第一列表头会变成 "\ufeffteamId"，永远匹配不上。
+	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(csvText, "\ufeff")))
+	// FieldsPerRecord = -1：列数不齐时由我们自己给带行号的中文错误，
+	// 而不是 csv 包那句 "wrong number of fields" 的英文。
+	reader.FieldsPerRecord = -1
+	reader.TrimLeadingSpace = true
+
+	header, err := reader.Read()
+	if err == io.EOF {
+		return nil, BadRequest("CSV 内容为空：需要表头 teamId,teamName,placement,kills")
+	}
+	if err != nil {
+		return nil, BadRequest("CSV 表头无法解析：%v", err)
+	}
+	// 表头归一化成小写去空白；重复列取第一个，多余列（备注 / 地图等）直接忽略，
+	// 这样从别的表格模板复制粘贴过来也能用。
+	columns := make(map[string]int, len(header))
+	for i, name := range header {
+		key := strings.ToLower(strings.TrimSpace(name))
+		if key == "" {
+			continue
+		}
+		if _, exists := columns[key]; exists {
+			continue
+		}
+		columns[key] = i
+	}
+	required := []struct {
+		key   string
+		label string
+	}{
+		{"teamid", "teamId"},
+		{"teamname", "teamName"},
+		{"placement", "placement"},
+		{"kills", "kills"},
+	}
+	missing := make([]string, 0, len(required))
+	for _, col := range required {
+		if _, ok := columns[col.key]; !ok {
+			missing = append(missing, col.label)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, BadRequest("CSV 缺少必需的列：%s（表头应为 teamId,teamName,placement,kills）",
+			strings.Join(missing, " / "))
+	}
+	idxTeamID := columns["teamid"]
+	idxPlacement := columns["placement"]
+	idxKills := columns["kills"]
+
+	inputs := make([]ResultInput, 0, importResultsMaxPlacement)
+	teamSeen := make(map[string]bool, importResultsMaxPlacement)
+	placements := make(map[int]bool, importResultsMaxPlacement)
+	for {
+		record, readErr := reader.Read()
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return nil, BadRequest("CSV 内容无法解析（第 %d 行起）：%v", len(inputs)+2, readErr)
+		}
+		// 物理行号（1 起算，表头是第 1 行）：裁判是按 Excel 的行号去改的，
+		// 只报「第几条数据」还要他心算一遍。
+		// FieldPos 在字段越界时会 panic；csv 不会返回零字段记录，这里仍按长度兜一层。
+		line := 0
+		if len(record) > 0 {
+			line, _ = reader.FieldPos(0)
+		}
+		// 空行（Excel 常在表尾留一行 ",,,"）跳过，不算错误。
+		if isBlankCSVRecord(record) {
+			continue
+		}
+		if len(inputs) >= importResultsMaxPlacement {
+			return nil, csvRowBadRequest(line, "单局最多录入 %d 支队伍", importResultsMaxPlacement)
+		}
+
+		teamID := strings.TrimSpace(csvField(record, idxTeamID))
+		if teamID == "" {
+			return nil, csvRowBadRequest(line, "teamId 不能为空")
+		}
+		if !constraints.Confirmed[teamID] {
+			return nil, csvRowBadRequest(line, "队伍 %s 不在本赛事的已确认名单中", teamID)
+		}
+		if teamSeen[teamID] {
+			return nil, csvRowBadRequest(line, "队伍 %s 在本文件里重复出现", teamID)
+		}
+		teamSeen[teamID] = true
+
+		rawPlacement := strings.TrimSpace(csvField(record, idxPlacement))
+		placement, convErr := strconv.Atoi(rawPlacement)
+		if convErr != nil {
+			return nil, csvRowBadRequest(line, "placement 需为整数（当前 %q）", rawPlacement)
+		}
+		if placement < 1 || placement > constraints.MaxPlacement {
+			return nil, csvRowBadRequest(line, "placement 需在 1-%d 之间（当前 %d）",
+				constraints.MaxPlacement, placement)
+		}
+		if placements[placement] {
+			return nil, csvRowBadRequest(line, "placement %d 重复", placement)
+		}
+		placements[placement] = true
+
+		rawKills := strings.TrimSpace(csvField(record, idxKills))
+		kills, convErr := strconv.Atoi(rawKills)
+		if convErr != nil {
+			return nil, csvRowBadRequest(line, "kills 需为整数（当前 %q）", rawKills)
+		}
+		if kills < 0 || kills > importResultsMaxKills {
+			return nil, csvRowBadRequest(line, "kills 需在 0-%d 之间（当前 %d）",
+				importResultsMaxKills, kills)
+		}
+		if constraints.KillsCap > 0 && kills > constraints.KillsCap {
+			return nil, csvRowBadRequest(line, "kills 超过本赛事单局上限 %d（当前 %d）",
+				constraints.KillsCap, kills)
+		}
+
+		inputs = append(inputs, ResultInput{TeamID: teamID, Placement: placement, Kills: kills})
+	}
+	return inputs, nil
+}
+
+// csvField 读取第 index 列；这一行列数比表头少时按空串处理（Excel 常省略尾部空单元格）。
+func csvField(record []string, index int) string {
+	if index < 0 || index >= len(record) {
+		return ""
+	}
+	return record[index]
+}
+
+// isBlankCSVRecord 判断这一行是否整行空白。
+func isBlankCSVRecord(record []string) bool {
+	for _, field := range record {
+		if strings.TrimSpace(field) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// csvRowBadRequest 把「物理行号 + 原因」拼成 400。
+func csvRowBadRequest(line int, format string, args ...any) *AppError {
+	reason := format
+	if len(args) > 0 {
+		reason = fmt.Sprintf(format, args...)
+	}
+	if line <= 0 {
+		return BadRequest("CSV 行内容不合法：%s", reason)
+	}
+	return BadRequest("CSV 第 %d 行：%s", line, reason)
+}
+
+// ImportMatchResultsCSV 用 CSV 整局替换某局成绩，并返回最新积分榜。
+//
+// 入库与计分全部委托给 SubmitResults：整局删除 + 批量插入 + points 计算 + 赛点夺冠判定 +
+// 缓存失效 + SSE 广播 + 结算通知，全都只有那一份实现。这里只做 CSV 这一层的解析与
+// 更严的校验（名次 ≤ maxTeams、击杀 ≤ 30 / 不超过赛事上限、队伍必须已确认），
+// 保证「任何一行非法 → 400 带行号，整批不落库」。
+func (s *Service) ImportMatchResultsCSV(actor *model.User, tournamentRef, matchID, csvText string) (*StandingsView, error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, err
+	}
+	t, match, err := s.loadTournamentMatch(tournamentRef, matchID)
+	if err != nil {
+		return nil, err
+	}
+	var teamIDs []string
+	if err := s.DB.Model(&model.Registration{}).
+		Where("tournament_id = ? AND status = ?", t.ID, model.RegConfirmed).
+		Pluck("team_id", &teamIDs).Error; err != nil {
+		return nil, err
+	}
+	if len(teamIDs) == 0 {
+		return nil, Conflict("还没有已确认的队伍，无法导入成绩")
+	}
+	confirmed := make(map[string]bool, len(teamIDs))
+	for _, teamID := range teamIDs {
+		confirmed[teamID] = true
+	}
+
+	inputs, err := parseMatchResultsCSV(csvText, importConstraints{
+		MaxPlacement: t.MaxTeams,
+		KillsCap:     t.KillsCapPerMatch,
+		Confirmed:    confirmed,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(inputs) == 0 {
+		return nil, BadRequest("CSV 里没有成绩行：请至少填一行 teamId / placement / kills")
+	}
+	return s.SubmitResults(actor.ID, match.ID, inputs)
+}
+
+// ZeroTeamMatchResult 把某队在某局的成绩删掉（等价「该局 0 分」）并重算积分榜。
+//
+// 为什么不写一条 placement=0 的成绩：scoring.Compute 会跳过 placement < 1 的记录，
+// 留着它只是脏数据；删掉才是「这局没有这支队」的唯一正确表达，重算结果等价 0 分。
+func (s *Service) ZeroTeamMatchResult(actor *model.User, matchID, teamID string) (*StandingsView, error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, err
+	}
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" {
+		return nil, BadRequest("缺少队伍 ID")
+	}
+	var match model.Match
+	if err := s.DB.First(&match, "id = ?", strings.TrimSpace(matchID)).Error; err != nil {
+		return nil, NotFound("单局不存在")
+	}
+	t, err := s.loadTournament(match.TournamentID)
+	if err != nil {
+		return nil, err
+	}
+	var team model.Team
+	if err := s.DB.First(&team, "id = ?", teamID).Error; err != nil {
+		return nil, NotFound("战队不存在")
+	}
+	// 只允许判本赛事已确认的队伍：判一支没参赛的队没有任何积分含义，
+	// 却会在审计里留下一条像是真的判罚记录。
+	var registered int64
+	if err := s.DB.Model(&model.Registration{}).
+		Where("tournament_id = ? AND team_id = ? AND status = ?", t.ID, team.ID, model.RegConfirmed).
+		Count(&registered).Error; err != nil {
+		return nil, err
+	}
+	if registered == 0 {
+		return nil, NotFound("该战队不在本赛事的已确认名单中")
+	}
+
+	res := s.DB.Where("match_id = ? AND team_id = ?", match.ID, team.ID).Delete(&model.MatchResult{})
+	if res.Error != nil {
+		return nil, ErrFromDB(res.Error, "判负置零失败")
+	}
+	if res.RowsAffected == 0 {
+		// 没有成绩可删，说明这一局本来就是 0 分：再判一次只会往审计里写一条假动作。
+		return nil, NotFound("该战队本局没有成绩记录")
+	}
+
+	// 成绩变了：单赛事积分榜、组别积分榜与列表（RoundsPlayed）全部失效。
+	s.InvalidateTournaments(t.ID)
+	standings, err := s.ComputeStandings(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	s.publish(t.ID, "standings", standings)
+
+	// 判负通知只发给队长：队员看到的是积分榜，队长才需要知道「这是判罚，不是漏录」。
+	// 通知失败由 notify 静默兜底，不能影响判罚本身。
+	s.notify(s.teamCaptainID(team.ID), notifyTypeResultZeroed, "单局成绩被判负置零",
+		fmt.Sprintf("「%s」第 %d 局，你队成绩被裁判判负置零，该局计 0 分。", t.Title, match.MatchNumber),
+		"/tournaments/"+t.ID)
+	return standings, nil
 }

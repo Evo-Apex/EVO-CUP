@@ -110,6 +110,13 @@ if !actor.Can(PermTournamentWrite) { return Forbidden(...) }
 - 后端 `/api/admin/chat/*` 六个接口，写操作走 staff 守卫并写审计；
 - 拦截记录只存分类 + 60 字片段，用于人工补词表。
 
+## 6.3 v17 已落地：赛事运营闭环
+
+- 复制赛事（`POST /admin/tournaments/:id/clone`）：复制模式/组别/局数/跳点等配置，生成 draft，不复制报名与成绩；
+- 成绩 CSV 导出/导入：`results.csv` 导出（无成绩时导出录入模板）、`results/import` 整局替换（非法行 400 带行号，整批不落库）；
+- 单队判负置零（`POST /admin/matches/:id/results/:teamId/zero`）：删除该队该局成绩并重算积分榜、通知队长；
+- 回归巡检：E2E 增加「公开 / 登录 / 后台只读接口」全量 200 巡检（44 条），接口改坏会当场变红。
+
 ## 6. 本轮已落地（v12）
 
 - **报名管理页**：按赛事/状态筛选，取消资格 / 移出报名 / 恢复，附备注并通知队长，写 `registration.action` 审计；

@@ -252,7 +252,11 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | --- | --- | --- |
 | POST | `/api/admin/tournaments` | `{title, description?, coverUrl?, startsAt(ISO), maxTeams?, format?, division?, matchPointThreshold?, killsCapPerMatch?, totalMatches?, customPoints?[20], roomCode?}` |
 | PATCH | `/api/admin/tournaments/:id` | `{status?, division?, roomCode?, totalMatches?, matchPointThreshold?, dropMap?, dropMode?, title?, description?, startsAt?, maxTeams?, format?, killsCapPerMatch?}` |
+| POST | `/api/admin/tournaments/:id/clone` | `{title, startsAt?}` → 201 新 draft 赛事（复制模式/组别/局数/跳点等，不复制报名与成绩） |
 | DELETE | `/api/admin/tournaments/:id` | 204；只有 `draft / registering` 可硬删，其余 409（避免成绩断档，请改用取消） |
+| GET | `/api/admin/tournaments/:id/matches/:matchId/results.csv` | text/csv，表头 `teamId,teamName,placement,kills`；无结果时导出录入模板 |
+| POST | `/api/admin/tournaments/:id/matches/:matchId/results/import` | `{csv}` → StandingsView；整局替换，任一行非法 400 带行号 |
+| POST | `/api/admin/matches/:matchId/results/:teamId/zero` | 判负置零（删除该队该局成绩）→ StandingsView |
 | POST | `/api/admin/tournaments/:id/matches` | `{mapName}` → MatchView |
 | POST | `/api/admin/matches/:id/results` | `{results: [{teamId, placement(1-20), kills}]}` → StandingsView |
 | DELETE | `/api/admin/matches/:id` | 204 |

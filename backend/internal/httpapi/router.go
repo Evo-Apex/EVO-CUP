@@ -193,10 +193,15 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/tournaments", tournaments.create)
 	admin.PATCH("/tournaments/:id", tournaments.update)
 	admin.DELETE("/tournaments/:id", tournaments.remove)
+	admin.POST("/tournaments/:id/clone", tournaments.clone)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
 	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
 	admin.DELETE("/matches/:id", tournaments.deleteMatch)
+	// 成绩 CSV 导入导出与单队判负置零（:id 与既有 /matches/:id/results 的通配符同名，避免 gin 注册期 panic）
+	admin.GET("/tournaments/:id/matches/:matchId/results.csv", tournaments.exportMatchResultsCSV)
+	admin.POST("/tournaments/:id/matches/:matchId/results/import", tournaments.importMatchResults)
+	admin.POST("/matches/:id/results/:teamId/zero", tournaments.zeroTeamResult)
 
 	// 管理员：后台联动
 	admin.GET("/tournaments", adminMgr.tournaments)
