@@ -238,6 +238,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/chat/stream?room=&roomId=` | 登录 | SSE：`ready` / `chat.message` / `chat.deleted`，心跳 25s |
 | GET | `/api/chat/presence?room=&roomId=` | 登录 | `{online}`（当前 SSE 连接数） |
 | GET | `/api/chat/unread?room=&roomId=&since=` | 登录 | `{count}`（since 之后、他人发的未删消息） |
+| POST | `/api/chat/messages/:id/report` | 登录 | `{reason: abuse\|politics\|sexual\|spam\|other, note?}` → 201；不能举报自己、重复举报 409 |
 
 净化规则见 [CHAT.md](CHAT.md)：归一化（全角/零宽/分隔符/leet/重复字）后按「政治 > 色情 > 辱骂 > 广告」优先级匹配词表，命中即拦截并写 `chat_moderation_events`（只存片段与分类）。
 
@@ -292,6 +293,10 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | POST | `/api/admin/chat/blocklist` | `{word, category}` → 201 |
 | DELETE | `/api/admin/chat/blocklist/:id` | 204 |
 | GET | `/api/admin/chat/word-suggestions?limit=20` | `{items:[{word,count}]}` |
+| GET | `/api/admin/chat/reports?status=&limit=&offset=` | 举报列表：`{id,messageId,roomType,roomId,messageSnippet,messageDeleted,messageAuthorName,reporterName,reason,reasonLabel,note,status,handledAt,createdAt}` + `total` |
+| POST | `/api/admin/chat/reports/:id/actions` | `{action: dismiss\|delete_message\|mute_user, minutes?}` → 200 |
+| GET | `/api/admin/penalties?type=&tournamentId=&limit=&offset=` | 判罚总账（取消资格/移出/置零/禁言） |
+| POST | `/api/admin/penalties/:id/revoke` | 撤销判罚（留痕，不删除） |
 
 `AdminStats`：`{users, teams, tournaments, registrations, news, ongoing, waitlist, recentRegistrations: [{teamName, tournamentTitle, status, createdAt}], statusBreakdown: [{status, count}]}`
 

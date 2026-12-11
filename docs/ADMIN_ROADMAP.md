@@ -117,6 +117,12 @@ if !actor.Can(PermTournamentWrite) { return Forbidden(...) }
 - 单队判负置零（`POST /admin/matches/:id/results/:teamId/zero`）：删除该队该局成绩并重算积分榜、通知队长；
 - 回归巡检：E2E 增加「公开 / 登录 / 后台只读接口」全量 200 巡检（44 条），接口改坏会当场变红。
 
+## 6.4 v18 已落地：判罚总账 + 聊天举报
+
+- 判罚总账 `penalties`：取消资格 / 移出报名 / 单局置零 / 聊天禁言四类动作统一留痕，后台 `/admin/penalties` 可按类型与赛事筛选、可撤销（只标记不删除）；
+- 聊天举报：`POST /chat/messages/:id/report`（辱骂/政治/色情/广告/其他）+ 后台「举报」tab，支持驳回 / 删消息 / 禁言 60 分钟三种处置；
+- E2E 覆盖举报 → 后台列表 → 驳回，以及判罚列表与撤销。
+
 ## 6. 本轮已落地（v12）
 
 - **报名管理页**：按赛事/状态筛选，取消资格 / 移出报名 / 恢复，附备注并通知队长，写 `registration.action` 审计；

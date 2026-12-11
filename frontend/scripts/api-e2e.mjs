@@ -410,6 +410,27 @@ async function main() {
   await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "registering" }, adminToken);
   await call("DELETE", `/admin/tournaments/${csvTourId}`, undefined, adminToken);
 
+  section("9.7 聊天举报 / 判罚总账");
+  const report = await call("POST", `/chat/messages/${teamMsg.data?.data?.message?.id}/report`, { reason: "abuse", note: "E2E 举报测试" }, tokenA);
+  check("举报聊天消息", report.status, 201);
+  const reports = await call("GET", "/admin/chat/reports?status=open&limit=20", undefined, adminToken);
+  check("后台举报列表", reports.status, 200);
+  const reportId = (reports.data?.data?.items ?? [])[0]?.id ?? "";
+  check("举报列表包含新举报", reportId.length > 0, true);
+  const dismiss = await call("POST", `/admin/chat/reports/${reportId}/actions`, { action: "dismiss" }, adminToken);
+  check("驳回举报", dismiss.status, 200);
+
+  const penalties = await call("GET", "/admin/penalties?limit=50", undefined, adminToken);
+  check("判罚列表", penalties.status, 200);
+  check("判罚总数是数字", typeof penalties.data?.data?.total, "number");
+  const target = (penalties.data?.data?.items ?? []).find((row) => !row.revokedAt);
+  if (target) {
+    const revoke = await call("POST", `/admin/penalties/${target.id}/revoke`, {}, adminToken);
+    check("撤销判罚", revoke.status, 200);
+  } else {
+    check("撤销判罚（无判罚可撤销时跳过）", true, true);
+  }
+
   section("9.8 回归巡检：公开 + 登录 + 后台只读接口");
   const publicPaths = [
     "/tournaments",
@@ -451,6 +472,8 @@ async function main() {
     "/admin/chat/moderation-events?limit=5",
     "/admin/chat/blocklist",
     "/admin/chat/word-suggestions?limit=5",
+    "/admin/chat/reports?limit=5",
+    "/admin/penalties?limit=5",
     "/admin/tournament-applications?limit=5",
     "/admin/news",
     "/admin/feedback?limit=5",

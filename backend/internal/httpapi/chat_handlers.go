@@ -199,6 +199,48 @@ func (h *chatHandler) remove(c *gin.Context) {
 	noContent(c)
 }
 
+// ---------------------------------------------------------------------------
+// 举报
+// ---------------------------------------------------------------------------
+
+// chatReportInput 是 POST /api/chat/messages/:id/report 的请求体。
+// reason 只收白名单（abuse / politics / sexual / spam / other），校验在 service 层。
+type chatReportInput struct {
+	Reason string `json:"reason"`
+	Note   string `json:"note"`
+}
+
+// report 举报一条消息：POST /api/chat/messages/:id/report {reason, note} → 201 {report}
+//
+// 用 201 而不是 200：举报是一条新记录，前端拿到带真实 ID 的行可以立刻把按钮切成
+// 「已举报」并展示理由，闭环不需要再查一次列表。
+//
+// 审计只写「理由 + 被举报消息作者」，不抄正文：
+// 被举报内容本身往往就是违规文本，留档的目的是复盘处理路径，不是再存一份脏话。
+func (h *chatHandler) report(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in chatReportInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	actor := currentUser(c)
+	view, err := h.svc.ReportChatMessage(actor, id, in.Reason, in.Note)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	author := view.MessageAuthorName
+	if author == "" {
+		author = view.MessageAuthorID
+	}
+	h.svc.RecordAudit(actor, "chat.report", "chat_message", view.MessageID,
+		"举报聊天消息，理由："+view.ReasonLabel+"；消息作者："+author)
+	respondOK(c, http.StatusCreated, gin.H{"report": view})
+}
+
 // adminMessages 后台消息列表：GET /api/admin/chat/messages?roomType=&q=&limit=&offset=
 //
 // 含已删除记录（deleted 标记），便于复盘「谁撤回了什么」。

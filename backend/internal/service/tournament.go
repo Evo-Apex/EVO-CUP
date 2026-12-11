@@ -2416,5 +2416,15 @@ func (s *Service) ZeroTeamMatchResult(actor *model.User, matchID, teamID string)
 	s.notify(s.teamCaptainID(team.ID), notifyTypeResultZeroed, "单局成绩被判负置零",
 		fmt.Sprintf("「%s」第 %d 局，你队成绩被裁判判负置零，该局计 0 分。", t.Title, match.MatchNumber),
 		"/tournaments/"+t.ID)
+
+	// 判罚总账：删掉成绩等价「该局置零判负」，记进统一时间线。
+	// 必须在积分榜重算之后写：写账失败只打日志（recordPenalty 内部），
+	// 绝不能让一条账本记录把已经生效的判负回滚掉。
+	_ = s.recordPenalty(actor, PenaltyInput{
+		Type:         model.PenaltyZeroResult,
+		TournamentID: t.ID,
+		TeamID:       team.ID,
+		Reason:       fmt.Sprintf("第 %d 局成绩被判负置零", match.MatchNumber),
+	})
 	return standings, nil
 }

@@ -58,6 +58,8 @@ func Migrate(db *gorm.DB) error {
 		&model.ChatMute{},
 		&model.ChatModerationEvent{},
 		&model.ChatBlocklist{},
+		&model.Penalty{},
+		&model.ChatReport{},
 	); err != nil {
 		return err
 	}

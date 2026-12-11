@@ -60,6 +60,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	players := &playerHandler{svc: svc}
 	organizers := &organizerHandler{svc: svc}
 	adminExtra := &adminExtraHandler{svc: svc}
+	penalties := &penaltyHandler{svc: svc}
 	uploads := &uploadHandler{svc: svc, store: uploadStore}
 	chats := &chatHandler{svc: svc}
 
@@ -120,6 +121,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/chat/messages", authRequired(svc), chats.list)
 	api.POST("/chat/messages", authRequired(svc), chats.send)
 	api.DELETE("/chat/messages/:id", authRequired(svc), chats.remove)
+	// 举报：登录用户对单条消息提交理由，进后台审核队列
+	api.POST("/chat/messages/:id/report", authRequired(svc), chats.report)
 	api.GET("/chat/state", authRequired(svc), chats.state)
 	api.GET("/chat/stream", authRequired(svc), chats.stream)
 	api.GET("/chat/presence", authRequired(svc), chats.presence)
@@ -231,6 +234,12 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/chat/blocklist", chats.adminAddBlock)
 	admin.DELETE("/chat/blocklist/:id", chats.adminRemoveBlock)
 	admin.GET("/chat/word-suggestions", chats.adminWordSuggestions)
+
+	// 判罚总账与举报处置
+	admin.GET("/penalties", penalties.list)
+	admin.POST("/penalties/:id/revoke", penalties.revoke)
+	admin.GET("/chat/reports", penalties.reports)
+	admin.POST("/chat/reports/:id/actions", penalties.resolveReport)
 
 	// 管理员：资讯增删改（含草稿）
 	admin.GET("/news", news.adminList)

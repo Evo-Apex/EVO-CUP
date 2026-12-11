@@ -845,6 +845,67 @@ type ChatBlocklist struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// PenaltyType 是判罚类型：把已有的几个动作（取消资格、移出报名、单局置零、
+// 聊天禁言）统一记成一条时间线，后台才能回答「这个人/这支队被怎么处理过」。
+type PenaltyType string
+
+const (
+	PenaltyDisqualify PenaltyType = "disqualify"  // 取消报名资格
+	PenaltyWithdraw   PenaltyType = "withdraw"    // 移出报名
+	PenaltyZeroResult PenaltyType = "zero_result" // 单局成绩置零（判负）
+	PenaltyChatMute   PenaltyType = "chat_mute"   // 聊天禁言
+)
+
+// Valid 判断判罚类型是否合法。
+func (p PenaltyType) Valid() bool {
+	switch p {
+	case PenaltyDisqualify, PenaltyWithdraw, PenaltyZeroResult, PenaltyChatMute:
+		return true
+	default:
+		return false
+	}
+}
+
+// Penalty 是一条判罚记录。
+//
+// 只增不改：撤销用 RevokedAt/RevokedBy 标记，而不是删除或改原记录 ——
+// 判罚本身是「发生过的事实」，撤销是「后来发生的另一件事」，两者都要留痕。
+type Penalty struct {
+	ID           string      `gorm:"type:uuid;primaryKey" json:"id"`
+	Type         PenaltyType `gorm:"size:24;not null;index" json:"type"`
+	TournamentID string      `gorm:"type:uuid;index" json:"tournamentId"`
+	TeamID       string      `gorm:"type:uuid;index" json:"teamId"`
+	UserID       string      `gorm:"type:uuid;index" json:"userId"`
+	Reason       string      `gorm:"size:300" json:"reason"`
+	EvidenceURL  string      `gorm:"size:512" json:"evidenceUrl"`
+	CreatedBy    string      `gorm:"type:uuid" json:"createdBy"`
+	CreatedAt    time.Time   `gorm:"index" json:"createdAt"`
+	RevokedAt    *time.Time  `json:"revokedAt,omitempty"`
+	RevokedBy    string      `gorm:"type:uuid" json:"revokedBy,omitempty"`
+}
+
+// ChatReportStatus 是举报的处理状态。
+type ChatReportStatus string
+
+const (
+	ReportOpen      ChatReportStatus = "open"      // 待处理
+	ReportResolved  ChatReportStatus = "resolved"  // 已处理（删消息 / 禁言）
+	ReportDismissed ChatReportStatus = "dismissed" // 驳回（不违规）
+)
+
+// ChatReport 是一条聊天举报。
+type ChatReport struct {
+	ID         string           `gorm:"type:uuid;primaryKey" json:"id"`
+	MessageID  string           `gorm:"type:uuid;index;not null" json:"messageId"`
+	ReporterID string           `gorm:"type:uuid;index;not null" json:"reporterId"`
+	Reason     string           `gorm:"size:32;not null" json:"reason"`
+	Note       string           `gorm:"size:300" json:"note"`
+	Status     ChatReportStatus `gorm:"size:16;not null;default:open;index" json:"status"`
+	HandledBy  string           `gorm:"type:uuid" json:"handledBy,omitempty"`
+	HandledAt  *time.Time       `json:"handledAt,omitempty"`
+	CreatedAt  time.Time        `json:"createdAt"`
+}
+
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。
 func (User) TableName() string         { return "users" }
 func (Team) TableName() string         { return "teams" }

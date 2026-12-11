@@ -727,6 +727,17 @@ func (s *Service) AdminMuteUser(actor *model.User, userID string, minutes int, r
 	if err := s.DB.Where("user_id = ?", user.ID).Take(&saved).Error; err != nil {
 		return nil, err
 	}
+
+	// 判罚总账：禁言是一次对用户的处罚，记进统一时间线，后台才能回答
+	// 「这个人被处理过几次」。用 saved.Reason（可能被列宽截断）而不是入参，
+	// 保证账本里的原因和禁言名单里看到的是同一句话。
+	// 失败只记日志，禁言本身不回滚。
+	_ = s.recordPenalty(actor, PenaltyInput{
+		Type:   model.PenaltyChatMute,
+		UserID: user.ID,
+		Reason: saved.Reason,
+	})
+
 	return &ChatMuteView{
 		ID:        saved.ID,
 		UserID:    user.ID,

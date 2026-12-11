@@ -1,5 +1,6 @@
 import {
   ArrowDown,
+  Flag,
   Loader2,
   MessageSquare,
   RefreshCw,
@@ -17,6 +18,7 @@ import { EmptyState } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Field, FieldError, Label, Select, Textarea } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import {
   CHAT_BODY_LIMIT,
@@ -85,6 +87,24 @@ export function ConnectionPill({
 const TEAM_MEMBER_LIMIT = 4;
 
 /**
+ * 举报理由。
+ * value 必须是后端约定的英文枚举（abuse / politics / sexual / spam / other），
+ * 中文只是展示名 —— 换成中文提交后端会当成非法枚举拒掉。
+ */
+export type ReportReason = "abuse" | "politics" | "sexual" | "spam" | "other";
+
+const REPORT_REASONS: { value: ReportReason; label: string }[] = [
+  { value: "abuse", label: "辱骂" },
+  { value: "politics", label: "政治敏感" },
+  { value: "sexual", label: "色情" },
+  { value: "spam", label: "广告引流" },
+  { value: "other", label: "其他" },
+];
+
+/** 备注上限 200 字：与后端校验对齐，前端先截断，用户不会写完一大段才被拒。 */
+const REPORT_NOTE_LIMIT = 200;
+
+/**
  * 发言者是不是 staff。
  *
  * 后端消息快照（ChatUserBrief）目前只有 id / 昵称 / 头像 / 段位，没有 role；
@@ -105,6 +125,10 @@ function MessageRow({
   inviting,
   inviteTeamName,
   onInvite,
+  canReport,
+  reported,
+  reporting,
+  onReport,
 }: {
   message: ChatMessage;
   isMine: boolean;
@@ -115,6 +139,12 @@ function MessageRow({
   inviting: boolean;
   inviteTeamName: string;
   onInvite: (message: ChatMessage) => void;
+  /** 能不能举报：非自己、非 staff 视角、还没举报过、不是乐观消息。 */
+  canReport: boolean;
+  /** 本次会话已经举报过：按钮转灰态，用户不会以为刚才没点中。 */
+  reported: boolean;
+  reporting: boolean;
+  onReport: (message: ChatMessage) => void;
 }) {
   return (
     <li className={cn("group flex items-start gap-2.5 sm:gap-3", isMine && "flex-row-reverse text-right")}>
@@ -158,7 +188,7 @@ function MessageRow({
         </p>
       </div>
 
-      {canDelete || canInvite ? (
+      {canDelete || canInvite || canReport || reported ? (
         // 操作区默认透明，hover / 键盘聚焦才显形：常态下一列消息不该被一堆图标切碎。
         <div className="mt-6 flex shrink-0 flex-col items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           {canInvite ? (
@@ -175,6 +205,31 @@ function MessageRow({
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-ion" />
               ) : (
                 <UserPlus className="h-3.5 w-3.5 text-ion/80" />
+              )}
+            </Button>
+          ) : null}
+
+          {canReport || reported ? (
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={
+                reported ? "该消息已举报" : `举报 ${message.user.username} 的这条消息`
+              }
+              title={reported ? "已举报，等待管理员处理" : "举报这条消息"}
+              disabled={reported || reporting}
+              onClick={() => onReport(message)}
+              className="h-8 w-8"
+            >
+              {reporting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-flare" />
+              ) : (
+                <Flag
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    reported ? "text-muted/40" : "text-flare/80",
+                  )}
+                />
               )}
             </Button>
           ) : null}
@@ -247,6 +302,74 @@ export function ChatPanel({
   const [inviteTarget, setInviteTarget] = useState<ChatMessage | null>(null);
   /** 本次会话里已邀请成功的人：按钮即时消失，免得连点后被后端 409 打回。 */
   const [invitedIds, setInvitedIds] = useState<string[]>([]);
+
+  /* ------------------------------ 举报入口 ------------------------------ */
+
+  /** 举报弹窗正在对哪条消息开：非空即弹窗。 */
+  const [reportTarget, setReportTarget] = useState<ChatMessage | null>(null);
+  /**
+   * 本会话里已经举报过的消息 id。
+   * 只存内存：举报是个「提交即止」的动作，刷新页面后允许重新举报也不是坏事；
+   * 但同一会话里反复弹同一个窗只会让用户重复点，所以本地记一份挡住。
+   */
+  const [reportedIds, setReportedIds] = useState<string[]>([]);
+  const [reportReason, setReportReason] = useState<ReportReason>("abuse");
+  const [reportNote, setReportNote] = useState("");
+  const [reportError, setReportError] = useState<string | null>(null);
+
+  const reportMutation = useMutation({
+    mutationFn: (vars: { id: string; reason: ReportReason; note: string }) =>
+      api.post<unknown>(`/chat/messages/${encodeURIComponent(vars.id)}/report`, {
+        reason: vars.reason,
+        // 备注是可选字段：空字符串也照发会让后端多一条空串记录，干脆不带。
+        ...(vars.note ? { note: vars.note } : {}),
+      }),
+    onSuccess: (_data, vars) => {
+      toast.success("举报已提交，管理员会处理");
+      setReportedIds((prev) => (prev.includes(vars.id) ? prev : [...prev, vars.id]));
+      setReportTarget(null);
+      setReportNote("");
+      setReportError(null);
+    },
+    onError: (error) => {
+      // 后端的中文提示原样透出（已举报 / 消息不存在 / 不能举报自己），不自己编一套。
+      const text = (error as Error).message || "举报失败，请稍后重试";
+      setReportError(text);
+      toast.error(text);
+    },
+  });
+
+  /** 打开举报窗时重置表单：上一次填的备注不该顺延到另一条消息上。 */
+  const openReport = (message: ChatMessage) => {
+    setReportTarget(message);
+    setReportReason("abuse");
+    setReportNote("");
+    setReportError(null);
+  };
+
+  const confirmReport = () => {
+    if (!reportTarget || reportMutation.isPending) return;
+    reportMutation.mutate({
+      id: reportTarget.id,
+      reason: reportReason,
+      note: reportNote.trim(),
+    });
+  };
+
+  /**
+   * 能不能举报这条消息。
+   *
+   * staff 不显示：管理员在后台「聊天治理 / 举报」里直接处理，自己再走一遍举报入口
+   * 只会让同一条消息产生两条待处理记录。自己的消息也没必要举报（删掉就行），
+   * 乐观消息（pending）还没有服务端 id，点了也只会 404。
+   */
+  const canReport = (message: ChatMessage): boolean => {
+    if (!token || !user || staff) return false;
+    if (message.pending) return false;
+    if (message.userId === user.id) return false;
+    if (reportedIds.includes(message.id)) return false;
+    return true;
+  };
 
   /* ------------------------------ 邀请入队 ------------------------------ */
 
@@ -522,6 +645,10 @@ export function ChatPanel({
                   }
                   inviteTeamName={inviteTeam?.name ?? ""}
                   onInvite={setInviteTarget}
+                  canReport={canReport(message)}
+                  reported={reportedIds.includes(message.id)}
+                  reporting={reportMutation.isPending && reportTarget?.id === message.id}
+                  onReport={openReport}
                 />
               ))}
             </ul>
@@ -654,6 +781,90 @@ export function ChatPanel({
           <p className="text-[12px]">
             对方会在「我的邀请」里看到这条请求并决定是否接受；同一支战队重复邀请会被后端拦下。
           </p>
+        </div>
+      </Dialog>
+
+      {/*
+        举报弹窗：POST /api/chat/messages/:id/report。
+        把被举报的那条原文贴回弹窗里 —— 消息列表里的 icon 只有 14px，
+        不确认一遍很容易举报到上下相邻的另一条。
+      */}
+      <Dialog
+        open={reportTarget !== null}
+        onOpenChange={(open) => {
+          // 提交中不让 Esc / 遮罩关掉：请求已发出，关窗只会让人以为没提交。
+          if (!open && !reportMutation.isPending) setReportTarget(null);
+        }}
+        title="举报这条消息"
+        description="提交后进入后台待处理队列，管理员复核后决定驳回 / 删消息 / 禁言。"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setReportTarget(null)}
+              disabled={reportMutation.isPending}
+            >
+              取消
+            </Button>
+            <Button type="button" onClick={confirmReport} disabled={reportMutation.isPending}>
+              {reportMutation.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Flag className="h-3.5 w-3.5" />
+              )}
+              {reportMutation.isPending ? "提交中" : "提交举报"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <div className="border border-line/70 bg-void/40 px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-display text-[13px] font-semibold text-ink">
+                {reportTarget?.user.username ?? ""}
+              </span>
+              <time className="font-mono text-[11px] tabular-nums tracking-[0.06em] text-muted/70">
+                {formatFullDateTime(reportTarget?.createdAt)}
+              </time>
+            </div>
+            <p className="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-[13px] leading-relaxed text-muted">
+              {reportTarget?.body ?? ""}
+            </p>
+          </div>
+
+          <Field>
+            <Label htmlFor="report-reason">举报理由</Label>
+            <Select
+              id="report-reason"
+              value={reportReason}
+              onChange={(event) => setReportReason(event.target.value as ReportReason)}
+              className="h-9 text-[13px]"
+            >
+              {REPORT_REASONS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field>
+            <Label htmlFor="report-note">备注（可选）</Label>
+            <Textarea
+              id="report-note"
+              value={reportNote}
+              rows={3}
+              placeholder="补充说明哪句话、什么场景，方便管理员快速判断"
+              onChange={(event) => setReportNote(event.target.value.slice(0, REPORT_NOTE_LIMIT))}
+              className="min-h-[72px] text-[13px]"
+            />
+            <p className="mt-1 text-right font-mono text-[11px] tabular-nums tracking-[0.08em] text-muted/70">
+              {reportNote.length}/{REPORT_NOTE_LIMIT}
+            </p>
+          </Field>
+
+          <FieldError>{reportError}</FieldError>
         </div>
       </Dialog>
     </section>

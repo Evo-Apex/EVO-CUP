@@ -280,6 +280,24 @@ func (s *Service) AdminRegistrationAction(actor *model.User, registrationID, act
 	s.notifyRegistrationAction(t, &reg, normalized, next, note)
 	s.publishTournament(t.ID)
 
+	// 判罚总账：取消资格 / 移出报名是「对这支队发生过的惩罚」，记进统一时间线。
+	// 为什么不在这里处理 restore：撤销判罚必须留下「谁撤的、什么时候撤」，
+	// 那是后台的显式动作（AdminRevokePenalty），不能由一次恢复报名自动抹掉事实。
+	// 写账失败只记日志，绝不回滚上面已经提交的报名状态 —— 名额系统也已经动过了。
+	switch normalized {
+	case ActionDisqualify, ActionWithdraw:
+		penaltyType := model.PenaltyWithdraw
+		if normalized == ActionDisqualify {
+			penaltyType = model.PenaltyDisqualify
+		}
+		_ = s.recordPenalty(actor, PenaltyInput{
+			Type:         penaltyType,
+			TournamentID: t.ID,
+			TeamID:       reg.TeamID,
+			Reason:       note,
+		})
+	}
+
 	return s.adminRegistrationView(t, &reg), nil
 }
 

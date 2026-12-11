@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileText,
+  Gavel,
   LayoutDashboard,
   Menu,
   MessagesSquare,
@@ -30,6 +31,7 @@ import News from "./pages/News";
 import Analytics from "./pages/Analytics";
 import Audit from "./pages/Audit";
 import Chat from "./pages/Chat";
+import Penalties from "./pages/Penalties";
 import SettingsPage from "./pages/Settings";
 import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
@@ -80,6 +82,8 @@ const NAV_GROUPS: NavGroup[] = [
     label: "系统",
     items: [
       { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText },
+      // 判罚记录是「谁被怎么处理过」的时间线，跟审计同属系统组：都是留痕类页面
+      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel },
       { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"] },
     ],
   },
@@ -384,6 +388,8 @@ export function AdminApp() {
             <Route path="users" element={<UsersPage />} />
             <Route path="analytics" element={<Analytics />} />
             <Route path="audit" element={<Audit />} />
+            {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 聊天禁言的统一时间线，可撤销 */}
+            <Route path="penalties" element={<Penalties />} />
             <Route
               path="settings"
               element={

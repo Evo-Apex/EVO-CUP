@@ -3,9 +3,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import {
   Ban,
   BookMarked,
+  Check,
   ChevronLeft,
   ChevronRight,
   Eraser,
+  Flag,
   Lightbulb,
   Loader2,
   MessageSquareOff,
@@ -87,6 +89,68 @@ interface ModerationEventRow {
 }
 
 /**
+ * 一条举报。
+ *
+ * 回包有两种形态，都认：
+ *   · 约定契约：message / reporter / author 三个嵌套快照；
+ *   · 当前后端实现：messageSnippet / reporterName / messageAuthorName 扁平字段。
+ * 字段缺省一律退到占位，渲染层不判空 —— 少一个字段不该让整行变空白。
+ */
+interface ChatReportRow {
+  id: string;
+  messageId: string;
+  reporterId: string;
+  reason: string;
+  reasonLabel?: string | null;
+  note?: string | null;
+  status: string;
+  handledAt?: string | null;
+  createdAt: string;
+  message?: { id: string; body: string; userId: string; user?: ChatUserLite | null } | null;
+  reporter?: ChatUserLite | null;
+  author?: ChatUserLite | null;
+  /** 以下为当前后端实现的扁平字段（messageSnippet 已在后端截到 60 字）。 */
+  messageSnippet?: string | null;
+  messageDeleted?: boolean;
+  messageAuthorName?: string | null;
+  reporterName?: string | null;
+  roomType?: string | null;
+}
+
+/** 被举报消息正文：嵌套优先，其次扁平片段。 */
+function reportBody(report?: ChatReportRow | null): string {
+  if (!report) return "";
+  return report.message?.body || report.messageSnippet || "";
+}
+
+/** 作者展示名：嵌套 user 快照 → 扁平 messageAuthorName。 */
+function reportAuthorName(report?: ChatReportRow | null): string {
+  if (!report) return "未知用户";
+  return (
+    report.author?.username ||
+    report.message?.user?.username ||
+    report.messageAuthorName ||
+    "未知用户"
+  );
+}
+
+function reportAuthorAvatar(report?: ChatReportRow | null): string | undefined {
+  return report?.author?.avatarUrl || report?.message?.user?.avatarUrl || undefined;
+}
+
+/** 举报人展示名：嵌套 reporter 快照 → 扁平 reporterName。 */
+function reportReporterName(report?: ChatReportRow | null): string {
+  if (!report) return "未知用户";
+  return report.reporter?.username || report.reporterName || "未知用户";
+}
+
+/** 理由文案：后端的 reasonLabel 最准（辱骂攻击 / 色情低俗…），没有才退到本地表。 */
+function reportReasonText(report?: ChatReportRow | null): string {
+  if (!report) return "未分类";
+  return report.reasonLabel?.trim() || categoryMeta(report.reason).label;
+}
+
+/**
  * 追加词库里的一行。
  * createdBy 后端只回 uuid（不回用户名）：这里是运营留档用的「谁加的」，
  * 拿 id 去用户页能查到人，多查一次也比让接口多做一次 join 便宜。
@@ -150,6 +214,8 @@ const CATEGORY_META: Record<string, { label: string; tone: BadgeTone }> = {
   spam: { label: "广告", tone: "ion" },
   ad: { label: "广告", tone: "ion" },
   广告: { label: "广告", tone: "ion" },
+  // 举报理由里的「其他」：屏蔽词那边不会用，但两处共用一张表省得再分叉
+  other: { label: "其他", tone: "muted" },
 };
 
 function categoryMeta(category?: string | null): { label: string; tone: BadgeTone } {
@@ -164,6 +230,65 @@ const CHAT_LIMIT = 50;
 const EVENT_LIMIT = 50;
 const MUTE_MIN = 1;
 const MUTE_MAX = 10080;
+
+/** 举报列表一页条数：与接口默认对齐，写一处方便以后统一调大。 */
+const REPORT_LIMIT = 50;
+
+/**
+ * 举报的可处理动作。
+ * value 必须是后端约定的 action（dismiss / delete_message / mute_user），
+ * 文案只是给运营看的中文；mute_user 才会额外带 minutes。
+ */
+type ReportAction = "dismiss" | "delete_message" | "mute_user";
+
+const MUTE_ACTION_MINUTES = 60;
+
+const REPORT_ACTION_META: Record<
+  ReportAction,
+  { title: string; verb: string; description: string; confirm: string; danger: boolean }
+> = {
+  dismiss: {
+    title: "驳回举报",
+    verb: "驳回",
+    description: "驳回只是给这条举报结案：消息保留、作者不受影响。判错了由用户重新举报即可。",
+    confirm: "确认驳回",
+    danger: false,
+  },
+  delete_message: {
+    title: "删除被举报消息",
+    verb: "删消息",
+    description: "删除后被举报消息在频道内立即消失（软删除，原行与操作人留档），举报记为已处理。",
+    confirm: "确认删除",
+    danger: true,
+  },
+  mute_user: {
+    title: "禁言消息作者",
+    verb: "禁言",
+    description: `作者会在全部频道被禁止发言 ${MUTE_ACTION_MINUTES} 分钟，到期自动恢复；举报记为已处理。`,
+    confirm: `确认禁言 ${MUTE_ACTION_MINUTES} 分钟`,
+    danger: true,
+  },
+};
+
+/** 举报状态筛选：三个值就是后端 status 参数的完整枚举（没有「全部」时就别造一个必 400 的值）。 */
+const REPORT_STATUS_OPTIONS = [
+  { value: "open", label: "待处理" },
+  { value: "resolved", label: "已处理" },
+  { value: "dismissed", label: "已驳回" },
+] as const;
+
+type ReportStatus = (typeof REPORT_STATUS_OPTIONS)[number]["value"];
+
+const REPORT_STATUS_META: Record<string, { label: string; tone: BadgeTone }> = {
+  open: { label: "待处理", tone: "warning" },
+  resolved: { label: "已处理", tone: "success" },
+  dismissed: { label: "已驳回", tone: "muted" },
+};
+
+function reportStatusMeta(status?: string | null): { label: string; tone: BadgeTone } {
+  if (!status) return { label: "未知", tone: "muted" };
+  return REPORT_STATUS_META[status] ?? { label: status, tone: "muted" };
+}
 
 /** 追加词长度：与后端校验保持一致（按字符算，中文 2–24 个字）。 */
 const WORD_MIN = 2;
@@ -599,7 +724,444 @@ function MessagesTab() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tab 2：禁言                                                                 */
+/* 举报处置（二次确认）                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 举报的三个动作要么对外不可逆（删消息 / 禁言），要么是对举报人的一个结案承诺（驳回），
+ * 所以统一走「先勾已核对、按钮才可点」的同一条节奏 —— 和上面的删消息弹窗一致，
+ * 运营手快连点时不会误伤下一条举报。
+ */
+function ReportActionDialog({
+  report,
+  action,
+  onOpenChange,
+}: {
+  report: ChatReportRow | null;
+  action: ReportAction | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [armed, setArmed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const open = report !== null && action !== null;
+  const meta = action ? REPORT_ACTION_META[action] : null;
+
+  // 换举报或换动作都退回未勾选：上一次的确认不能顺延成下一次的默认同意。
+  useEffect(() => {
+    if (open) {
+      setArmed(false);
+      setError(null);
+    }
+  }, [open, report?.id, action]);
+
+  const mutation = useMutation({
+    mutationFn: (vars: { id: string; action: ReportAction }) =>
+      api.post<unknown>(`/admin/chat/reports/${vars.id}/actions`, {
+        action: vars.action,
+        // 只有禁言要时长；驳回 / 删消息多带 minutes 会被后端当成多余参数。
+        ...(vars.action === "mute_user" ? { minutes: MUTE_ACTION_MINUTES } : {}),
+      }),
+    onSuccess: (_data, vars) => {
+      toast.success(
+        vars.action === "dismiss"
+          ? "举报已驳回"
+          : vars.action === "delete_message"
+            ? "被举报消息已删除"
+            : `已禁言该用户 ${MUTE_ACTION_MINUTES} 分钟`,
+      );
+      // 举报状态变了；删消息改了消息表、禁言改了名单，三个缓存一起失效，
+      // 否则切回其他 tab 还会看到「可见 / 未被禁言」的旧行。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "chat-reports"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "chat-messages"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "chat-mutes"] });
+      onOpenChange(false);
+    },
+    onError: (err) => {
+      const text = (err as Error).message || "处理失败";
+      setError(text);
+      toast.error(text);
+    },
+  });
+
+  const pending = mutation.isPending;
+  const reasonMeta = categoryMeta(report?.reason);
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={meta?.title ?? "处理举报"}
+      description={meta?.description}
+      className="max-w-xl"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            取消
+          </Button>
+          <Button
+            variant={meta?.danger ? "danger" : "primary"}
+            type="button"
+            disabled={pending || !report || !action || !armed}
+            onClick={() => {
+              if (report && action) mutation.mutate({ id: report.id, action });
+            }}
+          >
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Flag className="h-4 w-4" />}
+            {pending ? "处理中" : meta?.confirm ?? "确认处理"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2 border border-line bg-void/40 px-3 py-2.5">
+          <TeamLogo src={reportAuthorAvatar(report)} name={reportAuthorName(report)} size="sm" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-display text-[14px] font-semibold text-ink">
+              {reportAuthorName(report)}
+            </div>
+            <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+              被举报于 {report ? formatDateTime(report.createdAt) : "——"}
+            </div>
+          </div>
+          <Badge tone={reasonMeta.tone} title={report?.reason ?? ""}>
+            {reportReasonText(report)}
+          </Badge>
+        </div>
+
+        <div className="border border-line/70 bg-panel-2/40 px-3 py-2.5">
+          <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">被举报内容</div>
+          <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">
+            {reportBody(report) || "——（消息可能已被删除或找不到）"}
+          </p>
+        </div>
+
+        {report?.note ? (
+          <div className="border border-line/70 bg-void/30 px-3 py-2.5">
+            <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
+              举报人备注 · {reportReporterName(report)}
+            </div>
+            <p className="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed text-muted">
+              {report.note}
+            </p>
+          </div>
+        ) : null}
+
+        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-void/30 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+          <input
+            type="checkbox"
+            checked={armed}
+            onChange={(event) => setArmed(event.target.checked)}
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[color:var(--accent)]"
+          />
+          <span>
+            我已核对过原消息与举报理由：这个动作会写入审计流水，并在频道内立即生效。
+          </span>
+        </label>
+
+        {error ? (
+          <div className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span className="break-words">{error}</span>
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tab 2：举报                                                                 */
+/* -------------------------------------------------------------------------- */
+
+function ReportsTab() {
+  const [status, setStatus] = useState<ReportStatus>("open");
+  const [offset, setOffset] = useState(0);
+  /** 正在处置的举报与动作：两个都非空才弹二次确认。 */
+  const [pendingReport, setPendingReport] = useState<ChatReportRow | null>(null);
+  const [pendingAction, setPendingAction] = useState<ReportAction | null>(null);
+
+  // 状态一换就回第一页：否则旧 offset 叠新筛选多半是空结果。
+  useEffect(() => {
+    setOffset(0);
+  }, [status]);
+
+  const reportsQuery = useQuery({
+    queryKey: qk.admin("chat-reports", `${status}|${offset}`),
+    queryFn: () => {
+      const params = new URLSearchParams({
+        status,
+        limit: String(REPORT_LIMIT),
+        offset: String(offset),
+      });
+      return api.get<{ items: ChatReportRow[]; total: number }>(
+        `/admin/chat/reports?${params.toString()}`,
+      );
+    },
+    // 翻页时保留上一页数据，表格不闪骨架
+    placeholderData: keepPreviousData,
+  });
+
+  const items = reportsQuery.data?.items ?? [];
+  const total = reportsQuery.data?.total ?? items.length;
+  const pageIndex = Math.floor(offset / REPORT_LIMIT) + 1;
+  const totalPages = Math.max(1, Math.ceil(total / REPORT_LIMIT));
+  const canPrev = offset > 0;
+  const canNext = offset + REPORT_LIMIT < total;
+
+  const openAction = (report: ChatReportRow, action: ReportAction) => {
+    setPendingReport(report);
+    setPendingAction(action);
+  };
+
+  const closeAction = () => {
+    setPendingReport(null);
+    setPendingAction(null);
+  };
+
+  return (
+    <Panel>
+      <PanelHead
+        title="举报"
+        icon={Flag}
+        hint={`${total} 条 · ${REPORT_STATUS_OPTIONS.find((item) => item.value === status)?.label ?? ""}`}
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void reportsQuery.refetch()}
+            disabled={reportsQuery.isFetching}
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", reportsQuery.isFetching && "animate-spin")} />
+            刷新
+          </Button>
+        }
+      />
+
+      <Toolbar>
+        <ToolbarField label="处理状态" className="min-w-[14rem]">
+          <div
+            className="flex items-center border border-line bg-void/40"
+            role="group"
+            aria-label="举报状态筛选"
+          >
+            {REPORT_STATUS_OPTIONS.map((option) => {
+              const active = status === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setStatus(option.value)}
+                  className={cn(
+                    "h-9 border-l border-line px-3 font-mono text-[12px] uppercase tracking-[0.12em] transition-colors first:border-l-0",
+                    active
+                      ? "bg-ember/10 text-ember"
+                      : "text-muted hover:bg-panel-2 hover:text-ink",
+                  )}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </ToolbarField>
+
+        <Meta className="ml-auto">
+          本页 <span className="text-ink">{items.length}</span> 条 · limit {REPORT_LIMIT}
+        </Meta>
+      </Toolbar>
+
+      {/* 口径说明：举报只是线索，删消息 / 禁言才是处置，两者分开留痕 */}
+      <div className="flex items-start gap-2 border-b border-line bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
+        <Flag className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
+        <span>
+          举报来自前台消息操作区的旗标按钮。驳回 = 判为不违规；删消息 = 软删除原消息；禁言 = 作者停言{" "}
+          {MUTE_ACTION_MINUTES} 分钟。三个动作都会把举报置为已处理并写入审计。
+        </span>
+      </div>
+
+      {reportsQuery.isError ? (
+        <div className="p-2">
+          <ErrorBlock
+            title="举报列表加载失败"
+            message={(reportsQuery.error as Error)?.message ?? "未知错误"}
+            onRetry={() => void reportsQuery.refetch()}
+          />
+        </div>
+      ) : null}
+
+      {reportsQuery.isLoading ? (
+        <SkeletonRows rows={8} />
+      ) : items.length === 0 ? (
+        <div className="p-3">
+          <EmptyBlock
+            icon={Flag}
+            title={
+              status === "open" ? "没有待处理的举报" : "这个状态下没有举报记录"
+            }
+            hint={
+              status === "open"
+                ? "频道里暂时没人点旗标；有举报会出现在这里，处置后自动归档到「已处理 / 已驳回」。"
+                : "切换到「待处理」看看还有没有没结案的举报。"
+            }
+          />
+        </div>
+      ) : (
+        <TableWrap minWidth="min-w-[1120px]">
+          <THead>
+            <TH className="w-[8.5rem]">时间</TH>
+            <TH className="w-[8rem]">举报人</TH>
+            <TH className="w-[8rem]">作者</TH>
+            <TH className="w-[6.5rem]">理由</TH>
+            <TH>片段</TH>
+            <TH className="w-[6rem]">状态</TH>
+            <TH className="w-[17rem] text-right">操作</TH>
+          </THead>
+          <tbody>
+            {items.map((report) => {
+              const statusMeta = reportStatusMeta(report.status);
+              const reasonMeta = categoryMeta(report.reason);
+              const isOpen = report.status === "open";
+              const authorName = reportAuthorName(report);
+              const reporterName = reportReporterName(report);
+              const body = reportBody(report);
+              return (
+                <TR key={report.id}>
+                  <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
+                    {formatDateTime(report.createdAt)}
+                  </TD>
+                  <TD className="max-w-[8rem]">
+                    <div className="flex items-center gap-2">
+                      <TeamLogo src={report.reporter?.avatarUrl} name={reporterName} size="xs" />
+                      <span className="truncate text-ink">{reporterName}</span>
+                    </div>
+                  </TD>
+                  <TD className="max-w-[8rem]">
+                    <div className="flex items-center gap-2">
+                      <TeamLogo src={reportAuthorAvatar(report)} name={authorName} size="xs" />
+                      <span className="truncate text-ink">{authorName}</span>
+                    </div>
+                  </TD>
+                  <TD>
+                    <Badge tone={reasonMeta.tone} title={report.reason || "未分类"}>
+                      {reportReasonText(report)}
+                    </Badge>
+                  </TD>
+                  <TD className="max-w-[26rem]">
+                    <span
+                      className={cn(
+                        "block truncate text-[13px] leading-relaxed",
+                        report.messageDeleted ? "text-muted line-through" : "text-ink",
+                      )}
+                      title={body}
+                    >
+                      {body || "——"}
+                    </span>
+                    {report.messageDeleted || report.note ? (
+                      <span className="mt-0.5 block truncate font-mono text-[11px] text-muted/80">
+                        {report.messageDeleted ? "消息已删除" : ""}
+                        {report.messageDeleted && report.note ? " · " : ""}
+                        {report.note ? `备注：${report.note}` : ""}
+                      </span>
+                    ) : null}
+                  </TD>
+                  <TD>
+                    <Badge
+                      tone={statusMeta.tone}
+                      title={report.handledAt ? `处理于 ${formatDateTime(report.handledAt)}` : undefined}
+                    >
+                      {statusMeta.label}
+                    </Badge>
+                  </TD>
+                  <TD>
+                    {isOpen ? (
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 px-2 text-muted hover:bg-white/5 hover:text-ink"
+                          title="判为不违规，驳回这条举报"
+                          onClick={() => openAction(report, "dismiss")}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          驳回
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 px-2 text-ember hover:bg-ember/10"
+                          title="删除被举报的那条消息"
+                          onClick={() => openAction(report, "delete_message")}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          删消息
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 px-2 text-flare hover:bg-flare/10"
+                          title={`禁言作者 ${MUTE_ACTION_MINUTES} 分钟`}
+                          onClick={() => openAction(report, "mute_user")}
+                        >
+                          <Ban className="h-3.5 w-3.5" />
+                          禁言 {MUTE_ACTION_MINUTES} 分钟
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="block text-right font-mono text-[11px] uppercase tracking-[0.12em] text-muted/60">
+                        {report.handledAt ? formatDateTime(report.handledAt) : "已归档"}
+                      </span>
+                    )}
+                  </TD>
+                </TR>
+              );
+            })}
+          </tbody>
+        </TableWrap>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
+        <Meta>GET /api/admin/chat/reports · 举报只说「有人觉得违规」，处置才动消息</Meta>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!canPrev || reportsQuery.isFetching}
+            onClick={() => setOffset(Math.max(0, offset - REPORT_LIMIT))}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+            上一页
+          </Button>
+          <Meta className="tabular-nums">
+            第 {pageIndex} 页 / 共 {totalPages} 页 · 共 {total} 条
+          </Meta>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!canNext || reportsQuery.isFetching}
+            onClick={() => setOffset(offset + REPORT_LIMIT)}
+          >
+            下一页
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      <ReportActionDialog
+        report={pendingReport}
+        action={pendingAction}
+        onOpenChange={(open) => {
+          if (!open) closeAction();
+        }}
+      />
+    </Panel>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tab 3：禁言                                                                 */
 /* -------------------------------------------------------------------------- */
 
 function MutesTab() {
@@ -870,7 +1432,7 @@ function MutesTab() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tab 3：拦截记录                                                             */
+/* Tab 4：拦截记录                                                             */
 /* -------------------------------------------------------------------------- */
 
 function EventsTab() {
@@ -1013,7 +1575,7 @@ function EventsTab() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Tab 4：词库（追加词 + 候选词）                                              */
+/* Tab 5：词库（追加词 + 候选词）                                              */
 /*   · 左侧是运营手工补进库的词，右侧是拦截记录里冒出来的高频候选词            */
 /*   · 代码里的静态基线词表不在这个列表里：这里只增不减地往上叠                */
 /* -------------------------------------------------------------------------- */
@@ -1377,10 +1939,12 @@ function WordsTab() {
 /* 页面壳                                                                      */
 /* -------------------------------------------------------------------------- */
 
-type TabKey = "messages" | "mutes" | "events" | "words";
+type TabKey = "messages" | "reports" | "mutes" | "events" | "words";
 
 const TABS: { key: TabKey; label: string; hint: string; icon: typeof MessagesSquare }[] = [
   { key: "messages", label: "消息", hint: "msg", icon: MessagesSquare },
+  // 举报紧跟消息：运营看到待处理投诉的第一反应就是去消息里核原文
+  { key: "reports", label: "举报", hint: "report", icon: Flag },
   { key: "mutes", label: "禁言", hint: "mute", icon: Ban },
   { key: "events", label: "拦截记录", hint: "block", icon: ShieldAlert },
   { key: "words", label: "词库", hint: "words", icon: BookMarked },
@@ -1394,7 +1958,7 @@ export default function Chat() {
       <PageHeader
         eyebrow="admin / chat"
         title="聊天治理"
-        description="三个频道（世界 / 战队 / 赛事）的消息检索与删除、禁言名单维护、屏蔽词拦截复查与追加词库维护。删除与禁言都会写入审计流水，可按操作人回查。"
+        description="三个频道（世界 / 战队 / 赛事）的消息检索与删除、玩家举报处置、禁言名单维护、屏蔽词拦截复查与追加词库维护。删除、举报处置与禁言都会写入审计流水，可按操作人回查。"
         meta={
           <>
             <Meta>GET /api/admin/chat/*</Meta>
@@ -1436,6 +2000,7 @@ export default function Chat() {
       </div>
 
       {tab === "messages" ? <MessagesTab /> : null}
+      {tab === "reports" ? <ReportsTab /> : null}
       {tab === "mutes" ? <MutesTab /> : null}
       {tab === "events" ? <EventsTab /> : null}
       {tab === "words" ? <WordsTab /> : null}
