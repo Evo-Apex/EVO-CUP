@@ -49,6 +49,9 @@ type rateRule struct {
 func defaultRateRules() []rateRule {
 	return []rateRule{
 		{name: "auth_login", method: http.MethodPost, path: "/api/auth/login", limit: 10},
+		// 验证码是注册的前置：给宽松一点的额度（30/min），既够正常用户刷新，
+		// 又不至于让脚本无限拉取图片把 CPU 打满。
+		{name: "auth_captcha", method: http.MethodGet, path: "/api/auth/captcha", limit: 30},
 		{name: "auth_register", method: http.MethodPost, path: "/api/auth/register", limit: 5},
 		{name: "feedback", method: http.MethodPost, path: "/api/feedback", limit: 10},
 		{name: "analytics_track", method: http.MethodPost, path: "/api/analytics/track", limit: 60},

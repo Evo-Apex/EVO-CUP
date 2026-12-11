@@ -45,6 +45,11 @@ services:
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production-apexnexus}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:48773,http://127.0.0.1:48773}
       SEED_DEMO: "true"
+      # 本地联调用：设置后任何有效验证码 id + 该固定答案可通过（生产必须留空）
+      CAPTCHA_DEV_CODE: ${CAPTCHA_DEV_CODE:-}
+      SIGNUP_DAILY_LIMIT: ${SIGNUP_DAILY_LIMIT:-5}
+      # 端到端压测时可临时关掉限流（生产必须为 true）
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
     ports:
       - "${API_PORT:-48880}:8080"
     depends_on:

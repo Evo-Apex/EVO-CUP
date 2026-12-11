@@ -39,7 +39,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 		limiter.middleware(),
 	)
 
-	auth := &authHandler{svc: svc}
+	auth := &authHandler{svc: svc, ip: resolver}
 	teams := &teamHandler{svc: svc}
 	lft := &lftHandler{svc: svc}
 	tournaments := &tournamentHandler{svc: svc}
@@ -110,7 +110,8 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
 	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
 
-	// 认证
+	// 认证：验证码先行，注册接口一次一码
+	api.GET("/auth/captcha", auth.captcha)
 	api.POST("/auth/register", auth.register)
 	api.POST("/auth/login", auth.login)
 	api.GET("/auth/me", authRequired(svc), auth.me)
@@ -181,6 +182,8 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	admin.DELETE("/users/:id", adminMgr.deleteUser)
 	admin.GET("/teams", adminMgr.teams)
 	admin.GET("/registrations", adminMgr.registrations)
+	// 报名判罚/移出/恢复：一个端点带 action，避免为每个动作各开一条路由
+	admin.POST("/registrations/:id/actions", adminMgr.registrationAction)
 	admin.GET("/audit", notices.audit)
 
 	// 管理员：资讯增删改（含草稿）

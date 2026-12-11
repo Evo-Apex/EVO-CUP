@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   BarChart3,
+  ClipboardCheck,
   ClipboardList,
   FileText,
   LayoutDashboard,
@@ -30,6 +31,7 @@ import Audit from "./pages/Audit";
 import SettingsPage from "./pages/Settings";
 import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
+import Registrations from "./pages/Registrations";
 import UsersPage from "./pages/Users";
 import { STAFF_ROLES, isStaffRole, isSuperAdmin, normalizeRole, roleLabel, type AdminRole } from "./components/roles";
 
@@ -55,6 +57,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
       { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy },
+      { to: "/admin/registrations", label: "报名", hint: "reg", icon: ClipboardCheck },
       { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList },
       { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3 },
     ],
@@ -369,6 +372,7 @@ export function AdminApp() {
             <Route index element={<Dashboard />} />
             <Route path="news" element={<News />} />
             <Route path="tournaments" element={<Tournaments />} />
+            <Route path="registrations" element={<Registrations />} />
             <Route path="applications" element={<Applications />} />
             <Route path="teams" element={<Teams />} />
             {/* 维护员能看用户表，但页面内角色列 / 删除按钮按权限只读 */}

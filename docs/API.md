@@ -14,7 +14,8 @@
 
 | 方法 | 路径 | 鉴权 | 请求体 |
 | --- | --- | --- | --- |
-| POST | `/api/auth/register` | - | `{username, email, password}` → `{token, user}` |
+| GET | `/api/auth/captcha` | - | `{id, image(data:image/svg+xml;base64,...), width, height, expiresIn}`；一次性、5 分钟有效 |
+| POST | `/api/auth/register` | - | `{username, email, password, captchaId, captchaCode}` → `{token, user}`；验证码答错/过期 400，同 IP 日配额超限 429 |
 | POST | `/api/auth/login` | - | `{login, password}`（login 可填用户名或邮箱）→ `{token, user}` |
 | GET | `/api/auth/me` | 需 | `user` |
 | PATCH | `/api/me` | 需 | `{eaId?, steamId?, preferredRoles?, rankTier?, rankRp?, rankScreenshotUrl?, avatarUrl?, bio?}` |
@@ -251,6 +252,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | DELETE | `/api/admin/users/:id` | 204；仅超管。不能删自己、不能删最后一名超管；是某队队长且队里还有别人时 409 |
 | GET | `/api/admin/teams?q=&limit=100` | `{items: TeamView[]}`，含成员与邀请码 |
 | GET | `/api/admin/registrations?tournamentId=` | `{items: AdminRegistrationView[]}` |
+| POST | `/api/admin/registrations/:id/actions` | `{action: disqualify\|withdraw\|restore, note?}` → AdminRegistrationView；取消资格/移出会释放名额并递补，恢复按容量转正或进候补 |
 
 `AdminStats`：`{users, teams, tournaments, registrations, news, ongoing, waitlist, recentRegistrations: [{teamName, tournamentTitle, status, createdAt}], statusBreakdown: [{status, count}]}`
 
@@ -273,6 +275,18 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - `slug` 省略时按标题自动生成并保证唯一（标题无 ASCII 时回落为 `news`，冲突自动加后缀）。
 - `status` 切到 `published` 且 `publishedAt` 为空时，服务端自动写入当前时间。
 - `tags` 会去空格、去重并排序，最多 8 个、单个最长 24 字符。
+
+## 5.2 注册防刷（v12）
+
+| 机制 | 规则 | 失败表现 |
+| --- | --- | --- |
+| 图形验证码 | `GET /api/auth/captcha` 签发 5 位数字，一次性、5 分钟过期、最多答错 5 次 | 缺失/错误 → 400「验证码错误或已过期」 |
+| 每 IP 日配额 | 默认 5 个/天（`SIGNUP_DAILY_LIMIT`，<=0 关闭） | 429「同一网络今天注册的账号已达上限」 |
+| 接口限流 | 验证码 30/min，注册 5/min（按 IP + 路由） | 429 + `Retry-After` |
+| 唯一性 | 用户名 / 邮箱大小写不敏感唯一 | 409 |
+
+验证码实现见 `backend/internal/captcha`（SVG 由服务端渲染、无第三方依赖）。
+本地联调可设 `CAPTCHA_DEV_CODE`：仍需先拿到有效 id，只是答案接受该固定值，方便端到端脚本；生产必须留空。
 
 ## 6. 计分规则（ALGS）
 

@@ -25,6 +25,10 @@ type Config struct {
 	RateLimitEnabled bool
 	// CacheL1TTL 是进程内 L1 缓存的 TTL（挡在 Redis 前面）。0 表示关闭 L1。
 	CacheL1TTL time.Duration
+	// CaptchaDevCode 是本地联调 / 端到端测试用的验证码固定答案（生产必须为空）。
+	CaptchaDevCode string
+	// SignupDailyLimit 是「同一 IP 每天最多注册几个账号」，<=0 表示不限制。
+	SignupDailyLimit int
 }
 
 const (
@@ -45,6 +49,9 @@ func Load() Config {
 		TrustedProxies:   trustedProxies(),
 		RateLimitEnabled: envBool("RATE_LIMIT_ENABLED", true),
 		CacheL1TTL:       envMillis("CACHE_L1_TTL_MS", defaultCacheL1TTL),
+
+		CaptchaDevCode:   env("CAPTCHA_DEV_CODE", ""),
+		SignupDailyLimit: envInt("SIGNUP_DAILY_LIMIT", 5),
 	}
 }
 
@@ -68,6 +75,19 @@ func envBool(key string, fallback bool) bool {
 }
 
 // envMillis 把毫秒数环境变量读成 Duration；未设置时用 fallback，非法值同样回落。
+// envInt 读取整数环境变量；非法值回落到默认值（不因为一个笔误让服务起不来）。
+func envInt(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return v
+}
+
 func envMillis(key string, fallback time.Duration) time.Duration {
 	raw := strings.TrimSpace(os.Getenv(key))
 	if raw == "" {

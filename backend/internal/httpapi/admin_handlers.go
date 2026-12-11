@@ -129,3 +129,52 @@ func (h *adminHandler) tournaments(c *gin.Context) {
 	}
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
+
+// registrationActionInput 是 POST /api/admin/registrations/:id/actions 的入参。
+// note 是可选的「给队长的说明」，会原样带进站内通知，所以要原样进审计。
+type registrationActionInput struct {
+	Action string `json:"action"`
+	Note   string `json:"note"`
+}
+
+// registrationAction 调整单条报名的状态：取消资格 / 移出报名 / 恢复。
+//
+// 三种动作共用一个入口：它们的前置条件、名额处理与通知口径完全一致，
+// 拆成三个路由只会让「谁能做什么」散落在三处。动作取值与状态机在 service 层校验，
+// handler 只负责绑定、审计与回包。
+func (h *adminHandler) registrationAction(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in registrationActionInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	view, err := h.svc.AdminRegistrationAction(currentUser(c), id, in.Action, in.Note)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(currentUser(c), "registration.action", "registration", id,
+		describeRegistrationAction(in, view))
+	respondOK(c, http.StatusOK, view)
+}
+
+// describeRegistrationAction 把一次报名调整写成一句人话：动作中文 + 队伍名 + 备注。
+// 只写队伍名字不写 ID，审计日志是给运营复查用的，一串 uuid 看不出来是谁。
+func describeRegistrationAction(in registrationActionInput, view *service.AdminRegistrationView) string {
+	label := service.RegistrationActionLabel(
+		service.RegistrationAction(strings.ToLower(strings.TrimSpace(in.Action))))
+	detail := label
+	if view != nil && view.Team != nil && view.Team.Name != "" {
+		detail += "：" + view.Team.Name
+	}
+	if view != nil && view.TournamentTitle != "" {
+		detail += "（" + view.TournamentTitle + "）"
+	}
+	if note := strings.TrimSpace(in.Note); note != "" {
+		detail += "；备注：" + note
+	}
+	return detail
+}

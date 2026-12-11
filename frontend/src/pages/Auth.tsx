@@ -1,6 +1,6 @@
-﻿import { useCallback, useState, type ReactNode } from "react";
+﻿import { useCallback, useState, type ChangeEvent, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import {
   Lock,
   Mail,
   Radar,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Trophy,
@@ -27,7 +28,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, FieldError, Input, Label } from "@/components/ui/form";
-import { Spinner } from "@/components/ui/misc";
+import { Skeleton, Spinner } from "@/components/ui/misc";
 import { api, qk } from "@/lib/api";
 import type { AuthResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -97,6 +98,11 @@ const registerSchema = z
     email: z.string().min(1, "请输入邮箱").max(160, "邮箱过长").email("邮箱格式不正确"),
     password: z.string().min(8, "密码至少 8 位").max(72, "密码最长 72 位"),
     confirm: z.string().min(1, "请再次输入密码"),
+    // 后端只认 5 位数字：这里先卡死格式，避免明知必错还发一次请求（还会累计验证码尝试次数）。
+    captchaCode: z
+      .string()
+      .min(1, "请输入验证码")
+      .regex(/^\d{5}$/, "验证码为 5 位数字"),
   })
   .refine((values) => values.password === values.confirm, {
     path: ["confirm"],
@@ -104,6 +110,21 @@ const registerSchema = z
   });
 
 type RegisterValues = z.infer<typeof registerSchema>;
+
+interface CaptchaChallenge {
+  /** 一次性票据号；随注册请求体回传，不占表单输入位。 */
+  id: string;
+  /** 已是 data:image/svg+xml;base64,...，可直接塞给 <img src>，无需再拼前缀。 */
+  image: string;
+  width: number;
+  height: number;
+  expiresIn: number;
+}
+
+/** 注册验证码每次下发都是全新的，因此不进全局 qk 缓存键，只在注册页局部使用。 */
+function fetchCaptcha(): Promise<CaptchaChallenge> {
+  return api.get<CaptchaChallenge>("/auth/captcha");
+}
 
 function redirectTarget(state: unknown): string {
   if (state && typeof state === "object" && "from" in state) {
@@ -436,11 +457,35 @@ function RegisterForm() {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { username: "", email: "", password: "", confirm: "" },
+    defaultValues: { username: "", email: "", password: "", confirm: "", captchaCode: "" },
   });
+
+  // 打开注册页就要有图，useQuery 的「首次挂载即取」正好对上；
+  // gcTime 给 0 是因为验证码一次性且 5 分钟过期 —— 缓存一张旧图，下次进来点提交必然报错。
+  const {
+    data: captcha,
+    isError: captchaFailed,
+    isFetching: captchaFetching,
+    refetch: refetchCaptcha,
+  } = useQuery({
+    queryKey: ["auth-captcha"],
+    queryFn: fetchCaptcha,
+    staleTime: 0,
+    gcTime: 0,
+    // 失败要立刻让用户看到「点此重试」，默认的 3 次静默重试只会让按钮白等好几秒。
+    retry: 0,
+    refetchOnWindowFocus: false,
+  });
+
+  /** 换一张：旧答案随旧图一起作废，输入框必须同步清空，否则用户会拿着上一张的答案提交。 */
+  const refreshCaptcha = () => {
+    setValue("captchaCode", "");
+    void refetchCaptcha();
+  };
 
   const mutation = useMutation({
     mutationFn: (values: RegisterValues) =>
@@ -448,18 +493,46 @@ function RegisterForm() {
         username: values.username.trim(),
         email: values.email.trim(),
         password: values.password,
+        // captchaId 不在输入框里，跟着表单体一起提交即可（它就是服务端签发的票据号）。
+        captchaId: captcha?.id ?? "",
+        captchaCode: values.captchaCode,
       }),
     onSuccess: (result) => onAuthenticated(result, `档案已建立 · 欢迎加入 ${result.user.username}`),
-    onError: (error) => toast.error(error.message),
+    onError: (error) => {
+      toast.error(error.message);
+      // 验证码答错会累计尝试次数、答对即销毁，失败后拿同一个 id 重提必然再错；
+      // 所以统一换一张并清空输入，用户只重填一次就能继续。
+      refreshCaptcha();
+    },
   });
 
   const pending = mutation.isPending;
+  // 没有可用的验证码就别放行：请求注定 400，还会白白消耗一次验证码尝试。
+  const captchaReady = Boolean(captcha) && !captchaFailed;
+
+  /** 只收数字：maxLength 拦不住粘贴进来的字母与空格，脏字符留在框里会让人误以为输入有效。 */
+  const handleCaptchaInput = (event: ChangeEvent<HTMLInputElement>) => {
+    const raw = event.target.value;
+    const digits = raw.replace(/\D/g, "").slice(0, 5);
+    // 输入框是非受控的：只改表单状态时脏字符可能还留在眼前，所以顺手把 DOM 值也改回来。
+    if (digits !== raw) event.target.value = digits;
+    setValue("captchaCode", digits, {
+      shouldDirty: true,
+      // 只有已经报过错才边输边校验，避免刚敲一位就弹「验证码为 5 位数字」。
+      shouldValidate: Boolean(errors.captchaCode),
+    });
+  };
 
   return (
     <form
       noValidate
       className="space-y-4"
       onSubmit={handleSubmit((values) => {
+        // 按钮 disabled 挡得住点击，但挡不住 Enter 的隐式提交：这里再兜一道，避免发出必错的请求。
+        if (!captchaReady) {
+          toast.error("验证码还没加载好，请点「换一张」重试");
+          return;
+        }
         mutation.mutate(values);
       })}
     >
@@ -545,9 +618,69 @@ function RegisterForm() {
         <FieldError>{errors.confirm?.message}</FieldError>
       </Field>
 
+      <Field>
+        <Label htmlFor="register-captcha">验证码</Label>
+        <div className="flex flex-wrap items-start gap-3">
+          {/* 后端固定出 190×64 的 SVG：按原尺寸展示才不会把点阵字拉伸糊掉，窄屏交给 max-w-full 兜底 */}
+          {captcha && !captchaFailed ? (
+            <img
+              src={captcha.image}
+              alt="注册验证码"
+              width={captcha.width}
+              height={captcha.height}
+              className="h-auto max-w-full shrink-0 border border-line bg-white/[0.04]"
+            />
+          ) : captchaFailed ? (
+            <button
+              type="button"
+              onClick={refreshCaptcha}
+              className="clip-notch-sm flex h-16 w-[190px] shrink-0 items-center justify-center border border-ember/40 bg-ember/10 px-2 text-center text-[12px] leading-relaxed text-ember transition-colors hover:bg-ember/15"
+            >
+              验证码加载失败，点此重试
+            </button>
+          ) : (
+            <Skeleton className="h-16 w-[190px] shrink-0 border border-line" />
+          )}
+
+          <div className="flex min-w-0 flex-1 basis-[9rem] flex-col gap-2">
+            <Input
+              id="register-captcha"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              maxLength={5}
+              placeholder="5 位数字"
+              className="font-mono tracking-[0.35em]"
+              aria-invalid={errors.captchaCode ? true : undefined}
+              {...register("captchaCode")}
+              onChange={handleCaptchaInput}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full"
+              aria-label="换一张验证码"
+              onClick={refreshCaptcha}
+              disabled={captchaFetching}
+            >
+              {captchaFetching ? (
+                <Spinner className="h-3.5 w-3.5" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              换一张
+            </Button>
+          </div>
+        </div>
+        <FieldError>{errors.captchaCode?.message}</FieldError>
+        <p className="mt-1 font-mono text-[12px] text-muted/60">5 位数字 · 5 分钟内有效</p>
+      </Field>
+
       <FormAlert message={mutation.error?.message} />
 
-      <Button type="submit" size="lg" className="w-full" disabled={pending}>
+      <Button type="submit" size="lg" className="w-full" disabled={pending || !captchaReady}>
         {pending ? (
           <>
             <Spinner className="h-4 w-4" />

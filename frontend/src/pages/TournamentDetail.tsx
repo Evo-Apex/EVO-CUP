@@ -40,6 +40,7 @@ import SharePoster from "@/features/tournament/SharePoster";
 import StandingsTable from "@/features/tournament/StandingsTable";
 import { useSecondTick, useTournamentStream } from "@/features/tournament/useTournamentStream";
 import { ApiError, api, qk } from "@/lib/api";
+import { APEX_MAPS } from "@/lib/maps";
 import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
@@ -182,15 +183,6 @@ export default function TournamentDetail() {
     enabled: tournamentId.length > 0,
   });
 
-  // 跳点板预告卡：用和跳点页同前缀的键，任何一页刷新都能一起失效。
-  const dropQuery = useQuery({
-    queryKey: [...qk.dropBoard(tournamentId), "preview"] as const,
-    queryFn: () => api.dropBoard(tournamentId),
-    enabled: tournamentId.length > 0,
-    // 只是预览：失败就退回静态文案，不重试、不拖慢详情页主内容。
-    retry: false,
-    staleTime: 30_000,
-  });
 
   const refetchAll = () => {
     void detailQuery.refetch();
@@ -259,13 +251,10 @@ export default function TournamentDetail() {
   const standings = standingsQuery.data ?? null;
   const matches = matchesQuery.data?.items ?? [];
 
-  const dropPreview = dropQuery.data ?? null;
-  const dropTeamCount = dropPreview?.teams.length ?? 0;
-  const dropPickedCount =
-    dropPreview?.teams.filter((team) => team.poi.trim().length > 0).length ?? 0;
-  const dropModeText = dropPreview
-    ? dropPreview.modeName?.trim() || dropModeMeta(normalizeDropMode(dropPreview.mode)).label
-    : "";
+  // 跳点信息直接取赛事详情里的 dropMap/dropMode：不再单独请求 drop-board，
+  // 因为那个接口首次访问会生成并落库顺位，详情页每次浏览都请求等于一次写放大。
+  const dropMapName = APEX_MAPS.find((map) => map.id === tournament.dropMap)?.name ?? tournament.dropMap;
+  const dropModeText = dropModeMeta(normalizeDropMode(tournament.dropMode)).label;
 
   const live = tournament.status === "ongoing" || tournament.status === "checkin";
   const frozen = standings?.frozen ?? false;
@@ -709,42 +698,22 @@ export default function TournamentDetail() {
               <MapPin className="h-3.5 w-3.5 text-ember" />
             </div>
 
-            {dropPreview ? (
-              <dl className="mt-2 divide-y divide-line/40 text-xs">
-                <div className="flex items-center justify-between gap-3 py-1.5">
-                  <dt className="text-muted">地图</dt>
-                  <dd className="font-display text-sm tracking-wide text-ink">
-                    {dropPreview.mapName || "待定"}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-3 py-1.5">
-                  <dt className="text-muted">选点模式</dt>
-                  <dd className="text-[12px] text-ink">{dropModeText}</dd>
-                </div>
-                <div className="flex items-center justify-between gap-3 py-1.5">
-                  <dt className="text-muted">当前顺位</dt>
-                  <dd className="font-mono text-[12px] tabular-nums text-ink">
-                    {dropPreview.phase === "complete"
-                      ? "已全部选完"
-                      : dropTeamCount === 0
-                        ? "暂无确认队伍"
-                        : `第 ${dropPreview.currentOrder} / ${dropTeamCount} 顺位`}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-3 py-1.5">
-                  <dt className="text-muted">已选队伍</dt>
-                  <dd className="font-mono text-[12px] tabular-nums text-ink">
-                    {dropPickedCount} / {dropTeamCount}
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="mt-2 text-xs leading-relaxed text-muted">
-                {dropQuery.isLoading
-                  ? "正在读取跳点板…"
-                  : "队伍确认后开放：地图与顺位由主办方设定，各队队长按顺位依次锁定落点。"}
-              </p>
-            )}
+            <dl className="mt-2 divide-y divide-line/40 text-xs">
+              <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">地图</dt>
+                <dd className="font-display text-sm tracking-wide text-ink">{dropMapName || "待定"}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">选点模式</dt>
+                <dd className="text-[12px] text-ink">{dropModeText}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">已确认队伍</dt>
+                <dd className="font-mono text-[12px] tabular-nums text-ink">
+                  {tournament.confirmedCount} / {tournament.maxTeams}
+                </dd>
+              </div>
+            </dl>
 
             <Link
               to={`/tournaments/${tournament.slug || tournament.id}/drop`}

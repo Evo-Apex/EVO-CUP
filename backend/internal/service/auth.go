@@ -30,6 +30,9 @@ type RegisterInput struct {
 	Username string `json:"username"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	// CaptchaID / CaptchaCode 来自 GET /api/auth/captcha，一次性使用。
+	CaptchaID   string `json:"captchaId"`
+	CaptchaCode string `json:"captchaCode"`
 }
 
 type LoginInput struct {
@@ -43,7 +46,20 @@ type AuthResult struct {
 }
 
 // RegisterUser 注册账号并直接签发 token。
-func (s *Service) RegisterUser(in RegisterInput) (*AuthResult, error) {
+//
+// 三道闸门依次是：验证码（人机）→ 每 IP 日配额（防批量换邮箱）→ 唯一性校验。
+// 验证码放在最前面：答错直接返回，不产生任何数据库读写，刷接口的成本最低。
+func (s *Service) RegisterUser(in RegisterInput, clientIP string) (*AuthResult, error) {
+	if s.Captcha != nil {
+		if err := s.Captcha.Verify(in.CaptchaID, in.CaptchaCode, clientIP); err != nil {
+			return nil, BadRequest("验证码错误或已过期，请刷新后重试")
+		}
+	}
+	if s.SignupGuard != nil && !s.SignupGuard.Allow(clientIP) {
+		return nil, E(http.StatusTooManyRequests, "rate_limited",
+			"同一网络今天注册的账号已达上限，请明天再试或联系管理员")
+	}
+
 	username := strings.TrimSpace(in.Username)
 	email := strings.ToLower(strings.TrimSpace(in.Email))
 
@@ -84,6 +100,10 @@ func (s *Service) RegisterUser(in RegisterInput) (*AuthResult, error) {
 	}
 	if err := s.DB.Create(user).Error; err != nil {
 		return nil, Conflict("用户名或邮箱已被占用")
+	}
+	// 注册成功才计数：验证码答错 / 重名 / 邮箱重复都不该占用户的日配额。
+	if s.SignupGuard != nil {
+		s.SignupGuard.Record(clientIP)
 	}
 	token, err := s.IssueToken(user)
 	if err != nil {

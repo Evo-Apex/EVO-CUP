@@ -14,6 +14,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/YtMour/ApexNexus/backend/internal/captcha"
 	"github.com/YtMour/ApexNexus/backend/internal/config"
 	"github.com/YtMour/ApexNexus/backend/internal/database"
 	"github.com/YtMour/ApexNexus/backend/internal/events"
@@ -43,6 +44,18 @@ func main() {
 	alloc := buildAllocator(cfg)
 	hub := events.NewHub()
 	svc := service.New(db, alloc, hub, cfg.JWTSecret)
+
+	// 注册验证码：TTL/尝试次数用默认值，只有联调固定答案与日配额来自配置。
+	svc.Captcha = captcha.New(captcha.Options{DevCode: cfg.CaptchaDevCode})
+	svc.SignupGuard = captcha.NewSignupGuard(cfg.SignupDailyLimit)
+	if cfg.CaptchaDevCode != "" {
+		log.Printf("SECURITY WARNING: CAPTCHA_DEV_CODE 已启用（任何有效验证码 id + 固定答案都能通过），仅限本地联调 / 端到端测试")
+	}
+	if cfg.SignupDailyLimit <= 0 {
+		log.Printf("signup: 每 IP 日配额未启用（SIGNUP_DAILY_LIMIT<=0）")
+	} else {
+		log.Printf("signup: 每 IP 每日最多 %d 个新账号", cfg.SignupDailyLimit)
+	}
 
 	// 读缓存单独一条连接：连不上只打日志，缓存层自己会熔断降级，业务照常启动。
 	if cacheClient := buildCacheClient(cfg); cacheClient != nil {

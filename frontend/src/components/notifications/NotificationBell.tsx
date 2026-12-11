@@ -19,6 +19,8 @@ const TYPE_LABELS: Record<string, string> = {
   registration_waitlist: "候补",
   registration_promoted: "候补转正",
   checkin_disqualified: "未签到判负",
+  registration_disqualified: "取消资格",
+  registration_withdrawn: "移出报名",
   match_settled: "已结算",
 };
 
