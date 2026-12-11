@@ -23,6 +23,8 @@ const TYPE_LABELS: Record<string, string> = {
   registration_withdrawn: "移出报名",
   team_invite: "战队邀请",
   match_settled: "已结算",
+  // 频道里有人 @ 了你：后端 type=chat_mention，正文带消息摘要，link 指向对应频道。
+  chat_mention: "有人@你",
 };
 
 function typeLabel(type: string): string {
@@ -39,6 +41,7 @@ function typeAccent(type: string): string {
     case "match_settled":
       return "text-ion";
     default:
+      // chat_mention 等新类型故意不单列：默认就是 ember 强调色，和「未读」的红点同一套语义。
       return "text-ember";
   }
 }

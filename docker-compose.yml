@@ -44,7 +44,12 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production-apexnexus}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:48773,http://127.0.0.1:48773}
-      SEED_DEMO: "true"
+      # 生产默认不写演示数据；本地要种子数据时用 SEED_DEMO=true docker compose up -d
+      SEED_DEMO: ${SEED_DEMO:-false}
+      # 首次部署的初始超级管理员（空库没它就没法登录后台）
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       # 本地联调用：设置后任何有效验证码 id + 该固定答案可通过（生产必须留空）
       CAPTCHA_DEV_CODE: ${CAPTCHA_DEV_CODE:-}
       SIGNUP_DAILY_LIMIT: ${SIGNUP_DAILY_LIMIT:-5}

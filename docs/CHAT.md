@@ -45,7 +45,7 @@
 
 ## 3.5 动态词库（运营补词，不用发版）
 
-静态词表在 `internal/moderation/words.go`，运营补的词进 `chat_blocklist` 表：
+静态词表在 `internal/moderation/words.go`，运营补的词进 `chat_blocklists` 表：
 
 - 发送时先跑静态词表，未命中再对「归一化文本」跑动态词（`moderation.MatchWords`），语义完全一致；
 - 动态词有 60 秒进程内缓存：多实例下最坏 60 秒生效延迟，换来每条消息不查库；

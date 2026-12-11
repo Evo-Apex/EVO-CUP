@@ -410,6 +410,13 @@ async function main() {
   await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "registering" }, adminToken);
   await call("DELETE", `/admin/tournaments/${csvTourId}`, undefined, adminToken);
 
+  section("9.65 聊天 @提及");
+  const mention = await call("POST", "/chat/messages", { room: "global", body: `@${playerB} 晚上来训练` }, tokenA);
+  check("发送带提及的消息", mention.status, 201);
+  const notices = await call("GET", "/notifications?limit=10", undefined, tokenB);
+  const mentionHit = (notices.data?.data?.items ?? []).some((item) => item.type === "chat_mention");
+  check("被提及者收到通知", mentionHit, true);
+
   section("9.7 聊天举报 / 判罚总账");
   const report = await call("POST", `/chat/messages/${teamMsg.data?.data?.message?.id}/report`, { reason: "abuse", note: "E2E 举报测试" }, tokenA);
   check("举报聊天消息", report.status, 201);

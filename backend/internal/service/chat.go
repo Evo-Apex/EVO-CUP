@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -439,6 +441,11 @@ func (s *Service) SendChatMessage(actor *model.User, roomType, roomID, body stri
 	msg.User = actor
 	view := chatMessageView(msg)
 	s.publish(ChatChannelKey(room, canonicalID), chatEventMessage, view)
+
+	// @提及通知排在广播之后：此刻消息已经落库、已经推给房间里的所有人，
+	// 通知是纯旁路能力 —— 它慢一点、错一点，都不该改变「这句话发没发出去」这个结果，
+	// 所以 notifyChatMentions 内部吞掉所有错误，这里也没有 err 可以返回。
+	s.notifyChatMentions(actor, room, canonicalID, text)
 	return view, nil
 }
 
@@ -1172,4 +1179,164 @@ func ParseChatSince(raw string, now time.Time) (time.Time, error) {
 		return time.Time{}, BadRequest("since 参数格式不正确，应为 RFC3339 时间")
 	}
 	return parsed.UTC(), nil
+}
+
+// ---------------------------------------------------------------------------
+// @提及（解析 + 站内通知）
+// ---------------------------------------------------------------------------
+
+const (
+	// chatMentionLimit 是一条消息最多通知几个人（默认上限）。
+	//
+	// 上限不是为了省一次查询，而是为了防刷：一句 "@a@b@c…@z" 能把整个房间的
+	// 通知中心刷满，收到通知的人分不清哪条是真找他。5 个足够覆盖
+	// 「喊两个队友 + 主办方」这种真实场景，超出的一律不通知。
+	chatMentionLimit = 5
+
+	// chatMentionNameMin / chatMentionNameMax 与注册校验的 usernamePattern
+	// （^[a-zA-Z0-9_]{3,20}$，见 auth.go）严格对齐：
+	// 两边不一致的后果是「@ 了真人却永远收不到通知」或「@ 了空气却建了一条通知」。
+	chatMentionNameMin = 3
+	chatMentionNameMax = 20
+
+	// chatMentionSummaryMax 是通知正文里引用的原话片段长度。
+	// 40 字是「扫一眼就知道是哪句」的量级；再长，通知列表就变成第二份聊天记录。
+	chatMentionSummaryMax = 40
+)
+
+// chatMentionRun 抓「@ + 一串用户名候选字符」。
+//
+// 为什么先抓最大连续段、再在代码里判长度，而不是直接写 `@[a-zA-Z0-9_]{3,20}`：
+// 后者在 "@abcdefghijklmnopqrstuvwxyz"（26 字符）上只会截出前 20 个字符，
+// 于是「@ 了一个不存在的长用户名」会变成「通知一个恰好同前缀的真实用户」——
+// 这是最不该出现的误通知（收通知的人一头雾水，还不知道是谁 @ 的）。
+// 抓整段再整段丢弃，语义才是「看起来不像用户名就当没写」。
+//
+// 用 FindAllStringIndex 而不是 FindAllString：后面要回看 @ 前一个字节判断是不是邮箱，
+// 只有下标能给到这个信息。
+var chatMentionRun = regexp.MustCompile(`@[a-zA-Z0-9_]+`)
+
+// parseMentionUsernames 从正文里抽出被 @ 的用户名。
+//
+// 返回值保留原文写法（大小写原样），去重按小写判定：注册时用户名唯一性就是按
+// LOWER(username) 判的（见 RegisterUser），所以 @Alice 与 @alice 必是同一个人，
+// 留两条只会让他收到两条一模一样的通知。顺序按首次出现顺序，最多 limit 个。
+//
+// limit <= 0 时回落到 chatMentionLimit：调用方漏传参数不该变成「一个都不通知」。
+func parseMentionUsernames(body string, limit int) []string {
+	if limit <= 0 {
+		limit = chatMentionLimit
+	}
+	out := make([]string, 0, limit)
+	seen := make(map[string]bool, limit)
+	for _, loc := range chatMentionRun.FindAllStringIndex(body, -1) {
+		start, end := loc[0], loc[1]
+		// 邮箱里的 @ 不算提及：@ 紧跟在字母/数字/下划线之后（user@example.com）时整段跳过。
+		// 不判的后果是有人贴了个邮箱，就去打扰一个与邮件域名同名的用户。
+		if start > 0 && isChatMentionWordByte(body[start-1]) {
+			continue
+		}
+		name := body[start+1 : end]
+		// 按字节判 3–20：用户名规则里只允许 ASCII，所以字节数就等于字符数，
+		// 不会出现「中文用户名被按字节数误判成够长」这种情况（中文根本进不了这个字符集）。
+		if len(name) < chatMentionNameMin || len(name) > chatMentionNameMax {
+			continue
+		}
+		lower := strings.ToLower(name)
+		if seen[lower] {
+			continue
+		}
+		seen[lower] = true
+		out = append(out, name)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+// isChatMentionWordByte 判断单个字节是否属于用户名允许的字符集。
+//
+// 只判 ASCII：中文、emoji 的每个字节都 > 0x7f，自然不会命中 —— 这也是
+// 「@ 后面跟中文」不会被当成提及的原因。
+func isChatMentionWordByte(b byte) bool {
+	return b == '_' ||
+		(b >= '0' && b <= '9') ||
+		(b >= 'A' && b <= 'Z') ||
+		(b >= 'a' && b <= 'z')
+}
+
+// notifyChatMentions 给被 @ 的人写站内通知（best-effort，永不返回错误）。
+//
+// 调用点在消息已入库、已广播之后，所以这里的每一处失败都只能咽下去：
+// 把 error 往外冒，会让一条「其实已经发出去的消息」在界面上显示失败，
+// 用户重发一次，于是房间里多出一条一模一样的发言 —— 比漏一条通知严重得多。
+//
+// 四个跳过规则，都对应一类真实的噪声：
+//   - 跳自己不通知：自己 @ 自己是手滑，通知里没有任何新信息；
+//   - 跳不存在的用户名：@ 到空气是常见打字失误，给它建通知等于让人认为自己被 @ 了；
+//   - 跳重复（解析阶段已按小写去重）；
+//   - 跳超过上限的（解析阶段已截断）。
+func (s *Service) notifyChatMentions(author *model.User, room model.ChatRoomType, roomID, body string) {
+	if s == nil || s.DB == nil || author == nil || strings.TrimSpace(author.ID) == "" {
+		return
+	}
+	names := parseMentionUsernames(body, chatMentionLimit)
+	if len(names) == 0 {
+		return
+	}
+
+	// 一条 SQL 查完所有候选人：一条 200 字的消息最多 @ 5 个人，逐个查库就是 5 次往返，
+	// 而这条路径跑在「每次发言」后面 —— 群聊里 5 倍查询放大是不可接受的成本。
+	lowered := make([]string, 0, len(names))
+	for _, name := range names {
+		lowered = append(lowered, strings.ToLower(name))
+	}
+	var users []model.User
+	if err := s.DB.Select("id", "username").
+		Where("LOWER(username) IN ?", lowered).
+		Find(&users).Error; err != nil {
+		// 查库失败（数据库抖动、权限问题）只丢通知，消息已经发出去了。
+		log.Printf("chat: mention lookup %v: %v", lowered, err)
+		return
+	}
+
+	byName := make(map[string]*model.User, len(users))
+	for i := range users {
+		key := strings.ToLower(strings.TrimSpace(users[i].Username))
+		if key == "" {
+			continue
+		}
+		// 正常情况下一个 key 只有一行（注册按 LOWER(username) 判重）；
+		// 这里保留先到的那条，只是为了让将来判重规则放松时这条路径不乱发。
+		if _, ok := byName[key]; !ok {
+			byName[key] = &users[i]
+		}
+	}
+
+	link := chatMentionLink(room, roomID)
+	// 摘要直接用入库后的正文（已折叠空白），截 40 字，保证通知里不会出现「换行刷屏」。
+	summary := clipRunes(strings.TrimSpace(body), chatMentionSummaryMax)
+	for _, name := range names {
+		target := byName[strings.ToLower(name)]
+		if target == nil || target.ID == author.ID {
+			continue
+		}
+		// notify 是 Notify 的静默版：写失败只记日志，不会打断循环，
+		// 也不会影响后面几个人拿到通知。
+		s.notify(target.ID, NotifyChatMention, "有人在聊天里提到了你",
+			author.Username+"："+summary, link)
+	}
+}
+
+// chatMentionLink 拼提及通知的落地页：点开直达那条频道。
+//
+// 世界频道的 roomId 固定是 model.GlobalRoomID，前端本来就默认它，所以省掉；
+// 战队 / 赛事频道必须带 roomId —— 少了它点进去会落在世界频道，等于把人送错地方。
+func chatMentionLink(room model.ChatRoomType, roomID string) string {
+	link := "/chat?room=" + string(room)
+	if room == model.RoomGlobal {
+		return link
+	}
+	return link + "&roomId=" + url.QueryEscape(strings.TrimSpace(roomID))
 }

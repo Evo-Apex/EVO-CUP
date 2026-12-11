@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
 
@@ -20,8 +21,11 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/events"
 	"github.com/YtMour/ApexNexus/backend/internal/httpapi"
 	"github.com/YtMour/ApexNexus/backend/internal/lobby"
+	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/YtMour/ApexNexus/backend/internal/service"
 	"github.com/YtMour/ApexNexus/backend/internal/upload"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 func main() {
@@ -101,6 +105,10 @@ func main() {
 			log.Printf("seed-extra: %v", err)
 		}
 	}
+
+	// 初始管理员放在种子之后：seed 只在「users 表为空」时写演示库，
+	// 若先建 owner，seed 会误判「数据库已有数据」而整套跳过。
+	ensureBootstrapAdmin(svc, cfg)
 
 	svc.StartJobs(ctx, 30*time.Second)
 
@@ -202,4 +210,58 @@ func buildCacheClient(cfg config.Config) *redis.Client {
 	}
 	log.Println("redis-cache: 已连接，赛事列表 / 赛事详情 / 积分榜启用读缓存")
 	return client
+}
+
+// ensureBootstrapAdmin 在启动时确保环境变量声明的初始管理员存在。
+//
+// 为什么不复用 seed：seed 会写入一整套演示数据（20 支队伍、演示赛事、测试账号），
+// 生产环境既不需要也不该有；这里只建一个账号，且只在「查不到」时建，绝不重置已有密码。
+func ensureBootstrapAdmin(svc *service.Service, cfg config.Config) {
+	username := strings.TrimSpace(cfg.BootstrapAdminUsername)
+	password := cfg.BootstrapAdminPassword
+	if username == "" || password == "" {
+		log.Println("bootstrap: 未配置 BOOTSTRAP_ADMIN_USERNAME / BOOTSTRAP_ADMIN_PASSWORD，跳过初始管理员")
+		return
+	}
+	if len([]rune(password)) < 8 {
+		log.Println("bootstrap: 初始管理员密码少于 8 位，已跳过（请改成强密码后重启）")
+		return
+	}
+
+	var existing model.User
+	err := svc.DB.Where("username = ?", username).First(&existing).Error
+	if err == nil {
+		if existing.Role == model.RoleAdmin {
+			log.Printf("bootstrap: 管理员 %s 已存在，跳过创建", username)
+		} else {
+			log.Printf("bootstrap: 账号 %s 已存在但角色是 %s，未自动提权（请在后台处理）", username, existing.Role)
+		}
+		return
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		log.Printf("bootstrap: 查询管理员失败：%v", err)
+		return
+	}
+
+	hash, hashErr := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if hashErr != nil {
+		log.Printf("bootstrap: 密码哈希失败：%v", hashErr)
+		return
+	}
+	email := strings.TrimSpace(cfg.BootstrapAdminEmail)
+	if email == "" {
+		email = username + "@apexnexus.local"
+	}
+	account := model.User{
+		ID:           uuid.NewString(),
+		Username:     username,
+		Email:        strings.ToLower(email),
+		PasswordHash: string(hash),
+		Role:         model.RoleAdmin,
+	}
+	if createErr := svc.DB.Create(&account).Error; createErr != nil {
+		log.Printf("bootstrap: 创建管理员失败：%v", createErr)
+		return
+	}
+	log.Printf("bootstrap: 已创建初始管理员 %s（登录后请立即改密码）", username)
 }

@@ -11,7 +11,6 @@ import {
   Crosshair,
   Eye,
   EyeOff,
-  KeyRound,
   Layers,
   Lock,
   Mail,
@@ -39,19 +38,6 @@ export type AuthMode = "login" | "register";
 export interface AuthPageProps {
   mode: AuthMode;
 }
-
-const DEMO_PASSWORD = "apexnexus2026";
-
-interface DemoAccount {
-  login: string;
-  role: string;
-  note: string;
-}
-
-const DEMO_ACCOUNTS: DemoAccount[] = [
-  { login: "referee", role: "管理员", note: "裁判台 · 赛程与结果录入" },
-  { login: "wraith_king", role: "玩家", note: "Neon Wraiths 队长" },
-];
 
 interface SellingPoint {
   index: string;
@@ -346,11 +332,6 @@ function LoginForm() {
 
   const pending = mutation.isPending;
 
-  const fillDemo = (login: string) => {
-    setValue("login", login, { shouldValidate: true, shouldDirty: true });
-    setValue("password", DEMO_PASSWORD, { shouldValidate: true, shouldDirty: true });
-  };
-
   return (
     <form
       noValidate
@@ -415,36 +396,6 @@ function LoginForm() {
         )}
       </Button>
 
-      <div className="border border-line/80 bg-void/50 p-3">
-        <div className="flex items-center justify-between">
-          <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
-            演示账号 · 点击填充
-          </span>
-          <KeyRound className="h-3.5 w-3.5 text-ion" />
-        </div>
-        <div className="mt-2.5 grid gap-1.5">
-          {DEMO_ACCOUNTS.map((account) => (
-            <button
-              key={account.login}
-              type="button"
-              onClick={() => fillDemo(account.login)}
-              className={cn(
-                "group flex items-center justify-between gap-3 border border-line/70 bg-white/[0.02] px-2.5 py-2 text-left transition-colors",
-                "hover:border-ember/50 hover:bg-ember/5",
-              )}
-            >
-              <span className="min-w-0">
-                <span className="block truncate font-mono text-[12px] text-ink">{account.login}</span>
-                <span className="mt-0.5 block truncate text-[12px] text-muted">{account.note}</span>
-              </span>
-              <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.18em] text-ember/70 transition-colors group-hover:text-ember">
-                {account.role}
-              </span>
-            </button>
-          ))}
-        </div>
-        <p className="mt-2 font-mono text-[12px] text-muted/70">统一密码 · {DEMO_PASSWORD}</p>
-      </div>
     </form>
   );
 }
@@ -694,15 +645,6 @@ function RegisterForm() {
         )}
       </Button>
 
-      <div className="flex items-start gap-2 border border-line/70 bg-void/45 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
-        <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ion/80" />
-        <span>
-          只想先看看界面？演示账号{" "}
-          <span className="font-mono text-ink">referee</span> /{" "}
-          <span className="font-mono text-ink">wraith_king</span>，统一密码{" "}
-          <span className="font-mono text-ink">{DEMO_PASSWORD}</span>，在登录页可一键填充。
-        </span>
-      </div>
     </form>
   );
 }

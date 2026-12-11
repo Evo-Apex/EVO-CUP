@@ -29,6 +29,11 @@ type Config struct {
 	CaptchaDevCode string
 	// SignupDailyLimit 是「同一 IP 每天最多注册几个账号」，<=0 表示不限制。
 	SignupDailyLimit int
+	// 首次部署的初始超级管理员：SEED_DEMO 关闭后空库没有任何账号，
+	// 用环境变量在启动时建一个，避免「部署完没人能登录后台」。
+	BootstrapAdminUsername string
+	BootstrapAdminEmail    string
+	BootstrapAdminPassword string
 
 	// UploadDir 是用户上传（头像 / 队徽 / 资讯封面）的落盘根目录。
 	// 容器里指向挂载卷 /app/uploads；本地默认相对后端工作目录的 uploads。
@@ -59,6 +64,10 @@ func Load() Config {
 
 		CaptchaDevCode:   env("CAPTCHA_DEV_CODE", ""),
 		SignupDailyLimit: envInt("SIGNUP_DAILY_LIMIT", 5),
+
+		BootstrapAdminUsername: env("BOOTSTRAP_ADMIN_USERNAME", ""),
+		BootstrapAdminEmail:    env("BOOTSTRAP_ADMIN_EMAIL", ""),
+		BootstrapAdminPassword: env("BOOTSTRAP_ADMIN_PASSWORD", ""),
 
 		UploadDir:      env("UPLOAD_DIR", "uploads"),
 		UploadMaxBytes: envInt64("UPLOAD_MAX_BYTES", 2<<20),

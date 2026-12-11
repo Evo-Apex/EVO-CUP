@@ -19,6 +19,7 @@ const (
 	NotifyCheckinDisqualified = "checkin_disqualified"  // 未签到判负
 	NotifyMatchSettled        = "match_settled"         // 单局结算
 	NotifyTeamInvite          = "team_invite"           // 战队邀请（聊天 / 战队页直接邀请）
+	NotifyChatMention         = "chat_mention"          // 聊天里被人 @ 到
 )
 
 const (

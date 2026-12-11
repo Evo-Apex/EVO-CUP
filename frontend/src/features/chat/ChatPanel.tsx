@@ -105,6 +105,70 @@ const REPORT_REASONS: { value: ReportReason; label: string }[] = [
 const REPORT_NOTE_LIMIT = 200;
 
 /**
+ * 正文里的 @提及规则：@ + 3~20 位字母 / 数字 / 下划线。
+ *
+ * 只承认「独立成词」的提及：
+ * 1) 前面不能紧邻 [a-zA-Z0-9_]，否则 a@abc.com 这类邮箱会被误染色；
+ * 2) 后面也不能还接着同样的字符，否则超长 ID 只会被截走前 20 位，
+ *    剩下的半截留在正文里，chip 看着像被啃了一口。
+ * 不用 lookbehind 是因为目标浏览器里还有老 Safari，手工判断前一个字符最省心。
+ */
+const isMentionWordChar = (char: string | undefined): boolean =>
+  char !== undefined && /[a-zA-Z0-9_]/.test(char);
+
+/** 把正文切成「普通文本 / 提及」片段，顺序保持原样，不改动任何字符。 */
+function splitMentions(body: string): { text: string; mention: boolean }[] {
+  const parts: { text: string; mention: boolean }[] = [];
+  // 正则放在函数里 new：带 g 的 RegExp 会带 lastIndex 状态，
+  // 模块级共享在并发渲染 / StrictMode 重放时容易吃到别人的游标位置。
+  const pattern = /@[a-zA-Z0-9_]{3,20}/g;
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(body)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    // start === cursor 说明这条紧贴着上一条提及（如「@abc@def」），那是边界而不是邮箱，不能再挡。
+    const gluedToWord = isMentionWordChar(body[start - 1]) && start !== cursor;
+    if (gluedToWord || isMentionWordChar(body[end])) continue;
+    if (start > cursor) parts.push({ text: body.slice(cursor, start), mention: false });
+    parts.push({ text: match[0], mention: true });
+    cursor = end;
+  }
+  if (cursor < body.length) parts.push({ text: body.slice(cursor), mention: false });
+  return parts;
+}
+
+/**
+ * 消息正文渲染：@提及 用 ember 色 chip 高亮，其余字符原样输出。
+ *
+ * 一段正文只切成若干 inline 片段，整体仍是一个 <p>：
+ * 外层已经声明了 whitespace-pre-wrap（保留换行 / 连续空格）和 break-words（超长串折行），
+ * 只要不插块级元素，这两条排版约定就继续生效。
+ */
+function MessageBody({ body }: { body: string }) {
+  // 同一条消息在列表里只会重渲染几次，但历史消息多时仍值得缓存一份切分结果。
+  const parts = useMemo(() => splitMentions(body), [body]);
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.mention ? (
+          <span
+            key={`${index}:${part.text}`}
+            // 圆角在这套 HUD 皮里没有先例（全站都是切角/直角），所以只给底色 + ember 字色，
+            // 靠色块把提及从正文里拎出来；px-1 让底色不至于贴着字压死。
+            className="bg-ember/15 px-1 font-medium text-ember"
+          >
+            {part.text}
+          </span>
+        ) : (
+          <span key={`${index}:${part.text}`}>{part.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+/**
  * 发言者是不是 staff。
  *
  * 后端消息快照（ChatUserBrief）目前只有 id / 昵称 / 头像 / 段位，没有 role；
@@ -184,7 +248,7 @@ function MessageRow({
               : "border-line/70 bg-void/50 text-muted",
           )}
         >
-          {message.body}
+          <MessageBody body={message.body} />
         </p>
       </div>
 
@@ -493,7 +557,7 @@ export function ChatPanel({
       ? "你已被禁言，暂时无法发言"
       : !canSend
         ? "你在这个频道没有发言权限"
-        : "说点什么…Enter 发送 / Shift+Enter 换行";
+        : "说点什么… Enter 发送 / Shift+Enter 换行 · 输入 @用户名 可提醒队友";
 
   const notReadyForRoom = room !== "global" && !(roomId ?? "").trim();
 
@@ -829,7 +893,8 @@ export function ChatPanel({
               </time>
             </div>
             <p className="mt-1 max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-[13px] leading-relaxed text-muted">
-              {reportTarget?.body ?? ""}
+              {/* 引用原文也走同一套提及渲染：弹窗里和列表里长得一样，才不容易举报错相邻那条。 */}
+              <MessageBody body={reportTarget?.body ?? ""} />
             </p>
           </div>
 
