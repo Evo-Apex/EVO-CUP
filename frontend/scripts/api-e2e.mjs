@@ -154,9 +154,9 @@ async function main() {
   check("邮箱不外泄", card.data?.data?.email ?? null, null);
 
   section("4. 后台用户：资料 / 角色 / 维护员越权");
-  const patch = await call("PATCH", `/admin/users/${userAId}`, { rankTier: "钻石 II", rankRp: 12345, eaId: "E2E-CAPTAIN" }, adminToken);
+  const patch = await call("PATCH", `/admin/users/${userAId}`, { rankTier: "diamond", rankRp: 12345, eaId: "E2E-CAPTAIN" }, adminToken);
   check("改用户资料", patch.status, 200);
-  check("段位已更新", patch.data?.data?.rankTier, "钻石 II");
+  check("段位已更新", patch.data?.data?.rankTier, "diamond");
 
   const roleUp = await call("PATCH", `/admin/users/${userAId}`, { role: "organizer" }, adminToken);
   check("超管改角色", roleUp.status, 200);
@@ -165,8 +165,10 @@ async function main() {
   const maintToken = await login("ops");
   const maintRole = await call("PATCH", `/admin/users/${userAId}`, { role: "player" }, maintToken);
   check("维护员改角色被拒", maintRole.status, 403);
-  const maintProfile = await call("PATCH", `/admin/users/${userAId}`, { rankTier: "大师" }, maintToken);
+  const maintProfile = await call("PATCH", `/admin/users/${userAId}`, { rankTier: "master" }, maintToken);
   check("维护员改资料允许", maintProfile.status, 200);
+  const badRank = await call("PATCH", `/admin/users/${userAId}`, { rankTier: "王者" }, adminToken);
+  check("非法段位被拒", badRank.status, 400);
 
   section("5. 赛事：建 / 改跳点 / 删");
   const startsAt = new Date(Date.now() + 6 * 3600 * 1000).toISOString();
@@ -177,6 +179,10 @@ async function main() {
     adminToken,
   );
   check("建赛", tour.status, 201);
+  check("默认来源=official", tour.data?.data?.kind, "official");
+  check("默认模式=battle_royale", tour.data?.data?.mode, "battle_royale");
+  check("默认 20 队", tour.data?.data?.maxTeams, 20);
+  check("每队 3 人", tour.data?.data?.teamSize, 3);
   const tourId = tour.data?.data?.id ?? "";
 
   const board = await call("GET", `/tournaments/${tourId}/drop-board?mode=weak`, undefined, adminToken);
@@ -186,6 +192,20 @@ async function main() {
   const patchDrop = await call("PATCH", `/admin/tournaments/${tourId}`, { dropMode: "algs", dropMap: "storm-point" }, adminToken);
   check("切模式", patchDrop.data?.data?.dropMode, "algs");
   check("切地图", patchDrop.data?.data?.dropMap, "storm-point");
+
+  const arena = await call(
+    "POST",
+    "/admin/tournaments",
+    { title: `E2E 竞技场 ${stamp}`, description: "3v3", startsAt, mode: "arena", kind: "community" },
+    adminToken,
+  );
+  check("竞技场建赛", arena.status, 201);
+  check("竞技场默认 2 队", arena.data?.data?.maxTeams, 2);
+  check("竞技场每队 3 人", arena.data?.data?.teamSize, 3);
+  check("竞技场来源=community", arena.data?.data?.kind, "community");
+  const arenaLarge = await call("POST", "/admin/tournaments", { title: `E2E 竞技场超编 ${stamp}`, startsAt, mode: "arena", maxTeams: 8 }, adminToken);
+  check("竞技场队伍数超限被拒", arenaLarge.status, 400);
+  await call("DELETE", `/admin/tournaments/${arena.data?.data?.id}`, undefined, adminToken);
 
   const delTour = await call("DELETE", `/admin/tournaments/${tourId}`, undefined, adminToken);
   check("删除草稿赛事", delTour.status, 204);
@@ -250,6 +270,35 @@ async function main() {
   check("今日待办", todos.status, 200);
   check("待办含待审申请数", typeof todos.data?.data?.pendingApplications, "number");
   check("待办含今日赛事列表", Array.isArray(todos.data?.data?.tournaments), true);
+
+  section("8.5 图片上传");
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const form = new FormData();
+  form.append("file", new Blob([png], { type: "image/png" }), "avatar.png");
+  const upload = await fetch(`${BASE}/uploads?kind=avatar`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tokenA}` },
+    body: form,
+  });
+  const uploaded = await upload.json().catch(() => null);
+  check("上传头像", upload.status, 201);
+  const imageUrl = uploaded?.data?.url ?? "";
+  check("返回 /uploads 路径", imageUrl.startsWith("/uploads/avatar/"), true);
+  const origin = BASE.replace(/\/api$/, "");
+  const fetched = await fetch(`${origin}${imageUrl}`);
+  check("上传后可直接访问", fetched.status, 200);
+
+  const badForm = new FormData();
+  badForm.append("file", new Blob(["not-an-image"], { type: "image/png" }), "fake.png");
+  const badUpload = await fetch(`${BASE}/uploads?kind=avatar`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tokenA}` },
+    body: badForm,
+  });
+  check("伪造图片被拒", badUpload.status, 415);
 
   section("9. 收尾");
   await call("DELETE", `/teams/${teamId}/members/${userBId}`, undefined, tokenB);

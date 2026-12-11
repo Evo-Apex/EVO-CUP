@@ -128,7 +128,6 @@ export default function TeamDetail() {
 
   const starters = team ? team.members.filter((member) => member.role !== "sub") : [];
   const subs = team ? team.members.filter((member) => member.role === "sub") : [];
-  const totalRp = team ? team.members.reduce((sum, member) => sum + (member.rankRp || 0), 0) : 0;
   const captain = team ? team.members.find((member) => member.userId === team.captainId) ?? null : null;
   const qualified = starters.length >= 3;
 
@@ -302,7 +301,7 @@ export default function TeamDetail() {
             </div>
           </div>
 
-          <div className="mt-6 grid gap-4 border-t border-line/60 pt-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-6 grid gap-4 border-t border-line/60 pt-5 sm:grid-cols-3">
             <div className="flex items-baseline gap-2">
               <CountUp to={team.memberCount} className="font-display text-3xl font-bold leading-none text-ink tabular-nums" />
               <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">阵容 / 4</span>
@@ -314,10 +313,6 @@ export default function TeamDetail() {
             <div className="flex items-baseline gap-2">
               <CountUp to={subs.length} className="font-display text-3xl font-bold leading-none text-flare tabular-nums" />
               <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">替补 / 1</span>
-            </div>
-            <div className="flex items-baseline gap-2">
-              <CountUp to={totalRp} className="font-display text-3xl font-bold leading-none text-ion tabular-nums" />
-              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">队伍总 RP</span>
             </div>
           </div>
         </div>
@@ -385,7 +380,6 @@ export default function TeamDetail() {
                               username: member.username,
                               avatarUrl: member.avatarUrl,
                               rankTier: member.rankTier,
-                              rankRp: member.rankRp,
                               teamName: team.name,
                             })
                           }
@@ -418,7 +412,7 @@ export default function TeamDetail() {
                               <span className="font-mono text-[12px] text-muted">
                                 EA ID：{member.eaId.length > 0 ? member.eaId : "未填写"}
                               </span>
-                              <RankTag tier={member.rankTier} rp={member.rankRp} className="text-[12px]" />
+                              <RankTag tier={member.rankTier} className="text-[12px]" />
                             </span>
                             <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               {member.preferredRoles && member.preferredRoles.length > 0 ? (
@@ -541,6 +535,14 @@ export default function TeamDetail() {
                   <span className="inline-flex items-center gap-1.5 text-xs text-ink">
                     <Crown className="h-3 w-3 text-ember" />
                     {captain ? captain.username : "待指定"}
+                  </span>
+                </div>
+
+                {/* 后端没有 PATCH /teams/:id，队徽只能建队时定，这里只读 + 明说原因 */}
+                <div className="flex items-start justify-between gap-3 border-b border-line/60 pb-2.5">
+                  <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.22em] text-muted">队徽</span>
+                  <span className="text-right text-[12px] leading-relaxed text-muted">
+                    {isCaptain ? "建队时设置，暂不支持修改" : "建队时设置"}
                   </span>
                 </div>
 

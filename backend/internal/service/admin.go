@@ -121,7 +121,7 @@ type AdminUserView struct {
 	RoleLabel       string    `json:"roleLabel"`
 	EAID            string    `json:"eaId"`
 	RankTier        string    `json:"rankTier"`
-	RankRP          int       `json:"rankRp"`
+	RankTierLabel   string    `json:"rankTierLabel"`
 	PreferredRoles  []string  `json:"preferredRoles"`
 	FavoriteLegends []string  `json:"favoriteLegends"`
 	AvatarURL       string    `json:"avatarUrl"`
@@ -144,8 +144,8 @@ func buildAdminUserView(user *model.User) *AdminUserView {
 		Role:            string(user.Role),
 		RoleLabel:       user.Role.Label(),
 		EAID:            user.EAID,
-		RankTier:        user.RankTier,
-		RankRP:          user.RankRP,
+		RankTier:        string(user.RankTier),
+		RankTierLabel:   user.RankTier.Label(),
 		PreferredRoles:  roles,
 		FavoriteLegends: legends,
 		AvatarURL:       user.AvatarURL,
@@ -181,7 +181,6 @@ type AdminUserPatch struct {
 	Email    *string `json:"email"`
 	Role     *string `json:"role"`
 	RankTier *string `json:"rankTier"`
-	RankRP   *int    `json:"rankRp"`
 	EAID     *string `json:"eaId"`
 }
 
@@ -202,7 +201,7 @@ func (s *Service) countSuperAdmins(excludeID string) (int64, error) {
 // AdminUpdateUser 是后台用户编辑：资料字段 + 角色。
 //
 // 权限分界：
-//   - admin / maintainer 都能改 username / email / eaId / rankTier / rankRp；
+//   - admin / maintainer 都能改 username / email / eaId / rankTier；
 //   - 只有 admin（超管）能改 role；maintainer 传 role 直接 403。
 //
 // 另外两条硬规则：不能改自己的角色（避免自己把自己踢出后台），
@@ -271,17 +270,12 @@ func (s *Service) AdminUpdateUser(actor *model.User, userID string, in AdminUser
 		updates["ea_id"] = eaID
 	}
 	if in.RankTier != nil {
-		tier := strings.TrimSpace(*in.RankTier)
-		if len([]rune(tier)) > 32 {
-			return nil, BadRequest("段位名最多 32 个字符")
+		// 后台也走同一套归一化：允许大小写与中文别名，非法值统一回 400「未知段位」。
+		tier, err := normalizeRankTier(*in.RankTier)
+		if err != nil {
+			return nil, err
 		}
-		updates["rank_tier"] = tier
-	}
-	if in.RankRP != nil {
-		if *in.RankRP < 0 || *in.RankRP > 100000 {
-			return nil, BadRequest("段位分数不合法")
-		}
-		updates["rank_rp"] = *in.RankRP
+		updates["rank_tier"] = string(tier)
 	}
 
 	if in.Role != nil {
@@ -623,15 +617,19 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 		t := &tournaments[i]
 		c := counts[t.ID]
 		views = append(views, &TournamentView{
-			ID:                  t.ID,
-			Slug:                t.Slug,
-			Title:               t.Title,
-			Description:         t.Description,
-			CoverURL:            t.CoverURL,
-			StartsAt:            t.StartsAt,
-			CheckinOpensAt:      t.CheckinOpensAt,
-			CheckinClosesAt:     t.CheckinClosesAt,
-			MaxTeams:            t.MaxTeams,
+			ID:              t.ID,
+			Slug:            t.Slug,
+			Title:           t.Title,
+			Description:     t.Description,
+			CoverURL:        t.CoverURL,
+			StartsAt:        t.StartsAt,
+			CheckinOpensAt:  t.CheckinOpensAt,
+			CheckinClosesAt: t.CheckinClosesAt,
+			MaxTeams:        t.MaxTeams,
+			// 来源与模式：后台列表要能筛选/展示「官方 vs 社区」「大逃杀/娱乐/竞技场」。
+			Kind:                string(t.Kind),
+			Mode:                string(t.Mode),
+			TeamSize:            t.TeamSize,
 			Format:              string(t.Format),
 			Division:            divisionOrDefault(t.Division),
 			MatchPointThreshold: t.MatchPointThreshold,
@@ -644,9 +642,10 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			WaitlistCount:       c[1],
 			RegisteredCount:     c[0] + c[1],
 			RoundsPlayed:        rounds[t.ID],
-			Champion:            champions[t.ChampionTeamID],
-			RoomCodeUnlocked:    t.Status == model.TStatusOngoing || t.Status == model.TStatusFinished,
-			CreatedAt:           t.CreatedAt,
+			// championBriefs 的键是「赛事 ID」（v13 修过：之前按队伍 ID 存导致永远是 nil）。
+			Champion:         champions[t.ID],
+			RoomCodeUnlocked: t.Status == model.TStatusOngoing || t.Status == model.TStatusFinished,
+			CreatedAt:        t.CreatedAt,
 		})
 	}
 	return views

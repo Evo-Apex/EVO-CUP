@@ -10,10 +10,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
 import { DropMapStage } from "@/features/drop/DropMapStage";
-import { DropModeSwitch } from "@/features/drop/DropModeSwitch";
+import { DropModeCard } from "@/features/drop/DropModeSwitch";
 import { DropTeamList } from "@/features/drop/DropTeamList";
 import { buildRankMap, orderDropTeams, takenPoiSet } from "@/features/drop/modes";
 import { useDropBoard } from "@/features/drop/useDropBoard";
+import {
+  tournamentKindLabel,
+  tournamentKindTone,
+  tournamentModeBadge,
+  tournamentModeMeta,
+} from "@/features/applications/meta";
 import { ApiError, api, qk } from "@/lib/api";
 import { statusLabel } from "@/lib/format";
 import type { TournamentDetailResponse } from "@/lib/types";
@@ -41,10 +47,11 @@ export default function DropMap() {
     enabled: Boolean(id),
   });
 
-  const { boardQuery, pickMutation, mode, setMode, pickedCount, modeLocked } = useDropBoard(id);
+  const { boardQuery, pickMutation, mode, pickedCount } = useDropBoard(id);
 
   const board = boardQuery.data;
   const tournament = detailQuery.data?.tournament;
+  const modeMeta = tournamentModeMeta(tournament?.mode);
 
   const ranks = useMemo(() => buildRankMap(detailQuery.data?.registrations), [detailQuery.data?.registrations]);
   const teams = useMemo(() => (board ? orderDropTeams(board.teams, mode, ranks) : []), [board, mode, ranks]);
@@ -127,6 +134,16 @@ export default function DropMap() {
                   {complete ? "选点完成" : `第 ${board.currentOrder} / ${board.teams.length} 顺位`}
                 </Badge>
                 {tournament ? <Badge tone="default">{statusLabel(tournament.status)}</Badge> : null}
+                {tournament ? (
+                  <>
+                    <Badge tone={tournamentKindTone(tournament.kind)}>
+                      {tournamentKindLabel(tournament.kind, tournament.kindLabel)}
+                    </Badge>
+                    <Badge tone={modeMeta.tone} title={modeMeta.rule}>
+                      {tournamentModeBadge(tournament.mode, tournament.maxTeams, tournament.teamSize)}
+                    </Badge>
+                  </>
+                ) : null}
                 {board.myTeamId ? <Badge tone="success">我的队伍在列表内</Badge> : null}
               </div>
               <h1 className="font-display text-3xl font-bold uppercase leading-none tracking-[0.04em] text-ink sm:text-4xl">
@@ -157,7 +174,8 @@ export default function DropMap() {
         </div>
       </header>
 
-      <DropModeSwitch mode={mode} onModeChange={setMode} modeLocked={modeLocked} />
+      {/* 模式说明卡：只读，切换入口已经在公平性改造里删掉 */}
+      <DropModeCard mode={mode} />
 
       {/* 状态横幅：轮到你 / 还没轮到你 / 已结束 / 游客 */}
       {board.canPick && !complete ? (
@@ -234,7 +252,7 @@ export default function DropMap() {
       ) : null}
 
       <footer className="border-t border-line/60 pt-3 font-mono text-[11px] uppercase leading-relaxed tracking-[0.14em] text-muted">
-        点位判重不区分大小写 · POI 一旦提交不可撤销 · 未选点前切模式会按新规则重排顺位，已选点后模式只改列表排序
+        点位判重不区分大小写 · POI 一旦提交不可撤销 · 选点模式由主办方在创建赛事时设定，参赛队伍只能查看
       </footer>
     </div>
   );

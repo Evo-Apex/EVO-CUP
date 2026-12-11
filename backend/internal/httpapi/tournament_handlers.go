@@ -22,7 +22,9 @@ type tournamentHandler struct {
 
 func (h *tournamentHandler) list(c *gin.Context) {
 	// limit/offset 可选：不传时等价于旧行为（第一页 50 条），旧前端无需改动。
-	items, err := h.svc.ListTournamentsPage(c.Query("status"), c.Query("division"),
+	// kind / mode 同理：不传等价于不筛，非法值由 service 返回 400。
+	items, err := h.svc.ListTournamentsPage(
+		c.Query("status"), c.Query("division"), c.Query("kind"), c.Query("mode"),
 		queryInt(c, "limit", 0), queryInt(c, "offset", 0))
 	if err != nil {
 		respondError(c, err)
@@ -170,6 +172,13 @@ func (h *tournamentHandler) update(c *gin.Context) {
 	}
 	var in service.TournamentPatch
 	if !bindJSON(c, &in) {
+		return
+	}
+	// Kind 决定「官方 / 社区」的展示与筛选口径，只在后台开放。
+	// service.UpdateTournament 只拿得到 actorID、拿不到角色，所以这一层必须按角色挡；
+	// 路由当前挂在 adminOnly（staff）下，这里是防路由被误挂或权限口径变化的兜底。
+	if in.Kind != nil && !service.IsStaff(currentUser(c)) {
+		respondError(c, service.Forbidden("只有管理员可以修改赛事来源（官方 / 社区）"))
 		return
 	}
 	tournament, err := h.svc.UpdateTournament(currentUser(c).ID, id, in)
@@ -369,12 +378,21 @@ func mustJSON(v any) json.RawMessage {
 
 // describeTournamentPatch 把 PATCH 请求里出现的字段拼成一句可读的审计摘要。
 func describeTournamentPatch(in service.TournamentPatch) string {
-	parts := make([]string, 0, 5)
+	parts := make([]string, 0, 8)
 	if in.Status != nil {
 		parts = append(parts, "状态→"+*in.Status)
 	}
 	if in.Division != nil {
 		parts = append(parts, "组别→"+*in.Division)
+	}
+	if in.Kind != nil {
+		parts = append(parts, "来源→"+*in.Kind)
+	}
+	if in.Mode != nil {
+		parts = append(parts, "模式→"+*in.Mode)
+	}
+	if in.TeamSize != nil {
+		parts = append(parts, fmt.Sprintf("每队人数→%d", *in.TeamSize))
 	}
 	if in.RoomCode != nil {
 		parts = append(parts, "房间码已更新")

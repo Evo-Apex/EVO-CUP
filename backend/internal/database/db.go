@@ -117,5 +117,44 @@ func Migrate(db *gorm.DB) error {
 	).Error; err != nil {
 		return err
 	}
+	// v14：段位枚举化 + 移除 RP。
+	//
+	// 顺序很重要：先归一化文本再删列 —— 老库里 rank_tier 存的是 "Master" / "Apex Predator"
+	// 这类自由文本，不归一化的话新枚举校验会把所有老用户判成非法。
+	if err := db.Exec(
+		`UPDATE users SET rank_tier = CASE
+			WHEN LOWER(rank_tier) LIKE '%predator%' THEN 'predator'
+			WHEN LOWER(rank_tier) LIKE '%master%' THEN 'master'
+			WHEN LOWER(rank_tier) LIKE '%diamond%' THEN 'diamond'
+			WHEN LOWER(rank_tier) LIKE '%platinum%' THEN 'platinum'
+			WHEN LOWER(rank_tier) LIKE '%gold%' THEN 'gold'
+			WHEN LOWER(rank_tier) LIKE '%silver%' THEN 'silver'
+			WHEN LOWER(rank_tier) LIKE '%bronze%' THEN 'bronze'
+			WHEN LOWER(rank_tier) LIKE '%rookie%' OR rank_tier LIKE '%菜鸟%' THEN 'rookie'
+			ELSE ''
+		END
+		WHERE rank_tier IS NOT NULL AND rank_tier <> ''`,
+	).Error; err != nil {
+		return err
+	}
+	if err := db.Exec(
+		`UPDATE lft_posts SET rank_tier = CASE
+			WHEN LOWER(rank_tier) LIKE '%predator%' THEN 'predator'
+			WHEN LOWER(rank_tier) LIKE '%master%' THEN 'master'
+			WHEN LOWER(rank_tier) LIKE '%diamond%' THEN 'diamond'
+			WHEN LOWER(rank_tier) LIKE '%platinum%' THEN 'platinum'
+			WHEN LOWER(rank_tier) LIKE '%gold%' THEN 'gold'
+			WHEN LOWER(rank_tier) LIKE '%silver%' THEN 'silver'
+			WHEN LOWER(rank_tier) LIKE '%bronze%' THEN 'bronze'
+			WHEN LOWER(rank_tier) LIKE '%rookie%' OR rank_tier LIKE '%菜鸟%' THEN 'rookie'
+			ELSE ''
+		END
+		WHERE rank_tier IS NOT NULL AND rank_tier <> ''`,
+	).Error; err != nil {
+		return err
+	}
+	if err := db.Exec(`ALTER TABLE users DROP COLUMN IF EXISTS rank_rp`).Error; err != nil {
+		return err
+	}
 	return nil
 }

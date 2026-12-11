@@ -143,6 +143,11 @@ export default defineConfig({
         target: process.env.VITE_API_PROXY ?? `http://127.0.0.1:${apiPort}`,
         changeOrigin: true,
       },
+      // 上传后的图片由 API 直接托管（生产是 nginx 反代），开发时也要走代理。
+      "/uploads": {
+        target: process.env.VITE_API_PROXY ?? `http://127.0.0.1:${apiPort}`,
+        changeOrigin: true,
+      },
     },
   },
   preview: {

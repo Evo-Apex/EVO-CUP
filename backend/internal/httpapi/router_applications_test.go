@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/YtMour/ApexNexus/backend/internal/upload"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,7 +17,7 @@ import (
 
 func newTestRouter(t *testing.T) *gin.Engine {
 	t.Helper()
-	return NewRouter(service.New(nil, nil, nil, "test-secret"), config.Config{})
+	return NewRouter(service.New(nil, nil, nil, "test-secret"), config.Config{}, upload.NewStore(t.TempDir(), 2<<20))
 }
 
 func TestApplicationRoutesRegistered(t *testing.T) {

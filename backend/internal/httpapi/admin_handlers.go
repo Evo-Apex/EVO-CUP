@@ -73,9 +73,6 @@ func describeUserPatch(in service.AdminUserPatch, saved *service.AdminUserView) 
 	if in.RankTier != nil {
 		fields = append(fields, "段位")
 	}
-	if in.RankRP != nil {
-		fields = append(fields, "段位分")
-	}
 	detail := "更新用户资料：" + saved.Username
 	if len(fields) > 0 {
 		detail += "；" + strings.Join(fields, "、")

@@ -52,6 +52,10 @@ const (
 		"encrypted-media=(), fullscreen=(self), geolocation=(), gyroscope=(), " +
 		"magnetometer=(), microphone=(), midi=(), payment=(), usb=(), interest-cohort=()"
 
+	// maxUploadBody 是图片上传（multipart）的请求体上限。
+	// 上传走 /api/uploads，和 JSON 写接口共用 bodyLimit 中间件，所以按路径区分上限：
+	// 统一放大到 4MB 会让所有写接口都能收 4MB，没必要。
+	maxUploadBody = 4 << 20
 	// maxLoggedQuery 是日志里保留的查询串长度，超长截断，避免日志被塞爆。
 	maxLoggedQuery = 200
 	// maxLoggedUA 是日志里保留的 User-Agent 长度。
@@ -302,13 +306,17 @@ func bodyLimit(maxBytes int64) gin.HandlerFunc {
 			c.Next()
 			return
 		}
-		if maxBytes > 0 && c.Request.ContentLength > maxBytes {
+		limit := maxBytes
+		if c.Request != nil && c.Request.URL != nil && strings.HasPrefix(c.Request.URL.Path, "/api/uploads") {
+			limit = maxUploadBody
+		}
+		if limit > 0 && c.Request.ContentLength > limit {
 			respondError(c, service.E(http.StatusRequestEntityTooLarge, "payload_too_large",
 				"请求体超过 %d 字节上限", maxBytes))
 			return
 		}
-		if maxBytes > 0 {
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		if limit > 0 {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		}
 		c.Next()
 	}

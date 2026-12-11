@@ -71,7 +71,7 @@ type PlayerProfile struct {
 	AvatarURL       string                  `json:"avatarUrl"`
 	EAID            string                  `json:"eaId"`
 	RankTier        string                  `json:"rankTier"`
-	RankRP          int                     `json:"rankRp"`
+	RankTierLabel   string                  `json:"rankTierLabel"`
 	Bio             string                  `json:"bio"`
 	FavoriteLegends []string                `json:"favoriteLegends"`
 	PreferredRoles  []string                `json:"preferredRoles"`
@@ -122,8 +122,8 @@ func (s *Service) PlayerProfile(userID string) (*PlayerProfile, error) {
 		Username:        user.Username,
 		AvatarURL:       user.AvatarURL,
 		EAID:            user.EAID,
-		RankTier:        user.RankTier,
-		RankRP:          user.RankRP,
+		RankTier:        string(user.RankTier),
+		RankTierLabel:   user.RankTier.Label(),
 		Bio:             user.Bio,
 		FavoriteLegends: nonNilStrings(user.FavoriteLegends),
 		PreferredRoles:  nonNilStrings(user.PreferredRoles),

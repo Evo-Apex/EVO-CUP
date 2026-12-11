@@ -22,6 +22,8 @@ Thumbs.db
 *.log
 coverage.out
 coverage.html
+# 本地上传的图片（容器里走命名卷，不进仓库）
+backend/uploads/
 tmp/
 .tmp/
 dsh-image-gen/

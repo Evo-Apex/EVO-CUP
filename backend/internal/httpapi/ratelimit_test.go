@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/YtMour/ApexNexus/backend/internal/upload"
 	"io"
 	"log"
 	"net/http"
@@ -21,7 +22,8 @@ import (
 // newRoutedEngine 用真实路由表 + 指定配置构造引擎（不连数据库：命中的都是不需要库的路径）。
 func newRoutedEngine(t *testing.T, cfg config.Config) *gin.Engine {
 	t.Helper()
-	return NewRouter(service.New(nil, nil, nil, "test-secret"), cfg)
+	store := upload.NewStore(t.TempDir(), 2<<20)
+	return NewRouter(service.New(nil, nil, nil, "test-secret"), cfg, store)
 }
 
 func silenceLogs(t *testing.T) {

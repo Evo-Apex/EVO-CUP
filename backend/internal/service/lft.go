@@ -23,6 +23,7 @@ type LFTView struct {
 	Note              string    `json:"note"`
 	PreferredRoles    []string  `json:"preferredRoles"`
 	RankTier          string    `json:"rankTier"`
+	RankTierLabel     string    `json:"rankTierLabel"`
 	RankScreenshotURL string    `json:"rankScreenshotUrl"`
 	Status            string    `json:"status"`
 	CreatedAt         time.Time `json:"createdAt"`
@@ -37,12 +38,18 @@ type InviteView struct {
 }
 
 func buildLFTView(post *model.LFTPost) *LFTView {
+	// 段位以帖子上的值为准；老卡片没填时回落到账号资料，保证展示口径一致。
+	tier := post.RankTier
+	if tier == "" && post.User != nil {
+		tier = post.User.RankTier
+	}
 	view := &LFTView{
 		ID:             post.ID,
 		UserID:         post.UserID,
 		Note:           post.Note,
 		PreferredRoles: post.PreferredRoles,
-		RankTier:       post.RankTier,
+		RankTier:       string(tier),
+		RankTierLabel:  tier.Label(),
 		Status:         post.Status,
 		CreatedAt:      post.CreatedAt,
 	}
@@ -51,9 +58,6 @@ func buildLFTView(post *model.LFTPost) *LFTView {
 		view.EAID = post.User.EAID
 		view.AvatarURL = post.User.AvatarURL
 		view.RankScreenshotURL = post.User.RankScreenshotURL
-		if view.RankTier == "" {
-			view.RankTier = post.User.RankTier
-		}
 	}
 	return view
 }
@@ -76,13 +80,19 @@ func (s *Service) UpsertLFT(userID string, in LFTInput) (*LFTView, error) {
 		}
 	}
 
+	// 段位在写库前统一归一：LFT 卡片和账号资料共用同一套枚举与中文别名。
+	tier, err := normalizeRankTier(in.RankTier)
+	if err != nil {
+		return nil, err
+	}
+
 	var existing model.LFTPost
-	err := s.DB.Where("user_id = ?", userID).First(&existing).Error
+	err = s.DB.Where("user_id = ?", userID).First(&existing).Error
 	if err == nil {
 		updates := map[string]any{
 			"note":            strings.TrimSpace(in.Note),
 			"preferred_roles": roles,
-			"rank_tier":       strings.TrimSpace(in.RankTier),
+			"rank_tier":       string(tier),
 			"status":          "open",
 		}
 		if err := s.DB.Model(&existing).Updates(updates).Error; err != nil {
@@ -94,7 +104,7 @@ func (s *Service) UpsertLFT(userID string, in LFTInput) (*LFTView, error) {
 			UserID:         userID,
 			Note:           strings.TrimSpace(in.Note),
 			PreferredRoles: roles,
-			RankTier:       strings.TrimSpace(in.RankTier),
+			RankTier:       tier,
 			Status:         "open",
 		}
 		if err := s.DB.Create(&existing).Error; err != nil {
@@ -131,10 +141,19 @@ func (s *Service) CloseLFT(userID string) error {
 }
 
 // ListLFT 列出求组队卡片；可按定位与段位过滤。
+//
+// 段位现在是枚举列，过滤器分两种走法：
+//   - 输入能归一成枚举（含中文别名）→ 精确匹配，避免 "master" 命中不到；
+//   - 输入仍是半截文本（前端筛选框是自由输入、防抖 400ms）→ 退回枚举字符串的
+//     模糊匹配，让 "pl" 这类边打字边筛的过程仍有结果，不至于整页闪空。
 func (s *Service) ListLFT(role, tier string) ([]*LFTView, error) {
 	query := s.DB.Preload("User").Where("status = ?", "open")
-	if strings.TrimSpace(tier) != "" {
-		query = query.Where("rank_tier ILIKE ?", "%"+strings.TrimSpace(tier)+"%")
+	if raw := strings.TrimSpace(tier); raw != "" {
+		if normalized, err := normalizeRankTier(raw); err == nil && normalized != "" {
+			query = query.Where("rank_tier = ?", normalized)
+		} else {
+			query = query.Where("rank_tier ILIKE ?", "%"+raw+"%")
+		}
 	}
 	var posts []model.LFTPost
 	if err := query.Order("updated_at DESC").Limit(60).Find(&posts).Error; err != nil {

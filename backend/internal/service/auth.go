@@ -181,10 +181,46 @@ type ProfileInput struct {
 	PreferredRoles    *[]string `json:"preferredRoles"`
 	FavoriteLegends   *[]string `json:"favoriteLegends"`
 	RankTier          *string   `json:"rankTier"`
-	RankRP            *int      `json:"rankRp"`
 	RankScreenshotURL *string   `json:"rankScreenshotUrl"`
 	AvatarURL         *string   `json:"avatarUrl"`
 	Bio               *string   `json:"bio"`
+}
+
+// rankTierAliases 是段位的中文别名。
+//
+// 为什么后端也要认中文：段位枚举对外是英文值，但运营后台与老客户端
+// 仍可能直接提交「钻石」这类中文文案；在入口处统一收口，比在数据库里
+// 存两种写法、查询时再兼容要可靠得多。
+var rankTierAliases = map[string]model.RankTier{
+	"菜鸟": model.RankRookie,
+	"青铜": model.RankBronze,
+	"白银": model.RankSilver,
+	"黄金": model.RankGold,
+	"铂金": model.RankPlatinum,
+	"钻石": model.RankDiamond,
+	"大师": model.RankMaster,
+	"猎杀": model.RankPredator,
+}
+
+// normalizeRankTier 把外部输入的段位文本归一为 8 档枚举。
+//
+// 放在 service 层而不是 model 层：model 只回答「哪些值合法」，
+// 而这里要处理输入的大小写、空白与中文别名，属于业务入口的清洗职责。
+// admin / LFT / 个人资料三条写路径共用同一实现，避免口径漂移。
+// 空串表示「尚未选择」，按合法值返回；无法识别时回 400「未知段位」。
+func normalizeRankTier(raw string) (model.RankTier, error) {
+	tier := model.RankTier(strings.ToLower(strings.TrimSpace(raw)))
+	if tier == "" {
+		return "", nil
+	}
+	if tier.Valid() {
+		return tier, nil
+	}
+	// 中文别名不受 ToLower 影响，直接按上面的枚举名再查一次。
+	if alias, ok := rankTierAliases[string(tier)]; ok {
+		return alias, nil
+	}
+	return "", BadRequest("未知段位")
 }
 
 // 本命传奇的清洗上限：最多 8 个，单个最长 24 字符。
@@ -238,13 +274,13 @@ func (s *Service) UpdateProfile(userID string, in ProfileInput) (*model.User, er
 		updates["steam_id"] = strings.TrimSpace(*in.SteamID)
 	}
 	if in.RankTier != nil {
-		updates["rank_tier"] = strings.TrimSpace(*in.RankTier)
-	}
-	if in.RankRP != nil {
-		if *in.RankRP < 0 || *in.RankRP > 100000 {
-			return nil, BadRequest("段位分数不合法")
+		tier, err := normalizeRankTier(*in.RankTier)
+		if err != nil {
+			return nil, err
 		}
-		updates["rank_rp"] = *in.RankRP
+		// 写库前转成 model.RankTier 的底层字符串，GORM 才能落到 varchar 列；
+		// 空串同样写入，表示玩家清空了段位选择。
+		updates["rank_tier"] = string(tier)
 	}
 	if in.RankScreenshotURL != nil {
 		updates["rank_screenshot_url"] = strings.TrimSpace(*in.RankScreenshotURL)

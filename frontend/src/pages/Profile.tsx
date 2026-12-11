@@ -26,7 +26,8 @@ import { EmptyState, SectionTitle, TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Field, FieldError, Input, Label, Textarea } from "@/components/ui/form";
+import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
+import { ImageUpload } from "@/components/ui/image-upload";
 import { Separator } from "@/components/ui/misc";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
@@ -39,21 +40,29 @@ import {
 } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
 import { fromNow } from "@/lib/format";
-import type { TeamView, User } from "@/lib/types";
+import { RANK_TIERS, normalizeRank, rankLabel } from "@/lib/ranks";
+import type { RankTier, TeamView, User } from "@/lib/types";
 import { isAdmin, useAuthStore } from "@/store/auth";
+
+/** z.enum 需要字面量元组，而 RANK_TIERS 是普通数组，这里收窄一次即可。 */
+const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
+
+/** 头像既可能是上传接口给的站内路径（/uploads/...），也可能是外链。 */
+const imageUrlField = z
+  .string()
+  .trim()
+  .refine(
+    (value) => value === "" || /^(https?:\/\/|\/)/i.test(value),
+    "请输入 http(s) 开头的图片链接或站内路径",
+  );
 
 const profileSchema = z.object({
   eaId: z.string().trim().max(32, "EA ID 最多 32 个字符"),
   steamId: z.string().trim().max(64, "Steam ID 最多 64 个字符"),
-  rankTier: z.string().trim().max(16, "段位最多 16 个字符"),
-  rankRp: z
-    .number({ invalid_type_error: "请填写 RP 分数" })
-    .int("RP 必须是整数")
-    .min(0, "RP 不能为负数")
-    .max(999999, "RP 数值超出合理范围"),
+  rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
   preferredRoles: z.array(z.enum(POSITION_VALUES)).max(3, "最多选择 3 个常用定位"),
-  rankScreenshotUrl: z.union([z.literal(""), z.string().trim().url("请输入合法的图片链接")]),
-  avatarUrl: z.union([z.literal(""), z.string().trim().url("请输入合法的图片链接")]),
+  rankScreenshotUrl: imageUrlField,
+  avatarUrl: imageUrlField,
   bio: z.string().trim().max(200, "简介最多 200 个字符"),
 });
 
@@ -69,8 +78,8 @@ function toFormValues(user: User): ProfileFormValues {
   return {
     eaId: user.eaId ?? "",
     steamId: user.steamId ?? "",
-    rankTier: user.rankTier ?? "",
-    rankRp: Number.isFinite(user.rankRp) ? user.rankRp : 0,
+    // 兼容老数据里的中文 / 英文全称，统一收敛成 8 档枚举，Select 才不会空选。
+    rankTier: normalizeRank(user.rankTier),
     preferredRoles: user.preferredRoles ?? [],
     rankScreenshotUrl: user.rankScreenshotUrl ?? "",
     avatarUrl: user.avatarUrl ?? "",
@@ -199,7 +208,7 @@ function ProfileForm({ user }: { user: User }) {
     defaultValues: toFormValues(user),
   });
 
-  const avatarPreview = form.watch("avatarUrl");
+  // 头像预览由 ImageUpload 自己负责，这里只给段位截图做即时回显。
   const screenshotPreview = form.watch("rankScreenshotUrl");
 
   const mutation = useMutation({
@@ -254,28 +263,34 @@ function ProfileForm({ user }: { user: User }) {
           </Field>
           <Field>
             <Label htmlFor="profile-tier">当前段位</Label>
-            <Input id="profile-tier" placeholder="例如 钻石 II" maxLength={16} {...form.register("rankTier")} />
+            <Select id="profile-tier" {...form.register("rankTier")}>
+              <option value="">未填写</option>
+              {RANK_TIERS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
             <FieldError>{form.formState.errors.rankTier?.message}</FieldError>
           </Field>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2">
           <Field>
-            <Label htmlFor="profile-rp">段位 RP</Label>
-            <Input
-              id="profile-rp"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              step={1}
-              placeholder="例如 12800"
-              {...form.register("rankRp", { valueAsNumber: true })}
+            {/* 上传控件自带 label，这里不再套一层 Label，避免出现两个「头像」 */}
+            <Controller
+              control={form.control}
+              name="avatarUrl"
+              render={({ field }) => (
+                <ImageUpload
+                  kind="avatar"
+                  value={field.value}
+                  onChange={field.onChange}
+                  disabled={mutation.isPending}
+                  hint="支持 JPG / PNG，单张不超过 2MB；上传后需点「保存档案」才会写入资料"
+                />
+              )}
             />
-            <FieldError>{form.formState.errors.rankRp?.message}</FieldError>
-          </Field>
-          <Field>
-            <Label htmlFor="profile-avatar">头像图片链接</Label>
-            <Input id="profile-avatar" placeholder="https://..." {...form.register("avatarUrl")} />
             <FieldError>{form.formState.errors.avatarUrl?.message}</FieldError>
           </Field>
           <Field>
@@ -295,26 +310,14 @@ function ProfileForm({ user }: { user: User }) {
           <FieldError>{form.formState.errors.preferredRoles?.message}</FieldError>
         </Field>
 
-        {avatarPreview || screenshotPreview ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-void/50 p-2.5">
-              <MemberAvatar name={user.username} avatarUrl={avatarPreview} className="h-10 w-10" />
-              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">头像预览</span>
-            </div>
-            <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-void/50 p-2.5">
-              {screenshotPreview ? (
-                <img
-                  src={screenshotPreview}
-                  alt="段位截图预览"
-                  className="h-10 w-16 border border-line/60 object-cover"
-                />
-              ) : (
-                <span className="flex h-10 w-16 items-center justify-center border border-line/60 text-muted/60">
-                  <ImageOff className="h-3.5 w-3.5" />
-                </span>
-              )}
-              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">段位截图预览</span>
-            </div>
+        {screenshotPreview ? (
+          <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-void/50 p-2.5">
+            <img
+              src={screenshotPreview}
+              alt="段位截图预览"
+              className="h-10 w-16 border border-line/60 object-cover"
+            />
+            <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">段位截图预览</span>
           </div>
         ) : null}
 
@@ -403,19 +406,12 @@ export default function Profile() {
               </div>
             </div>
 
-            <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4 lg:max-w-2xl">
+            <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-3 lg:max-w-2xl">
               <div className="bg-void/80 px-4 py-3.5">
                 <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">当前段位</div>
                 <div className="mt-1 truncate font-display text-2xl font-bold leading-none text-ink">
-                  {user.rankTier.length > 0 ? user.rankTier : "未定级"}
+                  {rankLabel(user.rankTier)}
                 </div>
-              </div>
-              <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">段位 RP</div>
-                <CountUp
-                  to={user.rankRp}
-                  className="mt-1 block font-display text-2xl font-bold leading-none text-ember tabular-nums"
-                />
               </div>
               <div className="bg-void/80 px-4 py-3.5">
                 <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">所属战队</div>
@@ -474,7 +470,7 @@ export default function Profile() {
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <RankTag tier={user.rankTier} rp={user.rankRp} />
+                <RankTag tier={user.rankTier} />
                 <Badge tone={isAdmin(user) ? "ember" : "muted"}>{isAdmin(user) ? "裁判" : "玩家"}</Badge>
               </div>
 
@@ -524,8 +520,7 @@ export default function Profile() {
                   playerCard.openPlayer(user.id, {
                     username: user.username,
                     avatarUrl: user.avatarUrl,
-                    rankTier: user.rankTier,
-                    rankRp: user.rankRp,
+                    rankTier: normalizeRank(user.rankTier),
                     teamName: teams[0]?.name,
                   })
                 }

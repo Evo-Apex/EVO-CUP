@@ -25,8 +25,7 @@ func SeedExtraDemo(svc *Service) error {
 	type playerSpec struct {
 		username string
 		position model.Position
-		tier     string
-		rp       int
+		tier     model.RankTier
 	}
 	type teamSpec struct {
 		name    string
@@ -38,74 +37,74 @@ func SeedExtraDemo(svc *Service) error {
 
 	teams := []teamSpec{
 		{"Solar Flare", "SF", "/assets/teams/solstice-squad.svg", "正午火力覆盖，擅长中远距离压制。", [3]playerSpec{
-			{"solar_ace", model.PosAssault, "Master", 15400},
-			{"solar_void", model.PosRecon, "Diamond", 12100},
-			{"solar_mend", model.PosSupport, "Master", 14700},
+			{"solar_ace", model.PosAssault, model.RankMaster},
+			{"solar_void", model.PosRecon, model.RankDiamond},
+			{"solar_mend", model.PosSupport, model.RankMaster},
 		}},
 		{"Night Owls", "NO", "/assets/teams/void-syndicate.svg", "夜场固定队，擅长圈边运营。", [3]playerSpec{
-			{"night_owl", model.PosController, "Master", 15100},
-			{"night_glide", model.PosSkirmisher, "Diamond", 12400},
-			{"night_lull", model.PosSupport, "Diamond", 11900},
+			{"night_owl", model.PosController, model.RankMaster},
+			{"night_glide", model.PosSkirmisher, model.RankDiamond},
+			{"night_lull", model.PosSupport, model.RankDiamond},
 		}},
 		{"Bassline", "BL", "/assets/teams/crimson-circuit.svg", "节奏型队伍，转点速度快。", [3]playerSpec{
-			{"bass_drop", model.PosSkirmisher, "Diamond", 12800},
-			{"bass_tone", model.PosAssault, "Diamond", 12500},
-			{"bass_wave", model.PosController, "Platinum", 9800},
+			{"bass_drop", model.PosSkirmisher, model.RankDiamond},
+			{"bass_tone", model.PosAssault, model.RankDiamond},
+			{"bass_wave", model.PosController, model.RankPlatinum},
 		}},
 		{"Hologram", "HG", "/assets/teams/polar-echo.svg", "信息位专精，擅长反打。", [3]playerSpec{
-			{"holo_scan", model.PosRecon, "Master", 14900},
-			{"holo_shift", model.PosSkirmisher, "Diamond", 12300},
-			{"holo_fix", model.PosSupport, "Diamond", 11800},
+			{"holo_scan", model.PosRecon, model.RankMaster},
+			{"holo_shift", model.PosSkirmisher, model.RankDiamond},
+			{"holo_fix", model.PosSupport, model.RankDiamond},
 		}},
 		{"Mirage Unit", "MU", "/assets/teams/neon-wraiths.svg", "假动作与拉扯见长。", [3]playerSpec{
-			{"mirage_main", model.PosAssault, "Master", 15200},
-			{"mirage_copy", model.PosController, "Diamond", 12200},
-			{"mirage_echo", model.PosSupport, "Diamond", 11700},
+			{"mirage_main", model.PosAssault, model.RankMaster},
+			{"mirage_copy", model.PosController, model.RankDiamond},
+			{"mirage_echo", model.PosSupport, model.RankDiamond},
 		}},
 		{"Iron Lotus", "IL", "/assets/teams/iron-protocol.svg", "稳扎稳打，决赛圈处理细腻。", [3]playerSpec{
-			{"lotus_root", model.PosController, "Master", 15600},
-			{"lotus_blade", model.PosAssault, "Master", 14800},
-			{"lotus_calm", model.PosSupport, "Diamond", 12000},
+			{"lotus_root", model.PosController, model.RankMaster},
+			{"lotus_blade", model.PosAssault, model.RankMaster},
+			{"lotus_calm", model.PosSupport, model.RankDiamond},
 		}},
 		{"Static Bloom", "SB", "/assets/teams/solstice-squad.svg", "新赛季黑马，枪法上限高。", [3]playerSpec{
-			{"static_amp", model.PosAssault, "Diamond", 12600},
-			{"static_fern", model.PosRecon, "Diamond", 12100},
-			{"static_petal", model.PosSupport, "Platinum", 9600},
+			{"static_amp", model.PosAssault, model.RankDiamond},
+			{"static_fern", model.PosRecon, model.RankDiamond},
+			{"static_petal", model.PosSupport, model.RankPlatinum},
 		}},
 		{"Wraithline", "WL", "/assets/teams/neon-wraiths.svg", "虚空系队伍，切入极具侵略性。", [3]playerSpec{
-			{"wraithline", model.PosSkirmisher, "Apex Predator", 20100},
-			{"wraith_echo", model.PosAssault, "Master", 14900},
-			{"wraith_veil", model.PosSupport, "Master", 14500},
+			{"wraithline", model.PosSkirmisher, model.RankPredator},
+			{"wraith_echo", model.PosAssault, model.RankMaster},
+			{"wraith_veil", model.PosSupport, model.RankMaster},
 		}},
 		{"Redline", "RL", "/assets/teams/crimson-circuit.svg", "高压推进，擅长打乱对手节奏。", [3]playerSpec{
-			{"redline", model.PosAssault, "Master", 15700},
-			{"red_shift", model.PosSkirmisher, "Diamond", 12700},
-			{"red_guard", model.PosController, "Diamond", 11900},
+			{"redline", model.PosAssault, model.RankMaster},
+			{"red_shift", model.PosSkirmisher, model.RankDiamond},
+			{"red_guard", model.PosController, model.RankDiamond},
 		}},
 		{"Cold Front", "CF", "/assets/teams/polar-echo.svg", "极地运营流，耐性极强。", [3]playerSpec{
-			{"coldfront", model.PosController, "Master", 15000},
-			{"cold_snap", model.PosRecon, "Diamond", 12300},
-			{"cold_wall", model.PosSupport, "Diamond", 11600},
+			{"coldfront", model.PosController, model.RankMaster},
+			{"cold_snap", model.PosRecon, model.RankDiamond},
+			{"cold_wall", model.PosSupport, model.RankDiamond},
 		}},
 		{"Echo Nine", "E9", "/assets/teams/void-syndicate.svg", "九号协议，复盘驱动。", [3]playerSpec{
-			{"echo_nine", model.PosRecon, "Master", 15300},
-			{"echo_five", model.PosAssault, "Diamond", 12800},
-			{"echo_one", model.PosSupport, "Diamond", 12000},
+			{"echo_nine", model.PosRecon, model.RankMaster},
+			{"echo_five", model.PosAssault, model.RankDiamond},
+			{"echo_one", model.PosSupport, model.RankDiamond},
 		}},
 		{"Triad", "TR", "/assets/teams/solstice-squad.svg", "三人三色，阵容灵活。", [3]playerSpec{
-			{"triad_alpha", model.PosAssault, "Diamond", 12500},
-			{"triad_beta", model.PosController, "Diamond", 12100},
-			{"triad_gamma", model.PosSupport, "Platinum", 9900},
+			{"triad_alpha", model.PosAssault, model.RankDiamond},
+			{"triad_beta", model.PosController, model.RankDiamond},
+			{"triad_gamma", model.PosSupport, model.RankPlatinum},
 		}},
 		{"Overclock", "OC", "/assets/teams/iron-protocol.svg", "高频转点，比赛中节奏最快。", [3]playerSpec{
-			{"overclock", model.PosSkirmisher, "Master", 15500},
-			{"over_boost", model.PosRecon, "Diamond", 12400},
-			{"over_clock", model.PosController, "Diamond", 11800},
+			{"overclock", model.PosSkirmisher, model.RankMaster},
+			{"over_boost", model.PosRecon, model.RankDiamond},
+			{"over_clock", model.PosController, model.RankDiamond},
 		}},
 		{"Blue Hour", "BH", "/assets/teams/polar-echo.svg", "蓝调时刻，擅长逆风局。", [3]playerSpec{
-			{"blue_hour", model.PosRecon, "Master", 15100},
-			{"blue_dusk", model.PosAssault, "Diamond", 12600},
-			{"blue_dawn", model.PosSupport, "Diamond", 11700},
+			{"blue_hour", model.PosRecon, model.RankMaster},
+			{"blue_dusk", model.PosAssault, model.RankDiamond},
+			{"blue_dawn", model.PosSupport, model.RankDiamond},
 		}},
 	}
 
@@ -139,7 +138,6 @@ func SeedExtraDemo(svc *Service) error {
 						string(player.position),
 					},
 					RankTier: player.tier,
-					RankRP:   player.rp,
 					Bio:      "社区赛测试账号，密码 apexnexus2026。",
 				}
 				if err := svc.DB.Create(&user).Error; err != nil {
@@ -236,8 +234,7 @@ func SeedExtraDemo(svc *Service) error {
 			PasswordHash: string(hash),
 			Role:         spec.role,
 			EAID:         "ApexNexus-" + spec.eaTag,
-			RankTier:     "Apex Predator",
-			RankRP:       20000,
+			RankTier:     model.RankPredator,
 			Bio:          spec.bio,
 		}
 		if err := svc.DB.Create(&staff).Error; err != nil {
@@ -245,11 +242,45 @@ func SeedExtraDemo(svc *Service) error {
 		}
 	}
 
+	// 社区赛演示：caster 名下的娱乐模式（4 队）赛事，让「官方 / 社区」两栏都有内容。
+	// 幂等：按 slug 去重；已存在就跳过。
+	var communityTournament model.Tournament
+	if svc.DB.Where("slug = ?", "community-casual-night").First(&communityTournament).Error != nil {
+		var caster model.User
+		if err := svc.DB.Where("username = ?", "caster").First(&caster).Error; err == nil {
+			now := time.Now().UTC()
+			item := model.Tournament{
+				ID:                  uuid.NewString(),
+				Slug:                "community-casual-night",
+				Title:               "社区夜赛 · 水友局",
+				Description:         "主播 caster 组织的娱乐模式：4 队混战，随机选点，适合水友与新人。",
+				StartsAt:            now.Add(48 * time.Hour),
+				CheckinOpensAt:      now.Add(48*time.Hour - checkinLead),
+				CheckinClosesAt:     now.Add(48*time.Hour - checkinCutoff),
+				MaxTeams:            4,
+				Kind:                model.KindCommunity,
+				Mode:                model.ModeCasual,
+				TeamSize:            3,
+				Format:              model.FormatPoints,
+				Division:            model.DivisionRookie,
+				MatchPointThreshold: 50,
+				TotalMatches:        4,
+				DropMap:             "broken-moon",
+				DropMode:            model.DropModeRandom,
+				Status:              model.TStatusRegistering,
+				CreatedBy:           caster.ID,
+			}
+			if err := svc.DB.Create(&item).Error; err != nil {
+				log.Printf("seed-extra: 社区演示赛创建失败：%v", err)
+			}
+		}
+	}
+
 	if hasTournament {
 		svc.rebuildAllocator(svc.ctx(), tournament.ID)
 		svc.syncWaitlistPositions(tournament.ID)
 	}
-	log.Printf("seed-extra: 新增 %d 支战队；演示账号 referee/admin、ops/ops2 维护、caster 办赛就绪", created)
+	log.Printf("seed-extra: 新增 %d 支战队；演示账号 referee/admin、ops/ops2 维护、caster 办赛就绪（含社区娱乐赛一条）", created)
 	return nil
 }
 

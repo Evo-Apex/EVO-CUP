@@ -1,5 +1,16 @@
 export type UserRole = "player" | "captain" | "organizer" | "maintainer" | "admin";
 
+/** 段位 8 档（与后端 model.RankTier 一一对应）。RP 已从产品中移除。 */
+export type RankTier =
+  | "rookie"
+  | "bronze"
+  | "silver"
+  | "gold"
+  | "platinum"
+  | "diamond"
+  | "master"
+  | "predator";
+
 export type Position = "assault" | "skirmisher" | "recon" | "controller" | "support";
 
 export interface User {
@@ -12,8 +23,9 @@ export interface User {
   preferredRoles: Position[] | null;
   /** 本命传奇（选手卡片），玩家在个人资料里维护。 */
   favoriteLegends: string[];
-  rankTier: string;
-  rankRp: number;
+  rankTier: RankTier | "";
+  /** 后端给的中文段位名，前端不自己拼。 */
+  rankTierLabel?: string;
   rankScreenshotUrl: string;
   avatarUrl: string;
   bio: string;
@@ -26,8 +38,8 @@ export interface TeamMemberView {
   username: string;
   eaId: string;
   avatarUrl: string;
-  rankTier: string;
-  rankRp: number;
+  rankTier: RankTier | "";
+  rankTierLabel?: string;
   preferredRoles: Position[] | null;
   role: "captain" | "member" | "sub";
   joinedAt: string;
@@ -61,7 +73,8 @@ export interface LFTView {
   avatarUrl: string;
   note: string;
   preferredRoles: Position[] | null;
-  rankTier: string;
+  rankTier: RankTier | "";
+  rankTierLabel?: string;
   rankScreenshotUrl: string;
   status: string;
   createdAt: string;
@@ -85,11 +98,17 @@ export type TournamentStatus =
 
 export type TournamentFormat = "points" | "match_point";
 
+/** 赛事来源：官方自办 / 社区（用户申请或自助发布）。 */
+export type TournamentKind = "official" | "community";
+
+/** 比赛模式：大逃杀 20 队 / 娱乐 4 队 / 竞技场 2 队 3v3。 */
+export type TournamentMode = "battle_royale" | "casual" | "arena";
+
 /** 报名阵容里的一名选手快照（昵称 / EA ID / 段位 / 段位截图）。 */
 export interface RegistrationRosterEntry {
   nickname: string;
   eaId: string;
-  rankTier: string;
+  rankTier: RankTier | "";
   rankScreenshotUrl: string;
 }
 
@@ -124,6 +143,11 @@ export interface TournamentView {
   checkinClosesAt: string;
   maxTeams: number;
   format: TournamentFormat;
+  kind: TournamentKind;
+  kindLabel?: string;
+  mode: TournamentMode;
+  modeLabel?: string;
+  teamSize: number;
   division: Division;
   matchPointThreshold: number;
   killsCapPerMatch: number;
@@ -552,8 +576,8 @@ export interface PlayerProfile {
   username: string;
   avatarUrl: string;
   eaId: string;
-  rankTier: string;
-  rankRp: number;
+  rankTier: RankTier | "";
+  rankTierLabel?: string;
   bio: string;
   favoriteLegends: string[];
   preferredRoles: Position[];

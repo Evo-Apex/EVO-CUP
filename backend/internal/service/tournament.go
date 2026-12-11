@@ -23,36 +23,45 @@ const (
 )
 
 type CreateTournamentInput struct {
-	Title               string    `json:"title"`
-	Description         string    `json:"description"`
-	CoverURL            string    `json:"coverUrl"`
-	StartsAt            time.Time `json:"startsAt"`
-	MaxTeams            int       `json:"maxTeams"`
-	Format              string    `json:"format"`
-	Division            string    `json:"division"`
-	MatchPointThreshold int       `json:"matchPointThreshold"`
-	KillsCapPerMatch    int       `json:"killsCapPerMatch"`
-	TotalMatches        int       `json:"totalMatches"`
-	CustomPoints        []int     `json:"customPoints"`
-	RoomCode            string    `json:"roomCode"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	CoverURL    string    `json:"coverUrl"`
+	StartsAt    time.Time `json:"startsAt"`
+	// Kind / Mode / TeamSize：赛事来源、比赛模式与每队人数。
+	// 三个字段都可缺省：official / battle_royale / 3 人，与模型默认值一致。
+	Kind                string `json:"kind"`
+	Mode                string `json:"mode"`
+	TeamSize            int    `json:"teamSize"`
+	MaxTeams            int    `json:"maxTeams"`
+	Format              string `json:"format"`
+	Division            string `json:"division"`
+	MatchPointThreshold int    `json:"matchPointThreshold"`
+	KillsCapPerMatch    int    `json:"killsCapPerMatch"`
+	TotalMatches        int    `json:"totalMatches"`
+	CustomPoints        []int  `json:"customPoints"`
+	RoomCode            string `json:"roomCode"`
 }
 
 // TournamentPatch 是后台 PATCH 赛事的入参：全部字段可选，只改传了的。
 type TournamentPatch struct {
-	Title               *string    `json:"title"`
-	Description         *string    `json:"description"`
-	CoverURL            *string    `json:"coverUrl"`
-	StartsAt            *time.Time `json:"startsAt"`
-	MaxTeams            *int       `json:"maxTeams"`
-	Format              *string    `json:"format"`
-	Status              *string    `json:"status"`
-	Division            *string    `json:"division"`
-	RoomCode            *string    `json:"roomCode"`
-	TotalMatches        *int       `json:"totalMatches"`
-	KillsCapPerMatch    *int       `json:"killsCapPerMatch"`
-	MatchPointThreshold *int       `json:"matchPointThreshold"`
-	DropMap             *string    `json:"dropMap"`
-	DropMode            *string    `json:"dropMode"`
+	Title       *string    `json:"title"`
+	Description *string    `json:"description"`
+	CoverURL    *string    `json:"coverUrl"`
+	StartsAt    *time.Time `json:"startsAt"`
+	// Kind 只有 staff 能改：服务层拿不到 actor 角色，因此由 handler 按角色拦截。
+	Kind                *string `json:"kind"`
+	Mode                *string `json:"mode"`
+	TeamSize            *int    `json:"teamSize"`
+	MaxTeams            *int    `json:"maxTeams"`
+	Format              *string `json:"format"`
+	Status              *string `json:"status"`
+	Division            *string `json:"division"`
+	RoomCode            *string `json:"roomCode"`
+	TotalMatches        *int    `json:"totalMatches"`
+	KillsCapPerMatch    *int    `json:"killsCapPerMatch"`
+	MatchPointThreshold *int    `json:"matchPointThreshold"`
+	DropMap             *string `json:"dropMap"`
+	DropMode            *string `json:"dropMode"`
 }
 
 // RegistrationView 是报名名单的一行。
@@ -94,6 +103,11 @@ type TournamentView struct {
 	CheckinOpensAt      time.Time         `json:"checkinOpensAt"`
 	CheckinClosesAt     time.Time         `json:"checkinClosesAt"`
 	MaxTeams            int               `json:"maxTeams"`
+	Kind                string            `json:"kind"`
+	KindLabel           string            `json:"kindLabel"`
+	Mode                string            `json:"mode"`
+	ModeLabel           string            `json:"modeLabel"`
+	TeamSize            int               `json:"teamSize"`
 	Format              string            `json:"format"`
 	Division            string            `json:"division"`
 	MatchPointThreshold int               `json:"matchPointThreshold"`
@@ -125,12 +139,23 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if startsAt.Before(time.Now().UTC().Add(10 * time.Minute)) {
 		return nil, BadRequest("开赛时间至少需在 10 分钟之后")
 	}
-	maxTeams := in.MaxTeams
-	if maxTeams == 0 {
-		maxTeams = 20
+	// 来源 / 模式 / 每队人数：模式决定队伍默认上限与人数口径，
+	// 所以必须先解析模式，再校验依赖它的 maxTeams 与 teamSize。
+	kind, err := normalizeTournamentKind(in.Kind)
+	if err != nil {
+		return nil, err
 	}
-	if maxTeams < 2 || maxTeams > 20 {
-		return nil, BadRequest("队伍上限需在 2-20 之间")
+	mode, err := normalizeTournamentMode(in.Mode)
+	if err != nil {
+		return nil, err
+	}
+	teamSize, err := normalizeTournamentTeamSize(in.TeamSize, mode)
+	if err != nil {
+		return nil, err
+	}
+	maxTeams, err := normalizeTournamentMaxTeams(in.MaxTeams, mode)
+	if err != nil {
+		return nil, err
 	}
 	format := model.Format(in.Format)
 	if in.Format == "" {
@@ -185,6 +210,9 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		CheckinOpensAt:      startsAt.Add(-checkinLead),
 		CheckinClosesAt:     startsAt.Add(-checkinCutoff),
 		MaxTeams:            maxTeams,
+		Kind:                kind,
+		Mode:                mode,
+		TeamSize:            teamSize,
 		Format:              format,
 		Division:            division,
 		MatchPointThreshold: threshold,
@@ -256,6 +284,142 @@ func normalizeDivision(raw string) (model.Division, error) {
 	return d, nil
 }
 
+// normalizeTournamentKind 校验赛事来源：空值回落官方赛，只接受 official / community。
+func normalizeTournamentKind(raw string) (model.TournamentKind, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if value == "" {
+		return model.KindOfficial, nil
+	}
+	kind := model.TournamentKind(value)
+	if !kind.Valid() {
+		return "", BadRequest("未知赛事来源：%s（可选 %s / %s）",
+			raw, model.KindOfficial, model.KindCommunity)
+	}
+	return kind, nil
+}
+
+// normalizeTournamentMode 校验比赛模式：空值回落大逃杀（20 队标准房）。
+func normalizeTournamentMode(raw string) (model.TournamentMode, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if value == "" {
+		return model.ModeBattleRoyale, nil
+	}
+	mode := model.TournamentMode(value)
+	if !mode.Valid() {
+		return "", BadRequest("未知比赛模式：%s（可选 %s / %s / %s）",
+			raw, model.ModeBattleRoyale, model.ModeCasual, model.ModeArena)
+	}
+	return mode, nil
+}
+
+// normalizeTournamentTeamSize 校验每队人数。
+//
+// 缺省跟随模式（本产品三种模式都是 3 人小队）；允许 1-4 是为了让社区赛能跑
+// 单人 / 双人 / 四人娱乐局，而竞技场是标准 3v3，人数固定 3 —— 改了就变成另一种模式了。
+func normalizeTournamentTeamSize(raw int, mode model.TournamentMode) (int, error) {
+	if raw == 0 {
+		return mode.TeamSize(), nil
+	}
+	if raw < 1 || raw > 4 {
+		return 0, BadRequest("每队人数需在 1-4 之间")
+	}
+	if mode == model.ModeArena && raw != mode.TeamSize() {
+		return 0, BadRequest("竞技场固定 3v3，每队 3 人")
+	}
+	return raw, nil
+}
+
+// normalizeTournamentMaxTeams 校验队伍上限。
+//
+// 缺省按模式给默认值（大逃杀 20 / 娱乐 4 / 竞技场 2）；显式传值时仍走历史的
+// 2-20 区间，但竞技场与娱乐模式各自还有模式上限：竞技场是固定 2 队 3v3，
+// 娱乐局是 4 队混战，超出之后多出来的队伍根本排不进同一张图。
+func normalizeTournamentMaxTeams(raw int, mode model.TournamentMode) (int, error) {
+	if raw == 0 {
+		return mode.DefaultMaxTeams(), nil
+	}
+	if raw < 2 || raw > 20 {
+		return 0, BadRequest("队伍上限需在 2-20 之间")
+	}
+	switch mode {
+	case model.ModeArena:
+		if raw > model.ModeArena.DefaultMaxTeams() {
+			return 0, BadRequest("竞技场固定 %d 支队伍", model.ModeArena.DefaultMaxTeams())
+		}
+	case model.ModeCasual:
+		if raw > model.ModeCasual.DefaultMaxTeams() {
+			return 0, BadRequest("娱乐模式最多 %d 支队伍", model.ModeCasual.DefaultMaxTeams())
+		}
+	}
+	return raw, nil
+}
+
+// kindOrDefault / modeOrDefault / teamSizeOrDefault 给历史空值兜底。
+//
+// kind / mode / team_size 是后加的三列，AutoMigrate 会按 GORM 的 default 回填，
+// 但测试数据、手工 SQL 与迁移中途的数据仍可能是空串 / 0；直接透出会让前端拿到
+// 空值，筛选与文案都会裂开，所以视图层统一走这三个兜底函数。
+func kindOrDefault(k model.TournamentKind) model.TournamentKind {
+	if !k.Valid() {
+		return model.KindOfficial
+	}
+	return k
+}
+
+func modeOrDefault(m model.TournamentMode) model.TournamentMode {
+	if !m.Valid() {
+		return model.ModeBattleRoyale
+	}
+	return m
+}
+
+func teamSizeOrDefault(size int) int {
+	if size <= 0 {
+		return model.ModeBattleRoyale.TeamSize()
+	}
+	return size
+}
+
+// kindFilter 解析查询串里的赛事来源过滤：空或 all 表示不筛选。
+func kindFilter(raw string) (model.TournamentKind, bool, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if value == "" || value == "all" {
+		return "", false, nil
+	}
+	kind := model.TournamentKind(value)
+	if !kind.Valid() {
+		return "", false, BadRequest("未知赛事来源：%s（可选 all / %s / %s）",
+			raw, model.KindOfficial, model.KindCommunity)
+	}
+	return kind, true, nil
+}
+
+// modeFilter 解析查询串里的比赛模式过滤：空或 all 表示不筛选。
+func modeFilter(raw string) (model.TournamentMode, bool, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if value == "" || value == "all" {
+		return "", false, nil
+	}
+	mode := model.TournamentMode(value)
+	if !mode.Valid() {
+		return "", false, BadRequest("未知比赛模式：%s（可选 all / %s / %s / %s）",
+			raw, model.ModeBattleRoyale, model.ModeCasual, model.ModeArena)
+	}
+	return mode, true, nil
+}
+
+// tournamentModeCapacityError 是「切模式」的容量守卫。
+//
+// 切模式会改变默认能装多少队（竞技场 2 / 娱乐 4 / 大逃杀 20）：已确认的队伍
+// 不能被一纸切换挤掉，所以 confirmed 超过目标上限时直接 409。
+// 抽成纯函数，单测不必起 Postgres。
+func tournamentModeCapacityError(confirmed, maxTeams int) error {
+	if confirmed > maxTeams {
+		return Conflict("已有 %d 支队伍报名，不能切到最多 %d 队的模式", confirmed, maxTeams)
+	}
+	return nil
+}
+
 // divisionFilter 解析查询串里的组别过滤：空或 all 表示不筛选。
 func divisionFilter(raw string) (model.Division, bool, error) {
 	v := strings.ToLower(strings.TrimSpace(raw))
@@ -288,6 +452,29 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		return nil, NotFound("赛事不存在")
 	}
 	updates := map[string]any{}
+
+	// 先确定「目标模式」：模式决定队伍默认上限与人数口径，后面的 maxTeams / teamSize
+	// 校验都必须按目标模式来，否则 arena→casual 会拿旧模式的口径去卡新值。
+	effectiveMode := modeOrDefault(t.Mode)
+	modeChanged := false
+	if patch.Mode != nil {
+		mode, err := normalizeTournamentMode(*patch.Mode)
+		if err != nil {
+			return nil, err
+		}
+		modeChanged = mode != effectiveMode
+		effectiveMode = mode
+		updates["mode"] = mode
+	}
+	if patch.Kind != nil {
+		// 服务层只校验取值合法性；「谁能改来源」由 handler 按角色拦截
+		// （UpdateTournament 只拿得到 actorID，拿不到角色）。
+		kind, err := normalizeTournamentKind(*patch.Kind)
+		if err != nil {
+			return nil, err
+		}
+		updates["kind"] = kind
+	}
 	if patch.Status != nil {
 		next := model.TournamentStatus(*patch.Status)
 		switch next {
@@ -344,11 +531,26 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		updates["checkin_opens_at"] = startsAt.Add(-checkinLead)
 		updates["checkin_closes_at"] = startsAt.Add(-checkinCutoff)
 	}
+	// normalizedMaxTeams 记下显式上限的归一化结果，切模式时容量守卫要用同一个值判定。
+	normalizedMaxTeams := 0
 	if patch.MaxTeams != nil {
-		if *patch.MaxTeams < 2 || *patch.MaxTeams > 20 {
-			return nil, BadRequest("队伍上限需在 2-20 之间")
+		maxTeams, err := normalizeTournamentMaxTeams(*patch.MaxTeams, effectiveMode)
+		if err != nil {
+			return nil, err
 		}
-		updates["max_teams"] = *patch.MaxTeams
+		normalizedMaxTeams = maxTeams
+		updates["max_teams"] = maxTeams
+	}
+	if patch.TeamSize != nil {
+		teamSize, err := normalizeTournamentTeamSize(*patch.TeamSize, effectiveMode)
+		if err != nil {
+			return nil, err
+		}
+		updates["team_size"] = teamSize
+	} else if modeChanged && effectiveMode == model.ModeArena {
+		// 竞技场固定 3v3：没显式传人数时把历史自定义人数拉回 3，
+		// 避免出现「4 人竞技场」这种自相矛盾的配置。
+		updates["team_size"] = effectiveMode.TeamSize()
 	}
 	if patch.Format != nil {
 		format := model.Format(strings.ToLower(strings.TrimSpace(*patch.Format)))
@@ -378,6 +580,26 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		updates["drop_mode"] = mode
 		// 换模式等于换顺序：清掉旧顺序，下次打开跳点板按新模式重排。
 		updates["drop_order"] = model.StringList{}
+	}
+	// 切模式会改变「默认能装多少队」：已确认的队伍不能被一纸切换挤掉。
+	// 有显式 maxTeams 时按显式值判定，否则按新模式默认值判定并同步写入 max_teams。
+	if modeChanged {
+		var confirmed int64
+		if err := s.DB.Model(&model.Registration{}).
+			Where("tournament_id = ? AND status = ?", t.ID, model.RegConfirmed).
+			Count(&confirmed).Error; err != nil {
+			return nil, err
+		}
+		nextMax := effectiveMode.DefaultMaxTeams()
+		if normalizedMaxTeams != 0 {
+			nextMax = normalizedMaxTeams
+		}
+		if err := tournamentModeCapacityError(int(confirmed), nextMax); err != nil {
+			return nil, err
+		}
+		if patch.MaxTeams == nil {
+			updates["max_teams"] = nextMax
+		}
 	}
 	if len(updates) > 0 {
 		if err := s.DB.Model(&t).Updates(updates).Error; err != nil {
@@ -514,15 +736,18 @@ func normalizeTournamentPage(limit, offset int) (int, int) {
 	return limit, offset
 }
 
-// ListTournaments 按状态与组别列出赛事（空状态 = 全部非草稿赛事；空组别 / all = 不筛组别）。
-// 保持旧签名：等价于分页的第一页。
-func (s *Service) ListTournaments(status, division string) ([]*TournamentView, error) {
-	return s.ListTournamentsPage(status, division, 0, 0)
+// ListTournaments 按状态 / 组别 / 来源 / 模式列出赛事。
+//
+// 空状态 = 全部非草稿赛事；组别、kind、mode 传空或 all 表示该维度不筛选。
+// 等价于分页的第一页，保留给不需要分页的调用方。
+func (s *Service) ListTournaments(status, division, kind, mode string) ([]*TournamentView, error) {
+	return s.ListTournamentsPage(status, division, kind, mode, 0, 0)
 }
 
-// ListTournamentsPage 是带可选分页的赛事列表。
-// 结果按「状态 + 组别 + limit + offset」缓存 5s；写操作通过 InvalidateTournaments 让版本号 +1。
-func (s *Service) ListTournamentsPage(status, division string, limit, offset int) ([]*TournamentView, error) {
+// ListTournamentsPage 是带可选分页与筛选的赛事列表。
+// 结果按「状态 + 组别 + 来源 + 模式 + limit + offset」缓存 5s；
+// 写操作通过 InvalidateTournaments 让版本号 +1。
+func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit, offset int) ([]*TournamentView, error) {
 	limit, offset = normalizeTournamentPage(limit, offset)
 	// 先 trim 再拼 key：key 与 SQL 必须用同一个值，否则 " registering " 和 "registering"
 	// 会落到同一个 key 上（一个查不到数据、一个有数据），等于缓存投毒。
@@ -531,10 +756,30 @@ func (s *Service) ListTournamentsPage(status, division string, limit, offset int
 	if err != nil {
 		return nil, err
 	}
+	kindValue, hasKind, err := kindFilter(kind)
+	if err != nil {
+		return nil, err
+	}
+	modeValue, hasMode, err := modeFilter(mode)
+	if err != nil {
+		return nil, err
+	}
+
+	// kind / mode 也是筛选维度，必须进缓存 key：把它们拼进原本只放组别的那一段，
+	// 不同组合就不会共用同一份缓存（listCacheKey 的签名不在本文件维护）。
+	kindKey := "all"
+	if hasKind {
+		kindKey = string(kindValue)
+	}
+	modeKey := "all"
+	if hasMode {
+		modeKey = string(modeValue)
+	}
+	cacheScope := divisionLabel(division) + "|" + kindKey + "|" + modeKey
 
 	cacheKey := ""
 	if s.cacheOn() {
-		cacheKey = s.listCacheKey(status, divisionLabel(division), limit, offset)
+		cacheKey = s.listCacheKey(status, cacheScope, limit, offset)
 		var cached []*TournamentView
 		if s.Cache.GetJSON(s.ctx(), cacheKey, &cached) {
 			return cached, nil
@@ -550,6 +795,12 @@ func (s *Service) ListTournamentsPage(status, division string, limit, offset int
 	}
 	if hasDivision {
 		query = query.Where("division = ?", filter)
+	}
+	if hasKind {
+		query = query.Where("kind = ?", kindValue)
+	}
+	if hasMode {
+		query = query.Where("mode = ?", modeValue)
 	}
 	if err := query.Order("starts_at ASC").Limit(limit).Offset(offset).Find(&tournaments).Error; err != nil {
 		return nil, err
@@ -585,6 +836,11 @@ func (s *Service) ListTournamentsPage(status, division string, limit, offset int
 			CheckinOpensAt:      t.CheckinOpensAt,
 			CheckinClosesAt:     t.CheckinClosesAt,
 			MaxTeams:            t.MaxTeams,
+			Kind:                string(kindOrDefault(t.Kind)),
+			KindLabel:           kindOrDefault(t.Kind).Label(),
+			Mode:                string(modeOrDefault(t.Mode)),
+			ModeLabel:           modeOrDefault(t.Mode).Label(),
+			TeamSize:            teamSizeOrDefault(t.TeamSize),
 			Format:              string(t.Format),
 			Division:            divisionOrDefault(t.Division),
 			MatchPointThreshold: t.MatchPointThreshold,
@@ -762,6 +1018,11 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		CheckinOpensAt:      t.CheckinOpensAt,
 		CheckinClosesAt:     t.CheckinClosesAt,
 		MaxTeams:            t.MaxTeams,
+		Kind:                string(kindOrDefault(t.Kind)),
+		KindLabel:           kindOrDefault(t.Kind).Label(),
+		Mode:                string(modeOrDefault(t.Mode)),
+		ModeLabel:           modeOrDefault(t.Mode).Label(),
+		TeamSize:            teamSizeOrDefault(t.TeamSize),
 		Format:              string(t.Format),
 		Division:            divisionOrDefault(t.Division),
 		MatchPointThreshold: t.MatchPointThreshold,
@@ -1026,9 +1287,10 @@ func buildRegistrationRoster(raw []model.RosterEntry, team *model.Team) ([]model
 	roster := make([]model.RosterEntry, 0, maxRosterEntries)
 	for _, item := range raw {
 		entry := model.RosterEntry{
-			Nickname:          strings.TrimSpace(item.Nickname),
-			EAID:              strings.TrimSpace(item.EAID),
-			RankTier:          strings.TrimSpace(item.RankTier),
+			Nickname: strings.TrimSpace(item.Nickname),
+			EAID:     strings.TrimSpace(item.EAID),
+			// 段位走 8 档枚举：非法值直接拒绝，避免「钻石 II」这类自由文本混进枚举列。
+			RankTier:          "",
 			RankScreenshotURL: strings.TrimSpace(item.RankScreenshotURL),
 		}
 		if entry.Nickname == "" && entry.EAID == "" && entry.RankTier == "" && entry.RankScreenshotURL == "" {
@@ -1037,7 +1299,12 @@ func buildRegistrationRoster(raw []model.RosterEntry, team *model.Team) ([]model
 		if entry.Nickname == "" {
 			return nil, BadRequest("阵容第 %d 位缺少昵称", len(roster)+1)
 		}
-		if len(entry.Nickname) > 64 || len(entry.EAID) > 64 || len(entry.RankTier) > 32 ||
+		rank, rankErr := normalizeRankTier(string(item.RankTier))
+		if rankErr != nil {
+			return nil, BadRequest("阵容第 %d 位段位不合法（可选 rookie/bronze/silver/gold/platinum/diamond/master/predator）", len(roster)+1)
+		}
+		entry.RankTier = rank
+		if len(entry.Nickname) > 64 || len(entry.EAID) > 64 ||
 			len(entry.RankScreenshotURL) > maxScreenshotURLSize {
 			return nil, BadRequest("阵容第 %d 位的资料过长", len(roster)+1)
 		}

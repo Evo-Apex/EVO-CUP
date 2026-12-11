@@ -85,8 +85,9 @@ func TestBuildAdminTournamentViewsWithChampion(t *testing.T) {
 		Status:         model.TStatusFinished,
 		ChampionTeamID: "team-9",
 	}}
+	// 键是「赛事 ID」：championBriefs 按赛事收敛冠军，视图按 t.ID 取。
 	champions := map[string]*TeamBrief{
-		"team-9": {ID: "team-9", Name: "DRX", Tag: "DRX", LogoURL: "/logos/drx.png"},
+		"t-final": {ID: "team-9", Name: "DRX", Tag: "DRX", LogoURL: "/logos/drx.png"},
 	}
 	rounds := map[string]int{"t-final": 4}
 

@@ -2,11 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 
 import { api, qk } from "@/lib/api";
+import { normalizeRank, rankLabel } from "@/lib/ranks";
 import type {
   PlayerProfile,
   PlayerRecentMatch,
   PlayerStats,
   PlayerTeamHistoryItem,
+  RankTier,
   PlayerTeamRole,
   Position,
 } from "@/lib/types";
@@ -19,8 +21,8 @@ import type {
 export interface PlayerCardFallback {
   username?: string;
   avatarUrl?: string;
-  rankTier?: string;
-  rankRp?: number;
+  rankTier?: RankTier | "";
+  rankTierLabel?: string;
   teamName?: string;
 }
 
@@ -30,8 +32,8 @@ export interface PlayerCardView {
   username: string;
   avatarUrl: string;
   eaId: string;
-  rankTier: string;
-  rankRp: number;
+  rankTier: RankTier | "";
+  rankTierLabel: string;
   bio: string;
   favoriteLegends: string[];
   preferredRoles: Position[];
@@ -134,10 +136,9 @@ function toView(profile: PlayerProfile, userId: string, fallback?: PlayerCardFal
     username: text(profile.username) || text(fallback?.username) || "未知选手",
     avatarUrl: text(profile.avatarUrl) || text(fallback?.avatarUrl),
     eaId: text(profile.eaId),
-    rankTier: text(profile.rankTier) || text(fallback?.rankTier),
-    // rankRp 为 0 时同样用兜底值：0 既可能是「没数据」也可能是「真的 0 分」，
-    // 入口页的 RP 来自同一份后端数据，用兜底值展示更不容易显得缺信息。
-    rankRp: count(profile.rankRp) || count(fallback?.rankRp),
+    rankTier: normalizeRank(profile.rankTier) || normalizeRank(fallback?.rankTier),
+    rankTierLabel:
+      text(profile.rankTierLabel) || text(fallback?.rankTierLabel) || rankLabel(profile.rankTier || fallback?.rankTier),
     bio: text(profile.bio),
     favoriteLegends: Array.isArray(profile.favoriteLegends)
       ? profile.favoriteLegends.map(text).filter((item) => item.length > 0)
@@ -159,8 +160,8 @@ function degradedView(userId: string, fallback?: PlayerCardFallback): PlayerCard
     username: text(fallback?.username) || "未知选手",
     avatarUrl: text(fallback?.avatarUrl),
     eaId: "",
-    rankTier: text(fallback?.rankTier),
-    rankRp: count(fallback?.rankRp),
+    rankTier: normalizeRank(fallback?.rankTier),
+    rankTierLabel: text(fallback?.rankTierLabel) || rankLabel(fallback?.rankTier),
     bio: "",
     favoriteLegends: [],
     preferredRoles: [],
@@ -175,7 +176,7 @@ function degradedView(userId: string, fallback?: PlayerCardFallback): PlayerCard
 
 function hasFallbackData(fallback?: PlayerCardFallback): boolean {
   return Boolean(
-    text(fallback?.username) || text(fallback?.teamName) || text(fallback?.rankTier) || count(fallback?.rankRp) > 0,
+    text(fallback?.username) || text(fallback?.teamName) || text(fallback?.rankTier),
   );
 }
 

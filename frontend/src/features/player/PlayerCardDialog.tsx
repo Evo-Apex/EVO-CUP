@@ -230,7 +230,7 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
             <span aria-hidden className="text-line">
               |
             </span>
-            <RankTag tier={data.rankTier} rp={data.rankRp} />
+            <RankTag tier={data.rankTier} />
             {data.createdAt ? (
               <>
                 <span aria-hidden className="text-line">

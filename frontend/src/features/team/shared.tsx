@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { POSITION_ICONS, positionLabel } from "@/lib/format";
+import { rankMeta } from "@/lib/ranks";
 import type { Position, TeamMemberView } from "@/lib/types";
 import { cn, initials } from "@/lib/utils";
 
@@ -88,20 +89,33 @@ export function RoleBadge({ role }: { role: "captain" | "member" | "sub" }) {
   return <Badge tone="success">主力</Badge>;
 }
 
+/**
+ * 段位徽章：只按 8 档枚举渲染中文名与配色，不再展示 RP 数字。
+ *
+ * 为什么还留着 rp 参数：Lft / Teams 等页面暂时仍会传 `rp={null}`，
+ * 直接删参数会让那些不归本文件维护的调用方编译失败；保留但忽略即可。
+ */
 export function RankTag({
   tier,
-  rp,
+  rp: _rp,
   className,
 }: {
   tier?: string | null;
   rp?: number | null;
   className?: string;
 }) {
+  const meta = rankMeta(tier);
+  if (!meta) {
+    return (
+      <span className={cn("font-mono text-[12px] tracking-wide text-muted/70", className)}>
+        未填写
+      </span>
+    );
+  }
   return (
-    <span className={cn("font-mono text-[12px] tracking-wide text-ink", className)}>
-      {tier && tier.length > 0 ? tier : "未定级"}
-      {rp && rp > 0 ? <span className="ml-1.5 text-muted">{rp} RP</span> : null}
-    </span>
+    <Badge tone={meta.tone} className={cn("normal-case tracking-[0.08em]", className)}>
+      {meta.label}
+    </Badge>
   );
 }
 
@@ -251,7 +265,7 @@ export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
               </div>
             </div>
             <div className="mt-2.5 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line/60 pt-2">
-              <RankTag tier={member.rankTier} rp={member.rankRp} className="min-w-0" />
+              <RankTag tier={member.rankTier} className="min-w-0" />
               {member.preferredRoles && member.preferredRoles.length > 0 ? (
                 <PositionBadge role={member.preferredRoles[0]} />
               ) : null}

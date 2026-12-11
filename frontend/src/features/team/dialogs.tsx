@@ -9,11 +9,16 @@ import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, FieldError, Input, Label, Textarea } from "@/components/ui/form";
+import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
+import { ImageUpload } from "@/components/ui/image-upload";
 import { POSITION_VALUES, PositionPicker } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
-import type { LFTView, TeamView } from "@/lib/types";
+import { RANK_TIERS, normalizeRank } from "@/lib/ranks";
+import type { LFTView, RankTier, TeamView } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+/** z.enum 需要字面量元组，RANK_TIERS 是数组，这里收窄一次。 */
+const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
 
 interface DialogControl {
   open: boolean;
@@ -30,7 +35,14 @@ const createTeamSchema = z.object({
     .string()
     .trim()
     .regex(/^[A-Za-z0-9]{2,5}$/, "标签必须是 2-5 位字母或数字"),
-  logoUrl: z.union([z.literal(""), z.string().trim().url("请输入合法的图片链接")]),
+  // 上传接口返回的是站内路径（/uploads/team-logo/...），不能只用 z.url() 校验。
+  logoUrl: z
+    .string()
+    .trim()
+    .refine(
+      (value) => value === "" || /^(https?:\/\/|\/)/i.test(value),
+      "请输入 http(s) 开头的图片链接或站内路径",
+    ),
   description: z.string().trim().max(160, "简介最多 160 个字符"),
 });
 
@@ -118,8 +130,21 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
         </Field>
 
         <Field>
-          <Label htmlFor="team-logo">队徽图片链接（可留空）</Label>
-          <Input id="team-logo" placeholder="https://..." {...form.register("logoUrl")} />
+          {/* 队徽只能在这个弹窗里设置：后端没有 PATCH /teams/:id，建完就改不了 */}
+          <Controller
+            control={form.control}
+            name="logoUrl"
+            render={({ field }) => (
+              <ImageUpload
+                kind="team-logo"
+                label="队徽（可留空）"
+                value={field.value}
+                onChange={field.onChange}
+                disabled={mutation.isPending}
+                hint="建队后暂不支持更换队徽，建议这次就选好，单张不超过 2MB"
+              />
+            )}
+          />
           <FieldError>{form.formState.errors.logoUrl?.message}</FieldError>
         </Field>
 
@@ -274,7 +299,12 @@ const lftSchema = z.object({
     .array(z.enum(POSITION_VALUES))
     .min(1, "至少选择一个常用定位")
     .max(3, "最多选择三个常用定位"),
-  rankTier: z.string().trim().min(1, "请填写当前段位").max(16, "段位最多 16 个字符"),
+  // 求组队必须带段位（队长靠它筛人），但 Select 的初始值可能为空，所以用 refine 而不是 enum 必填。
+  // 显式标注返回 boolean：TS 5.5 会把 `value !== ""` 推断成类型谓词，
+  // 那会把 zod 的输出类型窄化成 RankTier，"" 就塞不进表单默认值了。
+  rankTier: z
+    .union([z.literal(""), z.enum(RANK_TIER_VALUES)])
+    .refine((value): boolean => value !== "", "请选择当前段位"),
 });
 
 export type LftFormValues = z.infer<typeof lftSchema>;
@@ -291,7 +321,8 @@ export function LftEditorDialog({
     defaultValues: {
       note: initial?.note ?? "",
       preferredRoles: initial?.preferredRoles ?? [],
-      rankTier: initial?.rankTier ?? "",
+      // 老 LFT 记录里可能存着中文段位名，统一收敛成枚举。
+      rankTier: normalizeRank(initial?.rankTier),
     },
   });
 
@@ -300,7 +331,7 @@ export function LftEditorDialog({
     form.reset({
       note: initial?.note ?? "",
       preferredRoles: initial?.preferredRoles ?? [],
-      rankTier: initial?.rankTier ?? "",
+      rankTier: normalizeRank(initial?.rankTier),
     });
   }, [open, initial?.id, form, initial?.note, initial?.rankTier]);
 
@@ -342,7 +373,14 @@ export function LftEditorDialog({
       >
         <Field>
           <Label htmlFor="lft-tier">当前段位</Label>
-          <Input id="lft-tier" placeholder="例如 钻石 II" maxLength={16} {...form.register("rankTier")} />
+          <Select id="lft-tier" {...form.register("rankTier")}>
+            <option value="">未填写</option>
+            {RANK_TIERS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label} · {item.hint}
+              </option>
+            ))}
+          </Select>
           <FieldError>{form.formState.errors.rankTier?.message}</FieldError>
         </Field>
 

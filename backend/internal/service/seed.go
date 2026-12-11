@@ -38,8 +38,7 @@ func SeedDemo(svc *Service) error {
 		PasswordHash: string(hash),
 		Role:         model.RoleAdmin,
 		EAID:         "ApexNexus-Ref",
-		RankTier:     "Apex Predator",
-		RankRP:       20000,
+		RankTier:     model.RankPredator,
 		PreferredRoles: model.StringList{
 			string(model.PosController),
 		},
@@ -57,8 +56,7 @@ func SeedDemo(svc *Service) error {
 		players []struct {
 			username string
 			pos      model.Position
-			tier     string
-			rp       int
+			tier     model.RankTier
 		}
 	}
 
@@ -69,12 +67,11 @@ func SeedDemo(svc *Service) error {
 			players: []struct {
 				username string
 				pos      model.Position
-				tier     string
-				rp       int
+				tier     model.RankTier
 			}{
-				{"wraith_king", model.PosSkirmisher, "Apex Predator", 21450},
-				{"bangalore_ace", model.PosAssault, "Master", 15200},
-				{"lifeline_luv", model.PosSupport, "Master", 14880},
+				{"wraith_king", model.PosSkirmisher, model.RankPredator},
+				{"bangalore_ace", model.PosAssault, model.RankMaster},
+				{"lifeline_luv", model.PosSupport, model.RankMaster},
 			},
 		},
 		{
@@ -83,12 +80,11 @@ func SeedDemo(svc *Service) error {
 			players: []struct {
 				username string
 				pos      model.Position
-				tier     string
-				rp       int
+				tier     model.RankTier
 			}{
-				{"catalyst_main", model.PosController, "Master", 16120},
-				{"seer_scope", model.PosRecon, "Diamond", 12400},
-				{"newcastle_wall", model.PosSupport, "Master", 15010},
+				{"catalyst_main", model.PosController, model.RankMaster},
+				{"seer_scope", model.PosRecon, model.RankDiamond},
+				{"newcastle_wall", model.PosSupport, model.RankMaster},
 			},
 		},
 		{
@@ -97,12 +93,11 @@ func SeedDemo(svc *Service) error {
 			players: []struct {
 				username string
 				pos      model.Position
-				tier     string
-				rp       int
+				tier     model.RankTier
 			}{
-				{"octane_rush", model.PosSkirmisher, "Diamond", 11800},
-				{"horizon_drift", model.PosRecon, "Diamond", 11050},
-				{"gibby_dome", model.PosSupport, "Platinum", 8600},
+				{"octane_rush", model.PosSkirmisher, model.RankDiamond},
+				{"horizon_drift", model.PosRecon, model.RankDiamond},
+				{"gibby_dome", model.PosSupport, model.RankPlatinum},
 			},
 		},
 		{
@@ -111,12 +106,11 @@ func SeedDemo(svc *Service) error {
 			players: []struct {
 				username string
 				pos      model.Position
-				tier     string
-				rp       int
+				tier     model.RankTier
 			}{
-				{"ash_blade", model.PosAssault, "Apex Predator", 19800},
-				{"vantage_eye", model.PosRecon, "Master", 14600},
-				{"maggie_ram", model.PosAssault, "Master", 14100},
+				{"ash_blade", model.PosAssault, model.RankPredator},
+				{"vantage_eye", model.PosRecon, model.RankMaster},
+				{"maggie_ram", model.PosAssault, model.RankMaster},
 			},
 		},
 		{
@@ -125,12 +119,11 @@ func SeedDemo(svc *Service) error {
 			players: []struct {
 				username string
 				pos      model.Position
-				tier     string
-				rp       int
+				tier     model.RankTier
 			}{
-				{"fuse_boom", model.PosAssault, "Diamond", 12200},
-				{"crypto_drone", model.PosRecon, "Diamond", 11700},
-				{"loba_loot", model.PosSupport, "Platinum", 9200},
+				{"fuse_boom", model.PosAssault, model.RankDiamond},
+				{"crypto_drone", model.PosRecon, model.RankDiamond},
+				{"loba_loot", model.PosSupport, model.RankPlatinum},
 			},
 		},
 		{
@@ -139,12 +132,11 @@ func SeedDemo(svc *Service) error {
 			players: []struct {
 				username string
 				pos      model.Position
-				tier     string
-				rp       int
+				tier     model.RankTier
 			}{
-				{"valkyrie_sky", model.PosSkirmisher, "Master", 15300},
-				{"wattson_fence", model.PosController, "Diamond", 12600},
-				{"conduit_charge", model.PosSupport, "Diamond", 11950},
+				{"valkyrie_sky", model.PosSkirmisher, model.RankMaster},
+				{"wattson_fence", model.PosController, model.RankDiamond},
+				{"conduit_charge", model.PosSupport, model.RankDiamond},
 			},
 		},
 	}
@@ -170,7 +162,6 @@ func SeedDemo(svc *Service) error {
 					string(p.pos),
 				},
 				RankTier: p.tier,
-				RankRP:   p.rp,
 				Bio:      "社区赛常驻选手。",
 			}
 			if err := svc.DB.Create(user).Error; err != nil {
@@ -424,8 +415,7 @@ func SeedDemo(svc *Service) error {
 			Role:           model.RolePlayer,
 			EAID:           spec.username,
 			PreferredRoles: model.StringList{string(spec.role)},
-			RankTier:       "Diamond",
-			RankRP:         12000,
+			RankTier:       model.RankDiamond,
 		}
 		if err := svc.DB.Create(&user).Error; err != nil {
 			return err
@@ -435,7 +425,7 @@ func SeedDemo(svc *Service) error {
 			UserID:         user.ID,
 			Note:           spec.note,
 			PreferredRoles: model.StringList{string(spec.role)},
-			RankTier:       "Diamond",
+			RankTier:       model.RankDiamond,
 			Status:         "open",
 		}).Error; err != nil {
 			return err

@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -10,6 +10,7 @@ import {
   MapPin,
   RefreshCw,
   ShieldCheck,
+  Swords,
   Trophy,
   Users,
 } from "lucide-react";
@@ -31,6 +32,13 @@ import { Aurora } from "@/components/fx/Aurora";
 import { Seo } from "@/components/Seo";
 import { ShareMenu } from "@/components/share/ShareMenu";
 import { DetailErrorState } from "@/components/ux/DetailErrorState";
+import {
+  tournamentKindLabel,
+  tournamentKindTone,
+  tournamentModeBadge,
+  tournamentModeMeta,
+  tournamentModeSummary,
+} from "@/features/applications/meta";
 import { dropModeMeta, normalizeDropMode } from "@/features/drop/modes";
 import SpectatorPanel from "@/features/spectator/SpectatorPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
@@ -148,7 +156,8 @@ function RulesPanel({ tournament }: { tournament: TournamentView }) {
           </p>
           <p>
             <span className="font-display text-sm text-ink">阵容要求：</span>
-            每队 3 名主力 + 1 名替补，主力不满 3 人无法报名。
+            每队 {Math.max(1, tournament.teamSize || 3)} 名主力 + 1 名替补，主力不满{" "}
+            {Math.max(1, tournament.teamSize || 3)} 人无法报名。
           </p>
         </div>
       </div>
@@ -256,6 +265,11 @@ export default function TournamentDetail() {
   const dropMapName = APEX_MAPS.find((map) => map.id === tournament.dropMap)?.name ?? tournament.dropMap;
   const dropModeText = dropModeMeta(normalizeDropMode(tournament.dropMode)).label;
 
+  // 来源 / 模式：后端给了中文名就用后端的，没给才用前端字典兜底。
+  const kindLabel = tournamentKindLabel(tournament.kind, tournament.kindLabel);
+  const modeMeta = tournamentModeMeta(tournament.mode);
+  const modeSummary = tournamentModeSummary(tournament.mode, tournament.maxTeams, tournament.teamSize);
+
   const live = tournament.status === "ongoing" || tournament.status === "checkin";
   const frozen = standings?.frozen ?? false;
   const countdownText =
@@ -277,7 +291,7 @@ export default function TournamentDetail() {
         title={tournament.title}
         description={
           tournament.description ||
-          `${tournament.title} · ${formatLabel(tournament.format)} · ${tournament.maxTeams} 队上限 · 共 ${tournament.totalMatches} 局，ApexNexus 实时积分榜。`
+          `${tournament.title} · ${kindLabel} · ${modeSummary} · ${formatLabel(tournament.format)} · 共 ${tournament.totalMatches} 局，ApexNexus 实时积分榜。`
         }
         canonicalPath={`/tournaments/${tournament.slug || tournament.id}`}
         type="article"
@@ -330,6 +344,11 @@ export default function TournamentDetail() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <TournamentStatusBadge status={tournament.status} />
+              {/* 来源最靠前：同一列表里官方赛和社区赛的规则可信度不同，先亮身份 */}
+              <Badge tone={tournamentKindTone(tournament.kind)}>{kindLabel}</Badge>
+              <Badge tone={modeMeta.tone} title={modeMeta.rule}>
+                {tournamentModeBadge(tournament.mode, tournament.maxTeams, tournament.teamSize)}
+              </Badge>
               <Badge tone={tournament.format === "match_point" ? "flare" : "ion"}>
                 {formatLabel(tournament.format)}
               </Badge>
@@ -376,6 +395,11 @@ export default function TournamentDetail() {
                 <span className="inline-flex items-center gap-1.5">
                   <Clock className="h-3.5 w-3.5 text-flare" />
                   {formatFullDateTime(tournament.startsAt)}
+                </span>
+                {/* 模式 · 队伍数 · 每队人数一行说清：报名前先知道这是 20 队大逃杀还是 3v3 竞技场 */}
+                <span className="inline-flex items-center gap-1.5">
+                  <Swords className="h-3.5 w-3.5 text-ember" />
+                  {modeSummary}
                 </span>
                 <span className="inline-flex items-center gap-2">
                   开赛倒计时
@@ -700,12 +724,20 @@ export default function TournamentDetail() {
 
             <dl className="mt-2 divide-y divide-line/40 text-xs">
               <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">比赛模式</dt>
+                <dd className="text-[12px] text-ink">{modeSummary}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">地图</dt>
                 <dd className="font-display text-sm tracking-wide text-ink">{dropMapName || "待定"}</dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">选点模式</dt>
-                <dd className="text-[12px] text-ink">{dropModeText}</dd>
+                {/* 只读：跳点模式只由主办方在后台设定，参赛队伍不能改 */}
+                <dd className="inline-flex items-center gap-1.5 text-[12px] text-ink">
+                  {dropModeText}
+                  <Badge tone="muted">只读</Badge>
+                </dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">已确认队伍</dt>
@@ -723,7 +755,7 @@ export default function TournamentDetail() {
               <ChevronRight className="h-3.5 w-3.5" />
             </Link>
             <p className="mt-2 font-mono text-[11px] leading-relaxed tracking-[0.12em] text-muted">
-              左队伍、右地图，只有当前顺位队长能提交
+              左队伍、右地图，只有当前顺位队长能提交；选点模式由主办方在创建赛事时设定，队伍只能查看。
             </p>
           </Card>
 
@@ -738,6 +770,22 @@ export default function TournamentDetail() {
               <Badge tone="muted">{statusLabel(tournament.status)}</Badge>
             </div>
             <dl className="mt-2 divide-y divide-line/40 text-xs">
+              <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">来源</dt>
+                <dd>
+                  <Badge tone={tournamentKindTone(tournament.kind)}>{kindLabel}</Badge>
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">比赛模式</dt>
+                <dd className="text-[12px] text-ink">{modeMeta.label}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">每队人数</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {Math.max(1, tournament.teamSize || 3)} 人
+                </dd>
+              </div>
               <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">赛制</dt>
                 <dd className="font-display text-sm tracking-wide text-ink">
@@ -819,10 +867,11 @@ export default function TournamentDetail() {
               <Users className="h-3.5 w-3.5 text-ion" />
             </div>
             <ul className="mt-2 space-y-1.5 text-[12px] leading-relaxed text-muted">
-              <li>· 由队长代表战队报名，3 名主力齐整才能提交。</li>
+              <li>· 由队长代表战队报名，{Math.max(1, tournament.teamSize || 3)} 名主力齐整才能提交。</li>
               <li>· 签到窗口内未签到，名额自动释放给候补队。</li>
               <li>· 房间码只对已确认且已签到的队伍可见。</li>
               <li>· 积分榜由裁判录入后通过 SSE 实时刷新。</li>
+              <li>· 跳点模式由主办方设定，参赛队伍只能查看，不能自行切换。</li>
             </ul>
           </Card>
         </aside>

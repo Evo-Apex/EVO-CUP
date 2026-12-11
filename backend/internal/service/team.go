@@ -32,7 +32,7 @@ type TeamMemberView struct {
 	EAID           string    `json:"eaId"`
 	AvatarURL      string    `json:"avatarUrl"`
 	RankTier       string    `json:"rankTier"`
-	RankRP         int       `json:"rankRp"`
+	RankTierLabel  string    `json:"rankTierLabel"`
 	PreferredRoles []string  `json:"preferredRoles"`
 	Role           string    `json:"role"`
 	JoinedAt       time.Time `json:"joinedAt"`
@@ -76,8 +76,8 @@ func buildTeamView(team *model.Team, includeInvite bool) *TeamView {
 			item.Username = member.User.Username
 			item.EAID = member.User.EAID
 			item.AvatarURL = member.User.AvatarURL
-			item.RankTier = member.User.RankTier
-			item.RankRP = member.User.RankRP
+			item.RankTier = string(member.User.RankTier)
+			item.RankTierLabel = member.User.RankTier.Label()
 			item.PreferredRoles = member.User.PreferredRoles
 		}
 		view.Members = append(view.Members, item)

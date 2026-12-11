@@ -29,11 +29,27 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
+import {
+  TOURNAMENT_KINDS,
+  TOURNAMENT_MODES,
+  tournamentKindLabel,
+  tournamentKindTone,
+  tournamentModeBadge,
+  tournamentModeDefaultTeams,
+  tournamentModeMeta,
+  tournamentModeTeamCap,
+} from "@/features/applications/meta";
 import { DROP_MODES } from "@/features/drop/modes";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
 import { APEX_MAPS } from "@/lib/maps";
-import type { DropMode, TournamentStatus, TournamentView } from "@/lib/types";
+import type {
+  DropMode,
+  TournamentKind,
+  TournamentMode,
+  TournamentStatus,
+  TournamentView,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import {
@@ -122,63 +138,103 @@ const startsAtField = z
     "开赛时间至少需在 10 分钟之后",
   );
 
-const createSchema = z.object({
-  title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
-  description: z.string().trim().max(400, "说明最多 400 字"),
-  startsAt: startsAtField,
-  maxTeams: z
-    .number({ invalid_type_error: "请填写队伍上限" })
-    .int("队伍上限必须是整数")
-    .min(2, "至少 2 支队伍")
-    .max(20, "最多 20 支队伍"),
-  format: z.enum(["points", "match_point"]),
-  division: z.enum(["elite", "challenger", "rookie"]),
-  matchPointThreshold: z
-    .number({ invalid_type_error: "请填写赛点门槛" })
-    .int("赛点门槛必须是整数")
-    .min(10, "赛点门槛至少 10 分")
-    .max(200, "赛点门槛最多 200 分"),
-  totalMatches: z
-    .number({ invalid_type_error: "请填写总局数" })
-    .int("总局数必须是整数")
-    .min(1, "至少 1 局")
-    .max(20, "最多 20 局"),
-  roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
-});
+/** 三种模式的每队人数都是 3 人；后台锁死，免得建出 2 人队让报名校验对不上。 */
+const LOCKED_TEAM_SIZE = 3;
+
+/**
+ * 队伍上限还要按模式封顶：竞技场 ≤2、娱乐 ≤4、大逃杀 ≤20。
+ * 为什么放 superRefine 而不是 z.number().max()：max 在 schema 构建时就固定，
+ * 这里的上限要跟着用户实时选的模式走，只能按值校验，报错挂回 maxTeams 字段。
+ */
+function capMaxTeamsByMode(
+  values: { mode: TournamentMode; maxTeams: number },
+  ctx: z.RefinementCtx,
+) {
+  const cap = tournamentModeTeamCap(values.mode);
+  if (values.maxTeams > cap) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["maxTeams"],
+      message: `${tournamentModeMeta(values.mode).label}最多 ${cap} 支队`,
+    });
+  }
+}
+
+const createSchema = z
+  .object({
+    title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
+    description: z.string().trim().max(400, "说明最多 400 字"),
+    startsAt: startsAtField,
+    kind: z.enum(["official", "community"]),
+    mode: z.enum(["battle_royale", "casual", "arena"]),
+    teamSize: z
+      .number({ invalid_type_error: "请填写每队人数" })
+      .int("每队人数必须是整数")
+      .min(LOCKED_TEAM_SIZE, `每队固定 ${LOCKED_TEAM_SIZE} 人`)
+      .max(LOCKED_TEAM_SIZE, `每队固定 ${LOCKED_TEAM_SIZE} 人`),
+    maxTeams: z
+      .number({ invalid_type_error: "请填写队伍上限" })
+      .int("队伍上限必须是整数")
+      .min(2, "至少 2 支队伍")
+      .max(20, "最多 20 支队伍"),
+    format: z.enum(["points", "match_point"]),
+    division: z.enum(["elite", "challenger", "rookie"]),
+    matchPointThreshold: z
+      .number({ invalid_type_error: "请填写赛点门槛" })
+      .int("赛点门槛必须是整数")
+      .min(10, "赛点门槛至少 10 分")
+      .max(200, "赛点门槛最多 200 分"),
+    totalMatches: z
+      .number({ invalid_type_error: "请填写总局数" })
+      .int("总局数必须是整数")
+      .min(1, "至少 1 局")
+      .max(20, "最多 20 局"),
+    roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+  })
+  .superRefine(capMaxTeamsByMode);
 
 type CreateValues = z.infer<typeof createSchema>;
 
-const editSchema = z.object({
-  title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
-  description: z.string().trim().max(400, "说明最多 400 字"),
-  format: z.enum(["points", "match_point"]),
-  division: z.enum(["elite", "challenger", "rookie"]),
-  maxTeams: z
-    .number({ invalid_type_error: "请填写队伍上限" })
-    .int("队伍上限必须是整数")
-    .min(2, "至少 2 支队伍")
-    .max(20, "最多 20 支队伍"),
-  startsAt: z
-    .string()
-    .min(1, "请选择开赛时间")
-    .refine((value) => !Number.isNaN(new Date(value).getTime()), "开赛时间格式无效"),
-  roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
-  totalMatches: z
-    .number({ invalid_type_error: "请填写总局数" })
-    .int("总局数必须是整数")
-    .min(1, "至少 1 局")
-    .max(20, "最多 20 局"),
-  matchPointThreshold: z
-    .number({ invalid_type_error: "请填写赛点门槛" })
-    .int("赛点门槛必须是整数")
-    .min(10, "赛点门槛至少 10 分")
-    .max(200, "赛点门槛最多 200 分"),
-  /** 空串 = 不改变状态（草稿不能写回 draft，接口也不接受）。 */
-  status: z.enum(["", "registering", "checkin", "ongoing", "finished", "cancelled"]),
-  // 跳点板：地图与选点模式都落库，改模式会清空旧顺位（后端行为）。
-  dropMap: z.string().min(1, "请选择跳点地图"),
-  dropMode: z.enum(["random", "algs", "weak"]),
-});
+const editSchema = z
+  .object({
+    title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
+    description: z.string().trim().max(400, "说明最多 400 字"),
+    format: z.enum(["points", "match_point"]),
+    division: z.enum(["elite", "challenger", "rookie"]),
+    kind: z.enum(["official", "community"]),
+    mode: z.enum(["battle_royale", "casual", "arena"]),
+    teamSize: z
+      .number({ invalid_type_error: "请填写每队人数" })
+      .int("每队人数必须是整数")
+      .min(LOCKED_TEAM_SIZE, `每队固定 ${LOCKED_TEAM_SIZE} 人`)
+      .max(LOCKED_TEAM_SIZE, `每队固定 ${LOCKED_TEAM_SIZE} 人`),
+    maxTeams: z
+      .number({ invalid_type_error: "请填写队伍上限" })
+      .int("队伍上限必须是整数")
+      .min(2, "至少 2 支队伍")
+      .max(20, "最多 20 支队伍"),
+    startsAt: z
+      .string()
+      .min(1, "请选择开赛时间")
+      .refine((value) => !Number.isNaN(new Date(value).getTime()), "开赛时间格式无效"),
+    roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+    totalMatches: z
+      .number({ invalid_type_error: "请填写总局数" })
+      .int("总局数必须是整数")
+      .min(1, "至少 1 局")
+      .max(20, "最多 20 局"),
+    matchPointThreshold: z
+      .number({ invalid_type_error: "请填写赛点门槛" })
+      .int("赛点门槛必须是整数")
+      .min(10, "赛点门槛至少 10 分")
+      .max(200, "赛点门槛最多 200 分"),
+    /** 空串 = 不改变状态（草稿不能写回 draft，接口也不接受）。 */
+    status: z.enum(["", "registering", "checkin", "ongoing", "finished", "cancelled"]),
+    // 跳点板：地图与选点模式都落库，改模式会清空旧顺位（后端行为）。
+    dropMap: z.string().min(1, "请选择跳点地图"),
+    dropMode: z.enum(["random", "algs", "weak"]),
+  })
+  .superRefine(capMaxTeamsByMode);
 
 type EditValues = z.infer<typeof editSchema>;
 
@@ -188,6 +244,9 @@ interface EditSnapshot {
   description: string;
   format: string;
   division: string;
+  kind: string;
+  mode: string;
+  teamSize: number;
   maxTeams: number;
   startsAtLocal: string;
   totalMatches: number;
@@ -204,6 +263,11 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
     description: tournament?.description ?? "",
     format: tournament?.format ?? "match_point",
     division,
+    // 老赛事（改造前落库）没有 kind/mode/teamSize 字段，按接口默认值兜底：
+    // 社区 + 大逃杀 + 3 人，和创建接口的默认值一致。
+    kind: tournament?.kind ?? "community",
+    mode: tournament?.mode ?? "battle_royale",
+    teamSize: tournament?.teamSize ?? LOCKED_TEAM_SIZE,
     maxTeams: tournament?.maxTeams ?? 20,
     startsAtLocal: tournament?.startsAt ? toLocalInput(new Date(tournament.startsAt)) : "",
     totalMatches: tournament?.totalMatches ?? 6,
@@ -219,7 +283,11 @@ function buildCreateDefaults(): CreateValues {
     title: "",
     description: "",
     startsAt: toLocalInput(new Date(Date.now() + 24 * 60 * 60 * 1000)),
-    maxTeams: 20,
+    // 后台是官方控制台，默认建官方赛；社区赛走办赛申请流程，也能在这里手动改。
+    kind: "official",
+    mode: "battle_royale",
+    teamSize: LOCKED_TEAM_SIZE,
+    maxTeams: tournamentModeDefaultTeams("battle_royale"),
     format: "match_point",
     division: "challenger",
     matchPointThreshold: 50,
@@ -236,6 +304,11 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     description: snapshot.description,
     format: snapshot.format === "points" ? "points" : "match_point",
     division: snapshot.division as DivisionValue,
+    kind: snapshot.kind === "official" ? "official" : "community",
+    mode: (["battle_royale", "casual", "arena"].includes(snapshot.mode)
+      ? snapshot.mode
+      : "battle_royale") as TournamentMode,
+    teamSize: LOCKED_TEAM_SIZE,
     maxTeams: snapshot.maxTeams,
     startsAt: snapshot.startsAtLocal,
     roomCode: "",
@@ -261,6 +334,7 @@ function NewTournamentDialog({
     register,
     handleSubmit,
     reset,
+    setValue,
     watch,
     formState: { errors },
   } = useForm<CreateValues>({
@@ -273,11 +347,26 @@ function NewTournamentDialog({
     if (open) reset(defaults);
   }, [open, defaults, reset]);
 
+  /**
+   * 换模式就把队伍上限预填成该模式的默认值（20 / 4 / 2）。
+   * 用户之后仍可改，但 schema 按模式封顶：竞技场 ≤2、娱乐 ≤4，改超了直接报错。
+   */
+  const changeMode = (next: TournamentMode) => {
+    setValue("mode", next, { shouldDirty: true });
+    setValue("maxTeams", tournamentModeDefaultTeams(next), {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
+
   const mutation = useMutation({
     mutationFn: (payload: {
       title: string;
       description?: string;
       startsAt: string;
+      kind: TournamentKind;
+      mode: TournamentMode;
+      teamSize: number;
       maxTeams: number;
       format: CreateValues["format"];
       division: DivisionValue;
@@ -288,7 +377,9 @@ function NewTournamentDialog({
     onSuccess: (created) => {
       toast.success(`赛事《${created.title}》已创建，可在赛程控制里开放报名`);
       void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
-      void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+      // 公共赛事列表的缓存键是 ["tournaments", 「status/kind 组合」]，
+      // 用前缀 ["tournaments"] 失效才能一次刷掉所有筛选组合（含 ?kind=）。
+      void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
       onOpenChange(false);
     },
     onError: (error) => {
@@ -302,6 +393,9 @@ function NewTournamentDialog({
     mutation.mutate({
       title: values.title.trim(),
       startsAt: new Date(values.startsAt).toISOString(),
+      kind: values.kind,
+      mode: values.mode,
+      teamSize: values.teamSize,
       maxTeams: values.maxTeams,
       format: values.format,
       division: values.division,
@@ -313,6 +407,8 @@ function NewTournamentDialog({
   });
 
   const format = watch("format");
+  const mode = watch("mode");
+  const modeMeta = tournamentModeMeta(mode);
   const pending = mutation.isPending;
 
   return (
@@ -356,6 +452,61 @@ function NewTournamentDialog({
           <FieldError>{errors.description?.message}</FieldError>
         </Field>
 
+        {/* 来源 / 模式 / 每队人数：决定名额上限与计分口径，建赛时一次定死 */}
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field>
+            <Label htmlFor="nt-kind">来源</Label>
+            <Select id="nt-kind" {...register("kind")}>
+              {TOURNAMENT_KINDS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              {TOURNAMENT_KINDS.find((item) => item.value === watch("kind"))?.hint}
+            </p>
+            <FieldError>{errors.kind?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="nt-mode">比赛模式</Label>
+            <Select
+              id="nt-mode"
+              value={mode}
+              onChange={(event) => changeMode(event.target.value as TournamentMode)}
+            >
+              {TOURNAMENT_MODES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label} · {item.defaultTeams} 队
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              换模式会把队伍上限填成 {modeMeta.defaultTeams}
+            </p>
+            <FieldError>{errors.mode?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="nt-team-size">每队人数</Label>
+            <Input
+              id="nt-team-size"
+              type="number"
+              min={LOCKED_TEAM_SIZE}
+              max={LOCKED_TEAM_SIZE}
+              readOnly
+              aria-readonly="true"
+              className="font-mono tabular-nums text-muted"
+              {...register("teamSize", { valueAsNumber: true })}
+            />
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              三种模式都固定 {LOCKED_TEAM_SIZE} 人一队
+            </p>
+            <FieldError>{errors.teamSize?.message}</FieldError>
+          </Field>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="nt-start">
@@ -371,10 +522,13 @@ function NewTournamentDialog({
               id="nt-max"
               type="number"
               min={2}
-              max={20}
+              max={tournamentModeTeamCap(mode)}
               className="font-mono tabular-nums"
               {...register("maxTeams", { valueAsNumber: true })}
             />
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              {modeMeta.label}默认 {modeMeta.defaultTeams} 队 · 最多 {modeMeta.maxTeams} 队
+            </p>
             <FieldError>{errors.maxTeams?.message}</FieldError>
           </Field>
         </div>
@@ -475,6 +629,8 @@ function EditTournamentDialog({
     handleSubmit,
     reset,
     getValues,
+    setValue,
+    watch,
     formState: { errors },
   } = useForm<EditValues>({
     resolver: zodResolver(editSchema),
@@ -514,7 +670,9 @@ function EditTournamentDialog({
     onSuccess: (saved) => {
       toast.success(`《${saved.title}》已更新`);
       void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
-      void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+      // 公共赛事列表的缓存键是 ["tournaments", 「status/kind 组合」]，
+      // 用前缀 ["tournaments"] 失效才能一次刷掉所有筛选组合（含 ?kind=）。
+      void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
       void queryClient.invalidateQueries({ queryKey: qk.tournament(saved.id) });
       onOpenChange(false);
     },
@@ -534,6 +692,9 @@ function EditTournamentDialog({
     }
     if (values.format !== original.format) payload.format = values.format;
     if (values.division !== original.division) payload.division = values.division;
+    if (values.kind !== original.kind) payload.kind = values.kind;
+    if (values.mode !== original.mode) payload.mode = values.mode;
+    if (values.teamSize !== original.teamSize) payload.teamSize = values.teamSize;
     if (values.maxTeams !== original.maxTeams) payload.maxTeams = values.maxTeams;
     if (values.startsAt !== original.startsAtLocal) {
       payload.startsAt = new Date(values.startsAt).toISOString();
@@ -556,6 +717,18 @@ function EditTournamentDialog({
 
   const pending = mutation.isPending;
   const originalDraft = tournament?.status === "draft";
+  const mode = watch("mode");
+  const kind = watch("kind");
+  const modeMeta = tournamentModeMeta(mode);
+
+  /** 与新建一致：换模式预填该模式默认队伍上限，越界由 schema 拦住。 */
+  const changeMode = (next: TournamentMode) => {
+    setValue("mode", next, { shouldDirty: true });
+    setValue("maxTeams", tournamentModeDefaultTeams(next), {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
 
   return (
     <Dialog
@@ -628,6 +801,61 @@ function EditTournamentDialog({
           </Field>
         </div>
 
+        {/* 来源 / 模式 / 每队人数：改模式会给队伍上限填默认值，越界由 schema 拦住 */}
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field>
+            <Label htmlFor="et-kind">来源</Label>
+            <Select id="et-kind" {...register("kind")}>
+              {TOURNAMENT_KINDS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              {TOURNAMENT_KINDS.find((item) => item.value === kind)?.hint}
+            </p>
+            <FieldError>{errors.kind?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="et-mode">比赛模式</Label>
+            <Select
+              id="et-mode"
+              value={mode}
+              onChange={(event) => changeMode(event.target.value as TournamentMode)}
+            >
+              {TOURNAMENT_MODES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label} · {item.defaultTeams} 队
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              换模式会把队伍上限填成 {modeMeta.defaultTeams}
+            </p>
+            <FieldError>{errors.mode?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="et-team-size">每队人数</Label>
+            <Input
+              id="et-team-size"
+              type="number"
+              min={LOCKED_TEAM_SIZE}
+              max={LOCKED_TEAM_SIZE}
+              readOnly
+              aria-readonly="true"
+              className="font-mono tabular-nums text-muted"
+              {...register("teamSize", { valueAsNumber: true })}
+            />
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              固定 {LOCKED_TEAM_SIZE} 人一队
+            </p>
+            <FieldError>{errors.teamSize?.message}</FieldError>
+          </Field>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="et-max">队伍上限</Label>
@@ -635,12 +863,13 @@ function EditTournamentDialog({
               id="et-max"
               type="number"
               min={2}
-              max={20}
+              max={tournamentModeTeamCap(mode)}
               className="font-mono tabular-nums"
               {...register("maxTeams", { valueAsNumber: true })}
             />
             <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
-              已确认 {tournament?.confirmedCount ?? 0} / 候补 {tournament?.waitlistCount ?? 0}
+              {modeMeta.label}最多 {modeMeta.maxTeams} 队 · 已确认 {tournament?.confirmedCount ?? 0} / 候补{" "}
+              {tournament?.waitlistCount ?? 0}
             </p>
             <FieldError>{errors.maxTeams?.message}</FieldError>
           </Field>
@@ -831,7 +1060,9 @@ function DeleteTournamentDialog({
     onSuccess: () => {
       toast.success(`《${tournament?.title ?? "赛事"}》已删除`);
       void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
-      void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+      // 公共赛事列表的缓存键是 ["tournaments", 「status/kind 组合」]，
+      // 用前缀 ["tournaments"] 失效才能一次刷掉所有筛选组合（含 ?kind=）。
+      void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
       onOpenChange(false);
     },
     onError: (error) => {
@@ -906,6 +1137,7 @@ export default function Tournaments() {
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [divisionFilter, setDivisionFilter] = useState<string>("all");
+  const [kindFilter, setKindFilter] = useState<string>("all");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<AdminTournament | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -944,6 +1176,7 @@ export default function Tournaments() {
     return tournaments.filter((item) => {
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
       if (divisionFilter !== "all" && (item.division ?? "") !== divisionFilter) return false;
+      if (kindFilter !== "all" && item.kind !== kindFilter) return false;
       if (!needle) return true;
       return (
         item.title.toLowerCase().includes(needle) ||
@@ -951,12 +1184,13 @@ export default function Tournaments() {
         (item.champion?.name ?? "").toLowerCase().includes(needle)
       );
     });
-  }, [tournaments, keyword, statusFilter, divisionFilter]);
+  }, [tournaments, keyword, statusFilter, divisionFilter, kindFilter]);
 
   const resetFilters = () => {
     setKeyword("");
     setStatusFilter("all");
     setDivisionFilter("all");
+    setKindFilter("all");
   };
 
   const openEdit = (tournament: AdminTournament) => {
@@ -964,7 +1198,8 @@ export default function Tournaments() {
     setEditOpen(true);
   };
 
-  const filtersActive = keyword.trim() !== "" || statusFilter !== "all" || divisionFilter !== "all";
+  const filtersActive =
+    keyword.trim() !== "" || statusFilter !== "all" || divisionFilter !== "all" || kindFilter !== "all";
   const loading = tournamentsQuery.isLoading;
   const error = tournamentsQuery.isError ? (tournamentsQuery.error as Error) : null;
 
@@ -1024,6 +1259,22 @@ export default function Tournaments() {
             </Select>
           </ToolbarField>
 
+          <ToolbarField label="来源" htmlFor="tour-kind" className="w-28">
+            <Select
+              id="tour-kind"
+              value={kindFilter}
+              onChange={(event) => setKindFilter(event.target.value)}
+              className="h-9 text-[13px]"
+            >
+              <option value="all">全部</option>
+              {TOURNAMENT_KINDS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+          </ToolbarField>
+
           <ToolbarField label="状态" htmlFor="tour-status" className="w-28">
             <Select
               id="tour-status"
@@ -1068,8 +1319,9 @@ export default function Tournaments() {
 
         <TableWrap minWidth="min-w-[1000px]">
           <THead>
-            <TH className="w-[28%]">标题</TH>
+            <TH className="w-[26%]">标题</TH>
             <TH className="w-24">组别</TH>
+            <TH className="w-36">来源 / 模式</TH>
             <TH className="w-28">状态</TH>
             <TH className="w-28">确认队</TH>
             <TH className="w-36">开赛时间</TH>
@@ -1078,7 +1330,7 @@ export default function Tournaments() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={6}>
+                <td colSpan={7}>
                   <SkeletonRows rows={5} />
                 </td>
               </tr>
@@ -1121,6 +1373,23 @@ export default function Tournaments() {
                     >
                       {divisionLabel(tournament.division)}
                     </span>
+                  </TD>
+                  <TD>
+                    <div className="flex flex-col items-start gap-1">
+                      <Badge tone={tournamentKindTone(tournament.kind)}>
+                        {tournamentKindLabel(tournament.kind, tournament.kindLabel)}
+                      </Badge>
+                      <Badge
+                        tone={tournamentModeMeta(tournament.mode).tone}
+                        title={tournamentModeMeta(tournament.mode).rule}
+                      >
+                        {tournamentModeBadge(
+                          tournament.mode,
+                          tournament.maxTeams,
+                          tournament.teamSize,
+                        )}
+                      </Badge>
+                    </div>
                   </TD>
                   <TD>
                     <TournamentStatusBadge status={tournament.status} />

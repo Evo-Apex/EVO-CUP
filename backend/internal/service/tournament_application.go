@@ -45,6 +45,8 @@ type ApplicationInput struct {
 	MaxTeams    int       `json:"maxTeams"`
 	ScheduledAt time.Time `json:"scheduledAt"`
 	Contact     string    `json:"contact"`
+	// Mode 决定默认队伍上限与每队人数；空值回落大逃杀。
+	Mode string `json:"mode"`
 }
 
 // CreateTournamentApplication 玩家提交一条办赛申请，状态固定为 pending。
@@ -64,7 +66,12 @@ func (s *Service) CreateTournamentApplication(user *model.User, in ApplicationIn
 	if err != nil {
 		return nil, err
 	}
-	maxTeams, err := normalizeApplicationMaxTeams(in.MaxTeams)
+	mode, err := normalizeTournamentMode(in.Mode)
+	if err != nil {
+		return nil, err
+	}
+	// 上限缺省跟随模式（20/4/2），显式值还要过模式闸门：竞技场最多 2 队、娱乐最多 4 队。
+	maxTeams, err := normalizeTournamentMaxTeams(in.MaxTeams, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +101,7 @@ func (s *Service) CreateTournamentApplication(user *model.User, in ApplicationIn
 		Title:       title,
 		Description: description,
 		Format:      format,
+		Mode:        mode,
 		MaxTeams:    maxTeams,
 		ScheduledAt: scheduledAt,
 		Contact:     contact,
@@ -235,9 +243,16 @@ func (s *Service) createDraftTournamentForApplication(app *model.TournamentAppli
 	if format == model.FormatMatchPoint {
 		threshold = applicationMatchPointGate
 	}
-	maxTeams := app.MaxTeams
-	if maxTeams < applicationMaxTeamsMin || maxTeams > applicationMaxTeamsMax {
-		maxTeams = applicationMaxTeamsDefault
+	// 来源由「申请通过」这条路径固定为 community；模式取申请里的值（历史数据可能是空串）。
+	// 上限再按模式复核一次：老申请可能存着与模式不兼容的值（如 arena 20 队），
+	// 落库前统一回落该模式默认值，避免草稿一建出来就是超编状态。
+	mode := app.Mode
+	if !mode.Valid() {
+		mode = model.ModeBattleRoyale
+	}
+	maxTeams, resolveErr := normalizeTournamentMaxTeams(app.MaxTeams, mode)
+	if resolveErr != nil {
+		maxTeams = mode.DefaultMaxTeams()
 	}
 
 	tournament := &model.Tournament{
@@ -249,6 +264,9 @@ func (s *Service) createDraftTournamentForApplication(app *model.TournamentAppli
 		CheckinOpensAt:      startsAt.Add(-checkinLead),
 		CheckinClosesAt:     startsAt.Add(-checkinCutoff),
 		MaxTeams:            maxTeams,
+		Kind:                model.KindCommunity,
+		Mode:                mode,
+		TeamSize:            mode.TeamSize(),
 		Format:              format,
 		Division:            model.DivisionChallenger,
 		MatchPointThreshold: threshold,
@@ -289,15 +307,12 @@ func normalizeApplicationFormat(raw string) (model.Format, error) {
 	}
 }
 
-// normalizeApplicationMaxTeams 队伍上限：空值默认 20，合法区间 2-20。
+// normalizeApplicationMaxTeams 是历史口径的队伍上限校验：空值默认 20，合法区间 2-20。
+//
+// 新流程（CreateTournamentApplication）已改用模式感知的 normalizeTournamentMaxTeams；
+// 保留这个包装是为了不动既有单测与外部语义，等价于「大逃杀模式的默认值」。
 func normalizeApplicationMaxTeams(value int) (int, error) {
-	if value == 0 {
-		return applicationMaxTeamsDefault, nil
-	}
-	if value < applicationMaxTeamsMin || value > applicationMaxTeamsMax {
-		return 0, BadRequest("队伍上限需在 %d-%d 之间", applicationMaxTeamsMin, applicationMaxTeamsMax)
-	}
-	return value, nil
+	return normalizeTournamentMaxTeams(value, model.ModeBattleRoyale)
 }
 
 // normalizeApplicationScheduledAt 计划开赛时间必须比现在晚至少 10 分钟，统一存 UTC。

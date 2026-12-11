@@ -29,6 +29,13 @@ type Config struct {
 	CaptchaDevCode string
 	// SignupDailyLimit 是「同一 IP 每天最多注册几个账号」，<=0 表示不限制。
 	SignupDailyLimit int
+
+	// UploadDir 是用户上传（头像 / 队徽 / 资讯封面）的落盘根目录。
+	// 容器里指向挂载卷 /app/uploads；本地默认相对后端工作目录的 uploads。
+	UploadDir string
+	// UploadMaxBytes 是单个上传文件的上限（字节）。默认 2 MB：
+	// 再大就要吃满 nginx 的 client_max_body_size 与内存，收益却很低。
+	UploadMaxBytes int64
 }
 
 const (
@@ -52,6 +59,9 @@ func Load() Config {
 
 		CaptchaDevCode:   env("CAPTCHA_DEV_CODE", ""),
 		SignupDailyLimit: envInt("SIGNUP_DAILY_LIMIT", 5),
+
+		UploadDir:      env("UPLOAD_DIR", "uploads"),
+		UploadMaxBytes: envInt64("UPLOAD_MAX_BYTES", 2<<20),
 	}
 }
 
@@ -82,6 +92,21 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return v
+}
+
+// envInt64 读取 64 位整数环境变量（文件大小上限这类值不适合用 int：
+// 32 位平台上 int 只有 2GB 出头，虽然 2MB 够用，但类型选择应该按语义走）。
+// 非法值同样回落默认值，不因为一个笔误让服务起不来。
+func envInt64(key string, fallback int64) int64 {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
 		return fallback
 	}

@@ -61,6 +61,65 @@ func (r Role) Label() string {
 	}
 }
 
+// RankTier 是段位（8 档），由玩家从固定选项里选，不再自己填文本。
+//
+// 为什么去掉 RP：社区赛只需要「段位区间」做分组与匹配参考，
+// 精确 RP 既会随赛季重置，也会诱导玩家虚报；枚举值最好比较、最好做筛选。
+type RankTier string
+
+const (
+	RankRookie   RankTier = "rookie"   // 菜鸟
+	RankBronze   RankTier = "bronze"   // 青铜
+	RankSilver   RankTier = "silver"   // 白银
+	RankGold     RankTier = "gold"     // 黄金
+	RankPlatinum RankTier = "platinum" // 铂金
+	RankDiamond  RankTier = "diamond"  // 钻石
+	RankMaster   RankTier = "master"   // 大师
+	RankPredator RankTier = "predator" // 猎杀
+)
+
+// Valid 判断段位取值是否合法（空串表示尚未选择，视为合法）。
+func (r RankTier) Valid() bool {
+	if r == "" {
+		return true
+	}
+	switch r {
+	case RankRookie, RankBronze, RankSilver, RankGold, RankPlatinum, RankDiamond, RankMaster, RankPredator:
+		return true
+	default:
+		return false
+	}
+}
+
+// Label 是段位的中文名，前端与后台列表直接用。
+func (r RankTier) Label() string {
+	switch r {
+	case RankRookie:
+		return "菜鸟"
+	case RankBronze:
+		return "青铜"
+	case RankSilver:
+		return "白银"
+	case RankGold:
+		return "黄金"
+	case RankPlatinum:
+		return "铂金"
+	case RankDiamond:
+		return "钻石"
+	case RankMaster:
+		return "大师"
+	case RankPredator:
+		return "猎杀"
+	default:
+		return ""
+	}
+}
+
+// RankTiers 返回全部段位（低 → 高），供校验与前端下拉使用。
+func RankTiers() []RankTier {
+	return []RankTier{RankRookie, RankBronze, RankSilver, RankGold, RankPlatinum, RankDiamond, RankMaster, RankPredator}
+}
+
 // Position 对应 Apex 英雄的五类传奇定位。
 type Position string
 
@@ -71,6 +130,91 @@ const (
 	PosController Position = "controller" // 控制
 	PosSupport    Position = "support"    // 支援
 )
+
+// TournamentKind 区分「官方自办」与「用户申请/发布」的赛事。
+//
+// 为什么要入库而不是靠 created_by 推断：官方赛事也可能由运营代建，
+// 社区赛也要在列表上独立成组展示；显式字段最不容易在后续查询里算错。
+type TournamentKind string
+
+const (
+	KindOfficial  TournamentKind = "official"  // 官方赛事
+	KindCommunity TournamentKind = "community" // 社区赛事（用户申请 / 自助发布）
+)
+
+// Valid 判断赛事来源是否合法。
+func (k TournamentKind) Valid() bool {
+	return k == KindOfficial || k == KindCommunity
+}
+
+// Label 是来源的中文名。
+func (k TournamentKind) Label() string {
+	switch k {
+	case KindOfficial:
+		return "官方赛事"
+	case KindCommunity:
+		return "社区赛事"
+	default:
+		return string(k)
+	}
+}
+
+// TournamentMode 是比赛模式，决定默认队伍数与每队人数：
+//
+//	battle_royale 大逃杀：20 队 × 3 人（ALGS 标准 lobbies，60 人）
+//	casual        娱乐模式：4 队 × 3 人（社区混战 / 娱乐局）
+//	arena         竞技场：2 队 × 3 人（3v3）
+type TournamentMode string
+
+const (
+	ModeBattleRoyale TournamentMode = "battle_royale"
+	ModeCasual       TournamentMode = "casual"
+	ModeArena        TournamentMode = "arena"
+)
+
+// Valid 判断模式取值是否合法。
+func (m TournamentMode) Valid() bool {
+	switch m {
+	case ModeBattleRoyale, ModeCasual, ModeArena:
+		return true
+	default:
+		return false
+	}
+}
+
+// Label 是模式的中文名。
+func (m TournamentMode) Label() string {
+	switch m {
+	case ModeBattleRoyale:
+		return "大逃杀"
+	case ModeCasual:
+		return "娱乐模式"
+	case ModeArena:
+		return "竞技场 3v3"
+	default:
+		return string(m)
+	}
+}
+
+// DefaultMaxTeams 是模式对应的默认队伍数（可在赛事上覆盖）。
+func (m TournamentMode) DefaultMaxTeams() int {
+	switch m {
+	case ModeCasual:
+		return 4
+	case ModeArena:
+		return 2
+	default:
+		return 20
+	}
+}
+
+// TeamSize 是模式对应的每队人数（本产品所有模式都是 3 人小队）。
+func (m TournamentMode) TeamSize() int { return 3 }
+
+// TournamentModes 返回全部模式，供校验与前端下拉使用。
+func TournamentModes() []TournamentMode {
+	return []TournamentMode{ModeBattleRoyale, ModeCasual, ModeArena}
+}
 
 type TournamentStatus string
 
@@ -274,10 +418,10 @@ func (s *IntList) Scan(src any) error {
 // RosterEntry 是报名阵容里的一名选手快照：昵称、EA ID、段位与段位截图。
 // 属于报名资料，只对提交者本人与后台可见。
 type RosterEntry struct {
-	Nickname          string `json:"nickname" gorm:"size:64"`
-	EAID              string `json:"eaId" gorm:"size:64"`
-	RankTier          string `json:"rankTier" gorm:"size:32"`
-	RankScreenshotURL string `json:"rankScreenshotUrl" gorm:"size:512"`
+	Nickname          string   `json:"nickname" gorm:"size:64"`
+	EAID              string   `json:"eaId" gorm:"size:64"`
+	RankTier          RankTier `json:"rankTier" gorm:"size:16"`
+	RankScreenshotURL string   `json:"rankScreenshotUrl" gorm:"size:512"`
 }
 
 type User struct {
@@ -290,14 +434,14 @@ type User struct {
 	SteamID        string     `gorm:"size:64" json:"steamId"`
 	PreferredRoles StringList `gorm:"type:jsonb" json:"preferredRoles"`
 	// FavoriteLegends 是选手卡片上的「本命传奇」，玩家自己维护。
-	FavoriteLegends   StringList `gorm:"type:jsonb" json:"favoriteLegends"`
-	RankTier          string     `gorm:"size:32" json:"rankTier"`
-	RankRP            int        `json:"rankRp"`
-	RankScreenshotURL string     `gorm:"size:512" json:"rankScreenshotUrl"`
-	AvatarURL         string     `gorm:"size:512" json:"avatarUrl"`
-	Bio               string     `gorm:"size:280" json:"bio"`
-	CreatedAt         time.Time  `json:"createdAt"`
-	UpdatedAt         time.Time  `json:"updatedAt"`
+	FavoriteLegends StringList `gorm:"type:jsonb" json:"favoriteLegends"`
+	// RankTier 是 8 档段位枚举（见 RankTier）；RP 已从产品中移除。
+	RankTier          RankTier  `gorm:"size:16" json:"rankTier"`
+	RankScreenshotURL string    `gorm:"size:512" json:"rankScreenshotUrl"`
+	AvatarURL         string    `gorm:"size:512" json:"avatarUrl"`
+	Bio               string    `gorm:"size:280" json:"bio"`
+	CreatedAt         time.Time `json:"createdAt"`
+	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
 type Team struct {
@@ -327,7 +471,7 @@ type LFTPost struct {
 	UserID         string     `gorm:"type:uuid;uniqueIndex;not null" json:"userId"`
 	Note           string     `gorm:"size:280" json:"note"`
 	PreferredRoles StringList `gorm:"type:jsonb" json:"preferredRoles"`
-	RankTier       string     `gorm:"size:32" json:"rankTier"`
+	RankTier       RankTier   `gorm:"size:16" json:"rankTier"`
 	Status         string     `gorm:"size:16;not null;default:open" json:"status"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	UpdatedAt      time.Time  `json:"updatedAt"`
@@ -345,22 +489,26 @@ type TeamInvite struct {
 }
 
 type Tournament struct {
-	ID                  string    `gorm:"type:uuid;primaryKey" json:"id"`
-	Slug                string    `gorm:"size:80;uniqueIndex;not null" json:"slug"`
-	Title               string    `gorm:"size:120;not null" json:"title"`
-	Description         string    `gorm:"type:text" json:"description"`
-	CoverURL            string    `gorm:"size:512" json:"coverUrl"`
-	StartsAt            time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
-	CheckinOpensAt      time.Time `json:"checkinOpensAt"`
-	CheckinClosesAt     time.Time `json:"checkinClosesAt"`
-	MaxTeams            int       `gorm:"not null;default:20" json:"maxTeams"`
-	Format              Format    `gorm:"size:16;not null;default:points" json:"format"`
-	Division            Division  `gorm:"size:16;not null;default:challenger;index" json:"division"`
-	MatchPointThreshold int       `gorm:"not null;default:50" json:"matchPointThreshold"`
-	KillsCapPerMatch    int       `gorm:"not null;default:0" json:"killsCapPerMatch"`
-	TotalMatches        int       `gorm:"not null;default:6" json:"totalMatches"`
-	CustomPoints        IntList   `gorm:"type:jsonb" json:"customPoints"`
-	RoomCode            string    `gorm:"size:64" json:"roomCode"`
+	ID              string    `gorm:"type:uuid;primaryKey" json:"id"`
+	Slug            string    `gorm:"size:80;uniqueIndex;not null" json:"slug"`
+	Title           string    `gorm:"size:120;not null" json:"title"`
+	Description     string    `gorm:"type:text" json:"description"`
+	CoverURL        string    `gorm:"size:512" json:"coverUrl"`
+	StartsAt        time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
+	CheckinOpensAt  time.Time `json:"checkinOpensAt"`
+	CheckinClosesAt time.Time `json:"checkinClosesAt"`
+	MaxTeams        int       `gorm:"not null;default:20" json:"maxTeams"`
+	// Kind / Mode / TeamSize：官方或社区、大逃杀或竞技场、每队人数。
+	Kind                TournamentKind `gorm:"size:16;not null;default:official;index" json:"kind"`
+	Mode                TournamentMode `gorm:"size:16;not null;default:battle_royale;index" json:"mode"`
+	TeamSize            int            `gorm:"not null;default:3" json:"teamSize"`
+	Format              Format         `gorm:"size:16;not null;default:points" json:"format"`
+	Division            Division       `gorm:"size:16;not null;default:challenger;index" json:"division"`
+	MatchPointThreshold int            `gorm:"not null;default:50" json:"matchPointThreshold"`
+	KillsCapPerMatch    int            `gorm:"not null;default:0" json:"killsCapPerMatch"`
+	TotalMatches        int            `gorm:"not null;default:6" json:"totalMatches"`
+	CustomPoints        IntList        `gorm:"type:jsonb" json:"customPoints"`
+	RoomCode            string         `gorm:"size:64" json:"roomCode"`
 	// DropMap / DropOrder 是「跳点板」：地图槽位与按模式抽出的选点顺序（teamID 列表）。
 	DropMap string `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
 	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
@@ -559,6 +707,7 @@ type TournamentApplication struct {
 	Title       string            `gorm:"size:120;not null" json:"title"`
 	Description string            `gorm:"size:2000" json:"description"`
 	Format      Format            `gorm:"size:16;not null;default:points" json:"format"`
+	Mode        TournamentMode    `gorm:"size:16;not null;default:battle_royale" json:"mode"`
 	MaxTeams    int               `gorm:"not null;default:20" json:"maxTeams"`
 	ScheduledAt time.Time         `json:"scheduledAt"`
 	Contact     string            `gorm:"size:160" json:"contact"`

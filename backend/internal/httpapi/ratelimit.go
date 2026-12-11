@@ -53,6 +53,8 @@ func defaultRateRules() []rateRule {
 		// 又不至于让脚本无限拉取图片把 CPU 打满。
 		{name: "auth_captcha", method: http.MethodGet, path: "/api/auth/captcha", limit: 30},
 		{name: "auth_register", method: http.MethodPost, path: "/api/auth/register", limit: 5},
+		// 上传：图片重编码是 CPU 活，10/min 够正常换头像，也能挡住「批量传图」打满核。
+		{name: "uploads", method: http.MethodPost, path: "/api/uploads", limit: 10},
 		{name: "feedback", method: http.MethodPost, path: "/api/feedback", limit: 10},
 		{name: "analytics_track", method: http.MethodPost, path: "/api/analytics/track", limit: 60},
 	}

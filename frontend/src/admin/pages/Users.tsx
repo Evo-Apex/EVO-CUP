@@ -21,8 +21,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, FieldError, Input, Label, Select } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { RANK_TIERS, normalizeRank, rankLabel } from "@/lib/ranks";
 import { cn } from "@/lib/utils";
-import type { TeamView } from "@/lib/types";
+import type { RankTier, TeamView } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
 import {
@@ -51,9 +52,13 @@ import {
   type AdminRole,
 } from "../components/roles";
 
+/** z.enum 需要字面量元组；RANK_TIERS 是普通数组，这里收窄一次。 */
+const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
+
 /**
- * 后台用户行：后端 v11 的 /admin/users 回包字段。
+ * 后台用户行：后端 /admin/users 回包字段。
  * teamName / teamTag 是可选增强字段，缺省时用 /admin/teams 现算的战队列兜底。
+ * rankTierLabel 由后端给出中文名，前端只在它缺失时用本地字典兜底。
  */
 interface AdminUserRow {
   id: string;
@@ -61,8 +66,8 @@ interface AdminUserRow {
   email: string;
   role: string;
   eaId: string;
-  rankTier: string;
-  rankRp: number;
+  rankTier: RankTier | "";
+  rankTierLabel?: string;
   preferredRoles?: string[] | null;
   avatarUrl?: string;
   bio?: string;
@@ -96,12 +101,7 @@ const editUserSchema = z.object({
     .max(160, "邮箱最多 160 个字符")
     .refine((value) => value.includes("@"), "请输入有效邮箱"),
   eaId: z.string().trim().max(64, "EA ID 最多 64 个字符"),
-  rankTier: z.string().trim().max(32, "段位最多 32 个字符"),
-  rankRp: z
-    .number({ invalid_type_error: "请填写 RP" })
-    .int("RP 必须是整数")
-    .min(0, "RP 不能为负数")
-    .max(100000, "RP 最多 100000"),
+  rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
   role: z.enum(["admin", "maintainer", "organizer", "captain", "player"]),
 });
 
@@ -112,8 +112,8 @@ function buildUserDefaults(user: AdminUserRow | null): EditUserValues {
     username: user?.username ?? "",
     email: user?.email ?? "",
     eaId: user?.eaId ?? "",
-    rankTier: user?.rankTier ?? "",
-    rankRp: user?.rankRp ?? 0,
+    // 老数据可能存着「钻石 II」这类自由文本，先收敛成枚举再进 Select。
+    rankTier: normalizeRank(user?.rankTier),
     role: normalizeRole(user?.role),
   };
 }
@@ -171,8 +171,7 @@ function EditUserDialog({
       username: values.username.trim(),
       email: values.email.trim(),
       eaId: values.eaId.trim(),
-      rankTier: values.rankTier.trim(),
-      rankRp: values.rankRp,
+      rankTier: values.rankTier,
     };
     // maintainer 传 role 会 403，所以只有超级管理员才带这一项
     if (canEditRole && !isSelf) payload.role = values.role;
@@ -232,26 +231,18 @@ function EditUserDialog({
           <FieldError>{errors.email?.message}</FieldError>
         </Field>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field>
-            <Label htmlFor="eu-tier">段位</Label>
-            <Input id="eu-tier" maxLength={32} placeholder="例如 钻石 II" {...register("rankTier")} />
-            <FieldError>{errors.rankTier?.message}</FieldError>
-          </Field>
-
-          <Field>
-            <Label htmlFor="eu-rp">段位 RP</Label>
-            <Input
-              id="eu-rp"
-              type="number"
-              min={0}
-              max={100000}
-              className="font-mono tabular-nums"
-              {...register("rankRp", { valueAsNumber: true })}
-            />
-            <FieldError>{errors.rankRp?.message}</FieldError>
-          </Field>
-        </div>
+        <Field>
+          <Label htmlFor="eu-tier">段位</Label>
+          <Select id="eu-tier" {...register("rankTier")}>
+            <option value="">未填写</option>
+            {RANK_TIERS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label} · {item.hint}
+              </option>
+            ))}
+          </Select>
+          <FieldError>{errors.rankTier?.message}</FieldError>
+        </Field>
 
         <Field>
           <Label htmlFor="eu-role">角色</Label>
@@ -579,12 +570,9 @@ export default function Users() {
                       <RoleBadge role={role} />
                     </TD>
                     <TD className="whitespace-nowrap">
-                      <span className="text-ink">{user.rankTier || "未定级"}</span>
-                      {user.rankRp > 0 ? (
-                        <span className="ml-1.5 font-mono text-[11px] tabular-nums text-muted">
-                          {user.rankRp.toLocaleString("en-US")} RP
-                        </span>
-                      ) : null}
+                      <span className={user.rankTier ? "text-ink" : "text-muted"}>
+                        {user.rankTierLabel || rankLabel(user.rankTier)}
+                      </span>
                     </TD>
                     <TD className="max-w-[11rem] truncate">
                       {teamName ? (

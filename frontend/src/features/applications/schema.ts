@@ -3,12 +3,14 @@ import { z } from "zod";
 import {
   APPLICATION_MAX_TEAMS_MAX,
   APPLICATION_MAX_TEAMS_MIN,
+  tournamentModeLabel,
+  tournamentModeTeamCap,
 } from "./meta";
 
 /** 计划开赛时间至少要晚于「现在 + 10 分钟」，与后端 applicationLeadTime 对齐。 */
 const LEAD_MINUTES = 10;
 
-export const applicationSchema = z.object({
+const baseSchema = z.object({
   title: z
     .string()
     .trim()
@@ -20,6 +22,11 @@ export const applicationSchema = z.object({
     .min(1, "请填写办赛说明")
     .max(2000, "说明最多 2000 个字符"),
   format: z.enum(["points", "match_point"]),
+  /**
+   * 比赛模式。默认大逃杀——审核通过后后端按它决定队伍上限默认值与计分口径，
+   * 所以必填（前端给默认值，不给空的选项）。
+   */
+  mode: z.enum(["battle_royale", "casual", "arena"]),
   maxTeams: z
     .number({ invalid_type_error: "请填写队伍上限" })
     .int("队伍上限需为整数")
@@ -40,6 +47,23 @@ export const applicationSchema = z.object({
     .trim()
     .min(1, "请填写联系方式")
     .max(160, "联系方式最多 160 个字符"),
+});
+
+/**
+ * 队伍上限的上限由模式决定（竞技场 2 / 娱乐 4 / 大逃杀 20）。
+ * 为什么不用动态 z.number().max()：max 在 schema 构建时就固定了，
+ * 而这里要随用户选的模式变化，只能放到 superRefine 里按值校验，
+ * 并且把报错挂回 maxTeams 字段，让错误显示在输入框下面。
+ */
+export const applicationSchema = baseSchema.superRefine((values, ctx) => {
+  const cap = tournamentModeTeamCap(values.mode);
+  if (values.maxTeams > cap) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["maxTeams"],
+      message: `${tournamentModeLabel(values.mode)}最多 ${cap} 支队`,
+    });
+  }
 });
 
 export type ApplicationFormValues = z.infer<typeof applicationSchema>;

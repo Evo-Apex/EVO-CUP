@@ -8,6 +8,7 @@ import (
 
 	"github.com/YtMour/ApexNexus/backend/internal/config"
 	"github.com/YtMour/ApexNexus/backend/internal/service"
+	"github.com/YtMour/ApexNexus/backend/internal/upload"
 )
 
 // NewRouter 装配全部 HTTP 路由。
@@ -21,7 +22,9 @@ import (
 //  6. cors             严格放行配置内的 origin，预检直接 204，不进后续逻辑；
 //  7. bodyLimit        JSON 1MB 上限，超限 413；
 //  8. rateLimit        内存令牌桶，按 IP + 路由组记账，超限 429 + Retry-After。
-func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
+//
+// uploadStore 为 nil 时上传接口回 503（路由仍存在，避免前端 404 误判为「接口没上线」）。
+func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Store) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 
@@ -57,6 +60,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	players := &playerHandler{svc: svc}
 	organizers := &organizerHandler{svc: svc}
 	adminExtra := &adminExtraHandler{svc: svc}
+	uploads := &uploadHandler{svc: svc, store: uploadStore}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -110,6 +114,13 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	// 跳点板：查看公开，选点需队长登录，重置属管理员写操作（挂在下方 /admin 组）
 	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
 	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
+
+	// 图片上传：写接口需登录，读走下面的静态目录（生产由 nginx 直接反代 /uploads/）
+	api.POST("/uploads", authRequired(svc), uploads.create)
+	if uploadStore != nil {
+		// 本地开发时由 API 直接托管；容器里 nginx 会先命中它自己的 /uploads/。
+		router.Static("/uploads", uploadStore.UploadDir())
+	}
 
 	// 认证：验证码先行，注册接口一次一码
 	api.GET("/auth/captcha", auth.captcha)

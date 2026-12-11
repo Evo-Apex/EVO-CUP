@@ -21,6 +21,7 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/httpapi"
 	"github.com/YtMour/ApexNexus/backend/internal/lobby"
 	"github.com/YtMour/ApexNexus/backend/internal/service"
+	"github.com/YtMour/ApexNexus/backend/internal/upload"
 )
 
 func main() {
@@ -44,6 +45,16 @@ func main() {
 	alloc := buildAllocator(cfg)
 	hub := events.NewHub()
 	svc := service.New(db, alloc, hub, cfg.JWTSecret)
+
+	// 用户上传（头像 / 队徽 / 资讯封面）的落盘存储。这里只负责构造并做一次目录探活：
+	// 容器里 compose 会把命名卷挂到 /app/uploads，卷权限配错时在启动日志里就能看到，
+	// 而不是等用户第一次上传才 500。上传不可用不影响其它接口，所以只告警、不退出。
+	uploadStore := upload.NewStore(cfg.UploadDir, cfg.UploadMaxBytes)
+	if err := ensureUploadDir(uploadStore.UploadDir()); err != nil {
+		log.Printf("upload: 目录不可用（上传接口会报错）：%v", err)
+	} else {
+		log.Printf("upload: 目录=%s 单文件上限=%d 字节", uploadStore.UploadDir(), uploadStore.MaxBytes())
+	}
 
 	// 注册验证码：TTL/尝试次数用默认值，只有联调固定答案与日配额来自配置。
 	// 默认内存实现；下面如果发现 Redis 可用，会换成跨实例共享的实现。
@@ -93,7 +104,8 @@ func main() {
 
 	svc.StartJobs(ctx, 30*time.Second)
 
-	router := httpapi.NewRouter(svc, cfg)
+	// 上传路由（POST /api/uploads）与 /uploads 静态目录在同一处挂载。
+	router := httpapi.NewRouter(svc, cfg, uploadStore)
 	log.Printf("security: 限流=%v 可信代理=%v CORS=%v",
 		cfg.RateLimitEnabled, cfg.TrustedProxies, cfg.CORSOrigins)
 	server := &http.Server{
@@ -116,6 +128,26 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
+}
+
+// ensureUploadDir 建好上传目录并写一次探针文件。
+//
+// 为什么要写探针：只 MkdirAll 通过不代表能写 —— 容器里命名卷常常是 root:root 0755，
+// 非 root 用户可以 stat 但不能创建文件，只有真写一次才能在启动时发现问题。
+// 探针写完立即删除，不在卷里留垃圾。
+func ensureUploadDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	probe, err := os.CreateTemp(dir, ".write-probe-*")
+	if err != nil {
+		return err
+	}
+	name := probe.Name()
+	if err := probe.Close(); err != nil {
+		return err
+	}
+	return os.Remove(name)
 }
 
 // pingRedis 用一次短超时确认 Redis 可用性；失败只用于选择实现，不影响启动。

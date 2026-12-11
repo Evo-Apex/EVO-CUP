@@ -18,7 +18,8 @@
 | POST | `/api/auth/register` | - | `{username, email, password, captchaId, captchaCode}` → `{token, user}`；验证码答错/过期 400，同 IP 日配额超限 429 |
 | POST | `/api/auth/login` | - | `{login, password}`（login 可填用户名或邮箱）→ `{token, user}` |
 | GET | `/api/auth/me` | 需 | `user` |
-| PATCH | `/api/me` | 需 | `{eaId?, steamId?, preferredRoles?, rankTier?, rankRp?, rankScreenshotUrl?, avatarUrl?, bio?}` |
+| PATCH | `/api/me` | 需 | `{eaId?, steamId?, preferredRoles?, rankTier?, rankScreenshotUrl?, avatarUrl?, bio?}`；段位为 8 档枚举，RP 已移除 |
+| POST | `/api/uploads?kind=avatar|team-logo|news-cover` | 需 | multipart `file`（JPEG/PNG，≤2MB）→ `{url,width,height,bytes}` |
 
 `user` 字段：`id, username, email, role(player|admin), eaId, steamId, preferredRoles[], rankTier, rankRp, rankScreenshotUrl, avatarUrl, bio, createdAt, updatedAt`
 
@@ -238,6 +239,10 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | POST | `/api/admin/tournaments/:id/matches` | `{mapName}` → MatchView |
 | POST | `/api/admin/matches/:id/results` | `{results: [{teamId, placement(1-20), kills}]}` → StandingsView |
 | DELETE | `/api/admin/matches/:id` | 204 |
+
+**段位枚举**：`rookie(菜鸟) / bronze(青铜) / silver(白银) / gold(黄金) / platinum(铂金) / diamond(钻石) / master(大师) / predator(猎杀)`，空串表示未填写；RP 已从接口与数据库中移除。
+
+**赛事来源与模式**：`kind` = `official(官方) | community(社区)`；`mode` = `battle_royale(大逃杀，默认 20 队) | casual(娱乐，默认 4 队) | arena(竞技场，固定 2 队 3v3)`；`teamSize` 默认 3。列表接口支持 `?kind=` 与 `?mode=` 过滤。
 
 `division` 取值 `elite|challenger|rookie`，省略时创建赛事按 `challenger`、PATCH 传空串回落到 `challenger`。改 `dropMode` 会清空已有选点顺位（下次打开跳点板按新模式重排）。
 

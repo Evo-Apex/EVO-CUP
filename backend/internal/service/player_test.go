@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
 
 // 这些用例只覆盖纯聚合 / 组装逻辑，不依赖数据库，因此可在 CI 里直接跑。
@@ -145,7 +147,7 @@ func TestPlayerProfileJSONContract(t *testing.T) {
 		AvatarURL:       "/a.png",
 		EAID:            "ACE_1",
 		RankTier:        "diamond",
-		RankRP:          100,
+		RankTierLabel:   model.RankDiamond.Label(),
 		Bio:             "hi",
 		FavoriteLegends: []string{"wraith"},
 		PreferredRoles:  []string{"assault"},
@@ -164,7 +166,7 @@ func TestPlayerProfileJSONContract(t *testing.T) {
 	}
 
 	required := []string{
-		`"userId":`, `"username":`, `"avatarUrl":`, `"eaId":`, `"rankTier":`, `"rankRp":`, `"bio":`,
+		`"userId":`, `"username":`, `"avatarUrl":`, `"eaId":`, `"rankTier":`, `"rankTierLabel":`, `"bio":`,
 		`"favoriteLegends":`, `"preferredRoles":`, `"createdAt":`, `"team":`, `"teamHistory":`,
 		`"stats":`, `"recentMatches":`,
 		`"kills":`, `"matches":`, `"points":`, `"wins":`, `"bestPlacement":`, `"rank":`,
@@ -178,7 +180,8 @@ func TestPlayerProfileJSONContract(t *testing.T) {
 		}
 	}
 
-	forbidden := []string{`"email":`, `"steamId":`, `"steam_id":`, `"password":`, `"rankScreenshotUrl":`, `"inviteCode":`}
+	// rankRp 已随 RP 一起下线：出现在响应里就说明旧字段没清干净。
+	forbidden := []string{`"email":`, `"steamId":`, `"steam_id":`, `"password":`, `"rankScreenshotUrl":`, `"inviteCode":`, `"rankRp":`}
 	for _, key := range forbidden {
 		if bytes.Contains(raw, []byte(key)) {
 			t.Errorf("private field %s must not be exposed in player card", key)

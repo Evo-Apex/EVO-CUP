@@ -9,9 +9,13 @@ import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, FieldError, Input, Label } from "@/components/ui/form";
+import { Field, FieldError, Input, Label, Select } from "@/components/ui/form";
 import { api } from "@/lib/api";
-import type { RegistrationView, TeamView } from "@/lib/types";
+import { RANK_TIERS, normalizeRank, rankLabel, rankMeta } from "@/lib/ranks";
+import type { RankTier, RegistrationView, TeamView } from "@/lib/types";
+
+/** z.enum 需要字面量元组；RANK_TIERS 是普通数组，这里收窄一次。 */
+const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
 
 /**
  * 报名资料表单：联系 QQ、上赛季排位段位截图、赛季徽章，
@@ -25,7 +29,8 @@ const rosterEntrySchema = z.object({
     .min(1, "请填写昵称")
     .max(32, "昵称最多 32 个字符"),
   eaId: z.string().trim().max(64, "EA ID 最多 64 个字符"),
-  rankTier: z.string().trim().max(32, "段位最多 32 个字符"),
+  // 阵容里的段位来自账号、但允许队长在报名时修正，所以是「8 档 + 未填写」。
+  rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
   rankScreenshotUrl: z.string().trim().max(512, "截图链接最多 512 个字符"),
 });
 
@@ -68,7 +73,8 @@ function buildDefaults(team: TeamView | null): RegistrationValues {
     .map<RosterValues>((member) => ({
       nickname: member.username,
       eaId: member.eaId,
-      rankTier: member.rankTier,
+      // 账号里可能还是旧的中文段位文本，先收敛成枚举再塞进 Select。
+      rankTier: normalizeRank(member.rankTier),
       rankScreenshotUrl: "",
     }));
   return {
@@ -103,6 +109,8 @@ export function RegistrationFormDialog({
     defaultValues: buildDefaults(team),
   });
   const roster = useFieldArray({ control: form.control, name: "roster" });
+  // fields 里的值是快照，段位改成可编辑后徽章要跟着 Select 实时变，所以订阅一份最新值。
+  const rosterValues = form.watch("roster");
   const teamId = team?.id ?? "";
 
   /**
@@ -125,7 +133,8 @@ export function RegistrationFormDialog({
         roster: values.roster.map((entry) => ({
           nickname: entry.nickname.trim(),
           eaId: entry.eaId.trim(),
-          rankTier: entry.rankTier.trim(),
+          // 枚举值本身就是后端认的字符串，不再 trim（空串表示未填写）。
+          rankTier: entry.rankTier,
           rankScreenshotUrl: entry.rankScreenshotUrl.trim(),
         })),
       }),
@@ -208,7 +217,7 @@ export function RegistrationFormDialog({
               主力阵容（{roster.fields.length}/3）
             </span>
             <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
-              EA ID 与段位取自账号
+              EA ID 取自账号，段位可修正
             </span>
           </div>
 
@@ -218,6 +227,7 @@ export function RegistrationFormDialog({
 
           {roster.fields.map((item, index) => {
             const errors = form.formState.errors.roster?.[index];
+            const tier = rosterValues?.[index]?.rankTier ?? "";
             return (
               <div
                 key={item.id}
@@ -227,7 +237,7 @@ export function RegistrationFormDialog({
                   <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-ember">
                     主力 {index + 1}
                   </span>
-                  <Badge tone="default">{item.rankTier || "未定级"}</Badge>
+                  <Badge tone={rankMeta(tier)?.tone ?? "muted"}>{rankLabel(tier)}</Badge>
                 </div>
 
                 <Field>
@@ -250,14 +260,22 @@ export function RegistrationFormDialog({
                       {item.eaId || "未填写"}
                     </div>
                   </div>
-                  <div className="border border-line/60 bg-void/40 px-3 py-2">
-                    <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                      段位
-                    </div>
-                    <div className="mt-0.5 truncate text-xs text-ink">
-                      {item.rankTier || "未定级"}
-                    </div>
-                  </div>
+                  <Field>
+                    <Label htmlFor={`registration-roster-tier-${index}`}>段位</Label>
+                    <Select
+                      id={`registration-roster-tier-${index}`}
+                      className="h-9 text-[13px]"
+                      {...form.register(`roster.${index}.rankTier`)}
+                    >
+                      <option value="">未填写</option>
+                      {RANK_TIERS.map((tier) => (
+                        <option key={tier.value} value={tier.value}>
+                          {tier.label}
+                        </option>
+                      ))}
+                    </Select>
+                    <FieldError>{errors?.rankTier?.message}</FieldError>
+                  </Field>
                 </div>
 
                 <Field>
@@ -273,9 +291,8 @@ export function RegistrationFormDialog({
                   <FieldError>{errors?.rankScreenshotUrl?.message}</FieldError>
                 </Field>
 
-                {/* 预览用的只读字段仍需随表单提交，避免后端丢掉 EA ID 与段位。 */}
+                {/* EA ID 仍是只读展示，需要随表单提交，避免后端丢掉。段位已是可选字段。 */}
                 <input type="hidden" {...form.register(`roster.${index}.eaId`)} />
-                <input type="hidden" {...form.register(`roster.${index}.rankTier`)} />
               </div>
             );
           })}

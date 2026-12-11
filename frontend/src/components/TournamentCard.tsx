@@ -6,6 +6,13 @@ import { ArrowUpRight, Flame, Timer, Trophy, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/misc";
 import { TournamentStatusBadge } from "@/components/hud";
+import {
+  tournamentKindLabel,
+  tournamentKindTone,
+  tournamentModeBadge,
+  tournamentModeMeta,
+  tournamentModeSummary,
+} from "@/features/applications/meta";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
 import { api, qk } from "@/lib/api";
 import { countdown, formatDateTime, formatLabel, hasStarted } from "@/lib/format";
@@ -46,6 +53,12 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
   const phaseText =
     tournament.status === "finished" ? "已结束" : started ? "已开赛" : countdown(tournament.startsAt);
   const cover = coverBroken ? fallbackCover(tournament) : tournament.coverUrl || fallbackCover(tournament);
+  const modeMeta = tournamentModeMeta(tournament.mode);
+  const modeSummary = tournamentModeSummary(
+    tournament.mode,
+    tournament.maxTeams,
+    tournament.teamSize,
+  );
   const thirdCellLabel = tournament.format === "match_point" ? "赛点门槛" : "击杀上限";
   const thirdCellValue =
     tournament.format === "match_point"
@@ -84,10 +97,15 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
           <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/55 to-transparent" />
           <div className="scanline absolute inset-0" />
 
+          {/* 徽章：状态优先，其次是来源与模式。标题才是卡片主角，所以这里最多三枚；
+              赛制徽章让位给下方信息格里的「赛制」单元格，避免封面被四枚徽章挤满。 */}
           <div className="absolute inset-x-2.5 top-2.5 z-10 flex flex-wrap items-center gap-1.5">
             <TournamentStatusBadge status={tournament.status} />
-            <Badge tone={tournament.format === "match_point" ? "flare" : "ion"}>
-              {formatLabel(tournament.format)}
+            <Badge tone={tournamentKindTone(tournament.kind)}>
+              {tournamentKindLabel(tournament.kind, tournament.kindLabel)}
+            </Badge>
+            <Badge tone={modeMeta.tone} title={modeMeta.rule}>
+              {tournamentModeBadge(tournament.mode, tournament.maxTeams, tournament.teamSize)}
             </Badge>
           </div>
 
@@ -105,7 +123,8 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
               {tournament.title}
             </h3>
             <p className="mt-1 line-clamp-2 min-h-[2.1rem] text-[13px] leading-relaxed text-muted">
-              {tournament.description || `${formatLabel(tournament.format)} · ${tournament.maxTeams} 队上限 · ${tournament.totalMatches} 局赛程`}
+              {tournament.description ||
+                `${formatLabel(tournament.format)} · ${modeSummary} · ${tournament.totalMatches} 局赛程`}
             </p>
           </div>
 
