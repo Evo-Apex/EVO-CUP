@@ -623,8 +623,19 @@ func (s *Service) championBriefs(tournaments []model.Tournament) (map[string]*Te
 	if err := s.DB.Where("id IN ?", ids).Find(&teams).Error; err != nil {
 		return nil, err
 	}
+	// 键必须是「赛事 ID」：调用方按 champions[t.ID] 取，这里按队伍 ID 存的话
+	// 公开列表的 champion 会永远是 nil（同一个 bug 在 v11 之前就存在，只是冠军场次少）。
+	byTeam := make(map[string]*TeamBrief, len(teams))
 	for i := range teams {
-		out[teams[i].ID] = briefFromTeam(&teams[i])
+		byTeam[teams[i].ID] = briefFromTeam(&teams[i])
+	}
+	for i := range tournaments {
+		item := tournaments[i]
+		if item.ChampionTeamID == "" {
+			continue
+		}
+		// 队伍被删过就给 nil，与 TournamentDetail 的行为保持一致。
+		out[item.ID] = byTeam[item.ChampionTeamID]
 	}
 	return out, nil
 }

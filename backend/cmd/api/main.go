@@ -46,6 +46,7 @@ func main() {
 	svc := service.New(db, alloc, hub, cfg.JWTSecret)
 
 	// 注册验证码：TTL/尝试次数用默认值，只有联调固定答案与日配额来自配置。
+	// 默认内存实现；下面如果发现 Redis 可用，会换成跨实例共享的实现。
 	svc.Captcha = captcha.New(captcha.Options{DevCode: cfg.CaptchaDevCode})
 	svc.SignupGuard = captcha.NewSignupGuard(cfg.SignupDailyLimit)
 	if cfg.CaptchaDevCode != "" {
@@ -60,6 +61,15 @@ func main() {
 	// 读缓存单独一条连接：连不上只打日志，缓存层自己会熔断降级，业务照常启动。
 	if cacheClient := buildCacheClient(cfg); cacheClient != nil {
 		svc.AttachCache(cacheClient, cfg.CacheL1TTL)
+		// 验证码与注册配额同样外置：多实例下「A 签发 B 校验」才有意义。
+		// 连接不健康时保持内存实现，避免注册路径多出两次超时往返。
+		if pingRedis(cacheClient) {
+			svc.Captcha = captcha.NewRedisStore(cacheClient, captcha.Options{DevCode: cfg.CaptchaDevCode})
+			svc.SignupGuard = captcha.NewRedisSignupGuard(cacheClient, cfg.SignupDailyLimit)
+			log.Println("captcha: 使用 Redis 存储（跨实例共享，失效自动回落内存）")
+		} else {
+			log.Println("captcha: Redis 不可用，使用进程内存储（单实例语义）")
+		}
 		if cfg.CacheL1TTL > 0 {
 			log.Printf("cache-l1: 进程内 L1 已启用，TTL=%s（挡在 Redis 前）", cfg.CacheL1TTL)
 		} else {
@@ -106,6 +116,13 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
+}
+
+// pingRedis 用一次短超时确认 Redis 可用性；失败只用于选择实现，不影响启动。
+func pingRedis(client *redis.Client) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return client.Ping(ctx).Err() == nil
 }
 
 // buildAllocator 优先使用 Redis；连不上时降级为内存实现，保证本地开发可用。

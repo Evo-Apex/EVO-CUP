@@ -87,6 +87,19 @@
 - 缺结构化指标（QPS、P95、错误率、DB 连接池等待）；
 - 现成脚本：`frontend/scripts/load-test.mjs`（接口压测）、`web-vitals.mjs`（前端指标），建议纳入 CI 夜间任务。
 
+## 2.9 v13 进展（已落地）
+
+| 事项 | 状态 | 说明 |
+| --- | --- | --- |
+| 后台赛事列表去 N+1 | ✅ | `AdminTournaments` 改为固定 4 条查询（赛事 + 报名计数 + 有成绩局数 + 冠军队伍），组装抽成纯函数 |
+| 索引补齐 | ✅ | `match_results(team_id)`、`drop_picks(tournament_id)`、`audit_logs(created_at DESC)`，迁移里幂等创建 |
+| 选手卡片 ETag | ✅ | `GET /api/players/:id` 改走 `respondPublicJSON`，支持 304 |
+| SSE 连接配额 | ✅ | 单赛事 200、单 IP 5，超限 429 `sse_quota`，释放幂等 |
+| 验证码/注册配额外置 | ✅ | Redis 实现 + 失效自动回落内存（跨实例可用，单机不依赖 Redis） |
+| 详情页 drop-board 写放大 | ✅ | 详情页改用赛事自带 dropMap/dropMode，不再请求 drop-board |
+
+仍未做：限流器仍为进程内（P0 清单里唯一剩项）、Home/AdminApp 分块懒加载、pprof/指标。
+
 ## 3. 模块化改造路线
 
 ### 3.1 后端：`internal/service` 正在变成“上帝包”

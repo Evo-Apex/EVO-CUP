@@ -26,7 +26,7 @@ import { CountUp } from "@/components/fx/CountUp";
 import { Badge } from "@/components/ui/badge";
 import { TournamentStatusBadge } from "@/components/hud";
 import { api, qk } from "@/lib/api";
-import { fromNow, regStatusLabel } from "@/lib/format";
+import { formatTime, fromNow, regStatusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
   AdminStats,
@@ -72,6 +72,30 @@ interface FeedbackListPayload {
 
 interface AuditListPayload {
   items?: AuditLog[];
+}
+
+/** 今日待办里赛事小列表的一行（字段与 GET /api/admin/todos 的回包一一对应）。 */
+interface AdminTodoTournament {
+  id: string;
+  title: string;
+  status: string;
+  startsAt: string;
+  confirmedCount: number;
+  checkedInCount: number;
+  matchesPlayed: number;
+  totalMatches: number;
+}
+
+/**
+ * GET /api/admin/todos 的聚合结果：四个待办数字 + 今日赛事明细。
+ * 状态用 string 而不是 TournamentStatus：后端多给一个未知状态时也照常展示徽章。
+ */
+interface AdminTodosPayload {
+  pendingApplications: number;
+  todayTournaments: number;
+  uncheckedTeams: number;
+  matchesWithoutResults: number;
+  tournaments: AdminTodoTournament[];
 }
 
 const RANGES = [7, 14, 30] as const;
@@ -275,6 +299,14 @@ export default function Dashboard() {
     retry: false,
   });
 
+  // 今日待办走独立接口：失败只降级这一张卡，绝不牵连下面的统计卡与图表。
+  const todosQuery = useQuery({
+    queryKey: qk.admin("todos"),
+    queryFn: () => api.get<AdminTodosPayload>("/admin/todos"),
+    retry: false,
+    staleTime: 30_000,
+  });
+
   const stats = statsQuery.data;
   const analytics = analyticsQuery.data;
   const daily = analytics?.daily ?? [];
@@ -282,6 +314,7 @@ export default function Dashboard() {
   const feedback = feedbackQuery.data?.items ?? [];
   const tournaments = tournamentsQuery.data ?? [];
   const auditLogs = auditQuery.data?.items ?? [];
+  const todos = todosQuery.data;
 
   const breakdown = stats?.statusBreakdown ?? [];
   const breakdownTotal = breakdown.reduce((sum, row) => sum + row.count, 0);
@@ -422,6 +455,48 @@ export default function Dashboard() {
   ];
   const todoMax = Math.max(1, ...todoItems.map((item) => item.count));
 
+  /* 顶部「今日待办」四格：每个数字都直接对应一个点进去就能处理的入口。 */
+  const dutyCells: { key: string; label: string; value: number; hint: string; to: string }[] = [
+    {
+      key: "applications",
+      label: "待审报名",
+      value: todos?.pendingApplications ?? 0,
+      hint: "审核报名申请",
+      to: "/admin/applications",
+    },
+    {
+      key: "today",
+      label: "今日赛事",
+      value: todos?.todayTournaments ?? 0,
+      hint: "签到中 / 进行中",
+      to: "/admin/tournaments?status=checkin",
+    },
+    {
+      key: "unchecked",
+      label: "未签到队伍",
+      value: todos?.uncheckedTeams ?? 0,
+      hint: "开赛前需完成签到",
+      to: "/admin/tournaments?status=checkin",
+    },
+    {
+      key: "results",
+      label: "缺赛果",
+      value: todos?.matchesWithoutResults ?? 0,
+      hint: "比分待录入",
+      to: "/admin/tournaments?status=ongoing",
+    },
+  ];
+  const dutyTotal = dutyCells.reduce((sum, cell) => sum + cell.value, 0);
+
+  /** 两列 → 四列的栅格边框：手机上第二列加左边线，第二行起加上边线，宽屏收成一行。 */
+  const dutyCellClass = (index: number) =>
+    cn(
+      "group block min-w-0 px-4 py-3.5 transition-colors hover:bg-panel-2/40",
+      index % 2 === 1 && "border-l border-line",
+      index >= 2 && "border-t border-line xl:border-t-0",
+      index > 0 && "xl:border-l xl:border-line",
+    );
+
   const topTournaments = useMemo(
     () =>
       [...tournaments]
@@ -518,6 +593,7 @@ export default function Dashboard() {
     void feedbackQuery.refetch();
     void tournamentsQuery.refetch();
     void auditQuery.refetch();
+    void todosQuery.refetch();
   };
 
   const kpiCellClass = (index: number) =>
@@ -605,6 +681,111 @@ export default function Dashboard() {
           onRetry={() => void statsQuery.refetch()}
         />
       ) : null}
+
+      {/* 顶部：今日待办（独立 /admin/todos；失败只降级这一张卡，不牵连其它面板） */}
+      <section aria-label="今日待办" className="border border-line bg-panel">
+        <PanelHead
+          title="今日待办"
+          hint="admin/todos"
+          icon={ClipboardCheck}
+          actions={
+            <Meta>
+              {todos ? (
+                <>
+                  合计 <span className="text-ink">{dutyTotal}</span> 项
+                </>
+              ) : (
+                "—"
+              )}
+            </Meta>
+          }
+        />
+        {todosQuery.isLoading ? (
+          <SkeletonRows rows={5} />
+        ) : todosQuery.isError || !todos ? (
+          <p className="px-4 py-5 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
+            待办暂不可用
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 xl:grid-cols-4">
+              {dutyCells.map((cell, index) => (
+                <Link key={cell.key} to={cell.to} className={dutyCellClass(index)}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
+                      {cell.label}
+                    </span>
+                    <ArrowUpRight className="h-3 w-3 shrink-0 text-muted/50 transition-colors group-hover:text-ember" />
+                  </div>
+                  <div className="mt-2 flex items-end gap-1.5">
+                    <span className="font-display text-[26px] font-bold leading-none text-ink tabular-nums">
+                      {cell.value}
+                    </span>
+                    <span className="pb-0.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                      项
+                    </span>
+                  </div>
+                  <div className="mt-1 truncate font-mono text-[11px] tracking-[0.04em] text-muted">
+                    {cell.hint}
+                  </div>
+                </Link>
+              ))}
+            </div>
+
+            <div className="border-t border-line">
+              <div className="flex items-center justify-between gap-2 px-4 py-2">
+                <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
+                  今日赛事
+                </span>
+                <Link
+                  to="/admin/tournaments?status=checkin"
+                  className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
+                >
+                  赛事台 →
+                </Link>
+              </div>
+              {todos.tournaments.length === 0 ? (
+                <p className="border-t border-line/60 px-4 py-3 font-mono text-[12px] text-muted">
+                  今天没有需要盯的赛事
+                </p>
+              ) : (
+                <ul className="divide-y divide-line/50 border-t border-line/60">
+                  {todos.tournaments.slice(0, 6).map((tournament) => (
+                    <li key={tournament.id}>
+                      <Link
+                        to={`/admin/tournaments?status=${encodeURIComponent(tournament.status)}`}
+                        className="group flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5 transition-colors hover:bg-panel-2/40"
+                      >
+                        <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
+                          {tournament.title}
+                        </span>
+                        <TournamentStatusBadge status={tournament.status} />
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
+                          {formatTime(tournament.startsAt)}
+                        </span>
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
+                          确认 {tournament.confirmedCount} · 签到 {tournament.checkedInCount}
+                        </span>
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink">
+                          {tournament.totalMatches > 0
+                            ? `赛果 ${tournament.matchesPlayed}/${tournament.totalMatches}`
+                            : "未排赛"}
+                        </span>
+                        <ArrowUpRight className="h-3 w-3 shrink-0 text-muted/50 transition-colors group-hover:text-ember" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
+        <div className="border-t border-line px-4 py-1.5">
+          <Meta>
+            {todosQuery.isError ? "GET /api/admin/todos · 未就绪，本卡已跳过" : "GET /api/admin/todos"}
+          </Meta>
+        </div>
+      </section>
 
       {/* KPI：一条连排导轨，四个量级共享边框 */}
       <section aria-label="核心指标" className="grid grid-cols-1 border border-line bg-panel sm:grid-cols-2 xl:grid-cols-4">
@@ -854,12 +1035,12 @@ export default function Dashboard() {
         </Panel>
       </div>
 
-      {/* 第二行 6/6：今日待办 / 最近报名 */}
+      {/* 第二行 6/6：队列与排期（旧 stats 口径，与新顶部「今日待办」区分）/ 最近报名 */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel className="flex min-w-0 flex-col">
           <PanelHead
-            title="今日待办"
-            hint="队列与排期"
+            title="队列与排期"
+            hint="stats 口径"
             icon={ClipboardCheck}
             actions={
               <Meta>

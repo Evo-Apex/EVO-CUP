@@ -306,6 +306,107 @@ func (s *Service) adminRegistrationView(t *model.Tournament, reg *model.Registra
 	}
 }
 
+// BulkFailure 是批量动作里单条失败的记录。
+//
+// 只带 id 与一句人话：批量操作的失败原因千差万别（已结束、状态冲突、名额系统繁忙），
+// 前端要做的只是把它们列进「以下 N 条没处理成功」的清单，不需要错误码分级。
+type BulkFailure struct {
+	ID      string `json:"id"`
+	Message string `json:"message"`
+}
+
+// registrationBulkMax 是一次批量动作能处理的最大条数。
+//
+// 为什么设上限：每条都要动一次名额系统（Redis）并各自重排候补、写通知、广播 SSE，
+// 100 条大约是一次运营自查的合理批量；再大就会把一次 HTTP 请求拖成十几秒，
+// 前端超时后重试又会对同一批数据重复施压。
+const registrationBulkMax = 100
+
+// normalizeRegistrationIDs 清洗批量动作的 id 列表：去空、去重、查上限。
+//
+// 为什么先去重再判上限：运营从列表里勾选时很难避免重复（翻页后重新勾、Ctrl+A 再补选），
+// 去重后的条数才是「真正要处理几支队伍」，用它判上限才不会误伤。
+func normalizeRegistrationIDs(ids []string) ([]string, error) {
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return nil, BadRequest("请至少选择一条报名")
+	}
+	if len(unique) > registrationBulkMax {
+		return nil, BadRequest("一次最多处理 %d 条", registrationBulkMax)
+	}
+	return unique, nil
+}
+
+// bulkFailureMessage 把单条失败的错误翻成可以直接展示的文案。
+//
+// 业务错误（*AppError）自带中文原因，原样透出；
+// 其它错误一律换成通用话术 —— 数据库/驱动层的原始报错既看不懂，也不该出现在运营界面。
+func bulkFailureMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	var appErr *AppError
+	if errors.As(err, &appErr) && appErr.Message != "" {
+		return appErr.Message
+	}
+	return "处理失败，请稍后重试"
+}
+
+// AdminRegistrationBulkAction 对多条报名执行同一个动作（取消资格 / 移出报名 / 恢复）。
+//
+// 为什么逐条复用 AdminRegistrationAction，而不是拼一条 UPDATE ... WHERE id IN (...)：
+// 每条报名背后都有名额系统的原子判位、候补自动递补、队列重排、站内通知与 SSE 广播。
+// 批量 UPDATE 会把这些副作用全部跳过，留下「库里说移出了、Redis 里还占着位置」的脏状态，
+// 比分 100 次快几秒重要得多。
+//
+// 失败语义：单条失败不中断整批（运营最怕「处理到第 7 条报错，前 6 条到底改没改」），
+// 失败条目以 {id, message} 回传；全部失败时依然返回 nil error + 非空 failed，
+// 由 handler 决定回 200 还是 409 之外的文案 —— 服务层不替前端做这个决定。
+func (s *Service) AdminRegistrationBulkAction(
+	actor *model.User,
+	ids []string,
+	action, note string,
+) (applied []*AdminRegistrationView, failed []BulkFailure, err error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, nil, err
+	}
+	unique, err := normalizeRegistrationIDs(ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	// 动作与备注先整体校验一次。
+	// 否则 100 条都带同一条超长备注时，要跑到最后一条才炸 —— 那时前 99 条已经落库，
+	// 「整批失败但数据改了」是最难跟运营解释的状态。
+	if _, err := normalizeRegistrationAction(action); err != nil {
+		return nil, nil, err
+	}
+	note = strings.TrimSpace(note)
+	if len([]rune(note)) > registrationActionNoteMax {
+		return nil, nil, BadRequest("备注最多 %d 个字符", registrationActionNoteMax)
+	}
+
+	applied = make([]*AdminRegistrationView, 0, len(unique))
+	failed = make([]BulkFailure, 0)
+	for _, id := range unique {
+		view, itemErr := s.AdminRegistrationAction(actor, id, action, note)
+		if itemErr != nil {
+			failed = append(failed, BulkFailure{ID: id, Message: bulkFailureMessage(itemErr)})
+			continue
+		}
+		applied = append(applied, view)
+	}
+	return applied, failed, nil
+}
+
 // notifyRegistrationAction 给队长写一条站内通知，说明「谁的报名被怎么处理了、为什么」。
 //
 // 通知失败只记日志（notify 的语义），绝不影响已经落库的状态。

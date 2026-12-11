@@ -20,10 +20,23 @@ type Service struct {
 	TokenTTL  time.Duration
 	// Cache 是热点只读接口的 JSON 读缓存；为 nil 时全部走数据库（见 SetCache/AttachCache）。
 	Cache *Cache
-	// Captcha 是注册验证码的进程内存储；main 会按配置覆盖（TTL / 联调固定答案）。
-	Captcha *captcha.Store
+	// Captcha 是注册验证码存储。默认进程内，main 在 Redis 可用时换成 Redis 实现。
+	Captcha CaptchaStore
 	// SignupGuard 是「同一 IP 每天最多注册几个账号」的软闸门。
-	SignupGuard *captcha.SignupGuard
+	SignupGuard SignupLimiter
+}
+
+// CaptchaStore 是验证码存储的抽象：内存实现与 Redis 实现都满足它。
+type CaptchaStore interface {
+	Issue(ip string) (id, code, svg string)
+	Verify(id, answer, ip string) error
+}
+
+// SignupLimiter 是注册日配额的抽象。
+type SignupLimiter interface {
+	Allow(ip string) bool
+	Record(ip string)
+	Count(ip string) int
 }
 
 // New 构造业务层。

@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // 通知类型：前端按 type 选图标/配色，取值一旦上线就不要再改。
@@ -141,19 +143,140 @@ func (s *Service) RecordAudit(actor *model.User, action, targetType, targetID, d
 	}
 }
 
-// AuditLogs 按时间倒序返回最近的管理操作审计。
-func (s *Service) AuditLogs(limit int) ([]model.AuditLog, error) {
+// AuditFilter 是审计检索的过滤条件，全体字段都是「可选 + 已归一化」的语义：
+//
+//	Actor      模糊匹配操作人用户名（大小写不敏感）
+//	Action     精确匹配动作，逗号分隔可多选（如 "user.update,user.delete"）
+//	TargetType 精确匹配对象类型（user / registration / tournament ...）
+//	From / To  按 created_at 的闭区间过滤，nil 表示该侧无界
+//	Limit      默认 50、上限 200
+//	Offset     默认 0
+//
+// 为什么用值而不是指针接收参数：过滤条件是「一次查询的全部输入」，
+// 值语义让调用方（handler / 脚本）不需要为了「不传某字段」去构造 nil 指针。
+type AuditFilter struct {
+	Actor      string
+	Action     string
+	TargetType string
+	From, To   *time.Time
+	Limit      int
+	Offset     int
+}
+
+// auditFilterMaxActions 是一次筛选能同时选中的动作个数上限。
+//
+// 这个限制纯粹是给 SQL 的 IN 列表兜底：前端只是多选下拉，正常不超过几项；
+// 真有人手拼 200 个动作值，也不该让一条 GET 请求把它变成全表扫描的负担。
+const auditFilterMaxActions = 10
+
+// splitAuditActions 把 "a, b ,,A" 这类输入拆成去空、去重、小写化的动作列表。
+func splitAuditActions(raw string) []string {
+	out := make([]string, 0, 4)
+	seen := make(map[string]bool, 4)
+	for _, part := range strings.Split(raw, ",") {
+		action := strings.ToLower(strings.TrimSpace(part))
+		if action == "" || seen[action] {
+			continue
+		}
+		seen[action] = true
+		out = append(out, action)
+		if len(out) >= auditFilterMaxActions {
+			break
+		}
+	}
+	return out
+}
+
+// auditActionScope 把动作列表拼成「精确 OR 前缀」的条件：
+//
+// 以 ".*" 结尾的值视为前缀（news.* → action LIKE 'news.%'），
+// 其余精确匹配。为什么不用 IN：IN 在 gin/gorm 里与 OR 组合时容易被拼成
+// 「action IN (...) OR action LIKE ...」，需要额外括号；逐个 = 拼接最不容易出错。
+func auditActionScope(db *gorm.DB, actions []string) *gorm.DB {
+	parts := make([]string, 0, len(actions))
+	args := make([]any, 0, len(actions))
+	for _, action := range actions {
+		if strings.HasSuffix(action, ".*") {
+			parts = append(parts, "action LIKE ?")
+			args = append(args, strings.TrimSuffix(action, "*")+"%")
+			continue
+		}
+		parts = append(parts, "action = ?")
+		args = append(args, action)
+	}
+	if len(parts) == 0 {
+		return db
+	}
+	return db.Where("("+strings.Join(parts, " OR ")+")", args...)
+}
+
+// AuditLogsFiltered 按条件检索审计流水：返回当前页 items 与「同一 where 下」的总数 total。
+//
+// 为什么要 Count + Find 用同一个 scope 闭包而不是复用同一个 *gorm.DB 实例：
+// GORM 的链式调用会把 Select/Order 等状态挂在语句上，Count 之后再 Find 很容易
+// 把 count(*) 的投影带进列表查询。闭包每次新开一条查询，两边条件必然一致。
+//
+// 分页参数在这里再归一化一次（而不是只信 handler）：服务层也可能被内部脚本直接调用，
+// limit=10^9 或 offset=-5 这种输入不该把数据库拖死或直接报错。
+func (s *Service) AuditLogsFiltered(filter AuditFilter) ([]model.AuditLog, int64, error) {
+	actor := strings.TrimSpace(filter.Actor)
+	targetType := strings.TrimSpace(filter.TargetType)
+	actions := splitAuditActions(filter.Action)
+
+	from, to := filter.From, filter.To
+	if from != nil && to != nil && from.After(*to) {
+		// 时间区间反了就别去查库：这是参数错（400），不是「没查到数据」。
+		return nil, 0, BadRequest("开始时间不能晚于结束时间")
+	}
+
+	limit := filter.Limit
 	if limit <= 0 {
 		limit = auditDefaultLimit
 	}
 	if limit > auditMaxLimit {
 		limit = auditMaxLimit
 	}
-	items := make([]model.AuditLog, 0, limit)
-	if err := s.DB.Order("created_at DESC").Limit(limit).Find(&items).Error; err != nil {
-		return nil, err
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
 	}
-	return items, nil
+
+	scope := func(db *gorm.DB) *gorm.DB {
+		if actor != "" {
+			db = db.Where("LOWER(actor_name) LIKE ?", "%"+strings.ToLower(actor)+"%")
+		}
+		db = auditActionScope(db, actions)
+		if targetType != "" {
+			db = db.Where("target_type = ?", targetType)
+		}
+		if from != nil {
+			db = db.Where("created_at >= ?", from.UTC())
+		}
+		if to != nil {
+			db = db.Where("created_at <= ?", to.UTC())
+		}
+		return db
+	}
+
+	var total int64
+	if err := scope(s.DB.Model(&model.AuditLog{})).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	items := make([]model.AuditLog, 0, limit)
+	if err := scope(s.DB.Model(&model.AuditLog{})).
+		Order("created_at DESC").Limit(limit).Offset(offset).Find(&items).Error; err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// AuditLogs 按时间倒序返回最近的管理操作审计。
+//
+// 保留旧签名只为兼容既有调用点（GET /api/admin/audit?limit=N），内部等价于
+// 「只带 limit 的检索」——过滤逻辑只写一份，新旧两个入口不会各自演化。
+func (s *Service) AuditLogs(limit int) ([]model.AuditLog, error) {
+	items, _, err := s.AuditLogsFiltered(AuditFilter{Limit: limit})
+	return items, err
 }
 
 // teamCaptainID 查战队队长；战队不存在或已解散时返回空串。

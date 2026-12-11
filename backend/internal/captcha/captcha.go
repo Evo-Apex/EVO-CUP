@@ -108,6 +108,15 @@ func (s *Store) Issue(ip string) (id, code, svg string) {
 	return id, code, RenderSVG(code)
 }
 
+// store 直接写入一条已经生成好的验证码。
+// RedisStore 在写 Redis 成功后，会顺手在本地留一份兜底，用的就是这个入口。
+func (s *Store) store(id, code, ip string) {
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries[id] = &entry{code: code, expiresAt: now.Add(s.ttl), ip: ip}
+}
+
 // Verify 校验一次性验证码。
 //
 // 语义：无论成功还是失败都会消耗这枚验证码（成功即删，失败累计次数），

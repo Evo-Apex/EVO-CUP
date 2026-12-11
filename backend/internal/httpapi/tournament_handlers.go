@@ -15,6 +15,9 @@ import (
 
 type tournamentHandler struct {
 	svc *service.Service
+	// streamGuard 是 SSE 连接配额（进程内）。零值可用：router 里
+	// &tournamentHandler{svc: svc} 不带它，方法内部惰性建 map。
+	streamGuard streamGuard
 }
 
 func (h *tournamentHandler) list(c *gin.Context) {
@@ -276,6 +279,20 @@ func (h *tournamentHandler) stream(c *gin.Context) {
 		return
 	}
 	canonicalID := view.ID
+
+	// SSE 连接配额：先占位再开流。超限直接 429，不订阅、不写头、不占配额。
+	// IP 取 c.ClientIP()：与限流中间件同源，是否采信 X-Forwarded-For 取决于
+	// gin 的可信代理配置；即使被伪造，最多绕过「单 IP 5 条」，绕不过「单赛事 200 条」。
+	token, ok := h.streamGuard.acquire(canonicalID, c.ClientIP())
+	if !ok {
+		respondError(c, service.E(http.StatusTooManyRequests, "sse_quota",
+			"该赛事实时流连接数已达上限（单赛事最多 %d 条、单 IP 最多 %d 条），请稍后再试",
+			streamMaxPerTournament, streamMaxPerIP))
+		return
+	}
+	// defer 覆盖所有退出路径（客户端断开 / 写失败 / 心跳失败）；release 幂等，
+	// 重复调用不会把计数减成负数。
+	defer h.streamGuard.release(token)
 
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {

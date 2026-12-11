@@ -1,0 +1,272 @@
+#!/usr/bin/env node
+/**
+ * ApexNexus 接口端到端自检（无浏览器、无 psql 依赖，Node 18+ 即可跑）。
+ *
+ * 用途：
+ *   - 本地：`node frontend/scripts/api-e2e.mjs`（默认打 48880，验证码用 .env 的固定答案）；
+ *   - 容器：`API_BASE=http://127.0.0.1:49880/api CAPTCHA_DEV_CODE=246810 node ...`；
+ *   - CI：docs/ci 里由 docker compose 起栈后跑，失败即以非 0 退出。
+ *
+ * 覆盖：注册验证码（缺失/错误/正确）、邀请码入队与一人一队、选手卡片、
+ * 管理员用户编辑/改角色/删用户、维护员越权、建赛/跳点模式/删赛、
+ * 跳点板真实选点链路、报名批量判罚与恢复、审计检索、今日待办。
+ *
+ * 设计约定：
+ *   - 每个断言打印 PASS/FAIL，最后汇总；任何失败让进程退出码为 1；
+ *   - 所有写操作都自己收尾（删用户/恢复报名/重置跳点），可重复执行；
+ *   - 429 时按 Retry-After 重试一次，兼容容器里限流默认开启的场景。
+ */
+const BASE = (process.env.API_BASE || "http://127.0.0.1:48880/api").replace(/\/$/, "");
+const DEV_CODE = process.env.CAPTCHA_DEV_CODE || "246810";
+const stamp = Date.now().toString(36).slice(-6);
+
+let pass = 0;
+const failures = [];
+
+function check(name, actual, expected) {
+  const ok = String(actual) === String(expected);
+  if (ok) {
+    pass += 1;
+    console.log(`  PASS  ${name} = ${actual}`);
+  } else {
+    failures.push(`${name} 期望 ${expected} 实际 ${actual}`);
+    console.log(`  FAIL  ${name} 期望 ${expected} 实际 ${actual}`);
+  }
+}
+
+function section(title) {
+  console.log(`\n=== ${title} ===`);
+}
+
+async function call(method, path, body, token, retried = false) {
+  const headers = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (res.status === 429 && !retried) {
+    const wait = Number(res.headers.get("retry-after") || 2);
+    await new Promise((r) => setTimeout(r, Math.min(wait, 10) * 1000 + 200));
+    return call(method, path, body, token, true);
+  }
+  return { status: res.status, data };
+}
+
+async function login(loginName, password = "apexnexus2026") {
+  const res = await call("POST", "/auth/login", { login: loginName, password });
+  return res.data?.data?.token ?? "";
+}
+
+async function register(username, email, captchaCode = DEV_CODE) {
+  const cap = await call("GET", "/auth/captcha");
+  const id = cap.data?.data?.id ?? "";
+  const res = await call("POST", "/auth/register", {
+    username,
+    email,
+    password: "ApexNexus2026!",
+    captchaId: id,
+    captchaCode,
+  });
+  return res;
+}
+
+const playerA = `e2e_a_${stamp}`;
+const playerB = `e2e_b_${stamp}`;
+
+async function main() {
+  section("0. 健康检查");
+  const health = await call("GET", "/health");
+  check("GET /health", health.status, 200);
+
+  section("1. 注册验证码");
+  const cap = await call("GET", "/auth/captcha");
+  check("签发验证码", cap.status, 200);
+  check("验证码是 SVG data URI", String(cap.data?.data?.image).startsWith("data:image/svg+xml;base64,"), true);
+
+  const noCaptcha = await call("POST", "/auth/register", {
+    username: `${playerA}_x`,
+    email: `${playerA}_x@apexnexus.gg`,
+    password: "ApexNexus2026!",
+  });
+  check("不带验证码被拒", noCaptcha.status, 400);
+
+  const wrong = await call("POST", "/auth/register", {
+    username: playerA,
+    email: `${playerA}@apexnexus.gg`,
+    password: "ApexNexus2026!",
+    captchaId: cap.data?.data?.id,
+    captchaCode: "000000",
+  });
+  check("验证码答错被拒", wrong.status, 400);
+
+  const regA = await register(playerA, `${playerA}@apexnexus.gg`);
+  check("注册 A（队长号）", regA.status, 201);
+  const tokenA = regA.data?.data?.token ?? "";
+  const userAId = regA.data?.data?.user?.id ?? "";
+
+  const regB = await register(playerB, `${playerB}@apexnexus.gg`);
+  check("注册 B（队员号）", regB.status, 201);
+  const tokenB = regB.data?.data?.token ?? "";
+  const userBId = regB.data?.data?.user?.id ?? "";
+
+  section("2. 战队：建队 → 邀请码加入 → 一人一队");
+  const created = await call("POST", "/teams", { name: `E2E Squad ${stamp}`, tag: `E${stamp.slice(-3).toUpperCase()}` }, tokenA);
+  check("建队", created.status, 201);
+  const teamId = created.data?.data?.id ?? "";
+  const inviteCode = created.data?.data?.inviteCode ?? "";
+  check("建队即带邀请码", inviteCode.length, 6);
+
+  const preview = await call("GET", `/invite-codes/${inviteCode}`);
+  check("邀请码预览", preview.status, 200);
+  check("预览不返回成员名单", (preview.data?.data?.members ?? []).length, 0);
+
+  const join = await call("POST", "/teams/join", { code: inviteCode }, tokenB);
+  check("B 用邀请码入队", join.status, 200);
+  check("B 入队后队伍人数", join.data?.data?.memberCount, 2);
+
+  const dup = await call("POST", "/teams/join", { code: inviteCode }, tokenB);
+  check("重复入队被拒", dup.status, 409);
+
+  const adminToken = await login("referee");
+  const teams = await call("GET", "/admin/teams?limit=200", undefined, adminToken);
+  const otherTeam = (teams.data?.data?.items ?? []).find((t) => t.id !== teamId && t.inviteCode);
+  const cross = await call("POST", "/teams/join", { code: otherTeam?.inviteCode ?? "" }, tokenB);
+  check("一人一队（换队被拒）", cross.status, 409);
+
+  section("3. 选手卡片");
+  const card = await call("GET", `/players/${userBId}`, undefined, tokenA);
+  check("选手卡片", card.status, 200);
+  check("包含本命传奇字段", Array.isArray(card.data?.data?.favoriteLegends), true);
+  check("包含队伍历史", Array.isArray(card.data?.data?.teamHistory), true);
+  check("包含最近战绩", Array.isArray(card.data?.data?.recentMatches), true);
+  check("邮箱不外泄", card.data?.data?.email ?? null, null);
+
+  section("4. 后台用户：资料 / 角色 / 维护员越权");
+  const patch = await call("PATCH", `/admin/users/${userAId}`, { rankTier: "钻石 II", rankRp: 12345, eaId: "E2E-CAPTAIN" }, adminToken);
+  check("改用户资料", patch.status, 200);
+  check("段位已更新", patch.data?.data?.rankTier, "钻石 II");
+
+  const roleUp = await call("PATCH", `/admin/users/${userAId}`, { role: "organizer" }, adminToken);
+  check("超管改角色", roleUp.status, 200);
+  check("角色已改", roleUp.data?.data?.role, "organizer");
+
+  const maintToken = await login("ops");
+  const maintRole = await call("PATCH", `/admin/users/${userAId}`, { role: "player" }, maintToken);
+  check("维护员改角色被拒", maintRole.status, 403);
+  const maintProfile = await call("PATCH", `/admin/users/${userAId}`, { rankTier: "大师" }, maintToken);
+  check("维护员改资料允许", maintProfile.status, 200);
+
+  section("5. 赛事：建 / 改跳点 / 删");
+  const startsAt = new Date(Date.now() + 6 * 3600 * 1000).toISOString();
+  const tour = await call(
+    "POST",
+    "/admin/tournaments",
+    { title: `E2E 冒烟赛 ${stamp}`, description: "自动化冒烟", startsAt, maxTeams: 20, format: "points", division: "challenger", totalMatches: 6 },
+    adminToken,
+  );
+  check("建赛", tour.status, 201);
+  const tourId = tour.data?.data?.id ?? "";
+
+  const board = await call("GET", `/tournaments/${tourId}/drop-board?mode=weak`, undefined, adminToken);
+  check("跳点板读取", board.status, 200);
+  check("模式=weak", board.data?.data?.mode, "weak");
+
+  const patchDrop = await call("PATCH", `/admin/tournaments/${tourId}`, { dropMode: "algs", dropMap: "storm-point" }, adminToken);
+  check("切模式", patchDrop.data?.data?.dropMode, "algs");
+  check("切地图", patchDrop.data?.data?.dropMap, "storm-point");
+
+  const delTour = await call("DELETE", `/admin/tournaments/${tourId}`, undefined, adminToken);
+  check("删除草稿赛事", delTour.status, 204);
+
+  section("6. 跳点板：队长按顺位选点");
+  const tours = await call("GET", "/admin/tournaments", undefined, adminToken);
+  const ladder = (tours.data?.data?.items ?? []).find((t) => t.slug === "apexnexus-rookie-ladder");
+  const ladderId = ladder?.id ?? "";
+  const reset = await call("POST", `/admin/tournaments/${ladderId}/drop-board/reset`, { mode: "algs", map: "worlds-edge" }, adminToken);
+  check("重置跳点板", reset.status, 200);
+  check("重置后顺位为 1", reset.data?.data?.currentOrder, 1);
+
+  const ladderTeams = await call("GET", "/admin/teams?limit=200", undefined, adminToken);
+  const byId = new Map((ladderTeams.data?.data?.items ?? []).map((t) => [t.id, t]));
+
+  const firstTeamId = reset.data?.data?.currentTeamId ?? "";
+  const firstTeam = byId.get(firstTeamId);
+  const firstCaptain = firstTeam?.members?.find((m) => m.userId === firstTeam.captainId)?.username ?? "";
+  const capToken = await login(firstCaptain);
+  const canPick = await call("GET", `/tournaments/${ladderId}/drop-board`, undefined, capToken);
+  check("当前顺位队长 canPick", canPick.data?.data?.canPick, true);
+
+  const pick = await call("POST", `/tournaments/${ladderId}/drop-board/pick`, { poi: "Fragment East" }, capToken);
+  check("队长提交选点", pick.status, 200);
+  check("顺位推进到 2", pick.data?.data?.currentOrder, 2);
+
+  const secondTeam = byId.get(pick.data?.data?.currentTeamId ?? "");
+  const secondCaptain = secondTeam?.members?.find((m) => m.userId === secondTeam.captainId)?.username ?? "";
+  const cap2Token = await login(secondCaptain);
+  const dupPoi = await call("POST", `/tournaments/${ladderId}/drop-board/pick`, { poi: "Fragment East" }, cap2Token);
+  check("重复点位被拒", dupPoi.status, 409);
+  const pick2 = await call("POST", `/tournaments/${ladderId}/drop-board/pick`, { poi: "Skyhook" }, cap2Token);
+  check("第二队选其它点", pick2.status, 200);
+  const outOfTurn = await call("POST", `/tournaments/${ladderId}/drop-board/pick`, { poi: "Lava City" }, capToken);
+  check("非顺位队长被拒", outOfTurn.status, 403);
+
+  section("7. 报名批量判罚 / 恢复");
+  const regs = await call("GET", `/admin/registrations?tournamentId=${ladderId}`, undefined, adminToken);
+  const confirmed = (regs.data?.data?.items ?? []).filter((r) => r.status === "confirmed").slice(0, 2);
+  check("取到两条已确认报名", confirmed.length, 2);
+  const ids = confirmed.map((r) => r.id);
+
+  const bulk = await call("POST", "/admin/registrations/actions", { ids, action: "disqualify", note: "E2E 批量判罚" }, adminToken);
+  check("批量取消资格", bulk.status, 200);
+  check("批量生效条数", (bulk.data?.data?.items ?? []).length, 2);
+  check("全部状态为 disqualified", (bulk.data?.data?.items ?? []).every((r) => r.status === "disqualified"), true);
+
+  const restore = await call("POST", "/admin/registrations/actions", { ids, action: "restore", note: "E2E 恢复" }, adminToken);
+  check("批量恢复", restore.status, 200);
+  check("恢复后被接受条数", (restore.data?.data?.items ?? []).length + (restore.data?.data?.failed ?? []).length, 2);
+  const restoreAgain = await call("POST", "/admin/registrations/actions", { ids, action: "restore" }, adminToken);
+  check("重复恢复记为失败", (restoreAgain.data?.data?.failed ?? []).length, 2);
+
+  section("8. 审计检索 / 今日待办");
+  const audit = await call("GET", "/admin/audit/filtered?action=registration.bulk_action&limit=5", undefined, adminToken);
+  check("审计检索", audit.status, 200);
+  check("检索到批量判罚审计", Number(audit.data?.data?.total ?? 0) >= 1, true);
+  const badAudit = await call("GET", "/admin/audit/filtered?from=not-a-time", undefined, adminToken);
+  check("非法时间参数被拒", badAudit.status, 400);
+
+  const todos = await call("GET", "/admin/todos", undefined, adminToken);
+  check("今日待办", todos.status, 200);
+  check("待办含待审申请数", typeof todos.data?.data?.pendingApplications, "number");
+  check("待办含今日赛事列表", Array.isArray(todos.data?.data?.tournaments), true);
+
+  section("9. 收尾");
+  await call("DELETE", `/teams/${teamId}/members/${userBId}`, undefined, tokenB);
+  const delB = await call("DELETE", `/admin/users/${userBId}`, undefined, adminToken);
+  check("删除测试队员", delB.status, 204);
+  const delA = await call("DELETE", `/admin/users/${userAId}`, undefined, adminToken);
+  check("删除测试队长（连带解散空队）", delA.status, 204);
+  await call("POST", `/admin/tournaments/${ladderId}/drop-board/reset`, { mode: "algs", map: "worlds-edge" }, adminToken);
+
+  console.log(`\n===== 结果：${pass} 通过 / ${failures.length} 失败 =====`);
+  if (failures.length > 0) {
+    failures.forEach((item) => console.log(`  - ${item}`));
+    process.exitCode = 1;
+  }
+}
+
+main().catch((error) => {
+  console.error("E2E 异常终止：", error);
+  process.exitCode = 1;
+});

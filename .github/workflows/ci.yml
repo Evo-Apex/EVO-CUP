@@ -3,6 +3,7 @@
 # 目标：在 GitHub 托管的 Ubuntu 机器上，用最少的依赖把“代码还能不能编译、测试过不过”卡住。
 # 约定（请勿随手加东西）：
 #   · 不启动 Docker / docker-compose，也不连任何真实数据库 —— 后端测试全部是内存内的单元测试；
+#   · 单元测试 job 不启动 Docker、不连数据库；接口端到端单独一个 job（api-e2e）用 docker compose 起全栈；
 #   · 不跑需要浏览器的用例（frontend/scripts/e2e-smoke.mjs 需要本机 Edge/Chrome，只在本地手动跑）；
 #   · 前端包管理器统一用 npm（仓库里提交的是 package-lock.json，因此用 npm ci 保证可复现）。
 name: CI
@@ -90,3 +91,57 @@ jobs:
       - name: 生产构建（vite build）
         # build 脚本内部也会再跑一次 tsc，这里保留独立步骤是为了失败时能一眼看出是类型问题还是打包问题
         run: npm run build
+
+  # 接口端到端：起真实 Postgres + Redis + API，跑 frontend/scripts/api-e2e.mjs
+  #
+  # 为什么单独一个 job：单元测试要快、要无依赖；这条要真库真 Redis，
+  # 但能让「注册验证码 → 入队 → 判罚 → 审计」这类跨模块链路在合并前被自动拦住。
+  api-e2e:
+    name: 接口端到端（docker compose）
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [backend]
+    # 只在推送到主分支或手动触发时跑：PR 上跑一遍要几分钟，留给 nightly / 合并前
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 起全栈（冷门端口，避免与本机冲突）
+        env:
+          API_PORT: "49880"
+          WEB_PORT: "49773"
+          POSTGRES_PORT: "49532"
+          REDIS_PORT: "49379"
+          # 端到端期间关掉限流、打开联调固定验证码，避免 5 次/分钟的注册配额卡住脚本
+          RATE_LIMIT_ENABLED: "false"
+          CAPTCHA_DEV_CODE: "246810"
+          SIGNUP_DAILY_LIMIT: "200"
+        run: docker compose up -d --build
+
+      - name: 等 API 健康
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:49880/api/health >/dev/null; then
+              echo "API 已就绪"; exit 0
+            fi
+            sleep 2
+          done
+          echo "API 未在 120s 内就绪"; docker compose logs api | tail -50; exit 1
+
+      - name: 跑接口端到端
+        env:
+          API_BASE: http://127.0.0.1:49880/api
+          CAPTCHA_DEV_CODE: "246810"
+        run: node frontend/scripts/api-e2e.mjs
+
+      - name: 收尾（无论成败）
+        if: always()
+        run: |
+          docker compose logs api | tail -100 || true
+          docker compose down -v

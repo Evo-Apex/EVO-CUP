@@ -568,19 +568,86 @@ func normalizeAdminLimit(limit int) int {
 	return limit
 }
 
-// AdminTournaments 返回全量赛事（含 draft/cancelled），供后台管理列表使用。
+// AdminTournaments 返回后台赛事列表（含 draft/cancelled），按开赛时间倒序取最近 200 场。
+//
+// 历史实现逐场调 TournamentDetail：每场 3~5 条 SQL（赛事、计数、局数、冠军、报名），
+// 列表一长就是 N+1。现在固定 4 条聚合查询，再用纯函数 buildAdminTournamentViews 组装：
+//
+//	a. tournaments 一次取全（starts_at DESC，limit 200，后台列表只展示最近场次）；
+//	b. registrations 按 (tournament_id, status) 聚合计数 —— 复用 countsFor 的口径；
+//	c. match_results 按 tournament_id 聚合「有成绩的局」—— 复用 roundsFor，
+//	   与 TournamentDetail 的 roundsPlayed 完全同口径（COUNT(DISTINCT match_id)）；
+//	d. champion_team_id IN (...) 一次查冠军队伍 —— 复用 championBriefs（单条 SQL）。
 func (s *Service) AdminTournaments() ([]*TournamentView, error) {
 	var list []model.Tournament
-	if err := s.DB.Order("starts_at DESC").Find(&list).Error; err != nil {
+	if err := s.DB.Model(&model.Tournament{}).
+		Order("starts_at DESC").Limit(adminListMax).Find(&list).Error; err != nil {
 		return nil, err
 	}
-	views := make([]*TournamentView, 0, len(list))
+	ids := make([]string, 0, len(list))
 	for i := range list {
-		view, _, err := s.TournamentDetail(list[i].ID, "")
-		if err != nil {
-			continue
-		}
-		views = append(views, view)
+		ids = append(ids, list[i].ID)
 	}
-	return views, nil
+	counts, err := s.countsFor(ids)
+	if err != nil {
+		return nil, err
+	}
+	rounds, err := s.roundsFor(ids)
+	if err != nil {
+		return nil, err
+	}
+	champions, err := s.championBriefs(list)
+	if err != nil {
+		return nil, err
+	}
+	return buildAdminTournamentViews(list, counts, rounds, champions), nil
+}
+
+// buildAdminTournamentViews 把「赛事行 + 聚合结果」组装成后台列表视图（纯函数，便于单测）。
+//
+// 字段与 TournamentDetail 的 JSON 完全兼容（前端 AdminTournaments 只读这些字段）：
+// 计数口径照抄 countsFor（RegisteredCount = confirmed + waitlist，pending 不占名额不展示），
+// 局数口径照抄 roundsFor（有成绩的局 = COUNT(DISTINCT match_id)），
+// 冠军队伍缺失（队伍已删 / 未产生冠军）时为 nil，omitempty 后与详情行为一致。
+//
+// myRegistration 恒为 nil：列表没有登录视角，不存在个性化字段；
+// RoomCodeUnlocked 只按状态粗略推导（进行中/已结束才为 true）—— 后台列表不展示房间码，
+// 精确的签到时间窗判定在 roomCodeUnlocked（依赖当前时间，放进来会破坏纯函数可测性），
+// 管理员拿真值走 RoomCode 接口。
+//
+// champions 的键是「冠军队伍 ID」而不是赛事 ID（championBriefs 的契约，与
+// TournamentDetail 按 championTeamID 查队伍一致）；用空串去查必然 miss，自然落到 nil。
+func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string][3]int, rounds map[string]int, champions map[string]*TeamBrief) []*TournamentView {
+	views := make([]*TournamentView, 0, len(tournaments))
+	for i := range tournaments {
+		t := &tournaments[i]
+		c := counts[t.ID]
+		views = append(views, &TournamentView{
+			ID:                  t.ID,
+			Slug:                t.Slug,
+			Title:               t.Title,
+			Description:         t.Description,
+			CoverURL:            t.CoverURL,
+			StartsAt:            t.StartsAt,
+			CheckinOpensAt:      t.CheckinOpensAt,
+			CheckinClosesAt:     t.CheckinClosesAt,
+			MaxTeams:            t.MaxTeams,
+			Format:              string(t.Format),
+			Division:            divisionOrDefault(t.Division),
+			MatchPointThreshold: t.MatchPointThreshold,
+			KillsCapPerMatch:    t.KillsCapPerMatch,
+			TotalMatches:        t.TotalMatches,
+			DropMap:             dropMapKey(t.DropMap),
+			DropMode:            string(dropModeOrDefault(t.DropMode)),
+			Status:              string(t.Status),
+			ConfirmedCount:      c[0],
+			WaitlistCount:       c[1],
+			RegisteredCount:     c[0] + c[1],
+			RoundsPlayed:        rounds[t.ID],
+			Champion:            champions[t.ChampionTeamID],
+			RoomCodeUnlocked:    t.Status == model.TStatusOngoing || t.Status == model.TStatusFinished,
+			CreatedAt:           t.CreatedAt,
+		})
+	}
+	return views
 }

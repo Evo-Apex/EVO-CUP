@@ -88,5 +88,34 @@ func Migrate(db *gorm.DB) error {
 	).Error; err != nil {
 		return err
 	}
+
+	// 选手卡片按队伍聚合成绩：loadPlayerMatchRows 的谓词是 `mr.team_id IN (...)`
+	// （见 service/player.go）。match_results 现有索引都以 match_id / tournament_id
+	// 打头，(match_id, team_id) 唯一索引的第二列用不上 —— 查一个选手的历史战绩
+	// 只能全表扫。补 team_id 单列索引后按队伍直接走 index scan。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_match_results_team ON match_results (team_id)`,
+	).Error; err != nil {
+		return err
+	}
+
+	// 跳点板整场重置与「清理残留选点」都是 `WHERE tournament_id = ?` 的批量删/全量读
+	// （见 service/drop.go resetDrop / loadDropState）。唯一索引 idx_drop_pick_team
+	// 虽然以 tournament_id 打头，但它服务于「一队一赛事一点」的约束，planner 对它做
+	// 单列前缀过滤的代价估算不稳；补独立单列索引让 tournament_id 条件稳定命中。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_drop_picks_tournament ON drop_picks (tournament_id)`,
+	).Error; err != nil {
+		return err
+	}
+
+	// 后台审计流水按时间倒序取最近 N 条（service.AuditLogs：ORDER BY created_at DESC
+	// LIMIT 200）。audit_logs 没有时间索引，行数涨上来后每次都要全表排序；
+	// DESC 索引让「倒序 + top-N」变成一次索引扫描。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs (created_at DESC)`,
+	).Error; err != nil {
+		return err
+	}
 	return nil
 }

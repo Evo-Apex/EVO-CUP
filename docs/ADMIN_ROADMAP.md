@@ -98,6 +98,12 @@ if !actor.Can(PermTournamentWrite) { return Forbidden(...) }
 - 判罚、删用户、改角色三类额外写 `Notification` 给当事人；
 - 审计表按月分区（当前量级不需要，但结构先留）。
 
+## 6.1 v13 已落地
+
+- **报名批量动作**：多选 → 批量取消资格 / 移出 / 恢复，`POST /api/admin/registrations/actions` 返回 `{items, failed}`，单条失败不中断整批，整批一条 `registration.bulk_action` 审计；
+- **审计检索**：`GET /api/admin/audit/filtered`（actor 模糊、action 多选含 `news.*` 前缀、targetType、from/to、limit/offset + total），后台审计页带筛选与分页，接口缺失时自动降级为最近 50 条；
+- **今日待办**：`GET /api/admin/todos`（待审申请 / 今日赛事 / 未签到队伍 / 缺赛果场次 + 今日赛事明细），总览页顶部新增待办卡，失败只降级该卡。
+
 ## 6. 本轮已落地（v12）
 
 - **报名管理页**：按赛事/状态筛选，取消资格 / 移出报名 / 恢复，附备注并通知队长，写 `registration.action` 审计；

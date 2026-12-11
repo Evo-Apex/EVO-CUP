@@ -56,6 +56,7 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	drops := &dropHandler{svc: svc}
 	players := &playerHandler{svc: svc}
 	organizers := &organizerHandler{svc: svc}
+	adminExtra := &adminExtraHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -182,6 +183,10 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	admin.DELETE("/users/:id", adminMgr.deleteUser)
 	admin.GET("/teams", adminMgr.teams)
 	admin.GET("/registrations", adminMgr.registrations)
+	// 批量判罚 / 审计检索 / 今日待办：后台运营三件套
+	admin.POST("/registrations/actions", adminExtra.registrationBulkAction)
+	admin.GET("/audit/filtered", adminExtra.auditFiltered)
+	admin.GET("/todos", adminExtra.todos)
 	// 报名判罚/移出/恢复：一个端点带 action，避免为每个动作各开一条路由
 	admin.POST("/registrations/:id/actions", adminMgr.registrationAction)
 	admin.GET("/audit", notices.audit)
