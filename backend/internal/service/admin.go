@@ -443,6 +443,18 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.HallComment{}).Error; err != nil {
 			return err
 		}
+		// 聊天：chat_messages.user_id 有外键，必须一起清；禁言与拦截记录同理。
+		// 消息本身属于「公共历史」，但作者账号都删了，留着会破坏外键与隐私预期，直接删。
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatMessage{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatMute{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatModerationEvent{}).Error; err != nil {
+			return err
+		}
+
 		// 大厅帖子：hall_posts.author_id 是 NOT NULL，没法像反馈那样「置空留档」，
 		// 所以连同楼中楼一起删掉（否则会留下没有作者的帖子，详情页 preload 空指针）。
 		// 反馈与埋点这两张表的 user_id 可空，保留内容、只断开关联。

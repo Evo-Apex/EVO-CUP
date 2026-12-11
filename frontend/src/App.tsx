@@ -14,6 +14,7 @@ import { ThemeEntry } from "@/components/theme/ThemeEntry";
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
+const ChatPage = lazy(() => import("@/pages/Chat"));
 const DropMap = lazy(() => import("@/pages/DropMap"));
 const Feedback = lazy(() => import("@/pages/Feedback"));
 const Hall = lazy(() => import("@/pages/Hall"));
@@ -70,6 +71,7 @@ export default function App() {
             <Route path="teams/:id" element={<TeamDetail />} />
             <Route path="lft" element={<Navigate to="/hall?type=lfg" replace />} />
             <Route path="hall" element={<Hall />} />
+            <Route path="chat" element={<ChatPage />} />
             <Route path="tools" element={<Tools />} />
             <Route path="feedback" element={<Feedback />} />
             <Route

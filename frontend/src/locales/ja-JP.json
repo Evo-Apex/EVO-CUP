@@ -1,5 +1,6 @@
 ﻿{
     "nav":  {
+    "chat": "チャット",
                 "home":  "司令塔",
                 "tournaments":  "トーナメント",
                 "calendar":  "カレンダー",

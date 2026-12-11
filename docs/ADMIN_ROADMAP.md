@@ -104,6 +104,12 @@ if !actor.Can(PermTournamentWrite) { return Forbidden(...) }
 - **审计检索**：`GET /api/admin/audit/filtered`（actor 模糊、action 多选含 `news.*` 前缀、targetType、from/to、limit/offset + total），后台审计页带筛选与分页，接口缺失时自动降级为最近 50 条；
 - **今日待办**：`GET /api/admin/todos`（待审申请 / 今日赛事 / 未签到队伍 / 缺赛果场次 + 今日赛事明细），总览页顶部新增待办卡，失败只降级该卡。
 
+## 6.2 v15 已落地：聊天治理
+
+- 新页面 `/admin/chat`：消息检索（频道 + 关键词 + 分页）、撤回、禁言/解除、拦截记录；
+- 后端 `/api/admin/chat/*` 六个接口，写操作走 staff 守卫并写审计；
+- 拦截记录只存分类 + 60 字片段，用于人工补词表。
+
 ## 6. 本轮已落地（v12）
 
 - **报名管理页**：按赛事/状态筛选，取消资格 / 移出报名 / 恢复，附备注并通知队长，写 `registration.action` 审计；

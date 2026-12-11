@@ -1,5 +1,6 @@
 ﻿{
     "nav":  {
+    "chat": "채팅",
                 "home":  "지휘 센터",
                 "tournaments":  "토너먼트",
                 "calendar":  "캘린더",

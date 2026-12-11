@@ -1,5 +1,6 @@
 ﻿{
     "nav":  {
+    "chat": "Chat",
                 "home":  "Central de comando",
                 "tournaments":  "Torneios",
                 "calendar":  "Calendário",

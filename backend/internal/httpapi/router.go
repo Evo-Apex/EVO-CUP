@@ -61,6 +61,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	organizers := &organizerHandler{svc: svc}
 	adminExtra := &adminExtraHandler{svc: svc}
 	uploads := &uploadHandler{svc: svc, store: uploadStore}
+	chats := &chatHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -114,6 +115,13 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 跳点板：查看公开，选点需队长登录，重置属管理员写操作（挂在下方 /admin 组）
 	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
 	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
+
+	// 站内聊天：三个频道（世界 / 战队 / 赛事），读写都要登录，发送额外限流。
+	api.GET("/chat/messages", authRequired(svc), chats.list)
+	api.POST("/chat/messages", authRequired(svc), chats.send)
+	api.DELETE("/chat/messages/:id", authRequired(svc), chats.remove)
+	api.GET("/chat/state", authRequired(svc), chats.state)
+	api.GET("/chat/stream", authRequired(svc), chats.stream)
 
 	// 图片上传：写接口需登录，读走下面的静态目录（生产由 nginx 直接反代 /uploads/）
 	api.POST("/uploads", authRequired(svc), uploads.create)
@@ -201,6 +209,14 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 报名判罚/移出/恢复：一个端点带 action，避免为每个动作各开一条路由
 	admin.POST("/registrations/:id/actions", adminMgr.registrationAction)
 	admin.GET("/audit", notices.audit)
+
+	// 聊天治理：检索 / 撤回 / 禁言 / 拦截记录
+	admin.GET("/chat/messages", chats.adminMessages)
+	admin.DELETE("/chat/messages/:id", chats.adminDeleteMessage)
+	admin.GET("/chat/mutes", chats.adminMutes)
+	admin.POST("/chat/mutes", chats.adminMute)
+	admin.DELETE("/chat/mutes/:userId", chats.adminUnmute)
+	admin.GET("/chat/moderation-events", chats.adminModerationEvents)
 
 	// 管理员：资讯增删改（含草稿）
 	admin.GET("/news", news.adminList)

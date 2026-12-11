@@ -8,6 +8,7 @@ import {
   Clock,
   KeyRound,
   MapPin,
+  MessagesSquare,
   RefreshCw,
   ShieldCheck,
   Swords,
@@ -357,7 +358,13 @@ export default function TournamentDetail() {
               {tournament.roomCodeUnlocked ? <Badge tone="ion">房间码已解锁</Badge> : null}
             </div>
             <div className="flex items-start gap-2">
-
+              {/* 赛事频道：标题、状态、开赛时间都带过去了，频道页不用再猜是哪场 */}
+              <Link to={`/chat?room=tournament&roomId=${encodeURIComponent(tournament.id)}`}>
+                <Button variant="secondary" size="sm">
+                  <MessagesSquare className="h-3.5 w-3.5 text-ember" />
+                  赛事频道
+                </Button>
+              </Link>
               <Button
                 variant="ghost"
                 size="icon"

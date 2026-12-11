@@ -1,0 +1,297 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/YtMour/ApexNexus/backend/internal/events"
+	"github.com/YtMour/ApexNexus/backend/internal/service"
+)
+
+// chatHandler 是聊天频道（世界 / 战队 / 赛事）的 HTTP 入口。
+//
+// 房间解析、发言闸门（权限 / 禁言 / 频率 / 重复 / 词表）全在 service 层，
+// handler 只做三件事：绑定参数、拼响应形状、把 Hub 的事件写成 SSE。
+// 这样「谁能在这个房间说话」只有一份实现，后台脚本直接调 service 也不会绕过。
+type chatHandler struct {
+	svc *service.Service
+}
+
+// chatSendInput 是 POST /api/chat/messages 的请求体；roomId 对世界频道可省略。
+type chatSendInput struct {
+	Room   string `json:"room"`
+	RoomID string `json:"roomId"`
+	Body   string `json:"body"`
+}
+
+// chatMuteInput 是 POST /api/admin/chat/mutes 的请求体。
+type chatMuteInput struct {
+	UserID  string `json:"userId"`
+	Minutes int    `json:"minutes"`
+	Reason  string `json:"reason"`
+}
+
+// list 读历史：GET /api/chat/messages?room=&roomId=&before=&limit=
+//
+// nextBefore 是「下一页的游标」，直接取本页最后一条的 createdAt（RFC3339Nano）。
+// 没有更多时返回空串：前端据此停止追加，不用再猜「是不是刚好 50 条」。
+func (h *chatHandler) list(c *gin.Context) {
+	before, err := service.ParseChatCursor(c.Query("before"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	items, err := h.svc.ListChatMessages(currentUser(c), c.Query("room"), c.Query("roomId"), before, queryInt(c, "limit", 0))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	nextBefore := ""
+	if len(items) > 0 {
+		nextBefore = items[len(items)-1].CreatedAt.UTC().Format(time.RFC3339Nano)
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items, "nextBefore": nextBefore})
+}
+
+// send 发消息：POST /api/chat/messages → 201 {message}。
+//
+// 用 201 而不是 200：前端按「消息已创建」处理，才能把乐观插入的临时消息替换成
+// 带真实 ID 的那一条（撤回时要用这个 ID）。
+func (h *chatHandler) send(c *gin.Context) {
+	var in chatSendInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	view, err := h.svc.SendChatMessage(currentUser(c), in.Room, in.RoomID, in.Body)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusCreated, gin.H{"message": view})
+}
+
+// state 返回「我能不能发言」：GET /api/chat/state?room=&roomId=
+func (h *chatHandler) state(c *gin.Context) {
+	muted, mutedUntil, canSend, err := h.svc.ChatState(currentUser(c), c.Query("room"), c.Query("roomId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{
+		"muted":      muted,
+		"mutedUntil": mutedUntil,
+		"canSend":    canSend,
+	})
+}
+
+// stream 是房间的 SSE 实时流：GET /api/chat/stream?room=&roomId=
+//
+// 结构与赛事实时流一致（先写头、再订阅、心跳兜住中间层），差异有两处：
+//   - 握手后先发一条 event: ready，客户端才能区分「连上了但没人说话」与「压根没连上」；
+//   - 心跳取 25 秒而不是 20 秒：聊天房间的连接数比单场赛事多得多，
+//     心跳周期稍长能少一半的空包，25 秒仍远小于常见反代的 60 秒空闲超时。
+func (h *chatHandler) stream(c *gin.Context) {
+	// 先解析房间：房间不存在 / 无权读时应该拿一个正常的 JSON 错误，
+	// 而不是先开一条 200 的事件流再把错误塞进 data 里（前端处理起来更麻烦）。
+	room, roomID, err := h.svc.ResolveRoom(currentUser(c), c.Query("room"), c.Query("roomId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if h.svc.Hub == nil {
+		respondError(c, service.E(http.StatusServiceUnavailable, "sse_unsupported", "实时推送未启用"))
+		return
+	}
+
+	flusher, ok := c.Writer.(http.Flusher)
+	if !ok {
+		respondError(c, service.E(http.StatusInternalServerError, "sse_unsupported", "当前环境不支持 SSE"))
+		return
+	}
+
+	header := c.Writer.Header()
+	header.Set("Content-Type", "text/event-stream; charset=utf-8")
+	header.Set("Cache-Control", "no-cache")
+	header.Set("Connection", "keep-alive")
+	header.Set("X-Accel-Buffering", "no")
+	c.Writer.WriteHeader(http.StatusOK)
+	_, _ = c.Writer.WriteString("retry: 3000\n\n")
+
+	// writeEvent 写一条 SSE 事件；返回 false 表示对端已断开，调用方应立刻退出。
+	writeEvent := func(name string, payload any) bool {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return true
+		}
+		if _, err := c.Writer.WriteString("event: " + name + "\n"); err != nil {
+			return false
+		}
+		if _, err := c.Writer.WriteString("data: " + string(raw) + "\n\n"); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+
+	if !writeEvent("ready", gin.H{
+		"room":   string(room),
+		"roomId": roomID,
+		"at":     time.Now().UTC(),
+	}) {
+		return
+	}
+
+	ch, cancel := h.svc.Hub.Subscribe(service.ChatChannelKey(room, roomID))
+	defer cancel()
+
+	heartbeat := time.NewTicker(25 * time.Second)
+	defer heartbeat.Stop()
+
+	for {
+		select {
+		case <-c.Request.Context().Done():
+			// 客户端关闭页面 / 网络断掉：直接退出，让 defer 释放订阅槽位。
+			return
+		case event, ok := <-ch:
+			if !ok {
+				return
+			}
+			if !writeEvent(chatSSEEventName(event), event.Data) {
+				return
+			}
+		case <-heartbeat.C:
+			if _, err := c.Writer.WriteString(": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+// chatSSEEventName 把 Hub 的事件名映射成 SSE 的事件名。
+//
+// Hub 里只有 chat.message / chat.deleted 两种，直接透传即可；
+// 单独抽一个函数是为了将来加「有人被禁言」这类事件时只改这里，不动连接循环。
+func chatSSEEventName(event events.Event) string {
+	if event.Type == "" {
+		return "chat.message"
+	}
+	return event.Type
+}
+
+// remove 撤回自己的消息：DELETE /api/chat/messages/:id
+//
+// 走 204 而不是回整条消息：客户端拿到 chat.deleted 事件后会自行从列表里摘掉，
+// 这里再回一份 body 只是重复传输；而「撤回」在 UI 上是一次立即消失的乐观操作。
+func (h *chatHandler) remove(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteChatMessage(currentUser(c), id); err != nil {
+		respondError(c, err)
+		return
+	}
+	noContent(c)
+}
+
+// adminMessages 后台消息列表：GET /api/admin/chat/messages?roomType=&q=&limit=&offset=
+//
+// 含已删除记录（deleted 标记），便于复盘「谁撤回了什么」。
+// 频道参数同时认 roomType 与 room：后台页面按 roomType 传，
+// 但和 /api/chat/* 保持同一套参数名能让「复制一个链接换个前缀」直接可用。
+func (h *chatHandler) adminMessages(c *gin.Context) {
+	room := strings.TrimSpace(c.Query("roomType"))
+	if room == "" {
+		room = c.Query("room")
+	}
+	items, total, err := h.svc.AdminChatMessages(
+		room,
+		c.Query("q"),
+		queryInt(c, "limit", 0),
+		queryInt(c, "offset", 0),
+	)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total})
+}
+
+// adminDeleteMessage 后台删除任意消息：DELETE /api/admin/chat/messages/:id
+func (h *chatHandler) adminDeleteMessage(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	actor := currentUser(c)
+	if err := h.svc.AdminDeleteChatMessage(actor, id); err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(actor, "chat.message.delete", "chat_message", id, "后台删除聊天消息 id="+id)
+	noContent(c)
+}
+
+// adminMute 禁言/续期：POST /api/admin/chat/mutes {userId, minutes, reason}
+func (h *chatHandler) adminMute(c *gin.Context) {
+	var in chatMuteInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	actor := currentUser(c)
+	mute, err := h.svc.AdminMuteUser(actor, in.UserID, in.Minutes, in.Reason)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	// 审计里写用户名而不是 ID：运营翻流水时「禁言了谁」要一眼看懂，
+	// ID 只作为 targetID 留一份，方便反查。
+	name := mute.UserID
+	if mute.User != nil && mute.User.Username != "" {
+		name = mute.User.Username
+	}
+	h.svc.RecordAudit(actor, "chat.mute", "user", mute.UserID,
+		"禁言 "+name+" 至 "+mute.ExpiresAt.Format(time.RFC3339)+"；原因："+mute.Reason)
+	respondOK(c, http.StatusOK, gin.H{"mute": mute})
+}
+
+// adminUnmute 解除禁言：DELETE /api/admin/chat/mutes/:userId
+func (h *chatHandler) adminUnmute(c *gin.Context) {
+	userID := c.Param("userId")
+	if userID == "" {
+		respondError(c, service.BadRequest("缺少路径参数 userId"))
+		return
+	}
+	actor := currentUser(c)
+	if err := h.svc.AdminUnmuteUser(actor, userID); err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(actor, "chat.unmute", "user", userID, "解除禁言 userId="+userID)
+	noContent(c)
+}
+
+// adminModerationEvents 屏蔽词命中留档：GET /api/admin/chat/moderation-events?limit=
+func (h *chatHandler) adminModerationEvents(c *gin.Context) {
+	items, err := h.svc.AdminChatModerationEvents(queryInt(c, "limit", 0))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": len(items)})
+}
+
+// adminMutes 禁言名单：GET /api/admin/chat/mutes
+func (h *chatHandler) adminMutes(c *gin.Context) {
+	items, err := h.svc.AdminChatMutes()
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": len(items)})
+}

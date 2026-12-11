@@ -224,6 +224,20 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/admin/tournaments/:id/spectators` | 管理员 | 观战名单与人数 |
 
 房间码只对 approved 观战者、且 `roomCodeUnlocked` 后返回；非 approved 一律不泄露。
+## 4.14 站内聊天
+
+三个频道：`global`（世界）/ `team`（战队，仅队员可写）/ `tournament`（赛事，报名/观战/主办方可写）。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/chat/messages?room=&roomId=&before=&limit=50` | 登录 | `{items:[{id,roomType,roomId,userId,body,createdAt,user}], nextBefore?}` |
+| POST | `/api/chat/messages` | 登录 | `{room, roomId?, body}` → 201 `{message}`；命中屏蔽词 400 `chat_blocked`；禁言 403；频率/重复 429 |
+| DELETE | `/api/chat/messages/:id` | 作者 / staff | 204（软删除，广播 `chat.deleted`） |
+| GET | `/api/chat/state?room=&roomId=` | 登录 | `{muted, mutedUntil, canSend}` |
+| GET | `/api/chat/stream?room=&roomId=` | 登录 | SSE：`ready` / `chat.message` / `chat.deleted`，心跳 25s |
+
+净化规则见 [CHAT.md](CHAT.md)：归一化（全角/零宽/分隔符/leet/重复字）后按「政治 > 色情 > 辱骂 > 广告」优先级匹配词表，命中即拦截并写 `chat_moderation_events`（只存片段与分类）。
+
 ## 5. 管理员
 
 所有 `/api/admin/*` 都需要 `Authorization: Bearer <jwt>`，且角色为 `admin` 或 `maintainer`（未登录 401，其它角色 403）。两种身份的分界线：
@@ -253,11 +267,20 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/admin/stats` | 数据看板 |
 | GET | `/api/admin/tournaments` | 全量赛事（含 draft / cancelled），供后台列表使用 |
 | GET | `/api/admin/users?q=&limit=100` | `{items: AdminUserView[]}`，`q` 匹配用户名/邮箱/EA ID |
-| PATCH | `/api/admin/users/:id` | `{username?, email?, eaId?, rankTier?, rankRp?, role?}` → AdminUserView；字段全部可选。改 `role` 仅超管可做，且不能改自己、不能把最后一名超管降级 |
+| PATCH | `/api/admin/users/:id` | `{username?, email?, eaId?, rankTier?, role?}` → AdminUserView；字段全部可选（rankTier 为 8 档枚举，RP 已移除）。改 `role` 仅超管可做，且不能改自己、不能把最后一名超管降级 |
 | DELETE | `/api/admin/users/:id` | 204；仅超管。不能删自己、不能删最后一名超管；是某队队长且队里还有别人时 409 |
 | GET | `/api/admin/teams?q=&limit=100` | `{items: TeamView[]}`，含成员与邀请码 |
 | GET | `/api/admin/registrations?tournamentId=` | `{items: AdminRegistrationView[]}` |
 | POST | `/api/admin/registrations/:id/actions` | `{action: disqualify\|withdraw\|restore, note?}` → AdminRegistrationView；取消资格/移出会释放名额并递补，恢复按容量转正或进候补 |
+| POST | `/api/admin/registrations/actions` | `{ids:[], action, note?}` → `{items, failed}`；批量动作，单条失败不中断整批 |
+| GET | `/api/admin/audit/filtered?actor=&action=&targetType=&from=&to=&limit=&offset=` | `{items,total,limit,offset}`；action 支持逗号多选与 `news.*` 前缀 |
+| GET | `/api/admin/todos` | `{pendingApplications, todayTournaments, uncheckedTeams, matchesWithoutResults, tournaments}` |
+| GET | `/api/admin/chat/messages?roomType=&q=&limit=&offset=` | `{items,total}`，含已删除（标记 deleted） |
+| DELETE | `/api/admin/chat/messages/:id` | 204 后台撤回 |
+| GET | `/api/admin/chat/mutes` | 禁言名单 |
+| POST | `/api/admin/chat/mutes` | `{userId, minutes(1-10080), reason}` |
+| DELETE | `/api/admin/chat/mutes/:userId` | 解除禁言 |
+| GET | `/api/admin/chat/moderation-events?limit=` | 拦截记录（分类 + 60 字片段） |
 
 `AdminStats`：`{users, teams, tournaments, registrations, news, ongoing, waitlist, recentRegistrations: [{teamName, tournamentTitle, status, createdAt}], statusBreakdown: [{status, count}]}`
 

@@ -16,6 +16,7 @@ import {
   UserRound,
   Users,
   UsersRound,
+  MessagesSquare,
   Wrench,
   X,
   type LucideIcon,
@@ -47,6 +48,7 @@ const NAV: NavEntry[] = [
   { to: "/points", labelKey: "nav.points", icon: BarChart3 },
   { to: "/teams", labelKey: "nav.teams", icon: Users },
   { to: "/hall", labelKey: "nav.hall", icon: UsersRound },
+  { to: "/chat", labelKey: "nav.chat", icon: MessagesSquare },
   { to: "/tools", labelKey: "nav.tools", icon: Wrench },
   { to: "/feedback", labelKey: "nav.feedback", icon: MessageSquare },
 ];
@@ -82,6 +84,7 @@ const SIDEBAR_GROUPS: { key: string; title: string; items: SidebarEntry[] }[] = 
       { to: "/news", labelKey: "nav.news" },
       { to: "/teams", labelKey: "nav.teams" },
       { to: "/hall", labelKey: "nav.hall" },
+      { to: "/chat", labelKey: "nav.chat" },
       { to: "/points", labelKey: "nav.points" },
     ],
   },

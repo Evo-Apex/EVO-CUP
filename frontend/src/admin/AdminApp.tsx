@@ -9,6 +9,7 @@ import {
   FileText,
   LayoutDashboard,
   Menu,
+  MessagesSquare,
   ScrollText,
   Settings,
   ShieldHalf,
@@ -28,6 +29,7 @@ import Applications from "./pages/Applications";
 import News from "./pages/News";
 import Analytics from "./pages/Analytics";
 import Audit from "./pages/Audit";
+import Chat from "./pages/Chat";
 import SettingsPage from "./pages/Settings";
 import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
@@ -70,6 +72,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "社区",
     items: [
       { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound },
+      { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare },
       { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES },
     ],
   },
@@ -375,6 +378,8 @@ export function AdminApp() {
             <Route path="registrations" element={<Registrations />} />
             <Route path="applications" element={<Applications />} />
             <Route path="teams" element={<Teams />} />
+            {/* 聊天治理：消息检索 / 禁言 / 屏蔽词拦截记录 */}
+            <Route path="chat" element={<Chat />} />
             {/* 维护员能看用户表，但页面内角色列 / 删除按钮按权限只读 */}
             <Route path="users" element={<UsersPage />} />
             <Route path="analytics" element={<Analytics />} />

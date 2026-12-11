@@ -54,6 +54,9 @@ func Migrate(db *gorm.DB) error {
 		&model.AnalyticsEvent{},
 		&model.TournamentApplication{},
 		&model.SpectatorApplication{},
+		&model.ChatMessage{},
+		&model.ChatMute{},
+		&model.ChatModerationEvent{},
 	); err != nil {
 		return err
 	}

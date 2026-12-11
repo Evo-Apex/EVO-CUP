@@ -749,6 +749,88 @@ type SpectatorApplication struct {
 	User         *User           `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
 
+// ChatRoomType 是聊天频道类型。
+//
+// 为什么只有三种：社区赛的场景就三类 —— 全站大厅、某支战队内部、某场赛事的参赛/观战群。
+// 私聊需要好友关系与更细的权限，等有真实需求再加，不在第一版里挖坑。
+type ChatRoomType string
+
+const (
+	RoomGlobal     ChatRoomType = "global"     // 全站大厅（RoomID 固定为全零 UUID）
+	RoomTeam       ChatRoomType = "team"       // 战队频道（仅队员可读写）
+	RoomTournament ChatRoomType = "tournament" // 赛事频道（参赛 / 观战 / 主办方可读写）
+)
+
+// Valid 判断频道类型是否合法。
+func (r ChatRoomType) Valid() bool {
+	switch r {
+	case RoomGlobal, RoomTeam, RoomTournament:
+		return true
+	default:
+		return false
+	}
+}
+
+// Label 是频道的中文名。
+func (r ChatRoomType) Label() string {
+	switch r {
+	case RoomGlobal:
+		return "世界频道"
+	case RoomTeam:
+		return "战队频道"
+	case RoomTournament:
+		return "赛事频道"
+	default:
+		return string(r)
+	}
+}
+
+// GlobalRoomID 是大厅频道的固定 RoomID。
+//
+// 用固定 UUID 而不是空串：RoomID 是 uuid 列，空串在 Postgres 里会直接
+// 报 invalid input syntax，历史上 team_members 就踩过一次这个坑。
+const GlobalRoomID = "00000000-0000-0000-0000-000000000000"
+
+// ChatMessage 是一条聊天消息。
+type ChatMessage struct {
+	ID        string       `gorm:"type:uuid;primaryKey" json:"id"`
+	RoomType  ChatRoomType `gorm:"size:16;not null;index:idx_chat_room_created,priority:1" json:"roomType"`
+	RoomID    string       `gorm:"type:uuid;not null;index:idx_chat_room_created,priority:2" json:"roomId"`
+	UserID    string       `gorm:"type:uuid;not null;index" json:"userId"`
+	Body      string       `gorm:"size:300;not null" json:"body"`
+	CreatedAt time.Time    `gorm:"index:idx_chat_room_created,priority:3" json:"createdAt"`
+	// 软删除：保留行是为了审计（谁删的、什么时候），查询侧过滤 deleted_at IS NULL。
+	DeletedAt *time.Time `json:"deletedAt,omitempty"`
+	DeletedBy string     `gorm:"type:uuid" json:"deletedBy,omitempty"`
+	User      *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+// ChatMute 是聊天禁言记录：一人一条，续期覆盖。
+type ChatMute struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID    string    `gorm:"type:uuid;uniqueIndex;not null" json:"userId"`
+	Reason    string    `gorm:"size:200" json:"reason"`
+	CreatedBy string    `gorm:"type:uuid" json:"createdBy"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	CreatedAt time.Time `json:"createdAt"`
+	User      *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+// ChatModerationEvent 是一次「被拦下的发言」留档，供后台看屏蔽词命中情况。
+//
+// 只存片段与分类，不存完整原文：过滤命中的内容本身往往就是违规文本，
+// 没必要在库里再复制一份；片段足够复盘「为什么拦」。
+type ChatModerationEvent struct {
+	ID        string       `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID    string       `gorm:"type:uuid;index;not null" json:"userId"`
+	RoomType  ChatRoomType `gorm:"size:16;not null" json:"roomType"`
+	RoomID    string       `gorm:"type:uuid;not null" json:"roomId"`
+	Category  string       `gorm:"size:24;not null;index" json:"category"`
+	Snippet   string       `gorm:"size:120" json:"snippet"`
+	CreatedAt time.Time    `gorm:"index" json:"createdAt"`
+	User      *User        `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。
 func (User) TableName() string         { return "users" }
 func (Team) TableName() string         { return "teams" }
@@ -774,5 +856,8 @@ func (AnalyticsEvent) TableName() string { return "analytics_events" }
 func (TournamentApplication) TableName() string { return "tournament_applications" }
 
 func (SpectatorApplication) TableName() string { return "spectator_applications" }
+func (ChatMessage) TableName() string          { return "chat_messages" }
+func (ChatMute) TableName() string             { return "chat_mutes" }
+func (ChatModerationEvent) TableName() string  { return "chat_moderation_events" }
 
 var ErrNotFound = errors.New("not found")

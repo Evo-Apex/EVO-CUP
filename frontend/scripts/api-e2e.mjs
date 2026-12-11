@@ -300,7 +300,37 @@ async function main() {
   });
   check("伪造图片被拒", badUpload.status, 415);
 
-  section("9. 收尾");
+  section("9. 聊天：发送 / 拦截 / 禁言 / 撤回");
+  const send = await call("POST", "/chat/messages", { room: "global", body: `今晚训练赛几点 ${stamp}` }, tokenA);
+  check("发送世界消息", send.status, 201);
+  const msgId = send.data?.data?.message?.id ?? "";
+  const list = await call("GET", "/chat/messages?room=global&limit=20", undefined, tokenA);
+  check("消息列表", list.status, 200);
+  check("列表包含刚发的消息", (list.data?.data?.items ?? []).some((m) => m.id === msgId), true);
+
+  const blocked = await call("POST", "/chat/messages", { room: "global", body: "zzblockedtestzz" }, tokenA);
+  check("屏蔽词被拦截", blocked.status, 400);
+  check("拦截错误码", blocked.data?.error?.code, "chat_blocked");
+
+  const teamMsg = await call("POST", "/chat/messages", { room: "team", roomId: teamId, body: "队内沟通测试" }, tokenB);
+  check("战队频道发言（队员）", teamMsg.status, 201);
+  const tourMsg = await call("POST", "/chat/messages", { room: "tournament", roomId: ladderId, body: "赛事频道测试" }, tokenA);
+  check("未报名赛事频道被拒", tourMsg.status, 403);
+
+  const adminMsgs = await call("GET", "/admin/chat/messages?limit=20", undefined, adminToken);
+  check("后台消息检索", adminMsgs.status, 200);
+  const mute = await call("POST", "/admin/chat/mutes", { userId: userBId, minutes: 5, reason: "E2E 测试禁言" }, adminToken);
+  check("禁言用户", mute.status, 200);
+  const mutedSend = await call("POST", "/chat/messages", { room: "global", body: "禁言期间发言" }, tokenB);
+  check("禁言期间发言被拒", mutedSend.status, 403);
+  const unmute = await call("DELETE", `/admin/chat/mutes/${userBId}`, undefined, adminToken);
+  check("解除禁言", unmute.status, 204);
+  const delMsg = await call("DELETE", `/admin/chat/messages/${msgId}`, undefined, adminToken);
+  check("后台撤回消息", delMsg.status, 204);
+  const modEvents = await call("GET", "/admin/chat/moderation-events?limit=5", undefined, adminToken);
+  check("拦截记录可查", modEvents.status, 200);
+
+  section("10. 收尾");
   await call("DELETE", `/teams/${teamId}/members/${userBId}`, undefined, tokenB);
   const delB = await call("DELETE", `/admin/users/${userBId}`, undefined, adminToken);
   check("删除测试队员", delB.status, 204);

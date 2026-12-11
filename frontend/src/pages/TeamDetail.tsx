@@ -7,6 +7,7 @@ import {
   ListOrdered,
   Loader2,
   LogOut,
+  MessagesSquare,
   ShieldAlert,
   Swords,
   Ticket,
@@ -284,6 +285,14 @@ export default function TeamDetail() {
                 </span>
               )}
               <div className="flex flex-wrap gap-2">
+                {isMember ? (
+                  <Link to={`/chat?room=team&roomId=${encodeURIComponent(team.id)}`}>
+                    <Button variant="secondary" size="sm">
+                      <MessagesSquare className="h-3.5 w-3.5 text-ember" />
+                      战队频道
+                    </Button>
+                  </Link>
+                ) : null}
                 {isMember && !isCaptain && selfMember ? (
                   <Button variant="outline" size="sm" onClick={() => askRemove(selfMember, true)}>
                     <LogOut className="h-3.5 w-3.5" />
