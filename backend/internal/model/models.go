@@ -821,14 +821,28 @@ type ChatMute struct {
 // 只存片段与分类，不存完整原文：过滤命中的内容本身往往就是违规文本，
 // 没必要在库里再复制一份；片段足够复盘「为什么拦」。
 type ChatModerationEvent struct {
-	ID        string       `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID    string       `gorm:"type:uuid;index;not null" json:"userId"`
-	RoomType  ChatRoomType `gorm:"size:16;not null" json:"roomType"`
-	RoomID    string       `gorm:"type:uuid;not null" json:"roomId"`
-	Category  string       `gorm:"size:24;not null;index" json:"category"`
-	Snippet   string       `gorm:"size:120" json:"snippet"`
-	CreatedAt time.Time    `gorm:"index" json:"createdAt"`
-	User      *User        `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	ID       string       `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID   string       `gorm:"type:uuid;index;not null" json:"userId"`
+	RoomType ChatRoomType `gorm:"size:16;not null" json:"roomType"`
+	RoomID   string       `gorm:"type:uuid;not null" json:"roomId"`
+	Category string       `gorm:"size:24;not null;index" json:"category"`
+	Snippet  string       `gorm:"size:120" json:"snippet"`
+	// Matched 是命中的词（逗号分隔，最多 3 个），后台据此统计「该补哪些词」。
+	Matched   string    `gorm:"size:120" json:"matched"`
+	CreatedAt time.Time `gorm:"index" json:"createdAt"`
+	User      *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+// ChatBlocklist 是后台维护的「追加词库」：静态词表在代码里，运营补的词入库。
+//
+// 为什么不直接改代码里的词表：补词是运营动作，不该要求发版；
+// 静态词表保留为「基线」，后台加的词只增不减地叠加，删错了也不至于把基线弄丢。
+type ChatBlocklist struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	Word      string    `gorm:"size:64;uniqueIndex;not null" json:"word"`
+	Category  string    `gorm:"size:24;not null" json:"category"`
+	CreatedBy string    `gorm:"type:uuid" json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。

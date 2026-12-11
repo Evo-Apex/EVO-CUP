@@ -122,6 +122,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.DELETE("/chat/messages/:id", authRequired(svc), chats.remove)
 	api.GET("/chat/state", authRequired(svc), chats.state)
 	api.GET("/chat/stream", authRequired(svc), chats.stream)
+	api.GET("/chat/presence", authRequired(svc), chats.presence)
+	api.GET("/chat/unread", authRequired(svc), chats.unread)
 
 	// 图片上传：写接口需登录，读走下面的静态目录（生产由 nginx 直接反代 /uploads/）
 	api.POST("/uploads", authRequired(svc), uploads.create)
@@ -153,6 +155,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/teams/join", authRequired(svc), teams.join)
 	api.PATCH("/teams/:id/members/:userId", authRequired(svc), teams.updateMemberRole)
 	api.DELETE("/teams/:id/members/:userId", authRequired(svc), teams.removeMember)
+	// 队长改战队资料 / 直接邀请某人入队（聊天组队闭环）
+	api.PATCH("/teams/:id", authRequired(svc), teams.update)
+	api.POST("/teams/:id/invites", authRequired(svc), teams.invite)
 
 	// 求组队邀请
 	api.POST("/lft/invites", authRequired(svc), lft.invite)
@@ -217,6 +222,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/chat/mutes", chats.adminMute)
 	admin.DELETE("/chat/mutes/:userId", chats.adminUnmute)
 	admin.GET("/chat/moderation-events", chats.adminModerationEvents)
+	admin.GET("/chat/blocklist", chats.adminBlocklist)
+	admin.POST("/chat/blocklist", chats.adminAddBlock)
+	admin.DELETE("/chat/blocklist/:id", chats.adminRemoveBlock)
+	admin.GET("/chat/word-suggestions", chats.adminWordSuggestions)
 
 	// 管理员：资讯增删改（含草稿）
 	admin.GET("/news", news.adminList)

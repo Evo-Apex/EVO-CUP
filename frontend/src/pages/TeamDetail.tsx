@@ -8,6 +8,7 @@ import {
   Loader2,
   LogOut,
   MessagesSquare,
+  Pencil,
   ShieldAlert,
   Swords,
   Ticket,
@@ -16,7 +17,7 @@ import {
   Trophy,
   UserRoundMinus,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -32,6 +33,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { Field, Input, Label, Textarea } from "@/components/ui/form";
+import { ImageUpload } from "@/components/ui/image-upload";
 import { Progress, Skeleton } from "@/components/ui/misc";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
@@ -72,11 +75,228 @@ const BRIEFS = [
   },
 ];
 
+/* -------------------------------------------------------------------------- */
+/* 编辑战队资料（仅队长）                                                       */
+/* -------------------------------------------------------------------------- */
+
+/** PATCH /teams/:id 的可写字段，只带真正改动的那几个。 */
+interface TeamPatchPayload {
+  name?: string;
+  tag?: string;
+  logoUrl?: string;
+  description?: string;
+}
+
+/** 队名 / 简介长度按「字」算：中文与 emoji 都算一个字，跟运营数的数一致。 */
+function countChars(value: string): number {
+  return Array.from(value).length;
+}
+
+/** 与 POST /teams 的建队校验保持一致，避免建队能过、改名反而被拒。 */
+const TEAM_NAME_MIN = 3;
+const TEAM_NAME_MAX = 24;
+const TEAM_TAG_RE = /^[A-Z0-9]{2,5}$/;
+const TEAM_DESC_MAX = 280;
+
+const PATCH_FIELD_LABELS: Record<keyof TeamPatchPayload, string> = {
+  name: "队名",
+  tag: "标签",
+  logoUrl: "队徽",
+  description: "简介",
+};
+
+/**
+ * 队长编辑战队资料。
+ *
+ * 为什么写在页面文件里而不是 features/team/dialogs.tsx：
+ * 这个弹窗只服务战队详情页，初值就是页面上那份 TeamView，
+ * 放进公共 dialogs 还得为它另造一套查询参数，反而更难维护。
+ *
+ * 父组件只在打开时挂载它，所以表单初值直接吃 useState 初始化，
+ * 不需要 useEffect 重置 —— 也顺带避免后台静默 refetch 把正在输入的内容冲掉。
+ */
+function EditTeamDialog({
+  team,
+  onSaved,
+  onClose,
+}: {
+  team: TeamView;
+  onSaved: (updated: TeamView) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(team.name);
+  const [tag, setTag] = useState(team.tag);
+  const [logoUrl, setLogoUrl] = useState(team.logoUrl ?? "");
+  const [description, setDescription] = useState(team.description ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: (payload: TeamPatchPayload) => api.patch<TeamView>(`/teams/${team.id}`, payload),
+    onSuccess: (updated) => {
+      toast.success("战队资料已更新");
+      onSaved(updated);
+      onClose();
+    },
+    onError: (cause) => {
+      // 后端已经把原因说清楚了（队名被占 / 标签格式 / 无权限），原样展示，前端不另编一套文案
+      const text = (cause as Error).message || "保存失败";
+      setError(text);
+      toast.error(text);
+    },
+  });
+
+  /**
+   * 只收集改动过的字段：
+   * 空 PATCH 后端会当成无效请求拒掉；只发差异字段也免得覆盖别处刚改的内容。
+   */
+  const buildPatch = (): TeamPatchPayload => {
+    const patch: TeamPatchPayload = {};
+    const nextName = name.trim();
+    const nextTag = tag.trim().toUpperCase();
+    const nextLogo = logoUrl.trim();
+    const nextDesc = description.trim();
+    if (nextName !== team.name) patch.name = nextName;
+    if (nextTag !== team.tag) patch.tag = nextTag;
+    if (nextLogo !== (team.logoUrl ?? "")) patch.logoUrl = nextLogo;
+    if (nextDesc !== (team.description ?? "")) patch.description = nextDesc;
+    return patch;
+  };
+
+  const patch = buildPatch();
+  const changedKeys = Object.keys(patch) as (keyof TeamPatchPayload)[];
+  const changed = changedKeys.length > 0;
+  const pending = mutation.isPending;
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nextName = name.trim();
+    const nextTag = tag.trim().toUpperCase();
+    if (countChars(nextName) < TEAM_NAME_MIN) {
+      setError(`战队名称至少 ${TEAM_NAME_MIN} 个字符`);
+      return;
+    }
+    if (countChars(nextName) > TEAM_NAME_MAX) {
+      setError(`战队名称最多 ${TEAM_NAME_MAX} 个字符`);
+      return;
+    }
+    if (!TEAM_TAG_RE.test(nextTag)) {
+      setError("标签必须是 2-5 位大写字母或数字");
+      return;
+    }
+    if (countChars(description.trim()) > TEAM_DESC_MAX) {
+      setError(`简介最多 ${TEAM_DESC_MAX} 个字符`);
+      return;
+    }
+    if (!changed) {
+      setError("还没有任何改动");
+      return;
+    }
+    setError(null);
+    mutation.mutate(patch);
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="编辑战队资料"
+      description="只提交你改动过的字段；队名重复、标签格式不对都由后端返回具体原因。"
+      footer={
+        <>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+            取消
+          </Button>
+          <Button type="submit" form="edit-team-form" disabled={pending || !changed}>
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Pencil className="h-4 w-4" />}
+            {pending ? "保存中" : "保存修改"}
+          </Button>
+        </>
+      }
+    >
+      <form id="edit-team-form" className="space-y-4" onSubmit={onSubmit} noValidate>
+        <Field>
+          <Label htmlFor="edit-team-name">战队名称</Label>
+          <Input
+            id="edit-team-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={TEAM_NAME_MAX}
+            placeholder="例如 Neon Wraiths"
+            autoComplete="off"
+          />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            {countChars(name.trim())}/{TEAM_NAME_MAX} · 会同步到战队名录与赛事报名页
+          </p>
+        </Field>
+
+        <Field>
+          <Label htmlFor="edit-team-tag">战队标签（2-5 位大写）</Label>
+          <Input
+            id="edit-team-tag"
+            value={tag}
+            // 输入即转大写：标签在积分榜、对阵表里都按大写显示，先统一比事后报错友好
+            onChange={(event) => setTag(event.target.value.toUpperCase())}
+            maxLength={5}
+            placeholder="NEO"
+            autoComplete="off"
+            className="font-mono uppercase tracking-[0.3em]"
+          />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            仅限字母与数字，输入自动转大写
+          </p>
+        </Field>
+
+        <Field>
+          <ImageUpload
+            kind="team-logo"
+            label="队徽"
+            value={logoUrl}
+            onChange={setLogoUrl}
+            disabled={pending}
+            hint="建议 1:1 正方形，单张不超过 2MB；换图会立刻用新地址"
+          />
+        </Field>
+
+        <Field>
+          <Label htmlFor="edit-team-desc">战术简介</Label>
+          <Textarea
+            id="edit-team-desc"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            maxLength={TEAM_DESC_MAX}
+            placeholder="惯用打法、训练时段、招募要求……"
+            className="min-h-28"
+          />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            {countChars(description.trim())}/{TEAM_DESC_MAX} · 留空则不显示简介
+          </p>
+        </Field>
+
+        {error ? (
+          <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span className="break-words">{error}</span>
+          </p>
+        ) : null}
+
+        <p className="border border-line/70 bg-panel-2/40 px-3 py-2 text-[12px] leading-relaxed text-muted">
+          本次将提交：
+          {changed ? changedKeys.map((key) => PATCH_FIELD_LABELS[key]).join(" · ") : "（还没有改动）"}
+        </p>
+      </form>
+    </Dialog>
+  );
+}
+
 export default function TeamDetail() {
   const { id } = useParams<{ id: string }>();
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<PendingAction | null>(null);
+  // 编辑资料弹窗：只在打开时挂载，初值取当前 team，关掉即卸载（见 EditTeamDialog 注释）
+  const [editing, setEditing] = useState(false);
   // 选手卡片弹窗状态：成员行点击后按 userId 拉取，列表里的公开字段作为兜底。
   const playerCard = usePlayerCardDialog();
 
@@ -285,6 +505,12 @@ export default function TeamDetail() {
                 </span>
               )}
               <div className="flex flex-wrap gap-2">
+                {isCaptain ? (
+                  <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
+                    <Pencil className="h-3.5 w-3.5 text-ember" />
+                    编辑战队
+                  </Button>
+                ) : null}
                 {isMember ? (
                   <Link to={`/chat?room=team&roomId=${encodeURIComponent(team.id)}`}>
                     <Button variant="secondary" size="sm">
@@ -547,11 +773,11 @@ export default function TeamDetail() {
                   </span>
                 </div>
 
-                {/* 后端没有 PATCH /teams/:id，队徽只能建队时定，这里只读 + 明说原因 */}
+                {/* 队徽现在队长能自己换：PATCH /teams/:id 收 logoUrl，入口在页头的「编辑战队」 */}
                 <div className="flex items-start justify-between gap-3 border-b border-line/60 pb-2.5">
                   <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.22em] text-muted">队徽</span>
                   <span className="text-right text-[12px] leading-relaxed text-muted">
-                    {isCaptain ? "建队时设置，暂不支持修改" : "建队时设置"}
+                    {isCaptain ? "可在「编辑战队」里更换" : "建队时设置"}
                   </span>
                 </div>
 
@@ -669,6 +895,18 @@ export default function TeamDetail() {
           该操作会立即写入后端并刷新阵容数据，请再次确认目标成员无误。
         </p>
       </Dialog>
+
+      {editing ? (
+        <EditTeamDialog
+          team={team}
+          onClose={() => setEditing(false)}
+          onSaved={(updated) => {
+            // 先把回包写进缓存，页面文案立刻变；再走 refresh 拉一次服务端权威数据
+            queryClient.setQueryData(teamKey, updated);
+            refresh();
+          }}
+        />
+      ) : null}
 
       <PlayerCardDialog {...playerCard.dialogProps} />
     </div>

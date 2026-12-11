@@ -145,6 +145,23 @@ async function main() {
   const cross = await call("POST", "/teams/join", { code: otherTeam?.inviteCode ?? "" }, tokenB);
   check("一人一队（换队被拒）", cross.status, 409);
 
+  section("2.5 战队编辑（队长 / 队员）");
+  const editTeam = await call("PATCH", `/teams/${teamId}`, { description: "E2E 编辑后的简介", tag: "E2E" }, tokenA);
+  check("队长改战队资料", editTeam.status, 200);
+  check("简介已更新", editTeam.data?.data?.description, "E2E 编辑后的简介");
+  const editByMember = await call("PATCH", `/teams/${teamId}`, { description: "队员想改" }, tokenB);
+  check("队员改战队被拒", editByMember.status, 403);
+
+  const playerC = `e2e_c_${stamp}`;
+  const regC = await register(playerC, `${playerC}@apexnexus.gg`);
+  check("注册 C（被邀请号）", regC.status, 201);
+  const tokenC = regC.data?.data?.token ?? "";
+  const userCId = regC.data?.data?.user?.id ?? "";
+  const invite = await call("POST", `/teams/${teamId}/invites`, { userId: userCId }, tokenA);
+  check("队长直接邀请玩家", invite.status, 201);
+  const accept = await call("POST", `/invites/${invite.data?.data?.id}/accept`, {}, tokenC);
+  check("被邀请者接受入队", accept.status, 200);
+
   section("3. 选手卡片");
   const card = await call("GET", `/players/${userBId}`, undefined, tokenA);
   check("选手卡片", card.status, 200);
@@ -330,8 +347,28 @@ async function main() {
   const modEvents = await call("GET", "/admin/chat/moderation-events?limit=5", undefined, adminToken);
   check("拦截记录可查", modEvents.status, 200);
 
+  section("9.5 聊天扩展：在线 / 未读 / 动态词库");
+  const presence = await call("GET", "/chat/presence?room=global", undefined, tokenA);
+  check("在线人数接口", presence.status, 200);
+  check("在线数是数字", typeof presence.data?.data?.online, "number");
+  const since = new Date(Date.now() - 3600 * 1000).toISOString();
+  const unread = await call("GET", `/chat/unread?room=global&since=${encodeURIComponent(since)}`, undefined, tokenA);
+  check("未读数接口", unread.status, 200);
+  check("未读数是数字", typeof unread.data?.data?.count, "number");
+
+  const addWord = await call("POST", "/admin/chat/blocklist", { word: "e2ecustomword", category: "spam" }, adminToken);
+  check("加入动态词库", addWord.status, 201);
+  const blockedCustom = await call("POST", "/chat/messages", { room: "global", body: "这句话包含 e2ecustomword" }, tokenA);
+  check("动态词被拦截", blockedCustom.status, 400);
+  const suggestions = await call("GET", "/admin/chat/word-suggestions?limit=10", undefined, adminToken);
+  check("候选词接口", suggestions.status, 200);
+  const delWord = await call("DELETE", `/admin/chat/blocklist/${addWord.data?.data?.item?.id ?? addWord.data?.data?.id}`, undefined, adminToken);
+  check("删除动态词", delWord.status, 204);
+
   section("10. 收尾");
   await call("DELETE", `/teams/${teamId}/members/${userBId}`, undefined, tokenB);
+  const delC = await call("DELETE", `/admin/users/${userCId}`, undefined, adminToken);
+  check("删除测试被邀请者", delC.status, 204);
   const delB = await call("DELETE", `/admin/users/${userBId}`, undefined, adminToken);
   check("删除测试队员", delB.status, 204);
   const delA = await call("DELETE", `/admin/users/${userAId}`, undefined, adminToken);

@@ -136,6 +136,14 @@ func isCJK(r rune) bool {
 	return unicode.Is(unicode.Han, r)
 }
 
+// MatchWords 在**已归一化**的文本里做子串匹配，返回命中的词（最多 3 个）。
+//
+// 导出它是为了后台动态词库：服务层把追加词同样归一化后调用这里，
+// 保证静态词表与动态词表用的是同一套匹配语义（大小写/分隔符/leet 都一致）。
+func MatchWords(normalized string, words []string) []string {
+	return matchWords(normalized, words)
+}
+
 // matchWords 在归一化文本里做子串匹配，返回命中的词表项（最多 3 个）。
 func matchWords(normalized string, words []string) []string {
 	matched := make([]string, 0, 3)

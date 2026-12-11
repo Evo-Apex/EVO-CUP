@@ -119,6 +119,52 @@ func (h *teamHandler) updateMemberRole(c *gin.Context) {
 	respondOK(c, http.StatusOK, team)
 }
 
+// update 处理 PATCH /api/teams/:id：队长改队名 / 标签 / 简介 / 队徽。
+//
+// 权限、字段校验、唯一性全在 service.UpdateTeam 里（那里才拿得到事务），
+// 这一层只负责绑定 JSON、把改动写进审计、回最新视图。
+func (h *teamHandler) update(c *gin.Context) {
+	teamID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in service.UpdateTeamInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	actor := currentUser(c)
+	team, err := h.svc.UpdateTeam(actor, teamID, in)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	// 审计旁路：只记「改了哪几项」。队名/简介是用户自由文本，
+	// 原样抄进审计表既占体积，又会让审计页变成另一个内容展示口。
+	h.svc.RecordAudit(actor, "team.update", "team", team.ID, describeTeamEdit(in))
+	respondOK(c, http.StatusOK, team)
+}
+
+// describeTeamEdit 生成战队资料改动的字段摘要，供审计 Detail 使用。
+func describeTeamEdit(in service.UpdateTeamInput) string {
+	fields := make([]string, 0, 4)
+	if in.Name != nil {
+		fields = append(fields, "队名")
+	}
+	if in.Tag != nil {
+		fields = append(fields, "标签")
+	}
+	if in.LogoURL != nil {
+		fields = append(fields, "队徽")
+	}
+	if in.Description != nil {
+		fields = append(fields, "简介")
+	}
+	if len(fields) == 0 {
+		return "无字段变更"
+	}
+	return "修改战队资料：" + strings.Join(fields, "、")
+}
+
 func (h *teamHandler) removeMember(c *gin.Context) {
 	teamID, ok := pathID(c, "id")
 	if !ok {
@@ -133,4 +179,28 @@ func (h *teamHandler) removeMember(c *gin.Context) {
 		return
 	}
 	noContent(c)
+}
+
+type inviteMemberInput struct {
+	UserID string `json:"userId"`
+}
+
+// invite 是「队长从聊天 / 战队页直接邀请某人」的入口（不要求对方挂 LFT）。
+func (h *teamHandler) invite(c *gin.Context) {
+	teamID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in inviteMemberInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	actor := currentUser(c)
+	view, err := h.svc.InviteToTeam(actor, teamID, in.UserID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(actor, "team.invite", "team", teamID, "邀请玩家入队："+in.UserID)
+	respondOK(c, http.StatusCreated, view)
 }

@@ -403,10 +403,19 @@ func (s *Service) SendChatMessage(actor *model.User, roomType, roomID, body stri
 		return nil, err
 	}
 
-	if verdict := moderation.Check(text); verdict.Blocked {
-		s.recordChatModerationEvent(actor, room, canonicalID, verdict.Category, text, now)
-		// 只记「命中了几个词」，不记命中的词本身：命中词往往是违规原文，
-		// 抄进日志等于又开了一份没人管的词库；需要复盘就去看后台的拦截记录。
+	// 净化走 CheckWithCustom：静态词表先判，未命中再叠加后台维护的动态词库。
+	// 词库读不到时按「只过了静态词表」放行：一次数据库抖动不该让全站不能发言，
+	// 而静态基线始终生效，代价只是那一小段窗口里漏拦几条运营补的词。
+	verdict, checkErr := s.CheckWithCustom(text)
+	if checkErr != nil {
+		log.Printf("chat: load custom blocklist: %v", checkErr)
+	}
+	if verdict.Blocked {
+		// 命中词写进留档的 matched 列（后台据此统计「该补哪些词」），
+		// 日志里仍然只记数量：日志是给运维扫的，把违规原文抄进去只会让它变成
+		// 第二份没人管的词库；要复盘命中详情就看后台的拦截记录。
+		s.recordChatModerationEvent(actor, room, canonicalID, verdict.Category,
+			strings.Join(verdict.Matched, ","), text, now)
 		log.Printf("chat: blocked user=%s room=%s category=%s matched=%d",
 			actor.ID, ChatChannelKey(room, canonicalID), verdict.Category, len(verdict.Matched))
 		return nil, E(http.StatusBadRequest, "chat_blocked", "内容包含%s，已被拦截", chatCategoryLabel(string(verdict.Category)))
@@ -585,16 +594,18 @@ func (s *Service) requireChatNotMuted(userID string, now time.Time) error {
 // 留档是旁路能力：写失败只记日志。发言已经被正确拦下了，
 // 这里再抛错只会把「一次成功的拦截」变成 500，反而让用户以为服务坏了。
 //
-// Snippet 存原文前 60 字片段（后台复盘用），matched 只用来观察拦截是否过宽，
-// 两者都不回显给发送者：回显命中词等于把词库白送出去。
-func (s *Service) recordChatModerationEvent(actor *model.User, room model.ChatRoomType, roomID string, category moderation.Category, text string, now time.Time) {
+// Snippet 存原文前 60 字片段（后台复盘用），matched 是命中的词（逗号分隔，最多 3 个），
+// 后台的「补词建议」全靠它统计。两者都不回显给发送者：回显命中词等于把词库白送出去。
+func (s *Service) recordChatModerationEvent(actor *model.User, room model.ChatRoomType, roomID string, category moderation.Category, matched, text string, now time.Time) {
 	event := &model.ChatModerationEvent{
-		ID:        uuid.NewString(),
-		UserID:    actor.ID,
-		RoomType:  room,
-		RoomID:    roomID,
-		Category:  clipRunes(string(category), 24),
-		Snippet:   clipRunes(text, chatSnippetMax),
+		ID:       uuid.NewString(),
+		UserID:   actor.ID,
+		RoomType: room,
+		RoomID:   roomID,
+		Category: clipRunes(string(category), 24),
+		Snippet:  clipRunes(text, chatSnippetMax),
+		// 截断到与列宽一致（size:120）：超长会让 Postgres 直接拒绝这条留档。
+		Matched:   clipRunes(matched, chatMatchedMax),
 		CreatedAt: now,
 	}
 	if err := s.DB.Create(event).Error; err != nil {
@@ -1075,4 +1086,79 @@ func (l *chatLimiter) pruneLocked(now time.Time) {
 		}
 		l.dups[id] = alive
 	}
+}
+
+// ---------------------------------------------------------------------------
+// 在线人数 / 未读数
+// ---------------------------------------------------------------------------
+
+// chatUnreadDefaultWindow 是未读数在不传 since 时的回看窗口：24 小时。
+//
+// 为什么是 24 小时而不是「全部历史」：未读数只在「切回房间时补一个红点」这一个场景用，
+// 用户离开三天再回来，红点上显示 4800 条既没有意义也数不完；一天足够覆盖「刚才没看」。
+const chatUnreadDefaultWindow = 24 * time.Hour
+
+// ChatPresence 返回某个房间当前的在线人数。
+//
+// 「在线」的定义是「此刻订阅着这个房间的 SSE 流」，不是「登录用户数」：
+// 消息是靠 SSE 推下去的，只有订阅者才真正收得到，所以用订阅数当在线数最贴合体感。
+// 两个副作用要记住：
+//   - 发起这次查询的人自己也在订阅里，所以前端看到的数字含自己；
+//   - 断流重连的窗口里（最多几秒）这个人不算在线。
+//
+// 这里刻意不复用 ResolveRoom：它要查库校验房间合法性，而在线人数是「刷一下就好」的
+// 轻量指标，handler 已经先调过一次 ResolveRoom，再查一遍纯属浪费。
+func (s *Service) ChatPresence(roomType, roomID string) int {
+	if s == nil || s.Hub == nil {
+		return 0
+	}
+	room := model.ChatRoomType(strings.TrimSpace(roomType))
+	return s.Hub.SubscriberCount(ChatChannelKey(room, strings.TrimSpace(roomID)))
+}
+
+// ChatUnread 统计「这个房间里、since 之后、别人发的、没被撤回的」消息条数。
+//
+// 三个条件都必要：
+//   - created_at > since：未读是相对时间点算的，前端把「上次已读时间」传上来；
+//   - deleted_at IS NULL：撤回的消息不该再出现在红点里（软删除要手动过滤，
+//     model.ChatMessage.DeletedAt 是 *time.Time，GORM 不会自动加这个条件）；
+//   - user_id <> actor.ID：自己发的消息永远不该算未读，否则每发一句红点自己就亮。
+//
+// since 为零值时回落到 24 小时前（见 chatUnreadDefaultWindow），由 ParseChatSince 负责。
+func (s *Service) ChatUnread(actor *model.User, roomType, roomID string, since time.Time) (int64, error) {
+	room, canonicalID, err := s.ResolveRoom(actor, roomType, roomID)
+	if err != nil {
+		return 0, err
+	}
+	if since.IsZero() {
+		since = time.Now().UTC().Add(-chatUnreadDefaultWindow)
+	}
+
+	var count int64
+	if err := s.DB.Model(&model.ChatMessage{}).
+		Where("room_type = ? AND room_id = ? AND deleted_at IS NULL", room, canonicalID).
+		Where("created_at > ? AND user_id <> ?", since.UTC(), actor.ID).
+		Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+// ParseChatSince 解析未读数的起点；空串回落到「24 小时前」。
+//
+// 与 ParseChatCursor 的取舍不同：游标那边为了兼容前端顺手传 Date.now() 而支持了
+// unix 秒/毫秒，这里只认 RFC3339 —— since 是「已读时间点」，语义上必须是时间而不是
+// 一个整数，把两种写法都放进来只会让「传错一个 0」变成「未读数恒等于全表」。
+//
+// 解析失败必须 400：静默回落到默认窗口会让「红点数字不对」这种问题永远查不出来。
+func ParseChatSince(raw string, now time.Time) (time.Time, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return now.UTC().Add(-chatUnreadDefaultWindow), nil
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, trimmed)
+	if err != nil {
+		return time.Time{}, BadRequest("since 参数格式不正确，应为 RFC3339 时间")
+	}
+	return parsed.UTC(), nil
 }

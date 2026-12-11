@@ -2,6 +2,7 @@ package service
 
 import (
 	"crypto/rand"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -499,4 +500,361 @@ func (s *Service) loadTeamsByIDs(ids []string) (map[string]*model.Team, error) {
 		out[teams[i].ID] = &teams[i]
 	}
 	return out, nil
+}
+
+// ---------------------------------------------------------------------------
+// 战队资料编辑（队长改队名 / 标签 / 简介 / 队徽）
+// ---------------------------------------------------------------------------
+
+const (
+	teamNameMinRunes = 3
+	teamNameMaxRunes = 24
+	teamDescMaxRunes = 280
+	teamLogoMaxRunes = 512
+	// teamUploadPrefix 必须与 upload.Store 的 publicPrefix 保持一致
+	// （internal/upload/store.go 的 defaultPublicPrefix），
+	// 否则「刚上传成功的队徽」会被自己的白名单挡下来。
+	teamUploadPrefix = "/uploads/"
+)
+
+// UpdateTeamInput 是 PATCH /api/teams/:id 的入参。
+//
+// 全部字段用指针是 PATCH 语义的硬要求：值语义会让「没传这个字段」和
+// 「传了空字符串」变成同一件事。前者不该动数据，后者是队长主动清空简介 /
+// 队徽，必须真的落库 —— 用指针才能区分这两种意图。
+type UpdateTeamInput struct {
+	Name        *string `json:"name"`
+	Tag         *string `json:"tag"`
+	LogoURL     *string `json:"logoUrl"`
+	Description *string `json:"description"`
+}
+
+// authorizeTeamEdit 判定「谁能改战队资料」：只有该队队长。
+//
+// 抽成纯函数是为了能脱离数据库断言这条口径（见 team_edit_test.go）：
+// 它是战队资料唯一的写入口，一旦放宽，任何人都能改别人的队名与队徽。
+func authorizeTeamEdit(team *model.Team, actorID string) error {
+	if team == nil {
+		return NotFound("战队不存在")
+	}
+	if strings.TrimSpace(actorID) == "" {
+		return Unauthorized("请先登录")
+	}
+	if !isTeamCaptain(team, actorID) {
+		return Forbidden("仅队长可修改战队资料")
+	}
+	return nil
+}
+
+// normalizeTeamName 校验并归一队名：去首尾空白，3-24 个字符。
+//
+// 按 rune 计数而不是字节：中文队名一个字 3 字节，按字节算会让
+// 「八字符中文队名」直接被判超长，和产品说的「24 个字」对不上。
+func normalizeTeamName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if n := len([]rune(name)); n < teamNameMinRunes || n > teamNameMaxRunes {
+		return "", BadRequest("战队名称需为 %d-%d 个字符", teamNameMinRunes, teamNameMaxRunes)
+	}
+	return name, nil
+}
+
+// normalizeTeamTag 校验并归一战队标签：去空白、转大写，2-5 位大写字母或数字。
+//
+// 统一转大写是为了让「唯一性」可判定：不归一的话 apx / APX 会成为两个
+// 视觉上完全相同的标签，观众在赛事列表里根本分不出是两支队。
+func normalizeTeamTag(raw string) (string, error) {
+	tag := strings.ToUpper(strings.TrimSpace(raw))
+	if !teamTagPattern.MatchString(tag) {
+		return "", BadRequest("战队标签需为 2-5 位大写字母或数字")
+	}
+	return tag, nil
+}
+
+// normalizeTeamLogoURL 校验队徽地址，只放行两类值：
+//  1. 站内上传路径（/uploads/ 开头）；
+//  2. http(s) 绝对地址且带主机名。
+//
+// 白名单而不是黑名单：队徽最终会进 <img src>，放开任意字符串等于把
+// javascript: / data: 这类伪协议直接送进前端渲染路径。
+// 空字符串是合法的 —— 它表示「清空队徽」。
+func normalizeTeamLogoURL(raw string) (string, error) {
+	logo := strings.TrimSpace(raw)
+	if logo == "" {
+		return "", nil
+	}
+	if len([]rune(logo)) > teamLogoMaxRunes {
+		return "", BadRequest("队徽地址最多 %d 个字符", teamLogoMaxRunes)
+	}
+	if strings.HasPrefix(logo, teamUploadPrefix) {
+		// 站内路径不允许出现上跳段：静态目录只服务 uploads 下的子目录，
+		// 放行 ".." 等于给出一个探测服务器任意文件的字符串入口。
+		if strings.Contains(logo, "..") {
+			return "", BadRequest("队徽地址不合法")
+		}
+		return logo, nil
+	}
+	parsed, err := url.Parse(logo)
+	if err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" {
+		return logo, nil
+	}
+	return "", BadRequest("队徽需为 %s 开头的站内图片或 http(s) 图片地址", teamUploadPrefix)
+}
+
+// normalizeTeamDescription 校验并归一简介：去首尾空白，最多 280 个字符。
+func normalizeTeamDescription(raw string) (string, error) {
+	desc := strings.TrimSpace(raw)
+	if len([]rune(desc)) > teamDescMaxRunes {
+		return "", BadRequest("战队简介最多 %d 字", teamDescMaxRunes)
+	}
+	return desc, nil
+}
+
+// teamUpdateColumns 把 patch 折叠成「真正要写的列」。
+//
+// 三件事合在一个纯函数里，是为了不起数据库就能断言全部校验规则：
+//  1. 对出现的字段做归一化 + 校验，不合法直接 400；
+//  2. 丢掉与库里现值相同的字段 —— 空 patch 和「原值提交」都不产生写入，
+//     也顺带避免了「自己的队名当然已被占用」这种假冲突；
+//  3. 返回 gorm 的 map 载荷（map 而不是 struct，才能把字段写成空字符串，
+//     struct 更新会跳过零值，队长就永远清不掉简介）。
+//
+// 返回空（nil）map 表示无事可做，UpdateTeam 会跳过事务直接回当前视图。
+func teamUpdateColumns(team *model.Team, in UpdateTeamInput) (map[string]any, error) {
+	if team == nil {
+		return nil, NotFound("战队不存在")
+	}
+	columns := make(map[string]any, 4)
+
+	if in.Name != nil {
+		name, err := normalizeTeamName(*in.Name)
+		if err != nil {
+			return nil, err
+		}
+		if name != team.Name {
+			columns["name"] = name
+		}
+	}
+	if in.Tag != nil {
+		tag, err := normalizeTeamTag(*in.Tag)
+		if err != nil {
+			return nil, err
+		}
+		if tag != team.Tag {
+			columns["tag"] = tag
+		}
+	}
+	if in.LogoURL != nil {
+		logo, err := normalizeTeamLogoURL(*in.LogoURL)
+		if err != nil {
+			return nil, err
+		}
+		if logo != team.LogoURL {
+			columns["logo_url"] = logo
+		}
+	}
+	if in.Description != nil {
+		desc, err := normalizeTeamDescription(*in.Description)
+		if err != nil {
+			return nil, err
+		}
+		if desc != team.Description {
+			columns["description"] = desc
+		}
+	}
+	if len(columns) == 0 {
+		return nil, nil
+	}
+	return columns, nil
+}
+
+// teamNameTaken 判断队名是否已被「别的战队」占用（大小写不敏感，排除自己）。
+//
+// 用 LOWER(name) 而不是 name = ?：Postgres 的唯一索引区分大小写，
+// 「Apex」和「apex」在库里是两行，但产品口径是同一支队名。
+func teamNameTaken(tx *gorm.DB, name, excludeID string) (bool, error) {
+	var count int64
+	err := tx.Model(&model.Team{}).
+		Where("id <> ? AND LOWER(name) = ?", excludeID, strings.ToLower(name)).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// teamTagTaken 判断标签是否已被别的战队占用（同样排除自己）。
+func teamTagTaken(tx *gorm.DB, tag, excludeID string) (bool, error) {
+	var count int64
+	err := tx.Model(&model.Team{}).
+		Where("id <> ? AND UPPER(tag) = ?", excludeID, tag).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// isTeamUniqueViolation 把数据库层的唯一索引冲突翻译成 409。
+//
+// 应用层已经先查过重名，但两个人同时改名时两边都能通过检查，
+// 最后由 teams.name 的唯一索引兜住。这一层如果不翻译，
+// 用户看到的会是「服务器开小差了」而不是「这个名字被占了」。
+func isTeamUniqueViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "duplicate key") ||
+		strings.Contains(msg, "unique constraint") ||
+		strings.Contains(msg, "unique violation") ||
+		strings.Contains(msg, "23505")
+}
+
+// UpdateTeam 队长修改战队资料（队名 / 标签 / 队徽 / 简介）。
+//
+// 流程分两段，顺序有讲究：
+//  1. 事务外先读一次，做「战队不存在 404 / 不是队长 403」的快失败，
+//     顺便算出空 patch —— 没有实际改动就不必开事务；
+//  2. 事务内用 SELECT ... FOR UPDATE 锁住该行，再重新判权、重新算列。
+//     因为读锁到写库之间，队长可能刚把身份转给别人，队名也可能被另一支队抢走。
+func (s *Service) UpdateTeam(actor *model.User, teamID string, in UpdateTeamInput) (*TeamView, error) {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return nil, Unauthorized("请先登录")
+	}
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" {
+		return nil, NotFound("战队不存在")
+	}
+
+	var team model.Team
+	if err := s.DB.First(&team, "id = ?", teamID).Error; err != nil {
+		return nil, NotFound("战队不存在")
+	}
+	if err := authorizeTeamEdit(&team, actor.ID); err != nil {
+		return nil, err
+	}
+	// 空 patch / 全是原值：连事务都不必开，直接回当前视图。
+	if columns, err := teamUpdateColumns(&team, in); err != nil {
+		return nil, err
+	} else if len(columns) == 0 {
+		return s.TeamDetail(team.ID, actor.ID)
+	}
+
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		var locked model.Team
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			First(&locked, "id = ?", team.ID).Error; err != nil {
+			return NotFound("战队不存在")
+		}
+		// 锁内重新判权：进事务前队长可能刚把身份转给了别人。
+		if err := authorizeTeamEdit(&locked, actor.ID); err != nil {
+			return err
+		}
+		columns, err := teamUpdateColumns(&locked, in)
+		if err != nil {
+			return err
+		}
+		if len(columns) == 0 {
+			return nil
+		}
+		if name, ok := columns["name"].(string); ok {
+			taken, err := teamNameTaken(tx, name, locked.ID)
+			if err != nil {
+				return err
+			}
+			if taken {
+				return Conflict("战队名称已被占用")
+			}
+		}
+		if tag, ok := columns["tag"].(string); ok {
+			taken, err := teamTagTaken(tx, tag, locked.ID)
+			if err != nil {
+				return err
+			}
+			if taken {
+				return Conflict("战队标签已被占用")
+			}
+		}
+		return tx.Model(&model.Team{}).Where("id = ?", locked.ID).Updates(columns).Error
+	})
+	if err != nil {
+		if isTeamUniqueViolation(err) {
+			return nil, Conflict("战队名称或标签已被占用")
+		}
+		return nil, ErrFromDB(err, "更新战队资料失败")
+	}
+	return s.TeamDetail(team.ID, actor.ID)
+}
+
+// InviteToTeam 是「从聊天/战队页直接邀请某人入队」，不要求对方挂着求组队（LFT）。
+//
+// 与 InviteLFT 的区别只有一条：去掉「必须有 open 的 LFT 挂牌」。
+// 聊天里看到一个人打得不错就能拉，这是组队闭环的关键一步；
+// 反过来说，被邀请方仍然要自己点接受（/api/invites/:id/accept），不存在被动入队。
+func (s *Service) InviteToTeam(actor *model.User, teamID, userID string) (*InviteView, error) {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return nil, Unauthorized("请先登录")
+	}
+	target := strings.TrimSpace(userID)
+	if target == "" {
+		return nil, BadRequest("请选择要邀请的玩家")
+	}
+	if target == actor.ID {
+		return nil, BadRequest("不能邀请自己")
+	}
+
+	var team model.Team
+	if err := s.DB.Preload("Members").First(&team, "id = ?", teamID).Error; err != nil {
+		return nil, NotFound("战队不存在")
+	}
+	if !isTeamCaptain(&team, actor.ID) {
+		return nil, Forbidden("仅队长可发送邀请")
+	}
+	if len(team.Members) >= maxMembersPerTeam {
+		return nil, Conflict("战队已满员（3 主力 + 1 替补）")
+	}
+	if isTeamMember(&team, target) {
+		return nil, Conflict("该玩家已在队中")
+	}
+
+	var user model.User
+	if err := s.DB.First(&user, "id = ?", target).Error; err != nil {
+		return nil, NotFound("玩家不存在")
+	}
+	// 一人一队：对方已有队伍时直接说清楚，而不是让他点接受后再失败。
+	if other, err := s.userTeamOf(target); err != nil {
+		return nil, err
+	} else if other != nil {
+		return nil, Conflict("该玩家已在「%s」战队中", other.Name)
+	}
+
+	var pending int64
+	if err := s.DB.Model(&model.TeamInvite{}).
+		Where("team_id = ? AND user_id = ? AND status = ?", team.ID, target, model.InvitePending).
+		Count(&pending).Error; err != nil {
+		return nil, err
+	}
+	if pending > 0 {
+		return nil, Conflict("已发送过邀请，等待对方处理")
+	}
+
+	invite := model.TeamInvite{
+		ID:        uuid.NewString(),
+		TeamID:    team.ID,
+		UserID:    target,
+		Status:    model.InvitePending,
+		CreatedAt: time.Now().UTC(),
+	}
+	if err := s.DB.Create(&invite).Error; err != nil {
+		return nil, ErrFromDB(err, "发送邀请失败")
+	}
+	s.notify(target, NotifyTeamInvite, "战队邀请",
+		actor.Username+" 邀请你加入「"+team.Name+"」", "/teams/"+team.ID)
+	return &InviteView{
+		ID:        invite.ID,
+		Status:    string(invite.Status),
+		CreatedAt: invite.CreatedAt,
+		Team:      briefFromTeam(&team),
+		User:      &TeamBrief{ID: user.ID, Name: user.Username, Tag: user.Username, LogoURL: user.AvatarURL},
+	}, nil
 }

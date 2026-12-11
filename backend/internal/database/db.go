@@ -57,6 +57,7 @@ func Migrate(db *gorm.DB) error {
 		&model.ChatMessage{},
 		&model.ChatMute{},
 		&model.ChatModerationEvent{},
+		&model.ChatBlocklist{},
 	); err != nil {
 		return err
 	}
@@ -120,6 +121,14 @@ func Migrate(db *gorm.DB) error {
 	).Error; err != nil {
 		return err
 	}
+	// 战队标签唯一：应用层按 UPPER(tag) 判重，但并发下两个请求可能同时通过；
+	// 用表达式唯一索引兜住（tag 大小写不敏感，Apex 与 apex 视为同一标签）。
+	if err := db.Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_tag_unique ON teams (UPPER(tag))`,
+	).Error; err != nil {
+		return err
+	}
+
 	// v14：段位枚举化 + 移除 RP。
 	//
 	// 顺序很重要：先归一化文本再删列 —— 老库里 rank_tier 存的是 "Master" / "Apex Predator"

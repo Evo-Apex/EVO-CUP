@@ -295,3 +295,123 @@ func (h *chatHandler) adminMutes(c *gin.Context) {
 	}
 	respondOK(c, http.StatusOK, gin.H{"items": items, "total": len(items)})
 }
+
+// ---------------------------------------------------------------------------
+// 在线人数 / 未读数 / 后台词库
+// ---------------------------------------------------------------------------
+
+// chatAddBlockInput 是 POST /api/admin/chat/blocklist 的请求体。
+type chatAddBlockInput struct {
+	Word     string `json:"word"`
+	Category string `json:"category"`
+}
+
+// presence 在线人数：GET /api/chat/presence?room=&roomId= → {online}
+//
+// 仍然先走 ResolveRoom：在线人数对匿名用户没有意义，而且房间不存在时
+// 回一个 0 会让人以为「这个房间真的没人」。复用只读校验，匿名自然拿到 401。
+func (h *chatHandler) presence(c *gin.Context) {
+	room, roomID, err := h.svc.ResolveRoom(currentUser(c), c.Query("room"), c.Query("roomId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"online": h.svc.ChatPresence(string(room), roomID)})
+}
+
+// unread 未读数：GET /api/chat/unread?room=&roomId=&since= → {count}
+//
+// since 由前端回传「上次已读时间」（RFC3339）；不传就按 24 小时算。
+// 解析失败要 400 而不是静默回落：红点数字不对是运营最常报的一类问题，
+// 静默吞掉格式错误会让它永远查不出来。
+func (h *chatHandler) unread(c *gin.Context) {
+	since, err := service.ParseChatSince(c.Query("since"), time.Now())
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	count, err := h.svc.ChatUnread(currentUser(c), c.Query("room"), c.Query("roomId"), since)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"count": count})
+}
+
+// adminBlocklist 后台词库全量：GET /api/admin/chat/blocklist
+//
+// 只读接口不再重复判 staff：路由组已挂 adminOnly，与后台其它列表接口一致。
+func (h *chatHandler) adminBlocklist(c *gin.Context) {
+	items, err := h.svc.AdminChatBlocklist()
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": len(items)})
+}
+
+// adminAddBlock 新增屏蔽词：POST /api/admin/chat/blocklist {word, category} → 201 {item}
+//
+// 用 201 而不是 200：前端拿到带真实 ID 的行可以直接插进列表，
+// 不必为了拿 ID 再整表刷新一次。
+func (h *chatHandler) adminAddBlock(c *gin.Context) {
+	var in chatAddBlockInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	actor := currentUser(c)
+	item, err := h.svc.AdminAddChatBlock(actor, in.Word, in.Category)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	// 审计写词与分类本身：运营复盘「谁在什么时候把哪个词加进了词库」时，
+	// 只记一个 targetID 还得回表才看得懂。
+	h.svc.RecordAudit(actor, "chat.blocklist.add", "chat_blocklist", item.ID,
+		"新增屏蔽词「"+item.Word+"」，分类："+item.Category)
+	respondOK(c, http.StatusCreated, gin.H{"item": item})
+}
+
+// adminRemoveBlock 删除屏蔽词：DELETE /api/admin/chat/blocklist/:id
+//
+// 先读一次拿到词面再删：审计里写「删掉了「代练」」比写一个 uuid 有用得多；
+// 顺便也让「删一个不存在的词」变成 404 而不是静默成功。
+func (h *chatHandler) adminRemoveBlock(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	actor := currentUser(c)
+	word := ""
+	if items, err := h.svc.AdminChatBlocklist(); err == nil {
+		for _, item := range items {
+			if item.ID == id {
+				word = item.Word
+				break
+			}
+		}
+	}
+	if err := h.svc.AdminRemoveChatBlock(actor, id); err != nil {
+		respondError(c, err)
+		return
+	}
+	detail := "删除屏蔽词 id=" + id
+	if word != "" {
+		detail = "删除屏蔽词「" + word + "」"
+	}
+	h.svc.RecordAudit(actor, "chat.blocklist.remove", "chat_blocklist", id, detail)
+	noContent(c)
+}
+
+// adminWordSuggestions 补词建议：GET /api/admin/chat/word-suggestions?limit= → {items, total}
+//
+// items 已经按命中次数倒序排好（同次数按词排序，保证刷新时顺序稳定），
+// 前端直接渲染成「点一下就加进词库」的列表即可。
+func (h *chatHandler) adminWordSuggestions(c *gin.Context) {
+	items, err := h.svc.AdminChatWordSuggestions(queryInt(c, "limit", 0))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": len(items)})
+}

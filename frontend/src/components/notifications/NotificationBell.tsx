@@ -21,6 +21,7 @@ const TYPE_LABELS: Record<string, string> = {
   checkin_disqualified: "未签到判负",
   registration_disqualified: "取消资格",
   registration_withdrawn: "移出报名",
+  team_invite: "战队邀请",
   match_settled: "已结算",
 };
 

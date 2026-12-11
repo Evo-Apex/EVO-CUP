@@ -25,6 +25,7 @@ import { toast } from "sonner";
 
 import { LiveDot } from "@/components/hud";
 import { Button } from "@/components/ui/button";
+import { formatUnreadBadge, useUnread } from "@/features/chat/useUnread";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { isAdmin, useAuthStore } from "@/store/auth";
@@ -37,6 +38,27 @@ interface NavEntry {
   labelKey: string;
   icon: LucideIcon;
   end?: boolean;
+}
+
+/**
+ * 聊天入口的未读红点。
+ *
+ * 只在 count > 0 时渲染：0 留一个空点在那儿只会让人以为「有东西」。
+ * 99+ 的截断交给 formatUnreadBadge，这里只管排版与配色。
+ */
+function ChatUnreadBadge({ count, className }: { count: number; className?: string }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      aria-label={`${count} 条聊天未读`}
+      className={cn(
+        "inline-flex h-4 min-w-4 shrink-0 items-center justify-center bg-ember px-1 font-mono text-[11px] leading-none tabular-nums text-[color:var(--on-accent)]",
+        className,
+      )}
+    >
+      {formatUnreadBadge(count)}
+    </span>
+  );
 }
 
 /** 非 ALGS 皮肤仍在顶部横向平铺这组导航。 */
@@ -374,7 +396,17 @@ function EvoFooter() {
   );
 }
 
-function NavItem({ to, label, end }: { to: string; label: string; end?: boolean }) {
+function NavItem({
+  to,
+  label,
+  end,
+  badge,
+}: {
+  to: string;
+  label: string;
+  end?: boolean;
+  badge?: number;
+}) {
   return (
     <NavLink
       to={to}
@@ -389,6 +421,7 @@ function NavItem({ to, label, end }: { to: string; label: string; end?: boolean 
       {({ isActive }) => (
         <>
           <span>{label}</span>
+          <ChatUnreadBadge count={badge ?? 0} className="ml-1.5" />
           {isActive ? (
             <motion.span
               layoutId="apex-nav-underline"
@@ -407,10 +440,13 @@ function SidebarNav({
   seriesOpen,
   onToggleSeries,
   onNavigate,
+  chatUnread,
 }: {
   seriesOpen: boolean;
   onToggleSeries: () => void;
   onNavigate?: () => void;
+  /** 「聊天」入口的未读红点；其它入口不显示，避免整条侧栏都是数字。 */
+  chatUnread?: number;
 }) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
@@ -435,6 +471,9 @@ function SidebarNav({
                   }
                 >
                   {t(item.labelKey)}
+                  {item.to === "/chat" ? (
+                    <ChatUnreadBadge count={chatUnread ?? 0} className="ml-auto" />
+                  ) : null}
                 </NavLink>
                 {item.children ? (
                   <button
@@ -500,6 +539,8 @@ export function AppShell() {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const skin = usePreferencesStore((state) => state.skin);
+  // AppShell 是常驻外壳：未读轮询只在它这里挂一次（useUnread 内部是进程级单例，不按组件数翻倍）。
+  const chatUnreadState = useUnread();
   const [menuOpen, setMenuOpen] = useState(false);
   const [seriesOpen, setSeriesOpen] = useState(true);
 
@@ -522,6 +563,9 @@ export function AppShell() {
   // 顶部导航与侧栏共用同一个口径：能办赛的人才看到「我的赛事」。
   const organizer = admin || user?.role === "organizer";
   const isApex = skin === "apex";
+
+  // 进入 /chat 就清零：用户已经在频道页了，红点还亮着只会让人以为「还有没看的」。
+  const chatUnread = location.pathname.startsWith("/chat") ? 0 : chatUnreadState.total;
 
   return (
     <div className={cn("relative min-h-screen", isApex && "algs-shell")}>
@@ -555,6 +599,7 @@ export function AppShell() {
             <SidebarNav
               seriesOpen={seriesOpen}
               onToggleSeries={() => setSeriesOpen((open) => !open)}
+              chatUnread={chatUnread}
             />
           </nav>
 
@@ -646,7 +691,13 @@ export function AppShell() {
 
               <nav className={cn("hidden h-16 flex-1 items-center justify-center", !isApex && "lg:flex")}>
                 {NAV.map((item) => (
-                  <NavItem key={item.to} to={item.to} label={t(item.labelKey)} end={item.end} />
+                  <NavItem
+                    key={item.to}
+                    to={item.to}
+                    label={t(item.labelKey)}
+                    end={item.end}
+                    badge={item.to === "/chat" ? chatUnread : undefined}
+                  />
                 ))}
                 {organizer ? (
                   <NavItem to="/organizer" label={t("nav.organizer", "我的赛事")} />
@@ -754,6 +805,7 @@ export function AppShell() {
                         seriesOpen={seriesOpen}
                         onToggleSeries={() => setSeriesOpen((open) => !open)}
                         onNavigate={() => setMenuOpen(false)}
+                        chatUnread={chatUnread}
                       />
                       <div className="mt-4 flex gap-2 border-t border-line/70 pt-3">
                         <PreferencesMenu align="left" />
@@ -805,6 +857,9 @@ export function AppShell() {
                           >
                             <Icon className="h-4 w-4" />
                             {t(item.labelKey)}
+                            {item.to === "/chat" ? (
+                              <ChatUnreadBadge count={chatUnread} className="ml-auto" />
+                            ) : null}
                           </NavLink>
                         );
                       })}

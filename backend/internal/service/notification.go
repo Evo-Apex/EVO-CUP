@@ -18,6 +18,7 @@ const (
 	NotifyPromoted            = "registration_promoted" // 候补转正
 	NotifyCheckinDisqualified = "checkin_disqualified"  // 未签到判负
 	NotifyMatchSettled        = "match_settled"         // 单局结算
+	NotifyTeamInvite          = "team_invite"           // 战队邀请（聊天 / 战队页直接邀请）
 )
 
 const (

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { markRoomRead } from "@/features/chat/useUnread";
 import { ApiError, api } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 
@@ -21,6 +22,11 @@ export interface ChatUser {
   avatarUrl?: string;
   rankTier?: string;
   rankTierLabel?: string;
+  /**
+   * 发言者角色。后端 ChatUserBrief 目前不带这个字段，所以是可选的：
+   * 带了就用它挡掉「给 staff 发入队邀请」这种必然 403 的操作，没带就交给后端拦。
+   */
+  role?: string;
 }
 
 export interface ChatMessage {
@@ -50,6 +56,14 @@ export const CHAT_PAGE_SIZE = 50;
 /** 重连退避：1s 起翻倍，封顶 30s；再加 0~500ms 抖动，避免断线后全员同时打回后端。 */
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30_000;
+
+/**
+ * 在线人数轮询间隔。
+ *
+ * 30 秒是「有人在说话」和「请求太吵」之间的折中：在线数只是个热度参考，
+ * 差半分钟不影响任何人决策，但 5 秒轮询会让每个在线用户每分钟打 12 次后端。
+ */
+const PRESENCE_INTERVAL_MS = 30_000;
 
 interface RawHistory {
   items?: unknown[];
@@ -99,6 +113,7 @@ function normalizeMessage(raw: unknown): ChatMessage | null {
       avatarUrl: user.avatarUrl ? String(user.avatarUrl) : "",
       rankTier: user.rankTier ? String(user.rankTier) : "",
       rankTierLabel: user.rankTierLabel ? String(user.rankTierLabel) : "",
+      role: user.role ? String(user.role) : "",
     },
   };
 }
@@ -200,6 +215,8 @@ export interface UseChatApi {
   reload: () => void;
   /** 近期发言人数：只有连接状态没有在线列表，用这个给频道一个热度感。 */
   speakerCount: number;
+  /** 频道在线人数；null 表示未知（接口未上线 / 拉取失败 / 页面隐藏后还没刷新）。 */
+  online: number | null;
 }
 
 /**
@@ -227,6 +244,8 @@ export function useChat(room: ChatRoom, roomId?: string): UseChatApi {
   const [reconnecting, setReconnecting] = useState(false);
 
   const [mute, setMute] = useState<ChatMuteState | null>(null);
+  /** 频道在线人数；null = 未知（接口未上线 / 拉取失败），界面显示「—」。 */
+  const [online, setOnline] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   // 发送串行：连点 Enter 不会同时插两条一样的乐观消息。
@@ -361,6 +380,72 @@ export function useChat(room: ChatRoom, roomId?: string): UseChatApi {
     };
   }, [active, activeId, room, token]);
 
+  /* ------------------------------ 在线人数 ------------------------------ */
+
+  useEffect(() => {
+    if (!active || !token) {
+      setOnline(null);
+      return;
+    }
+
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const load = () => {
+      api
+        .get<{ online?: number }>(`/chat/presence?${chatQuery(room, activeId)}`)
+        .then((data) => {
+          if (cancelled) return;
+          const raw = Number(data?.online);
+          // 字段缺失 / 不是数字一律当未知：显示「0 人在线」比「—」更容易被误读成「没人」。
+          setOnline(Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : null);
+        })
+        .catch(() => {
+          if (!cancelled) setOnline(null);
+        });
+    };
+
+    const start = () => {
+      if (timer !== undefined) return;
+      load();
+      timer = window.setInterval(load, PRESENCE_INTERVAL_MS);
+    };
+    const stop = () => {
+      if (timer === undefined) return;
+      window.clearInterval(timer);
+      timer = undefined;
+    };
+    // 页面隐藏时暂停：后台标签页的在线数没人看，继续轮询只是白烧请求。
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+
+    if (!document.hidden) start();
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [active, activeId, room, token]);
+
+  /* ------------------------------ 已读标记 ------------------------------ */
+
+  // 打开频道 / 回到前台就标记已读：红点跟着消失，用户不会看到「自己正在看的频道还有 3 条未读」。
+  // 页面隐藏时不标：那会儿消息其实没被看见，回来时应当还能数进未读。
+  useEffect(() => {
+    if (!active || !token) return;
+    const mark = () => {
+      if (document.hidden) return;
+      markRoomRead(room, activeId);
+    };
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [active, activeId, room, token]);
+
   /* ----------------------------- SSE 订阅 ------------------------------ */
 
   useEffect(() => {
@@ -403,6 +488,8 @@ export function useChat(room: ChatRoom, roomId?: string): UseChatApi {
           if (prev.some((item) => item.id === incoming.id)) return prev;
           return sortMessages([...prev, incoming]);
         });
+        // 消息已经进到正在看的列表里，这条就算读过了；页面隐藏时不算（那时用户没看见）。
+        if (!document.hidden) markRoomRead(room, activeId);
         return;
       }
 
@@ -476,8 +563,9 @@ export function useChat(room: ChatRoom, roomId?: string): UseChatApi {
             avatarUrl: user.avatarUrl,
             rankTier: user.rankTier,
             rankTierLabel: user.rankTierLabel ?? "",
+            role: user.role,
           }
-        : { id: "", username: "我", avatarUrl: "", rankTier: "", rankTierLabel: "" },
+        : { id: "", username: "我", avatarUrl: "", rankTier: "", rankTierLabel: "", role: "" },
     [user],
   );
 
@@ -618,5 +706,6 @@ export function useChat(room: ChatRoom, roomId?: string): UseChatApi {
     loadError,
     reload,
     speakerCount,
+    online,
   };
 }

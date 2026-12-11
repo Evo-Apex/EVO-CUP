@@ -1,14 +1,34 @@
-import { ArrowDown, Loader2, MessageSquare, RefreshCw, Send, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  ArrowDown,
+  Loader2,
+  MessageSquare,
+  RefreshCw,
+  Send,
+  Trash2,
+  UserPlus,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import { EmptyState } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/misc";
-import { CHAT_BODY_LIMIT, useChat, type ChatMessage, type ChatRoom } from "@/features/chat/useChat";
+import {
+  CHAT_BODY_LIMIT,
+  useChat,
+  type ChatMessage,
+  type ChatRoom,
+  type ChatUser,
+} from "@/features/chat/useChat";
 import { MemberAvatar, RankTag } from "@/features/team/shared";
+import { api, qk } from "@/lib/api";
 import { formatFullDateTime, formatTime } from "@/lib/format";
+import type { InviteView, TeamView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { isAdmin, useAuthStore } from "@/store/auth";
 
@@ -61,18 +81,40 @@ export function ConnectionPill({
   );
 }
 
+/** 战队上限（3 主力 + 1 替补）。和后端 maxMembersPerTeam 对齐：满员的队不摆邀请按钮，省得点了必 409。 */
+const TEAM_MEMBER_LIMIT = 4;
+
+/**
+ * 发言者是不是 staff。
+ *
+ * 后端消息快照（ChatUserBrief）目前只有 id / 昵称 / 头像 / 段位，没有 role；
+ * 带了就用它挡掉必然 403 的邀请，没带就交给后端返回 403 时把原因透出来。
+ */
+function isStaffAuthor(author: ChatUser): boolean {
+  const role = (author.role ?? "").trim();
+  return role === "admin" || role === "maintainer";
+}
+
 function MessageRow({
   message,
   isMine,
   canDelete,
   deleting,
   onDelete,
+  canInvite,
+  inviting,
+  inviteTeamName,
+  onInvite,
 }: {
   message: ChatMessage;
   isMine: boolean;
   canDelete: boolean;
   deleting: boolean;
   onDelete: (id: string) => void;
+  canInvite: boolean;
+  inviting: boolean;
+  inviteTeamName: string;
+  onInvite: (message: ChatMessage) => void;
 }) {
   return (
     <li className={cn("group flex items-start gap-2.5 sm:gap-3", isMine && "flex-row-reverse text-right")}>
@@ -116,22 +158,45 @@ function MessageRow({
         </p>
       </div>
 
-      {canDelete ? (
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={`删除 ${message.user.username} 的这条消息`}
-          title="删除消息"
-          disabled={deleting}
-          onClick={() => onDelete(message.id)}
-          className="mt-6 h-8 w-8 shrink-0 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
-        >
-          {deleting ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-ember" />
-          ) : (
-            <Trash2 className="h-3.5 w-3.5 text-ember/80" />
-          )}
-        </Button>
+      {canDelete || canInvite ? (
+        // 操作区默认透明，hover / 键盘聚焦才显形：常态下一列消息不该被一堆图标切碎。
+        <div className="mt-6 flex shrink-0 flex-col items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          {canInvite ? (
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={`邀请 ${message.user.username} 加入 ${inviteTeamName}`}
+              title={`邀请 ${message.user.username} 加入 ${inviteTeamName}`}
+              disabled={inviting}
+              onClick={() => onInvite(message)}
+              className="h-8 w-8"
+            >
+              {inviting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-ion" />
+              ) : (
+                <UserPlus className="h-3.5 w-3.5 text-ion/80" />
+              )}
+            </Button>
+          ) : null}
+
+          {canDelete ? (
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={`删除 ${message.user.username} 的这条消息`}
+              title="删除消息"
+              disabled={deleting}
+              onClick={() => onDelete(message.id)}
+              className="h-8 w-8"
+            >
+              {deleting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-ember" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5 text-ember/80" />
+              )}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </li>
   );
@@ -171,10 +236,80 @@ export function ChatPanel({
     loadError,
     reload,
     speakerCount,
+    online,
   } = useChat(room, roomId);
+
+  const queryClient = useQueryClient();
 
   const [draft, setDraft] = useState("");
   const [atBottom, setAtBottom] = useState(true);
+  /** 二次确认中的邀请对象：非空即弹确认框（误点邀请会真的给人家推通知，必须挡一道）。 */
+  const [inviteTarget, setInviteTarget] = useState<ChatMessage | null>(null);
+  /** 本次会话里已邀请成功的人：按钮即时消失，免得连点后被后端 409 打回。 */
+  const [invitedIds, setInvitedIds] = useState<string[]>([]);
+
+  /* ------------------------------ 邀请入队 ------------------------------ */
+
+  // 邀请必须有个「以哪支战队的名义」的上下文：这里取当前用户当队长的战队。
+  // 用 qk.myTeams() 与聊天页共享同一份缓存，不额外多打接口。
+  const myTeamsQuery = useQuery({
+    queryKey: qk.myTeams(),
+    queryFn: () => api.get<{ items: TeamView[] }>("/me/teams"),
+    enabled: Boolean(token),
+    staleTime: 30_000,
+  });
+
+  const captainTeams = useMemo(
+    () => (myTeamsQuery.data?.items ?? []).filter((team) => Boolean(user && team.captainId === user.id)),
+    [myTeamsQuery.data, user],
+  );
+
+  // 在自己战队的频道里就默认用这支队，其它频道退回第一支自己当队长的队。
+  const inviteTeam =
+    captainTeams.find((team) => room === "team" && team.id === roomId) ?? captainTeams[0] ?? null;
+
+  const inviteMemberIds = useMemo(
+    () => new Set((inviteTeam?.members ?? []).map((member) => member.userId)),
+    [inviteTeam],
+  );
+
+  const inviteMutation = useMutation({
+    mutationFn: (vars: { teamId: string; userId: string; username: string }) =>
+      // 直接邀请接口：不要求对方挂着「求组队」，聊天里看到人就能拉（被邀请方仍需自己接受）。
+    api.post<InviteView>(`/teams/${vars.teamId}/invites`, { userId: vars.userId }),
+    onSuccess: (_data, vars) => {
+      toast.success(`已向 ${vars.username} 发出入队邀请`);
+      setInviteTarget(null);
+      setInvitedIds((prev) => (prev.includes(vars.userId) ? prev : [...prev, vars.userId]));
+      // 对方「我的邀请」列表变了，顺手失效一次，别让人以为没发出去。
+      void queryClient.invalidateQueries({ queryKey: qk.invites() });
+    },
+    onError: (error) => {
+      // 403 无权限 / 409 已在该队 / 404 未开放求组：后端给的中文原样透出，不自己编一套。
+      toast.error((error as Error).message);
+    },
+  });
+
+  /** 能不能邀请这条消息的作者：队长身份 + 非自己 + 不在队里 + 不是 staff + 队未满。 */
+  const canInvite = (message: ChatMessage): boolean => {
+    if (!inviteTeam || !user || !token) return false;
+    if (message.pending) return false;
+    if (message.userId === user.id) return false;
+    if (inviteMemberIds.has(message.userId)) return false;
+    if (invitedIds.includes(message.userId)) return false;
+    if (inviteTeam.memberCount >= TEAM_MEMBER_LIMIT) return false;
+    if (isStaffAuthor(message.user)) return false;
+    return true;
+  };
+
+  const confirmInvite = () => {
+    if (!inviteTarget || !inviteTeam || inviteMutation.isPending) return;
+    inviteMutation.mutate({
+      teamId: inviteTeam.id,
+      userId: inviteTarget.userId,
+      username: inviteTarget.user.username,
+    });
+  };
 
   const listRef = useRef<HTMLDivElement | null>(null);
   // 用 ref 同步「是否贴底」：滚动回调里要立刻读到，state 会有一次渲染的延迟。
@@ -260,11 +395,30 @@ export function ChatPanel({
           {subtitle ? (
             <p className="mt-0.5 line-clamp-1 text-[11px] leading-relaxed text-muted">{subtitle}</p>
           ) : null}
+          {/* 邀请入队要有个「以哪支队的名义」，把上下文写在头部，用户点按钮前就知道会发去哪。 */}
+          {inviteTeam ? (
+            <p className="mt-0.5 line-clamp-1 font-mono text-[11px] tracking-[0.12em] text-ion/80">
+              当前战队：{inviteTeam.name}
+            </p>
+          ) : null}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
             {loading ? "—" : `${messages.length} 条 · ${speakerCount} 人`}
+          </span>
+          {/* 在线人数每 30 秒轮询，页面隐藏时暂停；null = 未知，显示「—」而不是假的 0。 */}
+          <span
+            title="在线人数每 30 秒刷新一次，页面切到后台时暂停"
+            className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70"
+          >
+            <span
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                online === null ? "bg-muted/40" : "bg-success",
+              )}
+            />
+            {online === null ? "— 人在线" : `${online} 人在线`}
           </span>
           <ConnectionPill connected={connected} reconnecting={reconnecting} />
           <Button
@@ -362,6 +516,12 @@ export function ChatPanel({
                   )}
                   deleting={deletingId === message.id}
                   onDelete={(id) => void remove(id)}
+                  canInvite={canInvite(message)}
+                  inviting={
+                    inviteMutation.isPending && inviteTarget?.id === message.id
+                  }
+                  inviteTeamName={inviteTeam?.name ?? ""}
+                  onInvite={setInviteTarget}
                 />
               ))}
             </ul>
@@ -458,6 +618,44 @@ export function ChatPanel({
           </div>
         </div>
       </div>
+
+      {/* 邀请二次确认：邀请会真的给对面推一条待处理邀请，点错不该有副作用。 */}
+      <Dialog
+        open={Boolean(inviteTarget && inviteTeam)}
+        onOpenChange={(open) => {
+          if (!open) setInviteTarget(null);
+        }}
+        title="发出入队邀请"
+        description={inviteTeam ? `以「${inviteTeam.name}」的名义发出` : undefined}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setInviteTarget(null)}>
+              取消
+            </Button>
+            <Button onClick={confirmInvite} disabled={inviteMutation.isPending}>
+              {inviteMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              确认邀请
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-[13px] leading-relaxed text-muted">
+          <p>
+            将邀请{" "}
+            <span className="font-display font-semibold text-ink">
+              {inviteTarget?.user.username ?? ""}
+            </span>{" "}
+            加入{" "}
+            <span className="font-display font-semibold text-ink">
+              {inviteTeam?.name ?? ""}
+            </span>
+            （当前 {inviteTeam?.memberCount ?? 0}/{TEAM_MEMBER_LIMIT} 人）。
+          </p>
+          <p className="text-[12px]">
+            对方会在「我的邀请」里看到这条请求并决定是否接受；同一支战队重复邀请会被后端拦下。
+          </p>
+        </div>
+      </Dialog>
     </section>
   );
 }

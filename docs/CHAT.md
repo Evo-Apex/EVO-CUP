@@ -43,6 +43,15 @@
 > 词表是「宁缺毋滥 + 可维护」的取舍：漏拦一条比误杀一个正常玩家代价小，
 > 所以只收高置信度词，剩下的靠后台拦截记录人工复盘补词。
 
+## 3.5 动态词库（运营补词，不用发版）
+
+静态词表在 `internal/moderation/words.go`，运营补的词进 `chat_blocklist` 表：
+
+- 发送时先跑静态词表，未命中再对「归一化文本」跑动态词（`moderation.MatchWords`），语义完全一致；
+- 动态词有 60 秒进程内缓存：多实例下最坏 60 秒生效延迟，换来每条消息不查库；
+- 后台「词库」tab 可以增删，右侧「候选词」来自拦截记录里命中的高频词（`chat_moderation_events.matched`），点一下就能加入；
+- 词长 2–24 字，分类只允许 insult/political/sexual/spam；删除动态词不会影响静态基线。
+
 ## 4. 后台治理（`/admin/chat`）
 
 | 能力 | 接口 | 说明 |
@@ -50,7 +59,9 @@
 | 消息检索 | `GET /api/admin/chat/messages?roomType=&q=&limit=&offset=` | 含已删除（标记 deleted），可按频道与关键词过滤 |
 | 删除消息 | `DELETE /api/admin/chat/messages/:id` | 软删除，保留 `deleted_at / deleted_by` 便于追责 |
 | 禁言 / 解除 | `POST /api/admin/chat/mutes`、`DELETE /api/admin/chat/mutes/:userId` | 1–10080 分钟，续期覆盖；原因写入记录 |
-| 拦截记录 | `GET /api/admin/chat/moderation-events` | 分类 + 60 字片段 + 用户，用于补词表 |
+| 拦截记录 | `GET /api/admin/chat/moderation-events` | 分类 + 60 字片段 + 命中词，用于补词表 |
+| 动态词库 | `GET/POST/DELETE /api/admin/chat/blocklist` | 运营补词，60 秒生效 |
+| 候选词 | `GET /api/admin/chat/word-suggestions` | 按命中频次倒序，一键加入词库 |
 
 所有后台写操作都会走 `AuthorizeTournamentAdmin` 并写审计（`chat.mute` / `chat.delete`）。
 

@@ -36,6 +36,7 @@
 | POST | `/api/teams/join` | 需 | `{code}` → TeamView |
 | PATCH | `/api/teams/:id/members/:userId` | 需（队长） | `{role: captain|member|sub}` |
 | DELETE | `/api/teams/:id/members/:userId` | 需（队长或本人） | 204 |
+| PATCH | `/api/teams/:id` | 需（队长） | `{name?, tag?, logoUrl?, description?}` → TeamView |
 
 TeamView：`{id, name, tag, logoUrl, description, captainId, inviteCode?, memberCount, members: [{userId, username, eaId, avatarUrl, rankTier, rankRp, preferredRoles[], role, joinedAt}], createdAt}`
 
@@ -235,6 +236,8 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | DELETE | `/api/chat/messages/:id` | 作者 / staff | 204（软删除，广播 `chat.deleted`） |
 | GET | `/api/chat/state?room=&roomId=` | 登录 | `{muted, mutedUntil, canSend}` |
 | GET | `/api/chat/stream?room=&roomId=` | 登录 | SSE：`ready` / `chat.message` / `chat.deleted`，心跳 25s |
+| GET | `/api/chat/presence?room=&roomId=` | 登录 | `{online}`（当前 SSE 连接数） |
+| GET | `/api/chat/unread?room=&roomId=&since=` | 登录 | `{count}`（since 之后、他人发的未删消息） |
 
 净化规则见 [CHAT.md](CHAT.md)：归一化（全角/零宽/分隔符/leet/重复字）后按「政治 > 色情 > 辱骂 > 广告」优先级匹配词表，命中即拦截并写 `chat_moderation_events`（只存片段与分类）。
 
@@ -280,7 +283,11 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/admin/chat/mutes` | 禁言名单 |
 | POST | `/api/admin/chat/mutes` | `{userId, minutes(1-10080), reason}` |
 | DELETE | `/api/admin/chat/mutes/:userId` | 解除禁言 |
-| GET | `/api/admin/chat/moderation-events?limit=` | 拦截记录（分类 + 60 字片段） |
+| GET | `/api/admin/chat/moderation-events?limit=` | 拦截记录（分类 + 60 字片段 + 命中词） |
+| GET | `/api/admin/chat/blocklist` | 动态词库 |
+| POST | `/api/admin/chat/blocklist` | `{word, category}` → 201 |
+| DELETE | `/api/admin/chat/blocklist/:id` | 204 |
+| GET | `/api/admin/chat/word-suggestions?limit=20` | `{items:[{word,count}]}` |
 
 `AdminStats`：`{users, teams, tournaments, registrations, news, ongoing, waitlist, recentRegistrations: [{teamName, tournamentTitle, status, createdAt}], statusBreakdown: [{status, count}]}`
 

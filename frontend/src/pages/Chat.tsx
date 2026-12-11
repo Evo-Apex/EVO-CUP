@@ -8,6 +8,7 @@ import { Seo } from "@/components/Seo";
 import { Select } from "@/components/ui/form";
 import { ChatPanel } from "@/features/chat/ChatPanel";
 import type { ChatRoom } from "@/features/chat/useChat";
+import { useUnread } from "@/features/chat/useUnread";
 import { api, qk } from "@/lib/api";
 import type { TeamView, TournamentView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -64,6 +65,9 @@ export default function Chat() {
   const room = parseRoom(searchParams.get("room"));
   const roomId = (searchParams.get("roomId") ?? "").trim();
 
+  // 这里声明「当前频道」，未读统计据此把它从红点里排除，并让 ChatPanel 收到消息后标记已读。
+  const { unreadOf } = useUnread({ room, roomId });
+
   const myTeamsQuery = useQuery({
     queryKey: qk.myTeams(),
     queryFn: () => api.get<{ items: TeamView[] }>("/me/teams"),
@@ -71,6 +75,11 @@ export default function Chat() {
     staleTime: 30_000,
   });
   const myTeams = myTeamsQuery.data?.items ?? [];
+
+  // 左栏的未读数：世界频道只有一间，战队频道按「我的每支队」累加。
+  // 赛事频道不做汇总：全站赛事太多，只为红点去统计几十间房不划算。
+  const globalUnread = unreadOf("global");
+  const teamUnread = myTeams.reduce((sum, team) => sum + unreadOf("team", team.id), 0);
 
   const tournamentsQuery = useQuery({
     queryKey: qk.tournaments(),
@@ -176,6 +185,8 @@ export default function Chat() {
             {CHANNEL_KINDS.map((kind) => {
               const active = room === kind.value;
               const Icon = kind.icon;
+              const kindUnread =
+                kind.value === "global" ? globalUnread : kind.value === "team" ? teamUnread : 0;
               return (
                 <button
                   key={kind.value}
@@ -210,6 +221,11 @@ export default function Chat() {
                       {kind.hint}
                     </span>
                   </span>
+                  {kindUnread > 0 && !active ? (
+                    <span className="ml-auto shrink-0 bg-ember px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-[color:var(--on-accent)]">
+                      {kindUnread > 99 ? "99+" : kindUnread}
+                    </span>
+                  ) : null}
                   {active ? (
                     <span className="absolute inset-x-0 bottom-0 h-0.5 bg-ember lg:inset-x-auto lg:inset-y-0 lg:left-0 lg:h-auto lg:w-0.5" />
                   ) : null}
@@ -258,6 +274,7 @@ export default function Chat() {
               <div className="space-y-1">
                 {myTeams.map((team) => {
                   const active = room === "team" && team.id === roomId;
+                  const teamUnreadCount = unreadOf("team", team.id);
                   return (
                     <button
                       key={team.id}
@@ -285,6 +302,11 @@ export default function Chat() {
                           {team.tag} · {team.memberCount}/4
                         </span>
                       </span>
+                      {teamUnreadCount > 0 && !active ? (
+                        <span className="shrink-0 bg-ember px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums text-[color:var(--on-accent)]">
+                          {teamUnreadCount > 99 ? "99+" : teamUnreadCount}
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
