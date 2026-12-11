@@ -69,8 +69,8 @@ export default function Feedback() {
                 <GradientText>反馈中心</GradientText>
               </h1>
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-                功能建议、Bug、体验问题都收。说清你在哪一页、想做什么、实际发生了什么，剩下的交给「提交 →
-                分诊 → 处理」。
+                功能建议、Bug 与体验问题均可提交。请写明所在页面、期望结果与实际现象，按「提交 →
+                分诊 → 处理」推进。
               </p>
               <p className="mt-2 font-mono text-[12px] uppercase tracking-[0.18em] text-muted/70">
                 无需登录 · 登录后附账号，回访更快

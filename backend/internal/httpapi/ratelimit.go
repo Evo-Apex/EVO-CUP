@@ -49,9 +49,10 @@ type rateRule struct {
 func defaultRateRules() []rateRule {
 	return []rateRule{
 		{name: "auth_login", method: http.MethodPost, path: "/api/auth/login", limit: 10},
-		// 验证码是注册的前置：给宽松一点的额度（30/min），既够正常用户刷新，
-		// 又不至于让脚本无限拉取图片把 CPU 打满。
-		{name: "auth_captcha", method: http.MethodGet, path: "/api/auth/captcha", limit: 30},
+		// 验证码是注册的前置：120/min。公网站点/NAT/CDN 后面很多用户共享一个出口 IP，
+		// 30/min 会被「一个人多点几次刷新」直接打满，表现就是「验证码加载失败、刷新没反应」。
+		// 真正的防刷仍在注册接口（5/min）与验证码一次性语义上，这里放宽不会削弱它。
+		{name: "auth_captcha", method: http.MethodGet, path: "/api/auth/captcha", limit: 120},
 		{name: "auth_register", method: http.MethodPost, path: "/api/auth/register", limit: 5},
 		// 上传：图片重编码是 CPU 活，10/min 够正常换头像，也能挡住「批量传图」打满核。
 		{name: "uploads", method: http.MethodPost, path: "/api/uploads", limit: 10},

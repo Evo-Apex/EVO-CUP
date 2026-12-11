@@ -1,4 +1,4 @@
-﻿import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ListOrdered, Radar, RefreshCw, Trophy } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
@@ -100,7 +100,7 @@ export function StandingsBoard({
           <EmptyState
             icon={<Trophy className="h-8 w-8" />}
             title={t("points.noData", "该组别暂无积分数据")}
-            description="换个组别看看，或等裁判完成首场赛事结算后再回来。"
+            description="换个组别，或等裁判完成首场赛事结算。"
           />
         </div>
       ) : (

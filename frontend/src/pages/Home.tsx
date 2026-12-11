@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode, SyntheticEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -74,8 +74,8 @@ const MODULES = [
   },
   {
     icon: ShieldCheck,
-    title: "20 队原子名额",
-    desc: "Redis Lua 脚本原子扣减，高并发抢位不超卖。第 21 队自动落入候补队列，并显示实时排位。",
+    title: "20 队名额锁定",
+    desc: "Redis Lua 脚本原子扣减，并发下不超卖。第 21 队自动落入候补队列，并显示实时排位。",
     tag: "ATOMIC",
     meta: "Lua 原子扣减 · 0 超卖",
   },
@@ -111,7 +111,7 @@ const MODULES = [
 
 const STEPS = [
   { index: "01", title: "BUILD", desc: "创建三人小队，拉满主力位，拿到专属邀请码。", meta: "建队 · 邀请码" },
-  { index: "02", title: "LOCK", desc: "队长提交报名，原子抢占 20 队名额；超出进入候补。", meta: "报名 · 原子名额" },
+  { index: "02", title: "LOCK", desc: "队长提交报名，锁定 20 队名额；超出进入候补。", meta: "报名 · 名额锁定" },
   { index: "03", title: "CHECK-IN", desc: "T-30 签到通道开启，队长确认参赛；T-5 未签到自动让位。", meta: "签到 · 自动递补" },
   { index: "04", title: "DROP", desc: "拿到房间码进房开打，裁判录分，积分榜实时跳动。", meta: "进房 · 实时积分" },
 ];
@@ -227,34 +227,6 @@ interface EditorialProps {
   calendarLoading: boolean;
   news: NewsPost[];
 }
-
-const NEWS_FALLBACK: {
-  href: string;
-  cover: string;
-  tag: string;
-  day: string;
-  title: string;
-  summary: string;
-}[] = [
-  {
-    href: "/news",
-    cover: "/assets/algs/champs.webp",
-    tag: "FEATURE",
-    day: "SPLIT 1 · MATCH POINT",
-    title: "赛点之夜：20 队怎么在最后一局把积分榜冻住",
-    summary:
-      "先到阈值才开吃鸡窗口，冠军在最后一圈落地前就已经写好。赛点制全部的戏剧性，都压在这一条规则上。",
-  },
-  {
-    href: "/news",
-    cover: "/assets/covers/community-cup.webp",
-    tag: "RECAP",
-    day: "COMMUNITY CUP · ROUND 3",
-    title: "峡谷邀请赛复盘：候补递补的第 21 队拿下首鸡",
-    summary:
-      "T-5 未签到自动让位，候补按顺位转正。一次递补，换来整场最大的黑马故事——这就是原子名额的意义。",
-  },
-];
 
 const LOOP_NODES = ["建队", "报名", "签到", "进房", "计分", "夺冠"];
 
@@ -485,7 +457,7 @@ function ApexCompete({ live }: { live: LiveProps }) {
       <SectionHead
         eyebrow="02 / COMPETE"
         title="COMPETE"
-        hint="赛程、赛制、报名三条信息并排放。看完这三栏，再决定今晚要不要上场。"
+        hint="赛程、赛制与报名信息。"
         action={<ArrowLink to="/tournaments">赛事矩阵</ArrowLink>}
       />
 
@@ -548,7 +520,7 @@ function ApexCompete({ live }: { live: LiveProps }) {
           <p className="mt-2 max-w-md text-[13px] leading-relaxed text-muted">
             {open
               ? `${open.title} 正在接受报名，${open.confirmedCount}/${open.maxTeams} 个正选名额被占，超出自动进入候补。`
-              : "当前没有开放报名的场次，先去赛事矩阵看看即将开赛的场次与规则。"}
+              : "当前没有开放报名的场次。"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -584,7 +556,7 @@ function ApexSchedule({
       <SectionHead
         eyebrow="03 / SCHEDULE"
         title="SCHEDULE"
-        hint="进行中 → 报名中 → 即将开赛，按状态自动排位。名额是实时的，不是截图。"
+        hint="按状态排序，名额实时更新。"
         action={<ArrowLink to="/calendar">作战日历</ArrowLink>}
       />
 
@@ -732,7 +704,7 @@ function ApexStandings({ live }: { live: LiveProps }) {
       <SectionHead
         eyebrow="04 / STANDINGS"
         title="STANDINGS"
-        hint="ALGS 计分引擎的实时输出：名次分 + 击杀分 + 赛点标记，裁判录完一局就跳一次。"
+        hint="名次分 + 击杀分 + 赛点标记。"
         action={<ArrowLink to="/points">积分中心</ArrowLink>}
       />
 
@@ -797,7 +769,7 @@ function ApexStandings({ live }: { live: LiveProps }) {
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={7} className="py-10 text-center text-[13px] text-muted">
-                  {ongoing ? "等待裁判录入第一局战绩…" : "暂无进行中的赛事，先看看报名中的场次。"}
+                  {ongoing ? "等待裁判录入第一局战绩…" : "暂无进行中的赛事。"}
                 </td>
               </tr>
             ) : null}
@@ -812,17 +784,15 @@ function ApexStandings({ live }: { live: LiveProps }) {
  * 05 · NEWS —— 两列大图卡
  * -------------------------------------------------------------------------- */
 function ApexNews({ news }: { news: NewsPost[] }) {
-  const cards = [
-    ...news.slice(0, 2).map((post) => ({
-      href: `/news/${post.slug}`,
-      cover: newsCover(post),
-      tag: newsTags(post)[0] ?? "NEWS",
-      day: formatNewsDay(post.publishedAt ?? post.createdAt),
-      title: post.title,
-      summary: post.summary,
-    })),
-    ...NEWS_FALLBACK,
-  ].slice(0, 2);
+  // 只展示真实资讯：以前这里会拼两条写死的示例卡片，清库后点进去是空页。
+  const cards = news.slice(0, 2).map((post) => ({
+    href: `/news/${post.slug}`,
+    cover: newsCover(post),
+    tag: newsTags(post)[0] ?? "NEWS",
+    day: formatNewsDay(post.publishedAt ?? post.createdAt),
+    title: post.title,
+    summary: post.summary,
+  }));
 
   return (
     <section className="algs-block py-14 lg:py-20">
@@ -832,7 +802,7 @@ function ApexNews({ news }: { news: NewsPost[] }) {
             <div className="algs-eyebrow">05 / NEWS</div>
             <h2 className="algs-block-title mt-2">NEWS</h2>
             <p className="mt-2.5 max-w-xl text-[13px] leading-relaxed text-muted">
-              赛点之夜、新人阶梯与峡谷邀请赛的现场复盘，全部由裁判组与队伍自己写。
+              赛事公告、赛后复盘与社区动态。
             </p>
           </div>
           <div className="pb-1">
@@ -841,6 +811,11 @@ function ApexNews({ news }: { news: NewsPost[] }) {
         </div>
       </div>
 
+      {cards.length === 0 ? (
+        <p className="mt-6 border border-line/70 bg-panel/40 px-4 py-8 text-center text-[13px] text-muted">
+          暂无资讯。
+        </p>
+      ) : (
       <div className="mt-6 grid gap-6 md:grid-cols-2">
         {cards.map((card, index) => (
           <Link
@@ -880,6 +855,7 @@ function ApexNews({ news }: { news: NewsPost[] }) {
           </Link>
         ))}
       </div>
+      )}
     </section>
   );
 }
@@ -901,8 +877,8 @@ function ApexWhatIs({ live }: { live: LiveProps }) {
             社区赛闭环
           </h2>
           <p className="mt-5 max-w-xl text-[13px] leading-relaxed text-muted">
-            社区赛最脏的活从来不是对枪，是报名、名额、签到、房间码、录分、判冠军。ApexNexus
-            把这条链条压进一套系统：原子名额不超卖，签到自动递补，房间码只发给签到过的队伍，裁判录完一局积分榜立刻跳。
+            社区赛的环节是报名、名额、签到、房间码、录分与冠军判定。ApexNexus
+            把这些环节放进一套系统：名额不超卖，签到自动递补，房间码只发给签到过的队伍，裁判录完一局积分榜即时更新。
           </p>
           <ol className="mt-7 grid grid-cols-3 gap-px border-y border-line sm:grid-cols-6">
             {LOOP_NODES.map((node, index) => (
@@ -927,7 +903,7 @@ function ApexWhatIs({ live }: { live: LiveProps }) {
             to="/tournaments"
             className="mt-6 inline-flex items-center gap-2 font-display text-[13px] uppercase tracking-[0.2em] text-ember transition-colors hover:text-ember-soft"
           >
-            看一场怎么跑完 <ArrowRight className="h-3.5 w-3.5" />
+            查看赛事流程 <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
 
@@ -962,7 +938,7 @@ function ApexSystem() {
       <SectionHead
         eyebrow="07 / SYSTEM"
         title="SYSTEM"
-        hint="六个已经在跑的系统，加上五个定位的分工，撑起一场 20 队社区赛。"
+        hint="赛事、战队、积分、资讯、工具与反馈。"
         action={<ArrowLink to="/tools">工具箱</ArrowLink>}
       />
 
@@ -1033,10 +1009,10 @@ function ApexSystem() {
         <div className="min-w-0">
           <div className="algs-eyebrow">READY TO DROP</div>
           <h3 className="mt-2 font-display text-2xl font-bold uppercase leading-tight text-ink sm:text-3xl">
-            今晚，你的三人小队该上场了
+            三人小队，从建队到进房
           </h3>
           <p className="mt-2 text-[13px] leading-relaxed text-muted">
-            建队、报名、签到、进房——四步，全部在浏览器里完成。
+            建队、报名、签到、进房，四步都在浏览器内完成。
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
             <span className="inline-flex items-center gap-1.5">
@@ -1245,7 +1221,7 @@ function EmberHero({ live }: { live: LiveProps }) {
             ))}
             {top.length === 0 ? (
               <div className="flex min-h-[92px] items-center justify-center border border-line/50 bg-void/30 px-4 text-center text-[12px] leading-relaxed text-muted [border-radius:20px] sm:col-span-3">
-                {ongoing ? "等待裁判录入第一局战绩…" : "当前没有进行中的赛事，先看看报名中的场次。"}
+                {ongoing ? "等待裁判录入第一局战绩…" : "当前没有进行中的赛事。"}
               </div>
             ) : null}
           </div>
@@ -1476,7 +1452,7 @@ function EmberLiveOps({ live }: { live: LiveProps }) {
       <SectionTitle
         index="02 / LIVE OPS"
         title={t("home.liveOps")}
-        hint="进行中的赛事与实时积分榜，杂志式双栏排开。"
+        hint="进行中的赛事与实时积分榜。"
         action={liveOpsAction()}
       />
 
@@ -1551,7 +1527,7 @@ function EmberLiveOps({ live }: { live: LiveProps }) {
           ) : (
             <EmptyState
               title="当前没有进行中的赛事"
-              description="下一场开赛时，这里会显示实时大图卡与跳分积分榜。先去赛事矩阵看看报名中的场次。"
+              description="下一场开赛时，这里会显示实时大图卡与跳分积分榜。"
               icon={<Radio className="h-8 w-8" />}
               action={
                 <Link to="/tournaments">
@@ -1621,7 +1597,7 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
       <SectionTitle
         index="02 / LIVE OPS"
         title={t("home.liveOps")}
-        hint="进行中的赛事与实时积分榜，全部落在 0 圆角平面上。"
+        hint="进行中的赛事与实时积分榜。"
         action={liveOpsAction()}
       />
 
@@ -1671,7 +1647,7 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
             <div className="p-5">
               <EmptyState
                 title="当前没有进行中的赛事"
-                description="下一场开赛时，这里会显示实时大图卡与跳分积分榜。先去赛事矩阵看看报名中的场次。"
+                description="下一场开赛时，这里会显示实时大图卡与跳分积分榜。"
                 icon={<Radio className="h-8 w-8" />}
                 action={
                   <Link to="/tournaments">
@@ -1818,7 +1794,7 @@ export default function Home() {
   const seo = (
     <Seo
       title="ApexNexus · 20 队社区赛指挥中枢"
-      description="三人小队集结、20 队原子名额、自动签到递补、ALGS 实时计分与赛点夺冠判定——ApexNexus 把社区赛最脏最累的活交给系统。"
+      description="三人小队集结、20 队名额锁定、自动签到递补、ALGS 实时计分与赛点夺冠判定。"
       canonicalPath="/"
       jsonLd={{
         "@context": "https://schema.org",
@@ -1845,7 +1821,7 @@ export default function Home() {
     );
   }
 
-  /* Ember 走 2 列杂志式，EVO 走平面条带，Apex 保持原有 3 列矩阵 */
+  /* Ember 走 2 列排布，EVO 走平面条带，Apex 保持原有 3 列矩阵 */
   const magazine = skin === "ember";
   const flat = skin === "evo";
   const spotlightColor =
@@ -1926,7 +1902,7 @@ export default function Home() {
         ) : (
           <EmptyState
             title="赛事矩阵暂时空仓"
-            description="管理员正在筹备下一场社区赛，先去自由人大厅把队伍凑齐。"
+            description="管理员正在筹备下一场社区赛。"
             icon={<Swords className="h-8 w-8" />}
             action={
               <Link to="/lft">
@@ -1974,7 +1950,7 @@ export default function Home() {
         <SectionTitle
           index="04 / BATTLE CALENDAR"
           title="赛程日历"
-          hint="签到、开赛、对局——最近 5 个关键节点，一眼看完。"
+          hint="最近 5 个关键节点。"
           action={
             <Link
               to="/calendar"
@@ -2076,8 +2052,7 @@ export default function Home() {
                 <GradientText>一支完整小队</GradientText>
               </h2>
               <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted">
-                三个人上场，五个位置都得有人会。突击开团、游击切后、侦察喂信息、控制切圈、支援兜底——
-                定位不是标签，是进圈前就分好的活。
+                三个人上场，五个位置各司其职：突击开团、游击切后、侦察喂信息、控制切圈、支援兜底。
               </p>
               <Link
                 to="/hall?type=lfg"
@@ -2123,7 +2098,7 @@ export default function Home() {
         <SectionTitle
           index="06 / SYSTEM MODULES"
           title="作战模块"
-          hint="六个已经在跑的系统，撑起一场 20 队社区赛。"
+          hint="赛事、战队、积分、资讯、工具与反馈。"
           action={
             <Link
               to="/tournaments"
@@ -2244,10 +2219,10 @@ export default function Home() {
               <Sparkles className="h-3 w-3" /> READY TO DROP
             </div>
             <h2 className="mt-2 font-display text-3xl font-bold uppercase tracking-[0.03em] text-ink sm:text-4xl">
-              今晚，你的三人小队该上场了
+              三人小队，从建队到进房
             </h2>
             <p className="mt-2 text-xs text-muted">
-              建队、报名、签到、进房——四步，全部在浏览器里完成。
+              建队、报名、签到、进房，四步都在浏览器内完成。
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-4 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
               <span className="inline-flex items-center gap-1.5">

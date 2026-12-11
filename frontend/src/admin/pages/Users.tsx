@@ -441,7 +441,7 @@ export default function Users() {
       <PageHeader
         eyebrow="admin / users"
         title="用户管理"
-        description="按用户名 / 邮箱 / EA ID 检索，编辑资料与角色；角色共 5 档，改角色与删用户仅超级管理员可做。"
+        description="按用户名 / 邮箱 / EA ID 检索；改角色与删用户仅超管可做。"
         actions={
           <>
             <Meta>
@@ -525,7 +525,7 @@ export default function Users() {
               title={filtersActive ? "没有匹配的用户" : "还没有注册用户"}
               hint={
                 filtersActive
-                  ? "换个关键词，或把角色筛选清掉试试。"
+                  ? "换个关键词，或清掉角色筛选。"
                   : "等第一个玩家注册后再回来。"
               }
               action={
@@ -562,7 +562,7 @@ export default function Users() {
                       <div className="flex items-center gap-2">
                         <TeamLogo src={user.avatarUrl} name={user.username} size="xs" />
                         <span className="truncate font-medium text-ink">{user.username}</span>
-                        {isSelf ? <Badge tone="ion">你</Badge> : null}
+                        {isSelf ? <Badge tone="ion">本人</Badge> : null}
                       </div>
                     </TD>
                     <TD className="max-w-[13rem] truncate text-muted">{user.email || "——"}</TD>

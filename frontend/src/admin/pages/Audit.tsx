@@ -266,7 +266,7 @@ export default function Audit() {
       <PageHeader
         eyebrow="admin / audit"
         title="审计日志"
-        description="记录资讯、赛事、报名、房间码与用户角色的管理操作；按操作人 / 动作 / 对象 / 时间检索，只读，不可在后台删除。"
+        description="记录资讯、赛事、报名与用户角色的管理操作，只读。"
         actions={
           <>
             <Meta>
@@ -405,7 +405,7 @@ export default function Audit() {
               title={filterActive ? "没有匹配的审计记录" : "还没有审计记录"}
               hint={
                 filterActive
-                  ? "换个操作人 / 动作，或把时间范围放宽到「全部」试试。"
+                  ? "换个操作人 / 动作，或把时间范围放宽到「全部」。"
                   : "管理员创建资讯、改赛事或调角色后，这里会出现对应流水。"
               }
               action={

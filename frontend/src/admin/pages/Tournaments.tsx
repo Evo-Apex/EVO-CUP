@@ -1129,7 +1129,7 @@ function CloneTournamentDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="复制赛事"
-      description="按当前赛事复制一份新的：原赛事不受影响，复制件自己排期。"
+      description="按当前赛事复制一份新的，原赛事不受影响。"
       className="max-w-lg"
       footer={
         <>
@@ -1363,7 +1363,7 @@ export default function Tournaments() {
       <PageHeader
         eyebrow="admin / event ops"
         title="赛事管理"
-        description="建赛 → 调资料/组别/状态 → 下发房间码 → 逐局录分；列表含草稿与已取消，编辑与删除全部写入审计流水。"
+        description="建赛、下发房间码与逐局录分，操作写入审计流水。"
         actions={
           <>
             <Badge tone="ion" className="gap-1.5">
@@ -1693,7 +1693,7 @@ export default function Tournaments() {
           if (!open) setScoreTarget(null);
         }}
         title={scoreTarget ? `录分 · ${scoreTarget.title}` : "录分"}
-        description="选择对局、录入名次与击杀，提交后积分榜实时广播到选手端。"
+        description="选择对局并录入名次与击杀，提交后实时广播。"
         className="max-w-5xl"
       >
         <div className="max-h-[72vh] overflow-y-auto pr-1">

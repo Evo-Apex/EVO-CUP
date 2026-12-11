@@ -586,7 +586,7 @@ export default function Analytics() {
       <PageHeader
         eyebrow="admin / analytics"
         title="站点分析"
-        description="流量趋势、热门页面与来源，以及反馈收件箱的流转；数据来自 GET /api/admin/analytics 与 GET /api/admin/feedback。"
+        description="流量趋势、热门页面与来源，以及反馈收件箱的流转。"
         actions={
           <>
             <div
@@ -902,7 +902,7 @@ export default function Analytics() {
               hint={
                 statusFilter === "all"
                   ? "用户从前台提交反馈后，会先落在这里等分诊。"
-                  : "换个状态看看，或者清除筛选。"
+                  : "换个状态，或清除筛选。"
               }
               icon={MessageSquareWarning}
               action={

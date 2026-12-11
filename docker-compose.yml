@@ -61,6 +61,13 @@ services:
       UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-2097152}
     ports:
       - "${API_PORT:-48880}:8080"
+    # 健康检查让 web 等 API 真正能响应再起，避免首屏就 502
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
     volumes:
       - apexnexus-uploads:/app/uploads
     depends_on:
@@ -78,7 +85,8 @@ services:
     ports:
       - "${WEB_PORT:-48773}:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   # 一次性初始化容器：命名卷第一次创建时是 root:root 0755，
   # 而 api 镜像以非 root 的 apex(10001) 运行，直接挂载会「能读目录、写不进文件」。

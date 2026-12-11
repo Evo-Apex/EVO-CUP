@@ -132,7 +132,7 @@ export function HallCard({
         </div>
 
         <p className="line-clamp-3 min-h-[2.4rem] text-[13px] leading-relaxed text-muted">
-          {summary || "作者还没写正文，点开详情看看。"}
+          {summary || "作者还没有填写正文。"}
         </p>
 
         {media && media.platform === "external" ? (

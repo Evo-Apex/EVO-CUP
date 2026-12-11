@@ -127,7 +127,7 @@ export function CreatePostDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="发布大厅帖"
-      description="选好类型再写清楚需求，队友和战队会顺着段位、位置找到你。"
+      description="选好类型并写清需求，队友可按段位与位置找到这条帖子。"
       className="max-w-2xl"
       footer={
         <>

@@ -63,7 +63,7 @@ export function LaunchOptionsPanel() {
         <ToolPanel
           eyebrow="LAUNCH ARGS"
           title="启动项"
-          hint="勾选需要的参数，右侧命令行实时拼接；数字型参数会带上你填的值。"
+          hint="勾选参数，右侧命令行实时拼接；数字参数带上所填值。"
           actions={
             <Button
               type="button"

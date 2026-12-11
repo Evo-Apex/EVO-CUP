@@ -729,7 +729,7 @@
 
 /* ==========================================================================
  * 三皮肤布局层（文件末尾追加，只加皮肤布局样式，不改上面的 token 与既有规则）
- *   · EMBER：暖黑舞台 / ribbon-field 主视觉 / 大圆角浮层 / 杂志式双栏
+ *   · EMBER：暖黑舞台 / ribbon-field 主视觉 / 大圆角浮层 / 双栏排布
  *   · EVO  ：黑-白-蓝三平面 / 0 圆角 / 0 阴影 / 0.571 斜切
  * ========================================================================== */
 
@@ -771,7 +771,7 @@
     0 1px 0 0 color-mix(in srgb, var(--fg) 8%, transparent) inset;
 }
 
-/* 杂志式两栏容器 */
+/* 双栏容器 */
 .ember-glass {
   border-radius: var(--radius-lg);
   box-shadow: 0 30px 90px -70px color-mix(in srgb, var(--accent) 40%, transparent);

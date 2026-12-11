@@ -39,8 +39,8 @@ export function DropModeCard({ mode, className }: { mode: DropMode; className?: 
       <div className="flex items-start gap-2 border border-line/70 bg-panel/50 px-3 py-2.5">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ion" aria-hidden />
         <div className="min-w-0 space-y-1 text-xs leading-relaxed text-muted">
-          <p>选点模式（随机 / ALGS 名次 / 弱者优先）由主办方在创建或编辑赛事时设定，落库后对所有队伍一致生效。</p>
-          <p>参赛队伍与观众只能查看，页面不提供切换入口——真要调整请找主办方在赛事设置里改，并由主办方决定是否清空已选点位。</p>
+          <p>选点模式（随机 / ALGS 名次 / 弱者优先）由主办方在创建或编辑赛事时设定，对所有队伍一致生效。</p>
+          <p>参赛队伍与观众只能查看；调整需由主办方在赛事设置中修改。</p>
         </div>
       </div>
 

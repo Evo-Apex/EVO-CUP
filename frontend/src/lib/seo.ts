@@ -14,7 +14,7 @@ export const SITE = {
   tagline: "Apex 社区赛指挥中枢",
   defaultTitle: "ApexNexus · Apex 社区赛指挥中枢",
   defaultDescription:
-    "ApexNexus 是面向 Apex 英雄玩家的社区赛平台：三人小队集结、20 队原子名额、自动签到递补、赛程日历与 ALGS 实时积分榜。",
+    "ApexNexus 是面向 Apex 英雄玩家的社区赛平台：三人小队集结、20 队名额锁定、自动签到递补、赛程日历与 ALGS 实时积分榜。",
   /** 默认分享图（1536×1024，3:2）。补一张 1200×630 的专用 OG 图后改这里即可。 */
   defaultImage: "/assets/hero-arena.webp",
   defaultImageWidth: 1536,
@@ -129,12 +129,12 @@ const ROUTE_META: Record<string, RouteMeta> = {
   "/tournaments": {
     title: "赛事矩阵 · 社区赛报名",
     description:
-      "浏览 ApexNexus 全部社区赛事：20 队原子名额、候补自动递补、赛前签到与 ALGS 实时计分，挑一场把三人小队送上峡谷。",
+      "浏览 ApexNexus 全部社区赛事：20 队名额锁定、候补自动递补、赛前签到与 ALGS 实时计分。",
   },
   "/calendar": {
     title: "赛程日历 · 赛季时间轴",
     description:
-      "按天查看 ApexNexus 全部社区赛事与官方赛程：赛前签到、开赛时间、比赛轮次一屏看完，支持按月切换与筛选。",
+      "按天查看 ApexNexus 全部社区赛事与官方赛程：赛前签到、开赛时间与比赛轮次，支持按月切换与筛选。",
   },
   "/news": {
     title: "作战资讯 · 赛事预告与规则",
@@ -165,7 +165,7 @@ const ROUTE_META: Record<string, RouteMeta> = {
   },
   "/login": {
     title: "登录 · 接入指挥网",
-    description: "登录 ApexNexus，管理你的三人小队、赛事报名与积分战绩。",
+    description: "登录 ApexNexus，管理三人小队、赛事报名与积分战绩。",
     noIndex: true,
   },
   "/register": {

@@ -355,7 +355,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           ) : null}
 
           {!isCaptain ? (
-            <p className="text-xs leading-relaxed text-muted">仅队长可执行签到与退赛；你可以查看报名与房间码。</p>
+            <p className="text-xs leading-relaxed text-muted">仅队长可执行签到与退赛；队员可查看报名与房间码。</p>
           ) : null}
 
           {registration.status === "confirmed" && tournament.status === "checkin" && registration.isCheckedIn ? (
@@ -413,7 +413,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           <p className="text-sm leading-relaxed text-muted">
             确认以
             <span className="mx-1 font-display text-ink">{team?.name ?? "当前战队"}</span>
-            身份退出本赛事？退出后需重新报名并可能排到候补队尾。
+            身份退出本赛事。退出后需重新报名，可能排到候补队尾。
           </p>
         </Dialog>
       </Card>
@@ -445,7 +445,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           <div className="border border-line/70 bg-black/25 px-4 py-5 text-center">
             <UserPlus className="mx-auto h-6 w-6 text-muted" />
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              你还没有加入任何战队。先组建或加入一支 3 人主力的战队再来报名。
+              还没有加入任何战队。先组建或加入一支 3 人主力的战队再来报名。
             </p>
             <Link to="/teams" className="mt-3 block">
               <Button variant="secondary" size="sm" className="w-full">
@@ -457,7 +457,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           <div className="border border-line/70 bg-black/25 px-4 py-5 text-center">
             <ShieldCheck className="mx-auto h-6 w-6 text-muted" />
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              你当前是队员身份，仅队长可以代表战队提交报名。请让队长操作，或前往战队页确认队内角色。
+              当前账号是队员身份，仅队长可以代表战队提交报名。请联系队长操作，或在战队页确认队内角色。
             </p>
             <Link to="/teams" className="mt-3 block">
               <Button variant="secondary" size="sm" className="w-full">

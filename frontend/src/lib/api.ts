@@ -37,7 +37,18 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Authorization", `Bearer ${authToken}`);
   }
 
-  const response = await fetch(`/api${path}`, { ...init, headers });
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, { ...init, headers });
+  } catch (error) {
+    // fetch 抛错只有一种含义：请求根本没到服务端（离线、域名解析失败、/api 反代没配、跨域被拦）。
+    // 统一翻译成人能看懂的一句话，别让页面只显示 "Failed to fetch"。
+    throw new ApiError(
+      "无法连接接口服务：请检查站点 /api 反向代理与跨域配置（" + ((error as Error).message || "网络错误") + "）",
+      0,
+      "network_error",
+    );
+  }
   const text = await response.text();
   let payload: unknown = null;
   if (text) {
@@ -68,6 +79,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (response.status === 204) {
     return undefined as T;
+  }
+  if (payload === null) {
+    // 200 但拿不到 JSON：最常见的是 /api 被改写成了首页 HTML（反代漏配）或网关返回了错误页。
+    // 以前这里会抛 "Cannot read properties of null"，前端只能显示一句无从下手的报错。
+    throw new ApiError(
+      "接口返回了非 JSON 响应：请检查 /api 反向代理是否指到后端（HTTP " + response.status + "）",
+      response.status,
+      "invalid_response",
+    );
   }
   return (payload as ApiEnvelope<T>).data;
 }

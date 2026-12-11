@@ -102,7 +102,7 @@ export function DropMapStage({
         {selectable ? (
           <span className="absolute right-2 top-2 inline-flex animate-hud-pulse items-center gap-1.5 border border-ember/50 bg-ember/15 px-2 py-1 font-mono text-[11px] uppercase tracking-[0.2em] text-ember">
             <Crosshair className="h-3 w-3" aria-hidden />
-            轮到你
+            本轮顺位
           </span>
         ) : null}
 
@@ -111,7 +111,7 @@ export function DropMapStage({
             <MapPin className="h-6 w-6 text-muted/60" aria-hidden />
             <p className="font-display text-sm tracking-[0.08em] text-ink">这张图还没收录点位</p>
             <p className="max-w-sm text-[13px] leading-relaxed text-muted">
-              直接在下方的输入框里打点位名提交就行，后端只校验不重复、长度不超过 64 个字符。
+              可在下方输入框手动填写点位名，长度不超过 64 个字符。
             </p>
           </div>
         ) : (

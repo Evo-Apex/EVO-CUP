@@ -41,7 +41,7 @@ export function DropTeamList({
       <EmptyState
         icon={<ListOrdered className="h-7 w-7" />}
         title="还没有队伍进入选点顺序"
-        description="跳点板只统计 confirmed 队伍：赛事开放报名并确认满队伍后，这里会自动生成顺位。"
+        description="跳点板只统计已确认队伍；确认队伍后会自动生成顺位。"
       />
     );
   }

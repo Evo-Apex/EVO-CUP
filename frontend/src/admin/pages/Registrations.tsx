@@ -525,7 +525,7 @@ export default function Registrations() {
       <PageHeader
         eyebrow="admin / registrations"
         title="报名管理"
-        description="按赛事查看报名名单，处理违规与退赛：取消资格 / 移出报名会释放名额并自动递补候补队伍，恢复则按当前名额回到正选或候补。勾选多行可批量执行同一动作。"
+        description="按赛事查看报名名单，处理违规与退赛，名额自动递补。"
         actions={
           <>
             <Meta>

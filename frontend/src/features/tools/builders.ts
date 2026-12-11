@@ -105,7 +105,7 @@ export function buildLaunchCommand(
 
 /** 工单草稿：把 EA ID 填到固定模板里，方便整段复制粘贴。 */
 export function buildAppealDraft(eaId: string): string {
-  const id = eaId.trim() || "<填写你的 EA ID>";
+  const id = eaId.trim() || "<填写 EA ID>";
   return [
     "【Apex 封禁申诉 · 工单草稿】",
     `EA ID：${id}`,

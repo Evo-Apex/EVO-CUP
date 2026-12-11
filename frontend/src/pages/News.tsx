@@ -322,9 +322,9 @@ export default function News() {
             }
             description={
               normalizedKeyword
-                ? "换个关键词，或者清空搜索看看全部情报。"
+                ? "换个关键词，或清空搜索查看全部情报。"
                 : activeTag
-                  ? "切回全部频道，或换一个标签再找找。"
+                  ? "切回全部频道，或换一个标签查看。"
                   : "裁判组发布第一篇情报后，这里会立刻出现。"
             }
             action={

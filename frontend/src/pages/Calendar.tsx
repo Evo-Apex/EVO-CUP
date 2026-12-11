@@ -172,8 +172,8 @@ export default function Calendar() {
             </h1>
 
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted">
-              签到开闸、签到截止、发车开打、逐局跳分——同一张作战图上排完全部关键时间点。
-              登录后自动叠加「我的签到提醒」，错过签到导致判负这种事，不该再发生。
+              签到、签到截止、开赛与逐局结算集中在同一个月历上。
+              登录后会叠加「我的签到提醒」。
             </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-2">

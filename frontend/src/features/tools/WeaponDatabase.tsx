@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Search, Swords } from "lucide-react";
 
 import { EmptyState } from "@/components/hud";
@@ -120,7 +120,7 @@ export function WeaponDatabase() {
       <ToolPanel
         eyebrow="WEAPON DATA"
         title="武器数据库"
-        hint="20 把常用枪的弹药、伤害、射速、弹匣与一句话评价；搜索框同时匹配名称、弹药与类型。"
+        hint="20 把常用枪的弹药、伤害、射速与弹匣数据。"
         actions={
           <span className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
             <Swords className="h-3.5 w-3.5 text-ember" />

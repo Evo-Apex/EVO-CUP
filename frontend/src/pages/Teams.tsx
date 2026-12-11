@@ -37,10 +37,10 @@ import type { TeamView } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
 const FLOW_STEPS = [
-  { index: "01", title: "建队", desc: "命名、贴标签、挂队徽，几秒生成一支可被检索的战队。" },
-  { index: "02", title: "发码", desc: "队长持 6 位邀请码，队友输入即精准入队，不用二次审核。" },
-  { index: "03", title: "满编", desc: "3 名主力 + 1 名替补，替补席位独立，永远不占主力名额。" },
-  { index: "04", title: "上赛", desc: "满 3 主力立刻具备报名资格，进赛事矩阵抢 20 队名额。" },
+  { index: "01", title: "建队", desc: "填好名称、标签与队徽，生成一支可被检索的战队。" },
+  { index: "02", title: "发码", desc: "队长持 6 位邀请码，队友输入即入队，无需二次审核。" },
+  { index: "03", title: "满编", desc: "3 名主力 + 1 名替补，替补席位独立，不占主力名额。" },
+  { index: "04", title: "上赛", desc: "满 3 名主力即具备报名资格，可在赛事页提交报名。" },
 ];
 
 const PROMO = [
@@ -49,21 +49,21 @@ const PROMO = [
     to: "/teams",
     kicker: "LEGENDS LINEUP",
     title: "五名传奇列队",
-    text: "队徽、席位与段位同屏展示，主力与替补一眼可辨。",
+    text: "队徽、席位与段位同屏展示，主力与替补分列。",
   },
   {
     src: "/assets/covers/rookie-ladder.webp",
     to: "/lft",
     kicker: "ROOKIE LADDER",
     title: "训练场阶梯",
-    text: "先在自由人市场挂牌，再被队长捞进固定编制。",
+    text: "在自由人市场挂牌后，可被队长邀请进入固定编制。",
   },
   {
     src: "/assets/covers/community-cup.webp",
     to: "/tournaments",
     kicker: "COMMUNITY CUP",
     title: "社区赛奖杯",
-    text: "满编之后直接进赛事页，20 队名额先确认先锁定。",
+    text: "满编后可在赛事页报名，名额按确认顺序分配。",
   },
 ];
 
@@ -76,7 +76,7 @@ const GUEST_POINTS: { icon: typeof Users; title: string; text: string }[] = [
   {
     icon: Ticket,
     title: "邀请码入队",
-    text: "队长生成 6 位邀请码，队员输入即入队，杜绝错拉人。",
+    text: "队长生成 6 位邀请码，队员输入即入队。",
   },
   {
     icon: Radar,
@@ -141,7 +141,7 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
               <GradientText>我的战队</GradientText>
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-              主力三人 + 替补一人的固定编制，邀请码拉人、席位随时轮换。满 3 名主力即可立刻进赛事矩阵抢占名额。
+              主力三人 + 替补一人的固定编制，邀请码拉人，席位可随时轮换。满 3 名主力即可报名赛事。
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-2">
               {token ? (
@@ -310,10 +310,10 @@ function GuestPanel() {
             <div className="space-y-4">
               <span className="font-mono text-[12px] uppercase tracking-[0.35em] text-ember">squad ops · 需要登录</span>
               <h2 className="font-display text-3xl font-bold uppercase leading-tight tracking-[0.04em] text-ink sm:text-4xl">
-                先建立你的战术小队
+                建立战术小队
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-muted">
-                登录后即可创建战队、生成邀请码、管理主力与替补席位，并以队长身份报名 ApexNexus 赛事。未登录状态下你仍可以浏览自由人列表。
+                登录后可创建战队、生成邀请码、管理主力与替补席位，并以队长身份报名 ApexNexus 赛事。未登录时可浏览自由人列表。
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -393,7 +393,7 @@ export default function Teams() {
   // 在入口就拦下来，并把 from 带上，登录后能回到战队页继续。
   const openJoin = () => {
     if (!token) {
-      toast.error("请先登录，再输入队长给你的邀请码");
+      toast.error("请先登录后再输入邀请码");
       navigate("/login", { state: { from: "/teams" } });
       return;
     }
@@ -477,7 +477,7 @@ export default function Teams() {
           ) : teams.length === 0 ? (
             <EmptyState
               title="尚未加入任何战队"
-              description="创建一支新战队并生成邀请码，或用队长给你的邀请码加入现有队伍。"
+              description="创建新战队并生成邀请码，或用邀请码加入现有队伍。"
               icon={<Crosshair className="h-6 w-6" />}
               action={
                 <div className="flex flex-wrap justify-center gap-2">
@@ -592,9 +592,9 @@ export default function Teams() {
               <p className="mt-3 text-xs leading-relaxed text-muted">
                 {token
                   ? seatsTotal > 0
-                    ? "还有空位，把邀请码丢进群聊，比在自由人市场里翻页快得多。"
-                    : "所有席位已满编，直接进赛事矩阵抢 20 队名额。"
-                  : "登录后这里会显示你所有战队的空席位数量。"}
+                    ? "还有空席位，可通过邀请码邀请队友入队。"
+                    : "所有席位已满编，可前往赛事矩阵报名。"
+                  : "登录后显示各战队的空席位数量。"}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -640,10 +640,10 @@ export default function Teams() {
         <div className="relative flex flex-col items-start justify-between gap-5 p-6 sm:flex-row sm:items-center sm:p-8">
           <div>
             <h3 className="font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
-              阵容齐整，就该上场
+              阵容齐整即可报名
             </h3>
             <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-muted">
-              主力满 3 人的战队可直接报名赛事；替补不占主力名额，训练轮换与正赛名单互不打架。
+              主力满 3 人的战队可直接报名赛事；替补不占主力名额，训练轮换与正赛名单相互独立。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

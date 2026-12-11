@@ -234,7 +234,7 @@ export default function TournamentDetail() {
       <>
         <Seo
           title={errorTitle}
-          description="这场比赛可能已经被撤下，或者链接拼错了。去赛事列表看看正在进行的比赛吧。"
+          description="这场比赛可能已经被撤下，或链接地址有误。"
           canonicalPath="/tournaments"
           noIndex
         />
@@ -243,7 +243,7 @@ export default function TournamentDetail() {
           title={errorTitle}
           description={
             notFound
-              ? "这场比赛可能已经被撤下，或者链接拼错了。去赛事列表看看正在进行的比赛吧。"
+              ? "这场比赛可能已经被撤下，或链接地址有误。"
               : (detailQuery.error as Error | null)?.message ||
                 "未能获取赛事信息，可能已被删除或链接已失效。"
           }

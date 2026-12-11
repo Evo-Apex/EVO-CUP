@@ -31,7 +31,7 @@ const STEPS: ProcessStep[] = [
     key: "resolve",
     title: "处理",
     code: "resolve",
-    desc: "该修的排期上线，要改的进路线图；有结论后按你留的方式回访，追问直接报回执号。",
+    desc: "该修的排期上线，要改的进路线图；有结论后按预留的联系方式回访。",
     tag: "按优先级",
   },
 ];

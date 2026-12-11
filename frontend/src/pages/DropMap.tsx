@@ -177,19 +177,19 @@ export default function DropMap() {
       {/* 模式说明卡：只读，切换入口已经在公平性改造里删掉 */}
       <DropModeCard mode={mode} />
 
-      {/* 状态横幅：轮到你 / 还没轮到你 / 已结束 / 游客 */}
+      {/* 状态横幅：当前顺位 / 尚未轮到 / 已结束 / 游客 */}
       {board.canPick && !complete ? (
         <div className="flex flex-wrap items-center gap-2 border border-ember/45 bg-ember/[0.09] px-4 py-2.5">
           <Radio className="h-4 w-4 shrink-0 animate-hud-pulse text-ember" aria-hidden />
           <span className="text-[13px] text-ink">
-            轮到你们了（第 {board.currentOrder} 顺位）：在地图上点一个点位，再按「确认提交」锁定。
+            当前顺位（第 {board.currentOrder} 顺位）：在地图上点一个点位，再按「确认提交」锁定。
           </span>
         </div>
       ) : notMyTurn ? (
         <div className="flex flex-wrap items-center gap-2 border border-line/80 bg-white/[0.03] px-4 py-2.5">
           <Clock3 className="h-4 w-4 shrink-0 text-ion" aria-hidden />
           <span className="text-[13px] text-muted">
-            还没轮到你们：当前是第 {board.currentOrder} 顺位在选，选完自动轮转，页面会自己刷新。
+            尚未轮到本队：当前是第 {board.currentOrder} 顺位在选，选完自动轮转，页面会自己刷新。
           </span>
         </div>
       ) : complete ? (

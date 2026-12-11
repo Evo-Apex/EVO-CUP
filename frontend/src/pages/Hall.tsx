@@ -23,11 +23,11 @@ import { useAuthStore } from "@/store/auth";
 const EMPTY_COPY: Record<HallPostType, { title: string; description: string }> = {
   recruit: {
     title: "还没有战队在招募",
-    description: "换个位置或清空筛选再看看；缺人的队长也可以自己发一条招募帖。",
+    description: "换个位置或清空筛选；缺人的队长可自行发布招募帖。",
   },
   lfg: {
     title: "还没有人在求组",
-    description: "自由人市场也在挂牌，或者直接在这里发一条求组帖，让队长主动来找你。",
+    description: "自由人市场同样支持挂牌，也可以在这里发布求组帖。",
   },
   clip: {
     title: "还没有素材帖",
@@ -180,7 +180,7 @@ export default function Hall() {
               SQUAD HALL
             </p>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-              找队友、找战队、晒精彩素材。招募帖写清空缺位与要求，求组帖亮出段位与定位，素材帖直接贴视频链接。
+              找队友、找战队与分享素材。招募帖写清空缺位与要求，求组帖标注段位与定位，素材帖贴视频链接。
             </p>
           </div>
 
@@ -213,7 +213,7 @@ export default function Hall() {
               onClick={() =>
                 void shareLink({
                   title: "ApexNexus 组队大厅",
-                  text: "找队友、找战队、晒精彩素材，都在这一个大厅里。",
+                  text: "ApexNexus 组队大厅：招募帖、求组帖与素材帖。",
                   url: hallBoardUrl(),
                 })
               }
@@ -348,7 +348,7 @@ export default function Hall() {
             title={dirty ? "没有符合筛选条件的帖子" : empty.title}
             description={
               dirty
-                ? "放宽位置 / 段位 / 关键词，或者直接重置筛选看看全部内容。"
+                ? "放宽位置 / 段位 / 关键词，或重置筛选查看全部内容。"
                 : empty.description
             }
             icon={<Users className="h-6 w-6" />}

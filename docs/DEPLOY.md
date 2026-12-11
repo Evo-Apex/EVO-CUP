@@ -91,9 +91,11 @@ docker run --rm -v apexnexus_apexnexus-uploads:/data -v "%cd%":/backup alpine ta
 | 现象 | 检查 |
 | --- | --- |
 | API 起不来 / 反复重启 | `docker compose logs api`；多半是 `DATABASE_URL` 或 `JWT_SECRET` 没配 |
+| **整站 /api 全部 502**（登录、验证码、埋点都挂） | ① `docker compose ps` 看 api 是否 Up/healthy；<br>② `docker compose logs api --tail 50` 找启动失败原因（数据库连不上 / JWT_SECRET / 迁移报错）；<br>③ 若 api 正常但仍 502：这是 nginx 启动时缓存了旧的容器 IP（api 重建后 IP 会变）。本版已改成运行时解析（resolver 127.0.0.11 + 变量 proxy_pass），**升级后需重启一次 web**：`docker compose restart web`；<br>④ 502 现在会返回 JSON `upstream_unavailable`，前端会把这句话直接显示出来。 |
 | 502 / 静态页正常但接口 404 | nginx 的 `/api/` 反代目标是否指向 `api:8080` |
 | 上传 413 | 反向代理层的 `client_max_body_size`（默认 4m）与 `UPLOAD_MAX_BYTES` |
-| 登录页没有验证码 | `GET /api/auth/captcha` 是否 200；Redis 不可用会自动回落内存，不影响注册 |
+| 登录页没有验证码 / 一直「加载失败」 | ① `curl -s https://域名/api/auth/captcha | head -c 120` 应返回 `{"data":{"image":"data:image/svg+xml;base64,...`；<br>② 返回 HTML 或 404 → `/api/` 没反代到后端（静态站只部署了前端）；<br>③ 返回 429 → 该出口 IP 触发了限流（验证码 120/min，注册 5/min），多人共享 NAT/CDN 出口时调大或临时设 `RATE_LIMIT_ENABLED=false` 验证；<br>④ 前端报错文案会直接显示 HTTP 状态与原因，照着查。 |
+| 首页还有资讯卡片，点进去空白 | 已修：首页不再拼写死的示例资讯，空库时显示「暂无资讯」；若仍看到旧卡片，是浏览器缓存了旧 bundle，强刷即可 |
 | 后台列表空 | 生产是空库，先建赛事/审核办赛申请；不要以为坏了 |
 
 ## 6. 发布检查清单

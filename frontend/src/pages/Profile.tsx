@@ -162,7 +162,7 @@ function FavoriteLegendsCard({ user }: { user: User }) {
         </Badge>
       </div>
       <p className="mt-2 text-[12px] leading-relaxed text-muted">
-        用逗号或顿号分隔，最多 {MAX_LEGENDS} 个。这些传奇会展示在你的选手卡片上。
+        用逗号或顿号分隔，最多 {MAX_LEGENDS} 个。会展示在选手卡片上。
       </p>
       <Input
         id="profile-legends"
@@ -237,7 +237,7 @@ function ProfileForm({ user }: { user: User }) {
         <div>
           <div className="font-mono text-[12px] tracking-[0.3em] text-ember/80">01 / IDENTITY</div>
           <h2 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.08em] text-ink">编辑档案</h2>
-          <p className="mt-1 text-xs text-muted">这些信息会展示在战队阵容页与自由人市场，请保持真实可用。</p>
+          <p className="mt-1 text-xs text-muted">这些信息会展示在战队阵容页与自由人市场，请填写真实信息。</p>
         </div>
         <div className="flex gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={() => form.reset(toFormValues(user))}>
@@ -395,7 +395,7 @@ export default function Profile() {
                 <GradientText>个人档案</GradientText>
               </h1>
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-                完善作战身份信息，让队长与队友快速判断你的定位与实力。改动即时同步到战队阵容与自由人市场。
+                完善作战身份信息，队长与队友可据此判断定位与实力。改动即时同步到战队阵容与自由人市场。
               </p>
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Badge tone={isAdmin(user) ? "ember" : "ion"}>{isAdmin(user) ? "赛事裁判" : "注册玩家"}</Badge>
@@ -485,7 +485,7 @@ export default function Profile() {
               </div>
 
               <p className="mt-3 text-xs leading-relaxed text-muted">
-                {user.bio.length > 0 ? user.bio : "还没有写个人简介，补一段能让队友更快认识你。"}
+                {user.bio.length > 0 ? user.bio : "还没有填写个人简介。"}
               </p>
 
               <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line/70 pt-3">
@@ -567,7 +567,7 @@ export default function Profile() {
           <SectionTitle
             index="02 / SQUAD"
             title="我的战队"
-            hint="你当前所在的战队与阵容规模，点进可管理席位。"
+            hint="当前所在的战队与阵容规模，点进可管理席位。"
             action={
               <Link to="/teams">
                 <Button variant="secondary" size="sm">
@@ -588,7 +588,7 @@ export default function Profile() {
           ) : teams.length === 0 ? (
             <EmptyState
               title="尚未加入战队"
-              description="创建自己的小队或使用邀请码加入现有队伍，3 名主力即可报名赛事。"
+              description="创建小队或用邀请码加入现有队伍。"
               icon={<Users className="h-6 w-6" />}
               action={
                 <Link to="/teams">
@@ -610,7 +610,7 @@ export default function Profile() {
                         <Badge tone="ember">{team.tag}</Badge>
                       </div>
                       <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                        {team.memberCount}/4 人 · {team.captainId === user.id ? "你是队长" : "队员"}
+                        {team.memberCount}/4 人 · {team.captainId === user.id ? "队长" : "队员"}
                       </div>
                     </div>
                     <ArrowUpRight className="h-4 w-4 text-muted transition-colors group-hover:text-ember" />

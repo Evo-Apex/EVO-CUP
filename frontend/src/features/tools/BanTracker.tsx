@@ -87,7 +87,7 @@ export function BanTracker() {
         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
         <p>
           <span className="font-display font-semibold uppercase tracking-[0.14em] text-ember">非官方查询</span>
-          ：本站不查询、不抓取、也不缓存任何账号状态，只根据你填的 EA ID 生成官方入口与工单草稿。
+          ：本站不查询、不抓取、也不缓存任何账号状态，只根据填入的 EA ID 生成官方入口与工单草稿。
           封禁是否成立、如何处理，一律以 EA 官方回复为准。
         </p>
       </div>
@@ -97,7 +97,7 @@ export function BanTracker() {
         <ToolPanel
           eyebrow="BAN TRACKER"
           title="封禁追踪"
-          hint="输入 EA ID 生成工单草稿；官方入口是通用链接，不携带你的 ID（EA 没有公开的带参查询地址）。"
+          hint="输入 EA ID 生成工单草稿；官方入口为通用链接，不携带 ID。"
           actions={
             <Badge tone="muted" className="h-6">
               静态工具
@@ -190,7 +190,7 @@ export function BanTracker() {
                   </a>
                 </div>
                 <p className="mt-2 text-[13px] leading-relaxed text-muted">
-                  两个官方入口都是通用链接，不携带你的 EA ID —— EA 没有公开的带参查询地址；ID 只填进上面的工单草稿与检索词。
+                  两个官方入口都是通用链接，不携带 EA ID —— EA 没有公开的带参查询地址；ID 只填进上面的工单草稿与检索词。
                 </p>
               </div>
             ) : (
@@ -210,7 +210,7 @@ export function BanTracker() {
               caption={
                 valid
                   ? "草稿已填入 EA ID；其余带尖括号的字段请按实际情况替换后再提交。"
-                  : "把 EA ID 填进上方输入框，草稿会自动带上你的 ID。"
+                  : "把 EA ID 填进上方输入框，草稿会自动带上该 ID。"
               }
             />
 
@@ -274,7 +274,7 @@ export function BanTracker() {
         <ToolPanel
           eyebrow="TIMELINE"
           title="社区封禁公告（静态）"
-          hint="下面条目是静态整理的示例时间线，用来演示公告流；不是实时抓取，也不对应真实公告编号。"
+          hint="以下为静态整理的示例时间线，非实时抓取。"
           actions={
             <span className="inline-flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
               <ShieldAlert className="h-3.5 w-3.5 text-ember" />

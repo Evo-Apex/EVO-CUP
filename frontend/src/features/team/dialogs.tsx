@@ -67,7 +67,7 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
       }),
     onSuccess: (team) => {
       void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
-      toast.success("战队创建成功，邀请码已生成，去召集队友吧");
+      toast.success("战队创建成功，邀请码已生成");
       form.reset();
       onOpenChange(false);
       navigate(`/teams/${team.id}`);
@@ -204,7 +204,7 @@ export function JoinTeamDialog({ open, onOpenChange }: DialogControl) {
       open={open}
       onOpenChange={onOpenChange}
       title="加入战队"
-      description="输入队长给你的 6 位邀请码，先确认战队信息再提交。"
+      description="输入队长提供的 6 位邀请码，确认战队信息后提交。"
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
@@ -293,7 +293,7 @@ const lftSchema = z.object({
   note: z
     .string()
     .trim()
-    .min(8, "至少写 8 个字，让队长了解你")
+    .min(8, "至少写 8 个字，说明打法与在线时段")
     .max(200, "求组队说明最多 200 个字"),
   preferredRoles: z
     .array(z.enum(POSITION_VALUES))
@@ -340,7 +340,7 @@ export function LftEditorDialog({
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: qk.myLft() });
       void queryClient.invalidateQueries({ queryKey: ["lft"] });
-      toast.success("求组队信息已更新，队长现在能看到你了");
+      toast.success("求组队信息已更新");
       onOpenChange(false);
     },
     onError: (error) => {
@@ -353,7 +353,7 @@ export function LftEditorDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={initial ? "编辑求组队卡片" : "发布求组队"}
-      description="公开你的定位与段位，队长可以直接向你发出入队邀请。"
+      description="公开定位与段位后，队长可直接发出入队邀请。"
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>

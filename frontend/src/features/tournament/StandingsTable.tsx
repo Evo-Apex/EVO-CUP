@@ -50,7 +50,7 @@ export function StandingsTable({
     return (
       <EmptyState
         title="暂无积分数据"
-        description="裁判录入第一局成绩后，这里会实时刷新每支队伍的名次、击杀与总分。"
+        description="裁判录入首局成绩后，这里实时刷新名次、击杀与总分。"
       />
     );
   }

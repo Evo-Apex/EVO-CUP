@@ -175,7 +175,7 @@ export default function News() {
       <PageHeader
         eyebrow="admin / newsroom"
         title="资讯管理"
-        description="草稿对前台不可见，置顶优先展示；发布与转草稿即时生效，写入审计流水。"
+        description="草稿对前台不可见，置顶优先展示，操作写入审计流水。"
         actions={
           <>
             <Badge tone="ember" className="gap-1.5">
@@ -401,7 +401,7 @@ export default function News() {
             <EmptyBlock
               icon={Search}
               title="没有匹配的资讯"
-              hint="换个关键词，或清掉状态 / 置顶筛选再看。"
+              hint="换个关键词，或清掉状态 / 置顶筛选。"
               action={
                 <Button size="sm" variant="outline" onClick={resetFilters}>
                   清除筛选

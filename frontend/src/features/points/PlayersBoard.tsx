@@ -83,7 +83,7 @@ export function PlayersBoard({
       <div className="flex items-start gap-2 border-b border-line/50 bg-black/20 px-4 py-2 text-[12px] leading-relaxed text-muted">
         <UsersRound className="mt-0.5 h-3 w-3 shrink-0 text-muted/70" />
         <span>
-          选手数据按所在战队赛事数据归属：击杀、对局与积分均计入选手所属战队在该组别的赛事表现。
+          选手数据归属所在战队：击杀、对局与积分计入战队在该组别的赛事表现。
         </span>
       </div>
 
@@ -112,7 +112,7 @@ export function PlayersBoard({
           <EmptyState
             icon={<UsersRound className="h-8 w-8" />}
             title={t("points.noData", "该组别暂无积分数据")}
-            description="选手数据依赖战队赛事战绩，等该组别完成结算后会自动出现。"
+            description="选手数据依赖战队战绩，结算后自动出现。"
           />
         </div>
       ) : (

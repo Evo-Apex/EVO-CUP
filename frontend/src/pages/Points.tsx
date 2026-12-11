@@ -118,7 +118,7 @@ export default function Points() {
             </h2>
           </div>
           <p className="max-w-xl text-[13px] leading-relaxed text-muted">
-            切换组别会同步刷新总览、排名榜与选手数据；当前选择写在 URL 的 division 参数里，刷新、收藏与分享都能保持。
+            切换组别会同步刷新总览、排名榜与选手数据。
           </p>
         </div>
         <DivisionTabs value={division} onChange={(next) => updateSearch({ division: next })} />

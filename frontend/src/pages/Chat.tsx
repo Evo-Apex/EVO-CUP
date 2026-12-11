@@ -252,7 +252,7 @@ export default function Chat() {
 
             {!token ? (
               <p className="px-1 pb-1 text-[12px] leading-relaxed text-muted">
-                登录后显示你的战队。
+                登录后显示所在战队。
                 <Link to="/login" className="ml-1 text-ember hover:underline">
                   去登录
                 </Link>

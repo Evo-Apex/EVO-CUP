@@ -142,7 +142,7 @@ export default function Settings() {
       <PageHeader
         eyebrow="admin / settings"
         title="系统设置"
-        description="后台固定为 apex 深色运营台：外观不做切换，本页只读运行环境、权限矩阵与出口。"
+        description="只读运行环境、权限矩阵与出口；后台固定深色。"
         actions={
           <>
             <Badge tone="ember">{user?.role === "admin" ? "ADMIN" : (user?.role ?? "GUEST")}</Badge>

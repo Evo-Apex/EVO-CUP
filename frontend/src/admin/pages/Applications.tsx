@@ -103,7 +103,7 @@ export default function Applications() {
       <PageHeader
         eyebrow="admin / applications"
         title="办赛申请"
-        description="通过即自动创建 draft 赛事（slug 自动、赛制与队伍上限沿用申请）；驳回理由会同步到申请人的状态条与站内通知。"
+        description="通过即自动创建 draft 赛事；驳回理由同步给申请人。"
         actions={
           <>
             <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
@@ -179,7 +179,7 @@ export default function Applications() {
             {status === "pending" ? "没有待审核的办赛申请" : "此状态下没有申请"}
           </p>
           <p className="mt-1 text-xs text-muted">
-            换个状态看看，或等社区玩家在赛事页提交新的办赛申请。
+            换个状态，或等社区玩家在赛事页提交新的办赛申请。
           </p>
         </Card>
       ) : (

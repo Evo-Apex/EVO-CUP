@@ -65,7 +65,7 @@ export default function Teams() {
       <PageHeader
         eyebrow="admin / teams"
         title="战队管理"
-        description="按队名 / 缩写检索，点队名在新标签打开前台战队主页；名单与队长信息来自 /api/admin/teams。"
+        description="按队名 / 缩写检索，点队名打开前台战队主页。"
         actions={
           <>
             <Meta>
@@ -130,7 +130,7 @@ export default function Teams() {
               title={keyword ? "没有匹配的战队" : "还没有战队"}
               hint={
                 keyword
-                  ? `换个关键词试试，「${keyword}」没有命中任何队伍。`
+                  ? `关键词「${keyword}」没有命中任何队伍。`
                   : "玩家组队后这里会出现记录。"
               }
             />

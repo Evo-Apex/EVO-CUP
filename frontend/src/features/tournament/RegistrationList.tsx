@@ -1,4 +1,4 @@
-﻿import { Users } from "lucide-react";
+import { Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/misc";
@@ -50,7 +50,7 @@ export function RegistrationList({
       <EmptyState
         icon={<Users className="h-8 w-8" />}
         title="还没有队伍报名"
-        description="队长在赛事页右侧的报名通道提交战队后，名单会出现在这里。"
+        description="队长提交报名后，名单会出现在这里。"
       />
     );
   }

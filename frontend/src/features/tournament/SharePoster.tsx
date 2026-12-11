@@ -224,7 +224,7 @@ export function SharePoster({
         ) : (
           <div className="border border-line/70 bg-black/25 px-4 py-6 text-center">
             <p className="text-sm leading-relaxed text-muted">
-              无法生成海报：需要先用队长账号为战队报名本赛事，海报会读取你的排名、积分与击杀。
+              无法生成海报：需要先用队长账号为战队报名本赛事。
             </p>
             <Button variant="secondary" size="sm" className="mt-4" onClick={() => setOpen(false)}>
               我知道了

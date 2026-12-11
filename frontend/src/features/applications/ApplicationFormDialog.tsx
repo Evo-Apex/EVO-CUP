@@ -124,7 +124,7 @@ export function ApplicationFormDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="申请办赛"
-      description="管理员通过后会自动生成一场 draft 赛事，你再补齐房间码与局数即可开放报名。"
+      description="通过后自动生成 draft 赛事，补齐房间码与局数即可开放报名。"
       className="max-w-2xl"
       footer={
         <>

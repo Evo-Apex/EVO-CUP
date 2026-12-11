@@ -1,4 +1,4 @@
-﻿import { useCallback, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Crosshair, Database, Globe2, MonitorCog, Rocket, ShieldAlert, Wrench } from "lucide-react";
 
@@ -84,7 +84,7 @@ export default function Tools() {
       <PageHeader
         eyebrow="LOADOUT LAB"
         title="工具箱"
-        description="画质配置、启动项、武器数据库、封禁申诉与地图服务器，五个模块一站式解决；生成物都能一键复制。"
+        description="画质配置、启动项、武器数据库、封禁申诉与地图服务器。"
         actions={
           <>
             <Badge tone="muted" className="h-8 gap-1.5 px-2.5">
@@ -171,11 +171,11 @@ export default function Tools() {
         <div className="border-l border-line/70 pl-3">
           <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">反馈</div>
           <p className="mt-1 text-xs leading-relaxed text-ink">
-            发现数值过时或链接失效，去
+            发现数值过时或链接失效，可在
             <Link to="/feedback" className="mx-1 text-ember underline-offset-4 hover:underline">
               反馈建议
             </Link>
-            提一句，我们按版本修。
+            提交。
           </p>
         </div>
       </section>

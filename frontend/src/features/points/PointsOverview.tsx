@@ -296,7 +296,7 @@ export function PointsOverview({
             <span className={cn("mx-1 font-semibold", meta.text)}>
               {t(meta.labelKey, meta.labelFallback)}
             </span>
-            。三档组别各自独立累计赛季积分，跨档不互通；合档视图只做汇总，不改变队内排名口径。
+            。三档组别各自独立累计赛季积分，跨档不互通。
           </p>
         </div>
         <div className="grid gap-2 sm:grid-cols-3 lg:col-span-8">

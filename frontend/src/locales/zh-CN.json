@@ -1,4 +1,4 @@
-﻿{
+{
     "nav":  {
     "chat": "聊天",
                 "home":  "指挥中心",
@@ -75,7 +75,7 @@
                  "eyebrow":  "APEX LEGENDS · COMMUNITY OPS",
                  "title1":  "20 支队伍",
                  "title2":  "一个指挥中枢",
-                 "description":  "三人小队集结、原子名额抢占、候补自动递补、ALGS 赛点制与实时积分榜——社区赛最脏最累的活，全部交给系统。",
+                 "description":  "三人小队集结、名额锁定、候补自动递补、ALGS 赛点制与实时积分榜。",
                  "ctaTournaments":  "进入赛事矩阵",
                  "ctaTeams":  "创建三人小队",
                  "liveOps":  "战场态势",
@@ -180,6 +180,6 @@
                    "status":  "系统状态",
                    "sse":  "SSE 实时积分",
                    "algs":  "ALGS 计分",
-                   "slots":  "20 队原子名额"
+                   "slots":  "20 队名额锁定"
                }
 }

@@ -205,7 +205,7 @@ function ApexFooter() {
               </div>
             </div>
             <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted">
-              为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。原子名额、自动签到、房间码保险箱与 ALGS
+              为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。名额锁定、自动签到、房间码保险箱与 ALGS
               计分引擎，一套流程跑完整个赛季。
             </p>
             <p className="mt-3 text-[12px] text-muted/80">
@@ -267,7 +267,7 @@ function EmberFooter() {
         <div className="ember-divider mx-auto my-8 h-px w-full max-w-lg opacity-60" />
 
         <p className="mx-auto max-w-xl text-[13px] leading-relaxed text-muted">
-          为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。原子名额、自动签到、房间码保险箱与 ALGS
+          为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。名额锁定、自动签到、房间码保险箱与 ALGS
           计分引擎，一套流程跑完整个赛季。
         </p>
 
@@ -337,7 +337,7 @@ function EvoFooter() {
               </div>
             </div>
             <p className="mt-5 max-w-md text-[13px] leading-relaxed opacity-75">
-              为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。原子名额、自动签到、房间码保险箱与 ALGS
+              为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。名额锁定、自动签到、房间码保险箱与 ALGS
               计分引擎，一套流程跑完整个赛季。
             </p>
             <div className="evo-hairline mt-6 inline-flex items-center gap-2 border px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.24em] opacity-80">
@@ -384,7 +384,7 @@ function EvoFooter() {
             <ul className="mt-6 space-y-2 font-mono text-[12px] uppercase tracking-[0.14em] opacity-90">
               <li>SSE · 实时跳分</li>
               <li>ALGS · 名次分 + 击杀分</li>
-              <li>20 队 · 原子名额</li>
+              <li>20 队 · 名额锁定</li>
             </ul>
             <div className="mt-6 font-mono text-[12px] uppercase tracking-[0.2em] opacity-90">
               © {new Date().getFullYear()} ApexNexus

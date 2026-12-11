@@ -1,4 +1,4 @@
-﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Inbox,
   Loader2,
@@ -299,7 +299,7 @@ export default function Lft() {
                 <GradientText>自由人市场</GradientText>
               </h1>
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-                没有队伍的玩家在这里挂牌：定位、段位与说明一目了然，队长可直接发出入队邀请。左侧筛选，右侧实时出人。
+                没有队伍的玩家在这里挂牌：定位、段位与说明公开，队长可直接发出入队邀请。
               </p>
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 {token ? (
@@ -314,7 +314,7 @@ export default function Lft() {
                         我的战队
                       </Button>
                     </Link>
-                    <ShareMenu title="ApexNexus 自由人市场" text="缺人的队长看过来：这里有正在找队的自由人" />
+                    <ShareMenu title="ApexNexus 自由人市场" text="ApexNexus 自由人市场：正在找队的自由人列表" />
                   </>
                 ) : (
                   <Link to="/login">
@@ -424,14 +424,14 @@ export default function Lft() {
                 ))}
               </Select>
               <p className="mt-2 text-[13px] leading-relaxed text-muted">
-                以该战队名义向右侧自由人发出邀请，对方在「收到的邀请」确认后自动入队。
+                以该战队名义向自由人发出邀请，对方在「收到的邀请」确认后自动入队。
               </p>
             </Card>
           ) : token ? (
             <Card className="p-4">
               <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">邀请身份</div>
               <p className="mt-2 text-[13px] leading-relaxed text-muted">
-                你目前不是任何战队的队长，暂时无法发出邀请。建队并满 3 名主力后即可在这里招募。
+                当前账号不是任何战队的队长，无法发出邀请。建队并满 3 名主力后可在此招募。
               </p>
               <Link to="/teams" className="mt-3 block">
                 <Button size="sm" variant="secondary" className="w-full">
@@ -462,11 +462,11 @@ export default function Lft() {
               <div className="flex items-center gap-2">
                 <Megaphone className="h-3.5 w-3.5 text-ember" />
                 <span className="font-display text-sm font-semibold uppercase tracking-[0.08em] text-ink">
-                  还没挂牌？
+                  发布挂牌
                 </span>
               </div>
               <p className="mt-2 text-[13px] leading-relaxed text-muted">
-                写清定位、段位与在线时段，缺人的队长会主动找上门。
+                填写定位、段位与在线时段，缺人的队长可直接发出邀请。
               </p>
               <Button size="sm" className="mt-3 w-full" onClick={() => (token ? setEditorOpen(true) : navigate("/login"))}>
                 <Plus className="h-3.5 w-3.5" />
@@ -537,7 +537,7 @@ export default function Lft() {
                 ) : (
                   <div className="mt-2.5 flex flex-1 flex-col items-start gap-2">
                     <p className="text-[13px] leading-relaxed text-muted">
-                      你还没有发布求组队信息。挂牌后，缺人的队长会在自由人市场里直接看到你的定位、段位与说明。
+                      还没有发布求组队信息。挂牌后，缺人的队长会在自由人市场看到定位、段位与说明。
                     </p>
                     <Button size="sm" className="mt-auto" onClick={() => setEditorOpen(true)}>
                       <Plus className="h-3.5 w-3.5" />
@@ -656,7 +656,7 @@ export default function Lft() {
             ) : list.length === 0 ? (
               <EmptyState
                 title="没有符合条件的自由人"
-                description="换一个定位或清空段位筛选再看看，也可以自己挂牌让队长来找你。"
+                description="换一个定位或清空段位筛选，也可以自己挂牌等待邀请。"
                 icon={<Users className="h-6 w-6" />}
                 action={
                   <div className="flex flex-wrap justify-center gap-2">
@@ -685,7 +685,7 @@ export default function Lft() {
                     inviting={inviteMutation.isPending && inviteMutation.variables?.userId === item.userId}
                     onInvite={() => {
                       if (!activeTeamId) {
-                        toast.error("请先选择一支你担任队长的战队");
+                        toast.error("请先选择一支担任队长的战队");
                         return;
                       }
                       inviteMutation.mutate({ teamId: activeTeamId, userId: item.userId });

@@ -69,7 +69,7 @@ export function LftStrip() {
           <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-ion">FREE AGENTS</div>
           <h3 className="mt-1 font-display text-lg font-semibold text-ink">自由人挂牌 · 已并入组队大厅</h3>
           <p className="mt-1 text-xs text-muted">
-            不再单独维护自由人页面；这里的挂牌会同步到求组筛选，队长可直接邀请入队。
+            挂牌会同步到求组筛选，队长可直接邀请入队。
           </p>
         </div>
         <Button size="sm" variant="secondary" onClick={() => setOpen(true)} disabled={!token}>
@@ -82,7 +82,7 @@ export function LftStrip() {
         {lftQuery.isLoading ? (
           <div className="text-xs text-muted">正在读取自由人…</div>
         ) : items.length === 0 ? (
-          <div className="text-xs text-muted">暂无开放的自由人，发一条挂牌让队长找到你。</div>
+          <div className="text-xs text-muted">暂无开放的自由人。</div>
         ) : (
           items.map((item) => (
             <div key={item.id} className="flex items-start gap-3 border border-line/60 bg-void/40 p-3">
@@ -125,7 +125,7 @@ export function LftStrip() {
         open={open}
         onOpenChange={setOpen}
         title="发布自由人挂牌"
-        description="挂牌后队长可在组队大厅直接邀请你入队。"
+        description="挂牌后队长可在组队大厅直接发出入队邀请。"
         footer={
           <>
             <Button variant="ghost" onClick={() => setOpen(false)}>

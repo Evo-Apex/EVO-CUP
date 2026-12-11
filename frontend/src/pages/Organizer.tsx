@@ -143,7 +143,7 @@ function EditTournamentDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="编辑我办的赛事"
-      description="只有基础信息、时间、房间码与跳点参数可以改；状态与组别由后台统一管理。"
+      description="可修改基础信息、时间、房间码与跳点参数。"
       footer={
         <>
           <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={mutation.isPending}>
@@ -393,7 +393,7 @@ export default function Organizer() {
         <EmptyState
           icon={<ShieldAlert className="h-7 w-7" />}
           title="当前账号没有办赛权限"
-          description="需要发起社区赛的话，先在赛事页提交办赛申请；审核通过后，这场赛事会出现在这里，你可以自己改时间、房间码与跳点规则。"
+          description="先在赛事页提交办赛申请；审核通过后赛事会出现在这里。"
         />
         <div>
           <Link
@@ -416,7 +416,7 @@ export default function Organizer() {
     <div className="space-y-6">
       <Seo
         title="我的赛事"
-        description="主播 / 爱好者自己组织的社区赛：改时间、房间码、跳点地图与选点模式。"
+        description="自己组织的社区赛：改时间、房间码与跳点设置。"
         canonicalPath="/organizer"
         noIndex
       />
@@ -424,7 +424,7 @@ export default function Organizer() {
       <PageHeader
         eyebrow="ORGANIZER WORKSPACE"
         title="我的赛事"
-        description="这里只有你办的赛事。能改的不多但够用：时间、房间码、队伍上限、跳点地图与选点模式；报名与成绩按赛事详情页的流程走。"
+        description="仅显示当前账号创建的赛事，可改时间与跳点设置。"
       />
 
       {query.isLoading ? (
@@ -441,8 +441,8 @@ export default function Organizer() {
       ) : items.length === 0 ? (
         <EmptyState
           icon={<Trophy className="h-7 w-7" />}
-          title="还没有属于你的赛事"
-          description="办赛申请审核通过后，后台会自动建一场 draft 赛事并挂到你名下，刷新即可看到。"
+          title="还没有可管理的赛事"
+          description="审核通过后会自动建一场 draft 赛事并归属当前账号。"
         />
       ) : (
         <div className="grid gap-3">

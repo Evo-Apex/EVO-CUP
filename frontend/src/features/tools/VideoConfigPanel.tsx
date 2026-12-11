@@ -53,7 +53,7 @@ export function VideoConfigPanel() {
         <ToolPanel
           eyebrow="VIDEO CONFIG"
           title="画质与配置"
-          hint="改任意一项，右侧文本即时重算；预设只是把一组参数一次性填好。"
+          hint="改任意一项，右侧文本即时重算。"
           actions={
             <Button
               type="button"

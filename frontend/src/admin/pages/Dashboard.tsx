@@ -611,7 +611,7 @@ export default function Dashboard() {
       <PageHeader
         eyebrow="admin / control room"
         title="运营总览"
-        description="账号、赛事、报名与反馈的实时视图；流量按所选窗口聚合，健康面板只做只读链路自检。"
+        description="账号、赛事、报名与反馈的实时视图。"
         actions={
           <>
             <div className="flex items-center border border-line bg-panel" role="group" aria-label="统计时间范围">

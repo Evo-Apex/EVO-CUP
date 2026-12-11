@@ -206,7 +206,7 @@ export function NewsCard({
           </h3>
           {compact ? null : (
             <p className="line-clamp-2 min-h-[2.1rem] text-[13px] leading-relaxed text-muted">
-              {summary || "点击查看完整情报。"}
+              {summary || "暂无摘要。"}
             </p>
           )}
 

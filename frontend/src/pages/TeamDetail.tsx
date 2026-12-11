@@ -63,7 +63,7 @@ interface PendingAction {
 const BRIEFS = [
   {
     title: "招募话术",
-    text: "把邀请码、训练时段和常打地图一起发进群，比一句「缺人」有效得多。",
+    text: "邀请码、训练时段与常打地图可一起发给队友。",
   },
   {
     title: "赛事须知",
@@ -202,7 +202,7 @@ function EditTeamDialog({
         if (!next) onClose();
       }}
       title="编辑战队资料"
-      description="只提交你改动过的字段；队名重复、标签格式不对都由后端返回具体原因。"
+      description="只提交改动过的字段；错误原因由后端返回。"
       footer={
         <>
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
@@ -319,7 +319,7 @@ export default function TeamDetail() {
     onSuccess: (_data, vars) => {
       refresh();
       if (vars.role === "captain") {
-        toast.success("队长已转让，你已成为普通成员");
+        toast.success("队长已转让，当前账号变为普通成员");
       } else if (vars.role === "sub") {
         toast.success("已调整到替补席位");
       } else {
@@ -356,7 +356,7 @@ export default function TeamDetail() {
     if (role === "captain") {
       setPending({
         title: "转让队长",
-        description: `转让后你将变为普通主力成员，${member.username} 会获得邀请码与成员管理权限，此操作不可撤销。`,
+        description: `转让后原队长变为普通主力成员，${member.username} 会获得邀请码与成员管理权限，此操作不可撤销。`,
         confirmLabel: "确认转让",
         run: () => roleMutation.mutate({ userId: member.userId, role }),
       });
@@ -369,7 +369,7 @@ export default function TeamDetail() {
     setPending({
       title: self ? "退出战队" : "移除成员",
       description: self
-        ? `退出后你将被移出 ${team?.name ?? "该战队"}，如需归队需要队长重新发放邀请码。`
+        ? `退出后会离开 ${team?.name ?? "该战队"}，归队需队长重新发放邀请码。`
         : `移除后 ${member.username} 需要重新使用邀请码才能回到战队。`,
       confirmLabel: self ? "确认退出" : "确认移除",
       run: () => removeMutation.mutate({ userId: member.userId, self }),
@@ -398,7 +398,7 @@ export default function TeamDetail() {
       <>
         <Seo
           title={errorTitle}
-          description="这支战队可能已经解散，或者链接里的 ID 不正确。去战队名录看看还在招募的队伍吧。"
+          description="这支战队可能已经解散，或链接里的 ID 不正确。"
           canonicalPath="/teams"
           noIndex
         />
@@ -407,7 +407,7 @@ export default function TeamDetail() {
           title={errorTitle}
           description={
             notFound
-              ? "这支战队可能已经解散，或者链接里的 ID 不正确。去战队名录看看还在招募的队伍吧。"
+              ? "这支战队可能已经解散，或链接里的 ID 不正确。"
               : (teamQuery.error as Error | null)?.message || "该战队可能已经解散，或链接已失效。"
           }
           backTo="/teams"
@@ -531,7 +531,7 @@ export default function TeamDetail() {
                     报名赛事
                   </Button>
                 </Link>
-                <ShareMenu title={`${team.name} · ${team.tag}`} text={`来看看 ${team.name} 的 ApexNexus 战队主页`} compact />
+                <ShareMenu title={`${team.name} · ${team.tag}`} text={`${team.name} · ApexNexus 战队主页`} compact />
               </div>
             </div>
           </div>
@@ -593,7 +593,7 @@ export default function TeamDetail() {
             {team.members.length === 0 ? (
               <EmptyState
                 title="阵容还是空的"
-                description="把邀请码发给队友，让他们输入后直接入队。"
+                description="把邀请码发给队友，输入后即可入队。"
                 icon={<Ticket className="h-6 w-6" />}
               />
             ) : (
@@ -728,7 +728,7 @@ export default function TeamDetail() {
             <div className="flex flex-wrap items-center gap-2 border border-line/80 bg-white/[0.03] px-4 py-3">
               <ShieldAlert className="h-4 w-4 text-flare" />
               <span className="text-xs text-muted">
-                你当前不是这支战队的成员，只能查看公开信息。想加入请向队长索取邀请码。
+                当前账号不是这支战队的成员，只能查看公开信息。加入需向队长索取邀请码。
               </span>
             </div>
           ) : null}
@@ -842,7 +842,7 @@ export default function TeamDetail() {
           >
             <div className="relative p-5">
               <h3 className="font-display text-lg font-bold uppercase tracking-[0.06em] text-ink">
-                阵容齐整？立刻进入赛道
+                阵容齐整后可提交报名
               </h3>
               <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
                 {qualified
@@ -892,7 +892,7 @@ export default function TeamDetail() {
         }
       >
         <p className="text-xs leading-relaxed text-muted">
-          该操作会立即写入后端并刷新阵容数据，请再次确认目标成员无误。
+          该操作立即生效，请确认目标成员无误。
         </p>
       </Dialog>
 

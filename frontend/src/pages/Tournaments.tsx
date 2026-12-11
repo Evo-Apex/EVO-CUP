@@ -217,7 +217,7 @@ export default function Tournaments() {
                 <GradientText>赛事矩阵</GradientText>
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-                官方与社区赛事同场收录：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3。候补自动递补、赛前签到与 ALGS 计分全部自动运转。
+                官方与社区赛事同场收录：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3。候补自动递补、赛前签到与 ALGS 计分。
               </p>
 
               <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
@@ -396,8 +396,8 @@ export default function Tournaments() {
             keyword
               ? "换个关键词，或清空搜索后查看全部赛事。"
               : kind
-                ? "这个来源下暂时没有比赛。切回「全部来源」，或去自由人大厅找队友，下一场开赛时别缺席。"
-                : "换一个筛选条件，或去自由人大厅找队友，下一场开赛时别缺席。"
+                ? "这个来源下暂时没有比赛。切回「全部来源」，或去自由人大厅找队友。"
+                : "换一个筛选条件，或去自由人大厅找队友。"
           }
           icon={<Trophy className="h-8 w-8" />}
           action={

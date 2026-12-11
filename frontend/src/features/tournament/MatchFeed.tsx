@@ -83,7 +83,7 @@ export function MatchFeed({ matches, className }: { matches: MatchView[]; classN
         <EmptyState
           icon={<Swords className="h-8 w-8" />}
           title="还没有对局记录"
-          description="裁判创建对局并录入成绩后，这里会展示每局 1-20 名的名次、击杀与得分。"
+          description="裁判录入成绩后，这里展示每局名次、击杀与得分。"
         />
       ) : (
         <div className="space-y-3">

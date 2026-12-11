@@ -1,4 +1,4 @@
-﻿import { ExternalLink, Globe2, MapPin, Radio } from "lucide-react";
+import { ExternalLink, Globe2, MapPin, Radio } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -30,7 +30,7 @@ export function MapServerPanel() {
       <ToolPanel
         eyebrow="MAPS"
         title="地图与落点提示"
-        hint="三张主流地图的静态资料与落点参考，坐标仅用于地图展示。"
+        hint="三张主流地图的静态资料与落点参考。"
         actions={
           <Badge tone="muted" className="h-6">
             3 张地图
@@ -103,7 +103,7 @@ export function MapServerPanel() {
       <ToolPanel
         eyebrow="SERVERS"
         title="服务器区域"
-        hint="九个常用数据中心的静态参考：目标 ping 是该大区本地玩家的理想值，不是实时测量结果。"
+        hint="九个常用数据中心的静态参考；目标 ping 非实时测量。"
         actions={
           <>
             <CopyButton

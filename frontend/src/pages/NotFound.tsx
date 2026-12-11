@@ -82,8 +82,8 @@ export default function NotFound() {
             SECTOR NOT FOUND
           </p>
           <p className="mt-4 max-w-lg text-center text-sm leading-relaxed text-muted">
-            这个坐标上没有部署任何节点 —— 页面可能已下线、战队已解散，或者链接拼错了。
-            回到指挥中心重新规划路线，赛事目录与战队频道一直在跑。
+            页面可能已下线、战队已解散，或链接地址有误。
+            可从指挥中心重新进入，赛事目录与战队频道正常可用。
           </p>
 
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">

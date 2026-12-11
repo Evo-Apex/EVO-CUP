@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -189,7 +189,7 @@ export default function NewsDetail() {
       <>
         <Seo
           title={errorTitle}
-          description="它可能还没发布，或者已经被裁判组下架。去资讯列表看看别的情报吧。"
+          description="它可能还没发布，或已被裁判组下架。"
           canonicalPath="/news"
           noIndex
         />
@@ -198,7 +198,7 @@ export default function NewsDetail() {
           title={errorTitle}
           description={
             notFound
-              ? "它可能还没发布，或者已经被裁判组下架。去资讯列表看看别的情报吧。"
+              ? "它可能还没发布，或已被裁判组下架。"
               : (detailQuery.error as Error | null)?.message || "网络或服务异常，稍后重试一次。"
           }
           backTo="/news"

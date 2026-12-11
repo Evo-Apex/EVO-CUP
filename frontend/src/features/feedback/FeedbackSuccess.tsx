@@ -57,7 +57,7 @@ export function FeedbackSuccess({
     { label: "提交时间", value: formatMoment(receipt.at) },
     {
       label: "回访方式",
-      value: receipt.contact.length > 0 ? "按你留的联系方式" : "匿名 · 按页面路径复现",
+      value: receipt.contact.length > 0 ? "按预留的联系方式" : "匿名 · 按页面路径复现",
     },
   ];
 

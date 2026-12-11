@@ -314,7 +314,7 @@ export function FeedbackForm() {
                 <p className="mt-1.5 text-[13px] leading-relaxed text-muted/70">
                   {user
                     ? "已登录：留空也能按账号回访。"
-                    : "未登录也能提交，留个能找到你的方式即可回访。"}
+                    : "未登录也能提交，留一个可回访的联系方式即可。"}
                 </p>
                 <FieldError>{errors.contact?.message}</FieldError>
               </Field>
@@ -340,7 +340,7 @@ export function FeedbackForm() {
                 />
                 <p className="mt-1.5 flex items-start gap-1 text-[13px] leading-relaxed text-muted/70">
                   <Link2 className="mt-0.5 h-3 w-3 shrink-0 text-ember" />
-                  自动带入你此刻所在的页面，用来定位问题。
+                  自动带入当前页面路径，用于定位问题。
                 </p>
                 <FieldError>{errors.page?.message}</FieldError>
               </Field>

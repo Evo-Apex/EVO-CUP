@@ -1,4 +1,4 @@
-﻿import { useCallback, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useState, type ChangeEvent, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -50,13 +50,13 @@ const SELLING_POINTS: SellingPoint[] = [
   {
     index: "01",
     title: "三人小队 · 一码入队",
-    desc: "队长生成邀请码，队友凭码直接落位；主力与替补角色随时调整，凑满三人即可报名。",
+    desc: "队长生成邀请码，队友凭码入队；主力与替补角色可随时调整，满 3 名主力即可报名。",
     icon: <Users className="h-4 w-4" />,
   },
   {
     index: "02",
-    title: "20 队原子名额 · 自动候补",
-    desc: "名额锁死在 20 队，满员自动排进候补队列；有人退赛即刻按序递补，绝不多发一个位。",
+    title: "20 队名额 · 自动候补",
+    desc: "名额上限 20 队，满员自动进入候补队列；有人退赛按序递补。",
     icon: <Layers className="h-4 w-4" />,
   },
   {
@@ -109,7 +109,9 @@ interface CaptchaChallenge {
 
 /** 注册验证码每次下发都是全新的，因此不进全局 qk 缓存键，只在注册页局部使用。 */
 function fetchCaptcha(): Promise<CaptchaChallenge> {
-  return api.get<CaptchaChallenge>("/auth/captcha");
+  // 带一个时间戳：某些反代/浏览器会把「验证码接口」当 GET 缓存住，
+  // 刷新页面拿回来的还是同一张过期的图，看起来就是「刷新没反应」。
+  return api.get<CaptchaChallenge>(`/auth/captcha?t=${Date.now()}`);
 }
 
 function redirectTarget(state: unknown): string {
@@ -212,8 +214,7 @@ function BrandPanel() {
             <span className="text-glow text-ember">同一个频道</span>上
           </h2>
           <p className="mt-4 max-w-md text-sm leading-relaxed text-muted">
-            组队、报名、签到、计分、赛点判定 —— 全部收进一张战术 HUD。
-            不用再拿表格对账，也不用半夜手动算分。
+            组队、报名、签到、计分与赛点判定集中在一处。
           </p>
         </div>
 
@@ -244,7 +245,7 @@ function BrandPanel() {
           <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ion" />
           SSE 链路在线
         </span>
-        <span>20 队 · 原子名额</span>
+        <span>20 队 · 名额实时</span>
         <span>ALGS 赛点制</span>
         <span className="text-muted/60">v1.0 · CN</span>
       </div>
@@ -326,7 +327,7 @@ function LoginForm() {
         login: values.login.trim(),
         password: values.password,
       }),
-    onSuccess: (result) => onAuthenticated(result, `登录成功 · 欢迎归队 ${result.user.username}`),
+    onSuccess: (result) => onAuthenticated(result, `登录成功 · ${result.user.username}`),
     onError: (error) => toast.error(error.message),
   });
 
@@ -421,14 +422,18 @@ function RegisterForm() {
     data: captcha,
     isError: captchaFailed,
     isFetching: captchaFetching,
+    error: captchaQueryError,
     refetch: refetchCaptcha,
   } = useQuery({
     queryKey: ["auth-captcha"],
     queryFn: fetchCaptcha,
     staleTime: 0,
     gcTime: 0,
-    // 失败要立刻让用户看到「点此重试」，默认的 3 次静默重试只会让按钮白等好几秒。
-    retry: 0,
+    // 429 是限流，等 1.5 秒自动重试两次，用户不用手动点；
+    // 其它错误（反代没配、跨域）重试也没用，立刻显示失败原因。
+    retry: (failureCount, error) =>
+      (error as { status?: number } | null)?.status === 429 && failureCount < 2,
+    retryDelay: 1500,
     refetchOnWindowFocus: false,
   });
 
@@ -448,7 +453,7 @@ function RegisterForm() {
         captchaId: captcha?.id ?? "",
         captchaCode: values.captchaCode,
       }),
-    onSuccess: (result) => onAuthenticated(result, `档案已建立 · 欢迎加入 ${result.user.username}`),
+    onSuccess: (result) => onAuthenticated(result, `档案已建立 · ${result.user.username}`),
     onError: (error) => {
       toast.error(error.message);
       // 验证码答错会累计尝试次数、答对即销毁，失败后拿同一个 id 重提必然再错；
@@ -460,6 +465,7 @@ function RegisterForm() {
   const pending = mutation.isPending;
   // 没有可用的验证码就别放行：请求注定 400，还会白白消耗一次验证码尝试。
   const captchaReady = Boolean(captcha) && !captchaFailed;
+  const captchaError = (captchaQueryError as Error | null)?.message ?? "请检查网络后重试";
 
   /** 只收数字：maxLength 拦不住粘贴进来的字母与空格，脏字符留在框里会让人误以为输入有效。 */
   const handleCaptchaInput = (event: ChangeEvent<HTMLInputElement>) => {
@@ -582,13 +588,19 @@ function RegisterForm() {
               className="h-auto max-w-full shrink-0 border border-line bg-white/[0.04]"
             />
           ) : captchaFailed ? (
-            <button
-              type="button"
-              onClick={refreshCaptcha}
-              className="clip-notch-sm flex h-16 w-[190px] shrink-0 items-center justify-center border border-ember/40 bg-ember/10 px-2 text-center text-[12px] leading-relaxed text-ember transition-colors hover:bg-ember/15"
-            >
-              验证码加载失败，点此重试
-            </button>
+            <div className="flex h-16 w-[190px] shrink-0 flex-col items-stretch gap-1">
+              <button
+                type="button"
+                onClick={refreshCaptcha}
+                disabled={captchaFetching}
+                className="clip-notch-sm flex min-h-9 flex-1 items-center justify-center border border-ember/40 bg-ember/10 px-2 text-center text-[12px] leading-relaxed text-ember transition-colors hover:bg-ember/15 disabled:opacity-60"
+              >
+                {captchaFetching ? "正在重试…" : "验证码加载失败，点此重试"}
+              </button>
+              <p className="line-clamp-2 text-[11px] leading-tight text-muted" title={captchaError}>
+                {captchaError}
+              </p>
+            </div>
           ) : (
             <Skeleton className="h-16 w-[190px] shrink-0 border border-line" />
           )}
@@ -696,8 +708,8 @@ export default function AuthPage({ mode }: AuthPageProps) {
                   </h1>
                   <p className="mt-2 text-xs leading-relaxed text-muted">
                     {mode === "login"
-                      ? "用用户名或邮箱登录，同步你的战队、报名状态与积分榜位置。"
-                      : "注册即生成个人档案，之后可以自建小队、用邀请码入队，或投递自由人名片。"}
+                      ? "用用户名或邮箱登录，同步战队、报名状态与积分榜位置。"
+                      : "注册即生成个人档案，可自建小队、用邀请码入队，或发布自由人挂牌。"}
                   </p>
                 </div>
 
@@ -708,7 +720,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                 <div className="border-t border-line/70 bg-void/45 px-5 py-3.5 text-center text-xs text-muted sm:px-7">
                   {mode === "login" ? (
                     <>
-                      还没有作战档案？
+                      还没有账号，可先
                       <Link
                         to="/register"
                         state={parentState}
@@ -719,7 +731,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                     </>
                   ) : (
                     <>
-                      已有账号？
+                      已有账号，直接
                       <Link
                         to="/login"
                         state={parentState}
