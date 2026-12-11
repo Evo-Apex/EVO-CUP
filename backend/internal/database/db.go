@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
@@ -123,12 +124,21 @@ func Migrate(db *gorm.DB) error {
 	).Error; err != nil {
 		return err
 	}
-	// 战队标签唯一：应用层按 UPPER(tag) 判重，但并发下两个请求可能同时通过；
-	// 用表达式唯一索引兜住（tag 大小写不敏感，Apex 与 apex 视为同一标签）。
-	if err := db.Exec(
+	// 战队标签唯一：应用层按 UPPER(tag) 判重，并发下用表达式唯一索引兜底。
+	// 但老库里可能已经有重复标签（历史测试数据），此时建索引会直接失败、
+	// 把整个启动流程卡死（表现就是 api 容器反复退出、前端 502）。
+	// 这里改成「有重复就跳过并告警」：应用层校验仍然生效，不值得为一条辅助索引拒绝启动。
+	var dupTags int64
+	if err := db.Raw(
+		`SELECT COUNT(*) FROM (SELECT UPPER(tag) FROM teams GROUP BY 1 HAVING COUNT(*) > 1) AS dup`,
+	).Scan(&dupTags).Error; err != nil {
+		log.Printf("migrate: 检查重复战队标签失败（跳过唯一索引）：%v", err)
+	} else if dupTags > 0 {
+		log.Printf("migrate: 发现 %d 组重复战队标签，跳过 idx_teams_tag_unique（应用层仍会拦截）", dupTags)
+	} else if err := db.Exec(
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_tag_unique ON teams (UPPER(tag))`,
 	).Error; err != nil {
-		return err
+		log.Printf("migrate: 创建战队标签唯一索引失败（跳过）：%v", err)
 	}
 
 	// v14：段位枚举化 + 移除 RP。

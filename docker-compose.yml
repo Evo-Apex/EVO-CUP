@@ -62,6 +62,8 @@ services:
     ports:
       - "${API_PORT:-48880}:8080"
     # 健康检查让 web 等 API 真正能响应再起，避免首屏就 502
+    # 进程意外退出（数据库抖动、迁移报错修好后）自动拉起，不用人守着
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
       interval: 10s
@@ -75,13 +77,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      uploads-init:
-        condition: service_completed_successfully
 
   web:
     build:
       context: ./frontend
     container_name: apexnexus-web
+    restart: unless-stopped
     ports:
       - "${WEB_PORT:-48773}:80"
     depends_on:
