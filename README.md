@@ -93,7 +93,19 @@ npm run dev                               # :48773，/api 代理到 48880
 | `SIGNUP_DAILY_LIMIT` | `5` | 同一 IP 每天最多注册几个账号；`<=0` 关闭 |
 | `CAPTCHA_DEV_CODE` | 空 | **仅本地联调**：设置后任何有效验证码 id + 该固定答案可通过；生产必须留空 |
 
-验证码实现见 `backend/internal/captcha`（服务端渲染 SVG，无第三方依赖）。
+验证码实现见 `backend/internal/captcha`（服务端渲染 SVG，无第三方依赖；Redis 可用时自动切换为跨实例存储）。
+
+### 接口端到端自检
+
+```bash
+# 本地（API 在 48880，.env 里已配 CAPTCHA_DEV_CODE=246810）
+cd frontend && npm run test:api
+
+# 容器全栈
+API_BASE=http://127.0.0.1:49880/api CAPTCHA_DEV_CODE=246810 node frontend/scripts/api-e2e.mjs
+```
+
+脚本不需要 psql / 浏览器，覆盖注册验证码 → 邀请码入队 → 选手卡片 → 后台资料/角色 → 建赛与跳点选点 → 报名批量判罚/恢复 → 审计检索 → 今日待办，失败以非 0 退出；CI 的 `api-e2e` job 会起 docker compose 全栈后自动跑这一套。
 
 ### 演示账号
 
