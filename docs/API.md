@@ -350,3 +350,31 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | `catalyst_main` | `apexnexus2026` | 玩家（Iron Protocol 队长） |
 
 角色优先级：`admin` > `maintainer` > `organizer` > `captain` > `player`。`captain` 是身份标记，队伍实权仍由 `teams.captain_id` 决定。
+
+---
+
+## v22 新增接口（审核 / 申请制 / 转会 / 雇佣兵）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/me/verify` | 登录 | 提交选手审核 `{note?}`；必填昵称/QQ/EA ID/段位/两张截图 |
+| GET | `/api/admin/player-verifications?status=&limit=&offset=` | staff | 选手审核队列（pending 优先） |
+| PATCH | `/api/admin/player-verifications/:id` | staff | `{status: approved\|rejected, note?}` |
+| POST | `/api/teams/:id/applications` | 登录 | 申请入队 `{message?}` |
+| GET | `/api/teams/:id/applications` | 队长 | 待审申请列表 |
+| PATCH | `/api/teams/:id/applications/:appId` | 队长 | `{action: approve\|reject, note?}` |
+| GET | `/api/me/team-applications` | 登录 | 我的入队申请 |
+| GET | `/api/admin/team-applications?status=&limit=` | staff | 全量入队申请 |
+| POST | `/api/admin/teams` | staff | 代建战队（指定 captainId，初始 approved） |
+| PATCH | `/api/admin/teams/:id` | staff | 改资料/审核状态/审核备注 |
+| DELETE | `/api/admin/teams/:id` | staff | 删队（级联清关联数据） |
+| GET | `/api/transfers?limit=` | 公开 | 转会大厅（最近成功转会） |
+| GET | `/api/transfers/pool?q=&limit=` | 登录 | 接受转会的选手池 |
+| POST | `/api/transfers/offers` | 队长 | `{userId, message?}` 发起转会邀请 |
+| GET | `/api/me/transfers` | 登录 | 我的转会收件箱 |
+| POST | `/api/transfers/offers/:id/accept` | 登录 | 接受转会（事务换队 + 写记录） |
+| POST | `/api/transfers/offers/:id/decline` | 登录 | 拒绝转会 |
+| GET | `/api/admin/transfers?limit=` | staff | 后台转会流水 |
+
+赛事创建/更新：`teamSize` 不再作为可配项（固定 3 人）；`division` 支持自定义（`all` 仅用于列表筛选）；`mercenaryEnabled` 控制雇佣兵。
+反馈：`type=cheat` 时 `target` 必填。

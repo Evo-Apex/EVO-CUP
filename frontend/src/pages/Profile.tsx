@@ -2,12 +2,14 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
+  CheckCircle2,
   IdCard,
   ImageOff,
   Loader2,
   Megaphone,
   RotateCcw,
   Save,
+  ShieldCheck,
   ShieldHalf,
   Trophy,
   Users,
@@ -23,7 +25,7 @@ import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { EmptyState, SectionTitle, TeamLogo } from "@/components/hud";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
@@ -31,6 +33,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { Separator } from "@/components/ui/misc";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
+import { useFreshMe } from "@/features/profile/useFreshMe";
 import {
   MemberAvatar,
   POSITION_VALUES,
@@ -41,7 +44,8 @@ import {
 import { api, qk } from "@/lib/api";
 import { fromNow } from "@/lib/format";
 import { RANK_TIERS, normalizeRank, rankLabel } from "@/lib/ranks";
-import type { RankTier, TeamView, User } from "@/lib/types";
+import type { RankTier, TeamView, User, VerifyStatus } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { isAdmin, useAuthStore } from "@/store/auth";
 
 /** z.enum 需要字面量元组，而 RANK_TIERS 是普通数组，这里收窄一次即可。 */
@@ -57,34 +61,251 @@ const imageUrlField = z
   );
 
 const profileSchema = z.object({
+  // 昵称是提交赛事组审核的必填项：报名名单、选手卡片、转会池展示的都是它。
+  nickname: z.string().trim().min(2, "昵称至少 2 个字").max(24, "昵称最多 24 个字"),
+  // QQ 平时选填（审核时必填），但一旦填了就必须是 5-16 位数字，
+  // 否则后端会把整份 PATCH 打回，连头像都存不进去。
+  qq: z
+    .string()
+    .trim()
+    .refine((value) => value === "" || /^[0-9]{5,16}$/.test(value), "QQ 号需为 5-16 位数字"),
   eaId: z.string().trim().max(32, "EA ID 最多 32 个字符"),
   steamId: z.string().trim().max(64, "Steam ID 最多 64 个字符"),
   rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
   preferredRoles: z.array(z.enum(POSITION_VALUES)).max(3, "最多选择 3 个常用定位"),
   rankScreenshotUrl: imageUrlField,
+  // 历史段位图与上赛季排位图分开存：赛事组要看的是长期水平。
+  historyRankScreenshotUrl: imageUrlField,
   avatarUrl: imageUrlField,
   bio: z.string().trim().max(200, "简介最多 200 个字符"),
+  // 两个开关始终随表单提交：后端用指针区分「没传」与「传 false」，
+  // 不传等于玩家永远关不掉它。
+  openToTransfer: z.boolean(),
+  mercenaryAvailable: z.boolean(),
 });
 
 type ProfileFormValues = z.infer<typeof profileSchema>;
 
 const QUICK_LINKS: { to: string; title: string; text: string; icon: typeof Users }[] = [
-  { to: "/teams", title: "我的战队", text: "编制、邀请码与席位管理", icon: ShieldHalf },
+  { to: "/teams", title: "我的战队", text: "编制、入队审批与席位管理", icon: ShieldHalf },
+  { to: "/transfers?tab=pool", title: "转会选人", text: "选人池、转会邀请与收件箱", icon: ShieldCheck },
   { to: "/lft", title: "自由人市场", text: "挂牌求组队或招募队员", icon: Megaphone },
   { to: "/tournaments", title: "赛事大厅", text: "报名、签到与实时积分", icon: Trophy },
 ];
 
 function toFormValues(user: User): ProfileFormValues {
   return {
+    nickname: user.nickname ?? "",
+    qq: user.qq ?? "",
     eaId: user.eaId ?? "",
     steamId: user.steamId ?? "",
     // 兼容老数据里的中文 / 英文全称，统一收敛成 8 档枚举，Select 才不会空选。
     rankTier: normalizeRank(user.rankTier),
     preferredRoles: user.preferredRoles ?? [],
     rankScreenshotUrl: user.rankScreenshotUrl ?? "",
+    historyRankScreenshotUrl: user.historyRankScreenshotUrl ?? "",
     avatarUrl: user.avatarUrl ?? "",
     bio: user.bio ?? "",
+    openToTransfer: Boolean(user.openToTransfer),
+    mercenaryAvailable: Boolean(user.mercenaryAvailable),
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* 赛事组审核                                                                   */
+/* -------------------------------------------------------------------------- */
+
+const VERIFY_META: Record<VerifyStatus, { label: string; tone: BadgeProps["tone"]; hint: string }> = {
+  none: {
+    label: "未提交",
+    tone: "muted",
+    hint: "资料还没送审。补齐必填项后点「提交审核」，赛事组会按队列核对。",
+  },
+  pending: {
+    label: "待审核",
+    tone: "warning",
+    hint: "已进入赛事组队列，审核期间可以继续改资料并重新提交。",
+  },
+  approved: {
+    label: "已通过",
+    tone: "success",
+    hint: "审核已通过，可以建队、申请入队与报名赛事。",
+  },
+  rejected: {
+    label: "已驳回",
+    tone: "ember",
+    hint: "按驳回理由改完资料后可以重新提交。",
+  },
+};
+
+/**
+ * 本地计算「提交审核还缺什么」。
+ *
+ * 为什么前端自己算而不是等后端 400：后端 missingFields 只在审核列表里下发，
+ * 玩家侧拿不到；等点了提交才被告知缺 QQ，等于让人多跑一趟。
+ * 顺序与后端 missingPlayerVerifyFields 一致，两处文案能对上。
+ */
+function missingVerifyFields(values: ProfileFormValues): string[] {
+  const required: [string, string][] = [
+    ["昵称", values.nickname],
+    ["EA ID", values.eaId],
+    ["QQ", values.qq],
+    ["当前段位", values.rankTier],
+    ["上赛季排位截图", values.rankScreenshotUrl],
+    ["历史段位图", values.historyRankScreenshotUrl],
+  ];
+  return required.filter(([, value]) => String(value ?? "").trim() === "").map(([label]) => label);
+}
+
+/** 一个开关卡片：整块可点，role=switch 让读屏也能读出开 / 关状态。 */
+function ToggleSetting({
+  label,
+  hint,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        "clip-notch-sm flex items-start gap-3 border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        checked
+          ? "border-ember/50 bg-ember/[0.08]"
+          : "border-line/80 bg-void/40 hover:border-ember/30",
+      )}
+    >
+      <span
+        className={cn(
+          "mt-0.5 flex h-5 w-9 shrink-0 items-center border transition-colors",
+          checked ? "border-ember/60 bg-ember/25" : "border-line bg-black/40",
+        )}
+      >
+        <span
+          className={cn(
+            "h-3.5 w-3.5 transition-transform",
+            checked ? "translate-x-4 bg-ember" : "translate-x-0.5 bg-muted/60",
+          )}
+        />
+      </span>
+      <span className="min-w-0">
+        <span className="block font-display text-sm font-semibold uppercase tracking-[0.08em] text-ink">
+          {label}
+        </span>
+        <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">{hint}</span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * 「赛事组审核」卡。
+ *
+ * 提交审核前先把当前表单落盘：POST /me/verify 校验的是服务端那份数据，
+ * 本地刚改没保存等于白改一次。
+ */
+function VerifyCard({
+  user,
+  missing,
+  submitting,
+  onSubmit,
+}: {
+  user: User;
+  missing: string[];
+  submitting: boolean;
+  onSubmit: (note: string) => void;
+}) {
+  const [note, setNote] = useState("");
+  const status: VerifyStatus = user.verifyStatus ?? "none";
+  const meta = VERIFY_META[status];
+  const locked = status === "pending" || status === "approved";
+  const label =
+    status === "approved" ? "已通过" : status === "pending" ? "审核中" : submitting ? "提交中" : "提交审核";
+
+  return (
+    <Card className="p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-mono text-[12px] tracking-[0.3em] text-ember/80">VERIFY / 赛事组审核</div>
+          <h2 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.08em] text-ink">
+            资料审核状态
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted">{meta.hint}</p>
+        </div>
+        <Badge tone={meta.tone}>{meta.label}</Badge>
+      </div>
+
+      {status === "rejected" ? (
+        <p className="mt-3 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+          驳回理由：
+          {user.verifyNote && user.verifyNote.trim().length > 0
+            ? user.verifyNote
+            : "赛事组没有填写具体理由，请补全资料后重新提交。"}
+        </p>
+      ) : null}
+
+      <div className="mt-3 space-y-2">
+        {missing.length === 0 ? (
+          <p className="flex items-center gap-1.5 text-[12px] text-success">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            必填项已齐全，可以提交审核
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-1.5">
+              {missing.map((item) => (
+                <Badge key={item} tone="warning">
+                  {item}
+                </Badge>
+              ))}
+            </div>
+            <p className="text-[12px] leading-relaxed text-muted">
+              还缺 {missing.length} 项必填资料，填完先点「保存档案」再提交审核。
+            </p>
+          </>
+        )}
+      </div>
+
+      <Field className="mt-3">
+        <Label htmlFor="verify-note">给审核员的备注（选填，最多 300 字）</Label>
+        <Textarea
+          id="verify-note"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="例如：这是本赛季首次提交，历史段位图是上上赛季的截图……"
+          maxLength={300}
+          disabled={locked}
+          className="min-h-20"
+        />
+      </Field>
+
+      <Button
+        type="button"
+        className="mt-3 w-full"
+        disabled={locked || submitting}
+        onClick={() => onSubmit(note.trim())}
+      >
+        {submitting ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : status === "approved" ? (
+          <CheckCircle2 className="h-4 w-4" />
+        ) : (
+          <ShieldCheck className="h-4 w-4" />
+        )}
+        {label}
+      </Button>
+    </Card>
+  );
 }
 
 const MAX_LEGENDS = 8;
@@ -210,6 +431,9 @@ function ProfileForm({ user }: { user: User }) {
 
   // 头像预览由 ImageUpload 自己负责，这里只给段位截图做即时回显。
   const screenshotPreview = form.watch("rankScreenshotUrl");
+  // 审核必填项提示要在输入过程中实时变化：字段一共六个，整份 watch 的代价可以忽略。
+  const watched = form.watch();
+  const missing = missingVerifyFields(watched);
 
   const mutation = useMutation({
     mutationFn: (values: ProfileFormValues) => api.patch<User>("/me", values),
@@ -230,8 +454,43 @@ function ProfileForm({ user }: { user: User }) {
     },
   });
 
+  const verifyMutation = useMutation({
+    mutationFn: async (note: string) => {
+      // 先把表单落盘：POST /me/verify 校验的是服务端那份资料，
+      // 本地刚填没保存就等于没填，玩家会看到「请补全 QQ」而明明输入框里已经有。
+      await api.patch<User>("/me", form.getValues());
+      return api.post<User>("/me/verify", { note });
+    },
+    onSuccess: (updated: User | null | undefined) => {
+      if (updated && typeof updated === "object") {
+        updateUser(updated);
+        form.reset(toFormValues(updated));
+      }
+      void queryClient.invalidateQueries({ queryKey: qk.me() });
+      toast.success("资料已提交赛事组审核");
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
+  const submitVerify = async (note: string) => {
+    if (missing.length > 0) {
+      toast.error(`提交审核前请先补全：${missing.join("、")}`);
+      return;
+    }
+    const valid = await form.trigger();
+    if (!valid) {
+      toast.error("表单里有不合规的字段（昵称长度 / QQ 位数 / 图片地址），改好后再提交审核");
+      return;
+    }
+    verifyMutation.mutate(note);
+  };
+
   return (
-    <Card className="relative overflow-hidden p-5 sm:p-6">
+    <div className="space-y-4">
+      <VerifyCard user={user} missing={missing} submitting={verifyMutation.isPending} onSubmit={submitVerify} />
+      <Card className="relative overflow-hidden p-5 sm:p-6">
       <div className="pointer-events-none absolute inset-0 hud-grid opacity-[0.12]" />
       <div className="relative flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -251,6 +510,29 @@ function ProfileForm({ user }: { user: User }) {
 
       <form className="relative space-y-5" onSubmit={form.handleSubmit((values) => mutation.mutate(values))}>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <Field>
+            <Label htmlFor="profile-nickname">昵称（2-24 字，必填）</Label>
+            <Input
+              id="profile-nickname"
+              placeholder="例如 夜行小队长"
+              maxLength={24}
+              autoComplete="nickname"
+              {...form.register("nickname")}
+            />
+            <FieldError>{form.formState.errors.nickname?.message}</FieldError>
+          </Field>
+          <Field>
+            <Label htmlFor="profile-qq">QQ（5-16 位数字）</Label>
+            <Input
+              id="profile-qq"
+              placeholder="例如 123456789"
+              inputMode="numeric"
+              maxLength={16}
+              autoComplete="off"
+              {...form.register("qq")}
+            />
+            <FieldError>{form.formState.errors.qq?.message}</FieldError>
+          </Field>
           <Field>
             <Label htmlFor="profile-ea">EA ID</Label>
             <Input id="profile-ea" placeholder="例如 NeonWraith" {...form.register("eaId")} />
@@ -294,11 +576,31 @@ function ProfileForm({ user }: { user: User }) {
             <FieldError>{form.formState.errors.avatarUrl?.message}</FieldError>
           </Field>
           <Field>
-            <Label htmlFor="profile-shot">段位截图链接</Label>
-            <Input id="profile-shot" placeholder="https://..." {...form.register("rankScreenshotUrl")} />
-            <FieldError>{form.formState.errors.rankScreenshotUrl?.message}</FieldError>
+            {/* 上传接口的 kind 目前只认 avatar / team-logo / news-cover，
+                所以历史段位图先借用 avatar 目录，等后端加了专用 kind 再换 */}
+            <Controller
+              control={form.control}
+              name="historyRankScreenshotUrl"
+              render={({ field }) => (
+                <ImageUpload
+                  kind="avatar"
+                  label="历史段位图（审核必填）"
+                  value={field.value}
+                  onChange={field.onChange}
+                  disabled={mutation.isPending}
+                  hint="历史赛季的段位截图，赛事组用它判断长期水平；单张不超过 2MB"
+                />
+              )}
+            />
+            <FieldError>{form.formState.errors.historyRankScreenshotUrl?.message}</FieldError>
           </Field>
         </div>
+
+        <Field>
+          <Label htmlFor="profile-shot">上赛季排位截图链接（已上传则保留原图）</Label>
+          <Input id="profile-shot" placeholder="https://..." {...form.register("rankScreenshotUrl")} />
+          <FieldError>{form.formState.errors.rankScreenshotUrl?.message}</FieldError>
+        </Field>
 
         <Field>
           <Label>常用定位（最多 3 个）</Label>
@@ -332,6 +634,41 @@ function ProfileForm({ user }: { user: User }) {
           <FieldError>{form.formState.errors.bio?.message}</FieldError>
         </Field>
 
+        <div className="space-y-2 border-t border-line/70 pt-4">
+          <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">转会与雇佣兵</div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Controller
+              control={form.control}
+              name="openToTransfer"
+              render={({ field }) => (
+                <ToggleSetting
+                  label="接受转会"
+                  hint="开启后你会出现在队长的转会选人池，其他队长可以邀请你转会；真正换队仍需你本人同意。"
+                  checked={field.value}
+                  onChange={field.onChange}
+                  disabled={mutation.isPending}
+                />
+              )}
+            />
+            <Controller
+              control={form.control}
+              name="mercenaryAvailable"
+              render={({ field }) => (
+                <ToggleSetting
+                  label="可接雇佣兵"
+                  hint="赛事临时缺人时队长可以找你补位；雇佣兵身份不改变你当前所属的战队。"
+                  checked={field.value}
+                  onChange={field.onChange}
+                  disabled={mutation.isPending}
+                />
+              )}
+            />
+          </div>
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+            两个开关随「保存档案」一起提交
+          </p>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-4">
           <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
             上次更新 {fromNow(user.updatedAt)}
@@ -342,7 +679,8 @@ function ProfileForm({ user }: { user: User }) {
           </Button>
         </div>
       </form>
-    </Card>
+      </Card>
+    </div>
   );
 }
 
@@ -350,6 +688,8 @@ export default function Profile() {
   const user = useAuthStore((state) => state.user);
   // 「我的选手卡片」：和自己看别人的卡片走同一个弹窗，只是数据源 = 自己的 userId。
   const playerCard = usePlayerCardDialog();
+  // 审核结论是后台改的：进档案页先对一次服务端 user，避免状态徽章停在旧值。
+  useFreshMe();
 
   const teamsQuery = useQuery({
     queryKey: qk.myTeams(),
@@ -400,6 +740,9 @@ export default function Profile() {
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Badge tone={isAdmin(user) ? "ember" : "ion"}>{isAdmin(user) ? "赛事裁判" : "注册玩家"}</Badge>
                 <Badge tone="muted">{user.username}</Badge>
+                <Badge tone={VERIFY_META[user.verifyStatus ?? "none"].tone}>
+                  资料{VERIFY_META[user.verifyStatus ?? "none"].label}
+                </Badge>
                 <Badge tone={user.rankScreenshotUrl ? "success" : "muted"}>
                   {user.rankScreenshotUrl ? "段位凭证已上传" : "段位凭证待上传"}
                 </Badge>
@@ -489,6 +832,18 @@ export default function Profile() {
               </p>
 
               <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line/70 pt-3">
+                <div>
+                  <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">昵称</div>
+                  <div className="mt-1 truncate font-mono text-xs text-ink">
+                    {user.nickname && user.nickname.length > 0 ? user.nickname : "未填写"}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">QQ</div>
+                  <div className="mt-1 truncate font-mono text-xs text-ink">
+                    {user.qq && user.qq.length > 0 ? user.qq : "未填写"}
+                  </div>
+                </div>
                 <div>
                   <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">EA ID</div>
                   <div className="mt-1 truncate font-mono text-xs text-ink">
@@ -588,7 +943,7 @@ export default function Profile() {
           ) : teams.length === 0 ? (
             <EmptyState
               title="尚未加入战队"
-              description="创建小队或用邀请码加入现有队伍。"
+              description="自己建一支队伍，或到战队页向目标战队提交入队申请。"
               icon={<Users className="h-6 w-6" />}
               action={
                 <Link to="/teams">

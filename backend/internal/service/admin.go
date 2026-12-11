@@ -454,6 +454,16 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatModerationEvent{}).Error; err != nil {
 			return err
 		}
+		// 转会与入队申请同样有外键：不先清掉，删用户会 23503。
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.TeamApplication{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.TransferOffer{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.Transfer{}).Error; err != nil {
+			return err
+		}
 
 		// 大厅帖子：hall_posts.author_id 是 NOT NULL，没法像反馈那样「置空留档」，
 		// 所以连同楼中楼一起删掉（否则会留下没有作者的帖子，详情页 preload 空指针）。
@@ -642,6 +652,7 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			Kind:                string(t.Kind),
 			Mode:                string(t.Mode),
 			TeamSize:            t.TeamSize,
+			MercenaryEnabled:    t.MercenaryEnabled,
 			Format:              string(t.Format),
 			Division:            divisionOrDefault(t.Division),
 			MatchPointThreshold: t.MatchPointThreshold,

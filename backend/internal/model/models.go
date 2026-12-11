@@ -61,6 +61,29 @@ func (r Role) Label() string {
 	}
 }
 
+// VerifyStatus 是「选手 / 战队」的赛事组审核状态。
+//
+// 为什么要入库：社区赛要先核对 EA ID、上赛季排位截图与历史段位截图，
+// 通过审核的选手才能建队、通过审核的战队才能报名，这条链路必须有可追溯的状态。
+type VerifyStatus string
+
+const (
+	VerifyNone     VerifyStatus = "none"     // 未提交
+	VerifyPending  VerifyStatus = "pending"  // 待审核
+	VerifyApproved VerifyStatus = "approved" // 已通过
+	VerifyRejected VerifyStatus = "rejected" // 已驳回
+)
+
+// Valid 判断审核状态是否合法。
+func (v VerifyStatus) Valid() bool {
+	switch v {
+	case VerifyNone, VerifyPending, VerifyApproved, VerifyRejected:
+		return true
+	default:
+		return false
+	}
+}
+
 // RankTier 是段位（8 档），由玩家从固定选项里选，不再自己填文本。
 //
 // 为什么去掉 RP：社区赛只需要「段位区间」做分组与匹配参考，
@@ -238,24 +261,58 @@ const (
 type Division string
 
 const (
+	DivisionAll        Division = "all"        // 全组别（筛选用；不是可报名的组别）
 	DivisionElite      Division = "elite"      // 精英组
 	DivisionChallenger Division = "challenger" // 挑战者组（默认组别）
 	DivisionRookie     Division = "rookie"     // 新人组
 )
 
 // Valid 判断组别取值是否合法。
+//
+// 除三个内置组别外，允许运营自定义组别（如 major / open-qualifier）：
+// 规则是 2-24 位小写字母、数字或中划线，且不能以符号开头。
+// 数据库列本来就是字符串，自定义组别不需要迁移。
 func (d Division) Valid() bool {
-	switch d {
-	case DivisionElite, DivisionChallenger, DivisionRookie:
+	if d == DivisionElite || d == DivisionChallenger || d == DivisionRookie || d == DivisionAll {
 		return true
-	default:
+	}
+	raw := string(d)
+	if len(raw) < 2 || len(raw) > 24 {
 		return false
 	}
+	for i, r := range raw {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case r == '-':
+			if i == 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
-// Divisions 返回全部合法组别，供校验与文档使用。
+// Divisions 返回内置组别（不含 all：它是筛选值，不是可创建的组别）。
 func Divisions() []Division {
 	return []Division{DivisionElite, DivisionChallenger, DivisionRookie}
+}
+
+// Label 返回组别中文名；自定义组别原样返回。
+func (d Division) Label() string {
+	switch d {
+	case DivisionAll:
+		return "全组别"
+	case DivisionElite:
+		return "精英组"
+	case DivisionChallenger:
+		return "挑战者组"
+	case DivisionRookie:
+		return "新人组"
+	default:
+		return string(d)
+	}
 }
 
 // DropMode 是跳点板选点顺序的生成模式。
@@ -422,6 +479,9 @@ type RosterEntry struct {
 	EAID              string   `json:"eaId" gorm:"size:64"`
 	RankTier          RankTier `json:"rankTier" gorm:"size:16"`
 	RankScreenshotURL string   `json:"rankScreenshotUrl" gorm:"size:512"`
+	// Mercenary 标记这条阵容记录是「雇佣兵临时补位」：不占本队固定名额，
+	// 每队首发最多 2 名，且只有启用雇佣兵的赛事才允许勾。
+	Mercenary bool `json:"mercenary"`
 }
 
 type User struct {
@@ -436,25 +496,45 @@ type User struct {
 	// FavoriteLegends 是选手卡片上的「本命传奇」，玩家自己维护。
 	FavoriteLegends StringList `gorm:"type:jsonb" json:"favoriteLegends"`
 	// RankTier 是 8 档段位枚举（见 RankTier）；RP 已从产品中移除。
-	RankTier          RankTier  `gorm:"size:16" json:"rankTier"`
-	RankScreenshotURL string    `gorm:"size:512" json:"rankScreenshotUrl"`
-	AvatarURL         string    `gorm:"size:512" json:"avatarUrl"`
-	Bio               string    `gorm:"size:280" json:"bio"`
-	CreatedAt         time.Time `json:"createdAt"`
-	UpdatedAt         time.Time `json:"updatedAt"`
+	RankTier          RankTier `gorm:"size:16" json:"rankTier"`
+	RankScreenshotURL string   `gorm:"size:512" json:"rankScreenshotUrl"`
+	AvatarURL         string   `gorm:"size:512" json:"avatarUrl"`
+	Bio               string   `gorm:"size:280" json:"bio"`
+	// Nickname 是对外展示的选手昵称（2-24 字符），报名名单与选手卡片都读它；
+	// QQ 供赛事组核对身份，只对本人与后台可见。
+	Nickname string `gorm:"size:24" json:"nickname"`
+	QQ       string `gorm:"size:16" json:"qq"`
+	// HistoryRankScreenshotURL 是历史段位截图，与上赛季排位图分开存。
+	HistoryRankScreenshotURL string `gorm:"size:512" json:"historyRankScreenshotUrl"`
+	// VerifyStatus 是赛事组对该选手资料的审核状态（none/pending/approved/rejected）。
+	VerifyStatus VerifyStatus `gorm:"size:16;not null;default:none;index" json:"verifyStatus"`
+	VerifyNote   string       `gorm:"size:300" json:"verifyNote"`
+	VerifiedAt   *time.Time   `json:"verifiedAt,omitempty"`
+	VerifiedBy   string       `gorm:"type:uuid;default:null" json:"verifiedBy,omitempty"`
+	// OpenToTransfer 愿意接受转会邀请；MercenaryAvailable 可作雇佣兵补位。
+	OpenToTransfer     bool      `gorm:"not null;default:false" json:"openToTransfer"`
+	MercenaryAvailable bool      `gorm:"not null;default:false" json:"mercenaryAvailable"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
 type Team struct {
-	ID          string       `gorm:"type:uuid;primaryKey" json:"id"`
-	Name        string       `gorm:"size:48;uniqueIndex;not null" json:"name"`
-	Tag         string       `gorm:"size:8;not null" json:"tag"`
-	LogoURL     string       `gorm:"size:512" json:"logoUrl"`
-	Description string       `gorm:"size:280" json:"description"`
-	CaptainID   string       `gorm:"type:uuid;index;not null" json:"captainId"`
-	InviteCode  string       `gorm:"size:8;uniqueIndex;not null" json:"inviteCode"`
-	Members     []TeamMember `gorm:"foreignKey:TeamID;constraint:OnDelete:CASCADE" json:"members,omitempty"`
-	CreatedAt   time.Time    `json:"createdAt"`
-	UpdatedAt   time.Time    `json:"updatedAt"`
+	ID          string `gorm:"type:uuid;primaryKey" json:"id"`
+	Name        string `gorm:"size:48;uniqueIndex;not null" json:"name"`
+	Tag         string `gorm:"size:8;not null" json:"tag"`
+	LogoURL     string `gorm:"size:512" json:"logoUrl"`
+	Description string `gorm:"size:280" json:"description"`
+	CaptainID   string `gorm:"type:uuid;index;not null" json:"captainId"`
+	// InviteCode 保留列以兼容历史数据；入队流程已改为「申请 → 队长同意」，前端不再展示邀请码。
+	InviteCode string `gorm:"size:8;uniqueIndex;not null" json:"inviteCode,omitempty"`
+	// VerifyStatus 是赛事组对战队资料（队名/缩写/队徽）的审核状态。
+	VerifyStatus VerifyStatus `gorm:"size:16;not null;default:none;index" json:"verifyStatus"`
+	VerifyNote   string       `gorm:"size:300" json:"verifyNote"`
+	VerifiedAt   *time.Time   `json:"verifiedAt,omitempty"`
+	VerifiedBy   string       `gorm:"type:uuid;default:null" json:"verifiedBy,omitempty"`
+	Members      []TeamMember `gorm:"foreignKey:TeamID;constraint:OnDelete:CASCADE" json:"members,omitempty"`
+	CreatedAt    time.Time    `json:"createdAt"`
+	UpdatedAt    time.Time    `json:"updatedAt"`
 }
 
 type TeamMember struct {
@@ -499,16 +579,18 @@ type Tournament struct {
 	CheckinClosesAt time.Time `json:"checkinClosesAt"`
 	MaxTeams        int       `gorm:"not null;default:20" json:"maxTeams"`
 	// Kind / Mode / TeamSize：官方或社区、大逃杀或竞技场、每队人数。
-	Kind                TournamentKind `gorm:"size:16;not null;default:official;index" json:"kind"`
-	Mode                TournamentMode `gorm:"size:16;not null;default:battle_royale;index" json:"mode"`
-	TeamSize            int            `gorm:"not null;default:3" json:"teamSize"`
-	Format              Format         `gorm:"size:16;not null;default:points" json:"format"`
-	Division            Division       `gorm:"size:16;not null;default:challenger;index" json:"division"`
-	MatchPointThreshold int            `gorm:"not null;default:50" json:"matchPointThreshold"`
-	KillsCapPerMatch    int            `gorm:"not null;default:0" json:"killsCapPerMatch"`
-	TotalMatches        int            `gorm:"not null;default:6" json:"totalMatches"`
-	CustomPoints        IntList        `gorm:"type:jsonb" json:"customPoints"`
-	RoomCode            string         `gorm:"size:64" json:"roomCode"`
+	Kind     TournamentKind `gorm:"size:16;not null;default:official;index" json:"kind"`
+	Mode     TournamentMode `gorm:"size:16;not null;default:battle_royale;index" json:"mode"`
+	TeamSize int            `gorm:"not null;default:3" json:"teamSize"`
+	// MercenaryEnabled 是否允许雇佣兵临时补位（每队首发最多 2 名雇佣兵）。
+	MercenaryEnabled    bool     `gorm:"not null;default:false" json:"mercenaryEnabled"`
+	Format              Format   `gorm:"size:16;not null;default:points" json:"format"`
+	Division            Division `gorm:"size:16;not null;default:challenger;index" json:"division"`
+	MatchPointThreshold int      `gorm:"not null;default:50" json:"matchPointThreshold"`
+	KillsCapPerMatch    int      `gorm:"not null;default:0" json:"killsCapPerMatch"`
+	TotalMatches        int      `gorm:"not null;default:6" json:"totalMatches"`
+	CustomPoints        IntList  `gorm:"type:jsonb" json:"customPoints"`
+	RoomCode            string   `gorm:"size:64" json:"roomCode"`
 	// DropMap / DropOrder 是「跳点板」：地图槽位与按模式抽出的选点顺序（teamID 列表）。
 	DropMap string `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
 	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
@@ -648,13 +730,15 @@ type HallComment struct {
 
 // Feedback 是站内反馈（Bug / 建议 / 其它），允许匿名提交，故 UserID 可为空。
 type Feedback struct {
-	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID    *string   `gorm:"type:uuid;index" json:"userId"`
-	Type      string    `gorm:"size:16;not null;index" json:"type"`
-	Title     string    `gorm:"size:120;not null" json:"title"`
-	Body      string    `gorm:"size:2000" json:"body"`
-	Contact   string    `gorm:"size:160" json:"contact"`
-	Page      string    `gorm:"size:160" json:"page"`
+	ID      string  `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID  *string `gorm:"type:uuid;index" json:"userId"`
+	Type    string  `gorm:"size:16;not null;index" json:"type"`
+	Title   string  `gorm:"size:120;not null" json:"title"`
+	Body    string  `gorm:"size:2000" json:"body"`
+	Contact string  `gorm:"size:160" json:"contact"`
+	Page    string  `gorm:"size:160" json:"page"`
+	// Target 是「举报开挂 / 炸鱼」时填写的被举报对象（EA ID / 昵称 / 对局信息）。
+	Target    string    `gorm:"size:200" json:"target"`
 	Status    string    `gorm:"size:16;not null;default:new;index" json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -904,6 +988,52 @@ type ChatReport struct {
 	HandledBy  string           `gorm:"type:uuid" json:"handledBy,omitempty"`
 	HandledAt  *time.Time       `json:"handledAt,omitempty"`
 	CreatedAt  time.Time        `json:"createdAt"`
+}
+
+// TeamApplication 是「玩家申请加入战队」，由队长审批。
+//
+// 取消邀请码后，加入从「队长发码、队员输入」反转为「队员申请、队长同意」：
+// 邀请码是单向凭据，队长不知道谁在用；申请可审核、可拒绝、可留痕。
+type TeamApplication struct {
+	ID      string `gorm:"type:uuid;primaryKey" json:"id"`
+	TeamID  string `gorm:"type:uuid;uniqueIndex:idx_team_app_user;index;not null" json:"teamId"`
+	UserID  string `gorm:"type:uuid;uniqueIndex:idx_team_app_user;index;not null" json:"userId"`
+	Message string `gorm:"size:200" json:"message"`
+	// Note 是队长处理时留下的拒绝理由（通过时可为空）。
+	Note      string     `gorm:"size:300" json:"note"`
+	Status    string     `gorm:"size:16;not null;default:pending;index" json:"status"`
+	HandledAt *time.Time `json:"handledAt,omitempty"`
+	HandledBy string     `gorm:"type:uuid;default:null" json:"handledBy,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	User      *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	Team      *Team      `gorm:"foreignKey:TeamID" json:"team,omitempty"`
+}
+
+// TransferOffer 是队长对「接受转会」选手发出的转会邀请。
+type TransferOffer struct {
+	ID         string     `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID     string     `gorm:"type:uuid;index;not null" json:"userId"`
+	FromTeamID string     `gorm:"type:uuid;index" json:"fromTeamId"`
+	ToTeamID   string     `gorm:"type:uuid;index;not null" json:"toTeamId"`
+	Message    string     `gorm:"size:200" json:"message"`
+	Status     string     `gorm:"size:16;not null;default:pending;index" json:"status"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	HandledAt  *time.Time `json:"handledAt,omitempty"`
+	User       *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	ToTeam     *Team      `gorm:"foreignKey:ToTeamID" json:"toTeam,omitempty"`
+	FromTeam   *Team      `gorm:"foreignKey:FromTeamID" json:"fromTeam,omitempty"`
+}
+
+// Transfer 是转会成功的记录（只增不改，供转会大厅与后台留档）。
+type Transfer struct {
+	ID         string    `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID     string    `gorm:"type:uuid;index;not null" json:"userId"`
+	FromTeamID string    `gorm:"type:uuid;index" json:"fromTeamId"`
+	ToTeamID   string    `gorm:"type:uuid;index;not null" json:"toTeamId"`
+	CreatedAt  time.Time `json:"createdAt"`
+	User       *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	FromTeam   *Team     `gorm:"foreignKey:FromTeamID" json:"fromTeam,omitempty"`
+	ToTeam     *Team     `gorm:"foreignKey:ToTeamID" json:"toTeam,omitempty"`
 }
 
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。

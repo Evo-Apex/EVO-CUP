@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import {
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  ImageOff,
   Loader2,
   Pencil,
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
+  ShieldX,
   Trash2,
+  TriangleAlert,
   UsersRound,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -18,12 +25,12 @@ import { TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, FieldError, Input, Label, Select } from "@/components/ui/form";
+import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { RANK_TIERS, normalizeRank, rankLabel } from "@/lib/ranks";
 import { cn } from "@/lib/utils";
-import type { RankTier, TeamView } from "@/lib/types";
+import type { RankTier, TeamView, VerifyStatus } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
 import {
@@ -51,6 +58,7 @@ import {
   roleLabel,
   type AdminRole,
 } from "../components/roles";
+import { VERIFY_FILTERS, VerifyBadge, verifyStatusOf } from "../components/verifyStatus";
 
 /** z.enum 需要字面量元组；RANK_TIERS 是普通数组，这里收窄一次。 */
 const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
@@ -369,15 +377,626 @@ function DeleteUserDialog({
 }
 
 /* -------------------------------------------------------------------------- */
+/* 选手资料审核                                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 审核队列的一行：对应后端 service.PlayerVerificationView。
+ *
+ * 字段全按可选处理：队列是「历史数据 + 新数据」混在一起的地方，
+ * 一条缺 QQ 缺截图的老记录不应该让整张表渲染失败。
+ */
+interface PlayerVerificationRow {
+  id: string;
+  username: string;
+  nickname?: string;
+  qq?: string;
+  eaId?: string;
+  rankTier?: RankTier | "";
+  rankTierLabel?: string;
+  rankScreenshotUrl?: string;
+  historyRankScreenshotUrl?: string;
+  avatarUrl?: string;
+  verifyStatus?: VerifyStatus;
+  verifyNote?: string;
+  /** 后端现算的「现在还缺哪些必填项」，比只看状态更能反映能不能通过。 */
+  missingFields?: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** 一屏 50 条：与后端 playerVerifyListDefault 一致，翻页时行为可预期。 */
+const VERIFY_PAGE_SIZE = 50;
+
+/** 备注上限与后端 playerVerifyNoteMax 对齐，超了后端会 400。 */
+const VERIFY_NOTE_MAX = 300;
+
+function displayNameOf(row: PlayerVerificationRow): string {
+  return (row.nickname ?? "").trim() || row.username;
+}
+
+/** 截图缩略图：没图时给一个「缺」占位，别让整格空着让人以为是加载失败。 */
+function ScreenshotThumb({
+  src,
+  label,
+  onOpen,
+}: {
+  src?: string;
+  label: string;
+  onOpen: () => void;
+}) {
+  const url = (src ?? "").trim();
+  if (!url) {
+    return (
+      <span
+        className="flex h-9 w-12 shrink-0 flex-col items-center justify-center gap-0.5 border border-dashed border-line text-[10px] text-muted/70"
+        title={`${label}未上传`}
+      >
+        <ImageOff className="h-3 w-3" />
+        缺
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title={`查看${label}`}
+      aria-label={`查看${label}`}
+      className="group h-9 w-12 shrink-0 overflow-hidden border border-line bg-void/60 transition-colors hover:border-ember/60 focus-visible:border-ember focus-visible:outline-none"
+    >
+      <img
+        src={url}
+        alt={`${label}缩略图`}
+        loading="lazy"
+        className="h-full w-full object-cover opacity-80 transition-opacity group-hover:opacity-100"
+      />
+    </button>
+  );
+}
+
+/** 大图预览：点缩略图后看原图，顺带给一条「新标签打开」的出口（长图缩略图里看不出段位）。 */
+function ScreenshotPreviewDialog({
+  image,
+  onOpenChange,
+}: {
+  image: { src: string; title: string } | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog
+      open={image !== null}
+      onOpenChange={onOpenChange}
+      title={image?.title ?? "截图预览"}
+      description="看不清的话可以在新标签里打开原图"
+      className="max-w-3xl"
+      footer={
+        <>
+          {image ? (
+            <a
+              href={image.src}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-9 items-center border border-line px-3.5 font-display text-[13px] font-semibold uppercase tracking-[0.16em] text-ink transition-colors hover:border-ember/60 hover:text-ember"
+            >
+              打开原图
+            </a>
+          ) : null}
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)}>
+            关闭
+          </Button>
+        </>
+      }
+    >
+      {image ? (
+        <img
+          src={image.src}
+          alt={image.title}
+          className="max-h-[62vh] w-full border border-line bg-void/60 object-contain"
+        />
+      ) : null}
+    </Dialog>
+  );
+}
+
+/** 通过 / 驳回一名选手的资料：驳回必须写理由（会原样进站内通知）。 */
+function ReviewPlayerDialog({
+  row,
+  decision,
+  onOpenChange,
+}: {
+  row: PlayerVerificationRow | null;
+  decision: "approved" | "rejected" | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [note, setNote] = useState("");
+
+  const approve = decision === "approved";
+  const open = Boolean(row && decision);
+
+  useEffect(() => {
+    if (open) setNote("");
+  }, [open, row?.id, decision]);
+
+  const mutation = useMutation({
+    mutationFn: (vars: { id: string; status: "approved" | "rejected"; note: string }) =>
+      api.patch<PlayerVerificationRow>(`/admin/player-verifications/${vars.id}`, {
+        status: vars.status,
+        note: vars.note,
+      }),
+    onSuccess: (_saved, vars) => {
+      toast.success(
+        vars.status === "approved"
+          ? `${row ? displayNameOf(row) : "该选手"} 的资料已通过`
+          : `${row ? displayNameOf(row) : "该选手"} 的资料已驳回，理由已发出`,
+      );
+      // 前缀失效：列表按「状态 + offset」分键，这里一次刷掉全部页；顺手刷用户表与待审计数。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "player-verifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "审核失败");
+    },
+  });
+
+  const pending = mutation.isPending;
+  const noteOk = approve || note.trim().length > 0;
+  const missing = row?.missingFields ?? [];
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={approve ? "通过选手资料" : "驳回选手资料"}
+      description={row ? `${displayNameOf(row)} · ${row.username}` : undefined}
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            取消
+          </Button>
+          <Button
+            variant={approve ? "primary" : "danger"}
+            type="button"
+            disabled={pending || !row || !decision || !noteOk}
+            onClick={() => {
+              if (!row || !decision) return;
+              mutation.mutate({ id: row.id, status: decision, note: note.trim() });
+            }}
+          >
+            {pending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : approve ? (
+              <ShieldCheck className="h-4 w-4" />
+            ) : (
+              <ShieldX className="h-4 w-4" />
+            )}
+            {pending ? "提交中" : approve ? "确认通过" : "确认驳回"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="flex items-center gap-3 border border-line bg-void/40 px-3 py-2.5">
+          <TeamLogo src={row?.avatarUrl} name={row ? displayNameOf(row) : "?"} size="sm" />
+          <div className="min-w-0">
+            <div className="truncate font-display text-[14px] font-semibold text-ink">
+              {row ? displayNameOf(row) : "——"}
+              <span className="ml-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                {row?.username ?? ""}
+              </span>
+            </div>
+            <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+              EA {row?.eaId || "——"} · QQ {row?.qq || "——"} ·{" "}
+              {row?.rankTierLabel || rankLabel(row?.rankTier)}
+            </div>
+          </div>
+        </div>
+
+        {approve ? (
+          <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
+            通过后这名选手可以建队并报名社区赛，他会收到一条通过通知。
+          </p>
+        ) : (
+          <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
+            驳回后选手仍可改资料重新提交，但看不到你的理由就只会反复提交同一份不合格资料。
+          </p>
+        )}
+
+        {!approve && missing.length > 0 ? (
+          <p className="flex items-start gap-2 border border-warning/40 bg-warning/10 px-3 py-2.5 text-[12px] leading-relaxed text-warning">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>这条资料目前还缺：{missing.join("、")}。要让他补齐，请把缺项写进下面的理由。</span>
+          </p>
+        ) : null}
+
+        <Field>
+          <Label htmlFor="pv-note">审核备注{approve ? "（可选）" : "（必填）"}</Label>
+          <Textarea
+            id="pv-note"
+            value={note}
+            maxLength={VERIFY_NOTE_MAX}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder={
+              approve ? "例如：EA ID 与截图一致，段位已核对。" : "例如：段位截图模糊、看不清段位，请重传原图。"
+            }
+            className="min-h-20 text-[13px]"
+          />
+          <div className="mt-1 flex justify-between font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            <span>会随站内通知一并发给选手</span>
+            <span className="tabular-nums">
+              {note.trim().length}/{VERIFY_NOTE_MAX}
+            </span>
+          </div>
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * 选手审核队列：一排就是一个人、两张截图、一句「还缺什么」。
+ *
+ * 为什么单独做成组件而不是塞进 Users()：它有自己的分页与筛选状态，
+ * 与用户表的 keyword / 角色筛选完全无关；混在一个组件里会让两套筛选互相重置。
+ */
+function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
+  const [statusFilter, setStatusFilter] = useState<string>("pending");
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [reviewing, setReviewing] = useState<{
+    row: PlayerVerificationRow;
+    decision: "approved" | "rejected";
+  } | null>(null);
+  const [preview, setPreview] = useState<{ src: string; title: string } | null>(null);
+
+  // 关键词只在本页过滤：队列接口没有 q 参数，硬塞关键词会被忽略 —— 那比不筛更糟。
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(search.trim().toLowerCase()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  // 换状态必须回到第一页：offset 留着的话会拿到「新状态下的第 N 页」，
+  // 而那个状态可能根本不到 N 页，运营看到的是空表。
+  useEffect(() => {
+    setOffset(0);
+  }, [statusFilter]);
+
+  const listQuery = useQuery({
+    queryKey: qk.admin("player-verifications", `${statusFilter}|${offset}`),
+    queryFn: () =>
+      api.get<{ items: PlayerVerificationRow[]; total: number }>(
+        `/admin/player-verifications?status=${encodeURIComponent(statusFilter)}&limit=${VERIFY_PAGE_SIZE}&offset=${offset}`,
+      ),
+    placeholderData: keepPreviousData,
+  });
+
+  const rows = listQuery.data?.items ?? [];
+  const total = listQuery.data?.total ?? 0;
+
+  const filtered = useMemo(() => {
+    if (!keyword) return rows;
+    return rows.filter((row) =>
+      [displayNameOf(row), row.username, row.eaId, row.qq]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(keyword),
+    );
+  }, [rows, keyword]);
+
+  const page = Math.floor(offset / VERIFY_PAGE_SIZE) + 1;
+  const pageCount = Math.max(1, Math.ceil(total / VERIFY_PAGE_SIZE));
+  const hasPrev = offset > 0;
+  const hasNext = offset + VERIFY_PAGE_SIZE < total;
+
+  return (
+    <>
+      <Panel>
+        <Toolbar>
+          <ToolbarField label="审核状态" htmlFor="pv-status" className="w-32">
+            <Select
+              id="pv-status"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              className="h-9 text-[13px]"
+            >
+              {VERIFY_FILTERS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+          </ToolbarField>
+
+          <ToolbarField label="搜索本页" htmlFor="pv-search" className="min-w-[12rem] flex-1 sm:max-w-sm">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <Input
+                id="pv-search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="昵称 / 用户名 / EA ID / QQ"
+                aria-label="搜索审核队列"
+                className="h-9 pl-8 text-[13px]"
+              />
+            </div>
+          </ToolbarField>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void listQuery.refetch()}
+            disabled={listQuery.isFetching}
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", listQuery.isFetching && "animate-spin")} />
+            刷新队列
+          </Button>
+
+          <Meta className="ml-auto">
+            待审 <span className="text-ink">{pendingCount}</span> · 本页{" "}
+            <span className="text-ink">{filtered.length}</span>
+            {keyword ? ` · q=${keyword}` : ""}
+          </Meta>
+        </Toolbar>
+
+        {listQuery.isError ? (
+          <div className="p-2">
+            <ErrorBlock
+              title="审核队列加载失败"
+              message={(listQuery.error as Error)?.message ?? "未知错误"}
+              onRetry={() => void listQuery.refetch()}
+            />
+          </div>
+        ) : null}
+
+        {listQuery.isLoading ? (
+          <SkeletonRows rows={8} />
+        ) : filtered.length === 0 ? (
+          <div className="p-3">
+            <EmptyBlock
+              icon={ClipboardCheck}
+              title={
+                keyword
+                  ? "本页没有匹配的选手"
+                  : statusFilter === "pending"
+                    ? "待审核队列是空的"
+                    : "这个状态下没有记录"
+              }
+              hint={
+                keyword
+                  ? "关键词只在当前页里找；换页或清掉关键词再试。"
+                  : statusFilter === "pending"
+                    ? "玩家在「个人资料」里提交审核后，条目会出现在这里。"
+                    : "换个审核状态看看，或切到「全部」。"
+              }
+              action={
+                keyword ? (
+                  <Button size="sm" variant="outline" onClick={() => setSearch("")}>
+                    清掉关键词
+                  </Button>
+                ) : statusFilter !== "all" ? (
+                  <Button size="sm" variant="outline" onClick={() => setStatusFilter("all")}>
+                    看全部
+                  </Button>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : (
+          <TableWrap minWidth="min-w-[1120px]">
+            <THead>
+              <TH className="w-[16%]">选手</TH>
+              <TH className="w-[8rem]">EA ID</TH>
+              <TH className="w-[7rem]">QQ</TH>
+              <TH className="w-[6rem]">段位</TH>
+              <TH className="w-[9rem]">截图</TH>
+              <TH className="w-[11rem]">缺失项</TH>
+              <TH className="w-[9rem]">状态</TH>
+              <TH className="w-[8.5rem] max-[1365px]:hidden">提交时间</TH>
+              <TH className="w-[7.5rem] text-right">操作</TH>
+            </THead>
+            <tbody>
+              {filtered.map((row) => {
+                const status = verifyStatusOf(row);
+                const missing = row.missingFields ?? [];
+                const name = displayNameOf(row);
+                return (
+                  <TR key={row.id}>
+                    <TD>
+                      <div className="flex items-center gap-2">
+                        <TeamLogo src={row.avatarUrl} name={name} size="xs" />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-ink">{name}</div>
+                          <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                            {row.username}
+                          </div>
+                        </div>
+                      </div>
+                    </TD>
+                    <TD className="max-w-[9rem] truncate font-mono text-[12px] text-muted">
+                      {row.eaId || "——"}
+                    </TD>
+                    <TD className="max-w-[8rem] truncate font-mono text-[12px] text-muted">
+                      {row.qq || "——"}
+                    </TD>
+                    <TD className="whitespace-nowrap">
+                      <span className={row.rankTier ? "text-ink" : "text-muted"}>
+                        {row.rankTierLabel || rankLabel(row.rankTier)}
+                      </span>
+                    </TD>
+                    <TD>
+                      <div className="flex items-center gap-1.5">
+                        <ScreenshotThumb
+                          src={row.rankScreenshotUrl}
+                          label="上赛季排位截图"
+                          onOpen={() =>
+                            setPreview({
+                              src: (row.rankScreenshotUrl ?? "").trim(),
+                              title: `${name} · 上赛季排位截图`,
+                            })
+                          }
+                        />
+                        <ScreenshotThumb
+                          src={row.historyRankScreenshotUrl}
+                          label="历史段位截图"
+                          onOpen={() =>
+                            setPreview({
+                              src: (row.historyRankScreenshotUrl ?? "").trim(),
+                              title: `${name} · 历史段位截图`,
+                            })
+                          }
+                        />
+                      </div>
+                    </TD>
+                    <TD>
+                      {missing.length === 0 ? (
+                        <Badge tone="success">齐全</Badge>
+                      ) : (
+                        <div
+                          className="max-w-[10rem] truncate text-[12px] text-ember"
+                          title={`还缺：${missing.join("、")}`}
+                        >
+                          还缺 {missing.length} 项：{missing.join("、")}
+                        </div>
+                      )}
+                    </TD>
+                    <TD>
+                      <VerifyBadge status={status} note={row.verifyNote} />
+                    </TD>
+                    <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden">
+                      {formatDateTime(row.createdAt)}
+                    </TD>
+                    <TD>
+                      <div className="flex items-center justify-end gap-0.5">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className={cn(
+                            "h-8 w-8",
+                            status === "approved" ? "text-muted/50" : "text-success hover:bg-success/10",
+                          )}
+                          title={status === "approved" ? "已经是已通过状态" : `通过 ${name} 的资料`}
+                          aria-label={`通过 ${name} 的资料`}
+                          disabled={status === "approved"}
+                          onClick={() => setReviewing({ row, decision: "approved" })}
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className={cn(
+                            "h-8 w-8",
+                            status === "rejected" ? "text-muted/50" : "text-ember hover:bg-ember/10",
+                          )}
+                          title={status === "rejected" ? "已经是已驳回状态" : `驳回 ${name} 的资料`}
+                          aria-label={`驳回 ${name} 的资料`}
+                          disabled={status === "rejected"}
+                          onClick={() => setReviewing({ row, decision: "rejected" })}
+                        >
+                          <ShieldX className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </TD>
+                  </TR>
+                );
+              })}
+            </tbody>
+          </TableWrap>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
+          <Meta>
+            PATCH /api/admin/player-verifications/:id · 两张截图都可点开看原图
+          </Meta>
+          <div className="flex items-center gap-1.5">
+            <Meta className="tabular-nums">
+              第 {page} / {pageCount} 页 · 共 {total} 条
+              {filtered.length !== rows.length ? ` · 本页筛出 ${filtered.length}` : ""}
+            </Meta>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2"
+              disabled={!hasPrev || listQuery.isFetching}
+              onClick={() => setOffset((current) => Math.max(0, current - VERIFY_PAGE_SIZE))}
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              上一页
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2"
+              disabled={!hasNext || listQuery.isFetching}
+              onClick={() => setOffset((current) => current + VERIFY_PAGE_SIZE)}
+            >
+              下一页
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      </Panel>
+
+      <ReviewPlayerDialog
+        row={reviewing?.row ?? null}
+        decision={reviewing?.decision ?? null}
+        onOpenChange={(open) => {
+          if (!open) setReviewing(null);
+        }}
+      />
+
+      <ScreenshotPreviewDialog
+        image={preview}
+        onOpenChange={(open) => {
+          if (!open) setPreview(null);
+        }}
+      />
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* 列表页                                                                      */
 /* -------------------------------------------------------------------------- */
 
+/** 顶部页签：直角、下边线用主题色，和 AdminKit 的 hairline 风格一致。 */
+function AdminTab({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "-mb-px flex items-center gap-2 border-b-2 px-3.5 py-2.5 font-display text-[13px] font-semibold uppercase tracking-[0.12em] transition-colors",
+        active
+          ? "border-ember text-ink"
+          : "border-transparent text-muted hover:border-line hover:text-ink",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 export default function Users() {
-  const queryClient = useQueryClient();
   const me = useAuthStore((s) => s.user);
   const myRole = normalizeRole(me?.role);
   const superAdmin = isSuperAdmin(myRole);
 
+  const [tab, setTab] = useState<"users" | "verify">("users");
   const [search, setSearch] = useState("");
   const [keyword, setKeyword] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
@@ -405,6 +1024,18 @@ export default function Users() {
     queryFn: () => api.get<{ items: TeamView[] }>("/admin/teams?limit=200"),
     staleTime: 60_000,
   });
+
+  // 待审计数：页签上的红点数字。limit=1 只为了拿 total，列表内容一律不看。
+  const pendingVerifyQuery = useQuery({
+    queryKey: qk.admin("player-verifications", "pending-count"),
+    queryFn: () =>
+      api.get<{ items: PlayerVerificationRow[]; total: number }>(
+        "/admin/player-verifications?status=pending&limit=1",
+      ),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const pendingVerify = pendingVerifyQuery.data?.total ?? 0;
 
   const teamByUser = useMemo(() => {
     const map = new Map<string, { name: string; tag: string }>();
@@ -441,7 +1072,7 @@ export default function Users() {
       <PageHeader
         eyebrow="admin / users"
         title="用户管理"
-        description="按用户名 / 邮箱 / EA ID 检索；改角色与删用户仅超管可做。"
+        description="用户表检索与角色维护；「选手审核」页签处理资料队列（待审核优先）。"
         actions={
           <>
             <Meta>
@@ -452,7 +1083,10 @@ export default function Users() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void usersQuery.refetch()}
+              onClick={() => {
+                void usersQuery.refetch();
+                void pendingVerifyQuery.refetch();
+              }}
               disabled={usersQuery.isFetching}
             >
               <RefreshCw className={cn("h-3.5 w-3.5", usersQuery.isFetching && "animate-spin")} />
@@ -462,204 +1096,244 @@ export default function Users() {
         }
       />
 
-      <Panel>
-        <Toolbar>
-          <ToolbarField label="搜索" htmlFor="user-search" className="min-w-[12rem] flex-1 sm:max-w-sm">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-              <Input
-                id="user-search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="搜索用户名 / 邮箱 / EA ID"
-                aria-label="搜索用户"
-                className="h-9 pl-8 text-[13px]"
-              />
-            </div>
-          </ToolbarField>
+      {/* 两个页签共用一个页面：用户表与审核队列各有独立筛选，别把状态糊在一起 */}
+      <div className="flex flex-wrap items-center border-b border-line">
+        <AdminTab active={tab === "users"} onClick={() => setTab("users")}>
+          用户列表
+          <span className="font-mono text-[11px] tracking-[0.14em] text-muted">{users.length}</span>
+        </AdminTab>
+        <AdminTab active={tab === "verify"} onClick={() => setTab("verify")}>
+          选手审核
+          <span
+            className={cn(
+              "border px-1.5 font-mono text-[11px] tabular-nums tracking-[0.14em]",
+              pendingVerify > 0
+                ? "border-warning/40 bg-warning/10 text-warning"
+                : "border-line bg-void/40 text-muted",
+            )}
+          >
+            {pendingVerify}
+          </span>
+        </AdminTab>
+      </div>
 
-          <ToolbarField label="角色" htmlFor="user-role" className="w-32">
-            <Select
-              id="user-role"
-              value={roleFilter}
-              onChange={(event) => setRoleFilter(event.target.value)}
-              className="h-9 text-[13px]"
-            >
-              <option value="all">全部</option>
-              {ADMIN_ROLES.map((value) => (
-                <option key={value} value={value}>
-                  {ROLE_LABELS[value]}
-                </option>
-              ))}
-            </Select>
-          </ToolbarField>
-
-          {filtersActive ? (
-            <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
-              清除筛选
-            </Button>
-          ) : null}
-
-          <Meta className="ml-auto">
-            命中 <span className="text-ink">{filtered.length}</span>
-            {keyword ? ` · q=${keyword}` : ""}
-          </Meta>
-        </Toolbar>
-
-        {usersQuery.isError ? (
-          <div className="p-2">
-            <ErrorBlock
-              title="用户列表加载失败"
-              message={(usersQuery.error as Error)?.message ?? "未知错误"}
-              onRetry={() => void usersQuery.refetch()}
-            />
-          </div>
-        ) : null}
-
-        {usersQuery.isLoading ? (
-          <SkeletonRows rows={9} />
-        ) : filtered.length === 0 ? (
-          <div className="p-3">
-            <EmptyBlock
-              icon={UsersRound}
-              title={filtersActive ? "没有匹配的用户" : "还没有注册用户"}
-              hint={
-                filtersActive
-                  ? "换个关键词，或清掉角色筛选。"
-                  : "等第一个玩家注册后再回来。"
-              }
-              action={
-                filtersActive ? (
-                  <Button size="sm" variant="outline" onClick={resetFilters}>
-                    清除筛选
-                  </Button>
-                ) : undefined
-              }
-            />
-          </div>
-        ) : (
-          <TableWrap minWidth="min-w-[1080px]">
-            <THead>
-              <TH className="w-[18%]">用户名</TH>
-              <TH className="w-[16%]">邮箱</TH>
-              <TH className="w-[8rem]">角色</TH>
-              <TH className="w-[8rem]">段位</TH>
-              <TH className="w-[10rem]">战队</TH>
-              <TH className="w-[8rem]">EA ID</TH>
-              <TH className="w-[8.5rem] max-[1365px]:hidden">创建时间</TH>
-              <TH className="w-[6.5rem] text-right">操作</TH>
-            </THead>
-            <tbody>
-              {filtered.map((user) => {
-                const isSelf = me?.id === user.id;
-                const role = normalizeRole(user.role);
-                const team = teamByUser.get(user.id);
-                const teamName = user.teamName || team?.name || "";
-                const teamTag = user.teamTag || team?.tag || "";
-                return (
-                  <TR key={user.id}>
-                    <TD>
-                      <div className="flex items-center gap-2">
-                        <TeamLogo src={user.avatarUrl} name={user.username} size="xs" />
-                        <span className="truncate font-medium text-ink">{user.username}</span>
-                        {isSelf ? <Badge tone="ion">本人</Badge> : null}
-                      </div>
-                    </TD>
-                    <TD className="max-w-[13rem] truncate text-muted">{user.email || "——"}</TD>
-                    <TD>
-                      <RoleBadge role={role} />
-                    </TD>
-                    <TD className="whitespace-nowrap">
-                      <span className={user.rankTier ? "text-ink" : "text-muted"}>
-                        {user.rankTierLabel || rankLabel(user.rankTier)}
-                      </span>
-                    </TD>
-                    <TD className="max-w-[11rem] truncate">
-                      {teamName ? (
-                        <span className="flex items-center gap-1.5">
-                          <span className="truncate text-ink">{teamName}</span>
-                          {teamTag ? (
-                            <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-                              {teamTag}
-                            </span>
-                          ) : null}
-                        </span>
-                      ) : (
-                        <span className="text-muted">自由人</span>
-                      )}
-                    </TD>
-                    <TD className="max-w-[9rem] truncate font-mono text-[12px] text-muted">
-                      {user.eaId || "——"}
-                    </TD>
-                    <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden">
-                      {formatDateTime(user.createdAt)}
-                    </TD>
-                    <TD>
-                      <div className="flex items-center justify-end gap-0.5">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
-                          title="编辑资料"
-                          aria-label={`编辑 ${user.username}`}
-                          onClick={() => openEdit(user)}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        {superAdmin ? (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className={cn(
-                              "h-8 w-8",
-                              isSelf ? "text-muted/50" : "text-ember hover:bg-ember/10",
-                            )}
-                            title={isSelf ? "不能删除自己" : `删除 ${user.username}`}
-                            aria-label={`删除 ${user.username}`}
-                            disabled={isSelf}
-                            onClick={() => setDeleting(user)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        ) : null}
-                      </div>
-                    </TD>
-                  </TR>
-                );
-              })}
-            </tbody>
-          </TableWrap>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
-          <Meta>
-            PATCH /api/admin/users/:id · 超级管理员 {admins} 人
-            {superAdmin ? " · 删除仅超管可见" : " · 维护员只读角色"}
-          </Meta>
-          <Meta className="tabular-nums">
-            显示 {filtered.length} / {users.length} 人
-          </Meta>
+      {/* 待审提醒只挂在用户列表页签上：审核队列自己就在处理这件事，再提示一遍是噪音 */}
+      {tab === "users" && pendingVerify > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border border-warning/40 bg-warning/10 px-3 py-2.5">
+          <span className="flex items-start gap-2 text-[13px] leading-relaxed text-warning">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            有 {pendingVerify} 份选手资料在等审核。没通过审核的玩家建不了队，也报不了名。
+          </span>
+          <Button size="sm" variant="outline" onClick={() => setTab("verify")}>
+            去审核
+          </Button>
         </div>
-      </Panel>
+      ) : null}
 
-      <EditUserDialog
-        open={editOpen}
-        user={editing}
-        canEditRole={superAdmin}
-        isSelf={editing?.id === me?.id}
-        onOpenChange={(open) => {
-          setEditOpen(open);
-          if (!open) setEditing(null);
-        }}
-      />
+      {tab === "verify" ? (
+        <PlayerVerificationPanel pendingCount={pendingVerify} />
+      ) : (
+        <>
+          <Panel>
+            <Toolbar>
+              <ToolbarField label="搜索" htmlFor="user-search" className="min-w-[12rem] flex-1 sm:max-w-sm">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                  <Input
+                    id="user-search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="搜索用户名 / 邮箱 / EA ID"
+                    aria-label="搜索用户"
+                    className="h-9 pl-8 text-[13px]"
+                  />
+                </div>
+              </ToolbarField>
 
-      <DeleteUserDialog
-        open={deleting !== null}
-        user={deleting}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(null);
-        }}
-      />
+              <ToolbarField label="角色" htmlFor="user-role" className="w-32">
+                <Select
+                  id="user-role"
+                  value={roleFilter}
+                  onChange={(event) => setRoleFilter(event.target.value)}
+                  className="h-9 text-[13px]"
+                >
+                  <option value="all">全部</option>
+                  {ADMIN_ROLES.map((value) => (
+                    <option key={value} value={value}>
+                      {ROLE_LABELS[value]}
+                    </option>
+                  ))}
+                </Select>
+              </ToolbarField>
+
+              {filtersActive ? (
+                <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
+                  清除筛选
+                </Button>
+              ) : null}
+
+              <Meta className="ml-auto">
+                命中 <span className="text-ink">{filtered.length}</span>
+                {keyword ? ` · q=${keyword}` : ""}
+              </Meta>
+            </Toolbar>
+
+            {usersQuery.isError ? (
+              <div className="p-2">
+                <ErrorBlock
+                  title="用户列表加载失败"
+                  message={(usersQuery.error as Error)?.message ?? "未知错误"}
+                  onRetry={() => void usersQuery.refetch()}
+                />
+              </div>
+            ) : null}
+
+            {usersQuery.isLoading ? (
+              <SkeletonRows rows={9} />
+            ) : filtered.length === 0 ? (
+              <div className="p-3">
+                <EmptyBlock
+                  icon={UsersRound}
+                  title={filtersActive ? "没有匹配的用户" : "还没有注册用户"}
+                  hint={
+                    filtersActive
+                      ? "换个关键词，或清掉角色筛选。"
+                      : "等第一个玩家注册后再回来。"
+                  }
+                  action={
+                    filtersActive ? (
+                      <Button size="sm" variant="outline" onClick={resetFilters}>
+                        清除筛选
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </div>
+            ) : (
+              <TableWrap minWidth="min-w-[1080px]">
+                <THead>
+                  <TH className="w-[18%]">用户名</TH>
+                  <TH className="w-[16%]">邮箱</TH>
+                  <TH className="w-[8rem]">角色</TH>
+                  <TH className="w-[8rem]">段位</TH>
+                  <TH className="w-[10rem]">战队</TH>
+                  <TH className="w-[8rem]">EA ID</TH>
+                  <TH className="w-[8.5rem] max-[1365px]:hidden">创建时间</TH>
+                  <TH className="w-[6.5rem] text-right">操作</TH>
+                </THead>
+                <tbody>
+                  {filtered.map((user) => {
+                    const isSelf = me?.id === user.id;
+                    const role = normalizeRole(user.role);
+                    const team = teamByUser.get(user.id);
+                    const teamName = user.teamName || team?.name || "";
+                    const teamTag = user.teamTag || team?.tag || "";
+                    return (
+                      <TR key={user.id}>
+                        <TD>
+                          <div className="flex items-center gap-2">
+                            <TeamLogo src={user.avatarUrl} name={user.username} size="xs" />
+                            <span className="truncate font-medium text-ink">{user.username}</span>
+                            {isSelf ? <Badge tone="ion">本人</Badge> : null}
+                          </div>
+                        </TD>
+                        <TD className="max-w-[13rem] truncate text-muted">{user.email || "——"}</TD>
+                        <TD>
+                          <RoleBadge role={role} />
+                        </TD>
+                        <TD className="whitespace-nowrap">
+                          <span className={user.rankTier ? "text-ink" : "text-muted"}>
+                            {user.rankTierLabel || rankLabel(user.rankTier)}
+                          </span>
+                        </TD>
+                        <TD className="max-w-[11rem] truncate">
+                          {teamName ? (
+                            <span className="flex items-center gap-1.5">
+                              <span className="truncate text-ink">{teamName}</span>
+                              {teamTag ? (
+                                <span className="shrink-0 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                                  {teamTag}
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : (
+                            <span className="text-muted">自由人</span>
+                          )}
+                        </TD>
+                        <TD className="max-w-[9rem] truncate font-mono text-[12px] text-muted">
+                          {user.eaId || "——"}
+                        </TD>
+                        <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden">
+                          {formatDateTime(user.createdAt)}
+                        </TD>
+                        <TD>
+                          <div className="flex items-center justify-end gap-0.5">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              title="编辑资料"
+                              aria-label={`编辑 ${user.username}`}
+                              onClick={() => openEdit(user)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            {superAdmin ? (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className={cn(
+                                  "h-8 w-8",
+                                  isSelf ? "text-muted/50" : "text-ember hover:bg-ember/10",
+                                )}
+                                title={isSelf ? "不能删除自己" : `删除 ${user.username}`}
+                                aria-label={`删除 ${user.username}`}
+                                disabled={isSelf}
+                                onClick={() => setDeleting(user)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            ) : null}
+                          </div>
+                        </TD>
+                      </TR>
+                    );
+                  })}
+                </tbody>
+              </TableWrap>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
+              <Meta>
+                PATCH /api/admin/users/:id · 超级管理员 {admins} 人
+                {superAdmin ? " · 删除仅超管可见" : " · 维护员只读角色"}
+              </Meta>
+              <Meta className="tabular-nums">
+                显示 {filtered.length} / {users.length} 人
+              </Meta>
+            </div>
+          </Panel>
+
+          <EditUserDialog
+            open={editOpen}
+            user={editing}
+            canEditRole={superAdmin}
+            isSelf={editing?.id === me?.id}
+            onOpenChange={(open) => {
+              setEditOpen(open);
+              if (!open) setEditing(null);
+            }}
+          />
+
+          <DeleteUserDialog
+            open={deleting !== null}
+            user={deleting}
+            onOpenChange={(open) => {
+              if (!open) setDeleting(null);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

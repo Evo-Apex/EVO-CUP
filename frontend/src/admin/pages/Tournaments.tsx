@@ -69,8 +69,8 @@ import {
   ToolbarField,
 } from "../components/AdminKit";
 
-/** 后端 TournamentView 带 division，前端 types.ts 还没同步 —— 本地补一层，不改公共类型。 */
-type AdminTournament = TournamentView & { division?: string };
+/** 后端 TournamentView 带 division / mercenaryEnabled，前端 types.ts 还没同步 —— 本地补一层，不改公共类型。 */
+type AdminTournament = TournamentView & { division?: string; mercenaryEnabled?: boolean };
 
 interface TournamentListPayload {
   items?: AdminTournament[];
@@ -85,8 +85,8 @@ async function fetchAdminTournaments(): Promise<AdminTournament[]> {
 
 const DIVISION_LABELS: Record<string, string> = {
   elite: "精英组",
-  challenger: "挑战组",
-  rookie: "新秀组",
+  challenger: "挑战者组",
+  rookie: "新人组",
 };
 
 const DIVISION_TEXT: Record<string, string> = {
@@ -94,6 +94,38 @@ const DIVISION_TEXT: Record<string, string> = {
   challenger: "text-flare",
   rookie: "text-ion",
 };
+
+/** 三个内置组别：下拉里各占一行；其余值一律走「自定义组别」输入框。 */
+const BUILTIN_DIVISIONS = ["elite", "challenger", "rookie"] as const;
+type BuiltinDivision = (typeof BUILTIN_DIVISIONS)[number];
+
+/**
+ * 下拉里的自定义占位值：真实组别取旁边输入框的内容。
+ * 为什么不用空串：空串会撞上「没选」的语义，回填时也分不清是漏填还是自定义。
+ */
+const CUSTOM_DIVISION_OPTION = "__custom__";
+const DIVISION_SELECT_VALUES = [...BUILTIN_DIVISIONS, CUSTOM_DIVISION_OPTION] as const;
+type DivisionSelectValue = (typeof DIVISION_SELECT_VALUES)[number];
+
+/**
+ * 与后端 model.Division.Valid 对齐：2-24 位小写字母 / 数字 / 中划线，
+ * 且首字符不能是中划线（否则生成 URL 与筛选参数时会以 - 开头，容易被当成负数或空值）。
+ */
+const CUSTOM_DIVISION_PATTERN = /^[a-z0-9][a-z0-9-]{1,23}$/;
+
+function isBuiltinDivision(value: string): value is BuiltinDivision {
+  return (BUILTIN_DIVISIONS as readonly string[]).includes(value);
+}
+
+/** 组别提交值：选「自定义」时取输入值，否则取内置组别。 */
+function resolveDivision(select: DivisionSelectValue, custom: string): string {
+  return select === CUSTOM_DIVISION_OPTION ? custom.trim() : select;
+}
+
+/** 编辑回填：库里的组别不在三个内置值里，就自动切到「自定义」并回填输入框。 */
+function divisionSelectOf(division: string): DivisionSelectValue {
+  return isBuiltinDivision(division) ? division : CUSTOM_DIVISION_OPTION;
+}
 
 function divisionLabel(division?: string | null): string {
   if (!division) return "未分组";
@@ -108,8 +140,6 @@ const PATCHABLE_STATUSES: { value: TournamentStatus; label: string }[] = [
   { value: "finished", label: "已结束" },
   { value: "cancelled", label: "已取消" },
 ];
-
-type DivisionValue = "elite" | "challenger" | "rookie";
 
 function isPatchableStatus(status: TournamentStatus): boolean {
   return PATCHABLE_STATUSES.some((item) => item.value === status);
@@ -139,8 +169,14 @@ const startsAtField = z
     "开赛时间至少需在 10 分钟之后",
   );
 
-/** 三种模式的每队人数都是 3 人；后台锁死，免得建出 2 人队让报名校验对不上。 */
+/**
+ * 每队人数固定 3 人（不是可配项）：本产品所有模式都是 3 人小队，
+ * 后端 normalizeTournamentTeamSize 也拒绝其它值，前端只保留静态展示文案。
+ */
 const LOCKED_TEAM_SIZE = 3;
+
+/** 积分制默认总局数：新建与「赛点制切回积分制」都用这个值。 */
+const DEFAULT_TOTAL_MATCHES = 6;
 
 /**
  * 队伍上限还要按模式封顶：竞技场 ≤2、娱乐 ≤4、大逃杀 ≤20。
@@ -161,6 +197,40 @@ function capMaxTeamsByMode(
   }
 }
 
+/**
+ * 总局数只在积分制下存在：赛点制什么时候封盘由赛点门槛决定，
+ * 总局数没有意义，所以赛点制下前端既不显示、也不提交这个字段。
+ * 必填也在这里按赛点/积分判断 —— z.number().min(1) 在字段被隐藏后会一直报错。
+ */
+function requireTotalMatchesWhenPoints(
+  values: { format: "points" | "match_point"; totalMatches?: number },
+  ctx: z.RefinementCtx,
+) {
+  if (values.format !== "points") return;
+  if (typeof values.totalMatches !== "number" || !Number.isFinite(values.totalMatches)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["totalMatches"],
+      message: "请填写总局数",
+    });
+  }
+}
+
+/** 选了「自定义」就必须给出合法组别，否则提交 400 且报错看不清是哪一项。 */
+function requireCustomDivision(
+  values: { division: DivisionSelectValue; customDivision: string },
+  ctx: z.RefinementCtx,
+) {
+  if (values.division !== CUSTOM_DIVISION_OPTION) return;
+  if (!CUSTOM_DIVISION_PATTERN.test(values.customDivision.trim())) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["customDivision"],
+      message: "自定义组别需 2-24 位小写字母 / 数字 / 中划线，且不能以中划线开头",
+    });
+  }
+}
+
 const createSchema = z
   .object({
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
@@ -168,31 +238,35 @@ const createSchema = z
     startsAt: startsAtField,
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
-    teamSize: z
-      .number({ invalid_type_error: "请填写每队人数" })
-      .int("每队人数必须是整数")
-      .min(LOCKED_TEAM_SIZE, `每队固定 ${LOCKED_TEAM_SIZE} 人`)
-      .max(LOCKED_TEAM_SIZE, `每队固定 ${LOCKED_TEAM_SIZE} 人`),
     maxTeams: z
       .number({ invalid_type_error: "请填写队伍上限" })
       .int("队伍上限必须是整数")
       .min(2, "至少 2 支队伍")
       .max(20, "最多 20 支队伍"),
     format: z.enum(["points", "match_point"]),
-    division: z.enum(["elite", "challenger", "rookie"]),
+    division: z.enum(DIVISION_SELECT_VALUES),
+    customDivision: z.string().trim().max(24, "自定义组别最多 24 个字符"),
+    /** 雇佣兵开关：只影响报名校验，建赛时一次定死。 */
+    mercenaryEnabled: z.boolean(),
     matchPointThreshold: z
       .number({ invalid_type_error: "请填写赛点门槛" })
       .int("赛点门槛必须是整数")
       .min(10, "赛点门槛至少 10 分")
       .max(200, "赛点门槛最多 200 分"),
+    /** 只有积分制才提交；赛点制下字段隐藏，必填在 superRefine 里按赛制判断。 */
     totalMatches: z
       .number({ invalid_type_error: "请填写总局数" })
       .int("总局数必须是整数")
       .min(1, "至少 1 局")
-      .max(20, "最多 20 局"),
+      .max(20, "最多 20 局")
+      .optional(),
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
   })
-  .superRefine(capMaxTeamsByMode);
+  .superRefine((values, ctx) => {
+    capMaxTeamsByMode(values, ctx);
+    requireTotalMatchesWhenPoints(values, ctx);
+    requireCustomDivision(values, ctx);
+  });
 
 type CreateValues = z.infer<typeof createSchema>;
 
@@ -201,14 +275,11 @@ const editSchema = z
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
     format: z.enum(["points", "match_point"]),
-    division: z.enum(["elite", "challenger", "rookie"]),
+    division: z.enum(DIVISION_SELECT_VALUES),
+    customDivision: z.string().trim().max(24, "自定义组别最多 24 个字符"),
+    mercenaryEnabled: z.boolean(),
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
-    teamSize: z
-      .number({ invalid_type_error: "请填写每队人数" })
-      .int("每队人数必须是整数")
-      .min(LOCKED_TEAM_SIZE, `每队固定 ${LOCKED_TEAM_SIZE} 人`)
-      .max(LOCKED_TEAM_SIZE, `每队固定 ${LOCKED_TEAM_SIZE} 人`),
     maxTeams: z
       .number({ invalid_type_error: "请填写队伍上限" })
       .int("队伍上限必须是整数")
@@ -223,7 +294,8 @@ const editSchema = z
       .number({ invalid_type_error: "请填写总局数" })
       .int("总局数必须是整数")
       .min(1, "至少 1 局")
-      .max(20, "最多 20 局"),
+      .max(20, "最多 20 局")
+      .optional(),
     matchPointThreshold: z
       .number({ invalid_type_error: "请填写赛点门槛" })
       .int("赛点门槛必须是整数")
@@ -235,7 +307,11 @@ const editSchema = z
     dropMap: z.string().min(1, "请选择跳点地图"),
     dropMode: z.enum(["random", "algs", "weak"]),
   })
-  .superRefine(capMaxTeamsByMode);
+  .superRefine((values, ctx) => {
+    capMaxTeamsByMode(values, ctx);
+    requireTotalMatchesWhenPoints(values, ctx);
+    requireCustomDivision(values, ctx);
+  });
 
 type EditValues = z.infer<typeof editSchema>;
 
@@ -273,7 +349,7 @@ interface EditSnapshot {
   division: string;
   kind: string;
   mode: string;
-  teamSize: number;
+  mercenaryEnabled: boolean;
   maxTeams: number;
   startsAtLocal: string;
   totalMatches: number;
@@ -284,20 +360,20 @@ interface EditSnapshot {
 }
 
 function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
-  const division = (tournament?.division ?? "challenger") as DivisionValue;
+  const division = (tournament?.division ?? "challenger") as string;
   return {
     title: tournament?.title ?? "",
     description: tournament?.description ?? "",
     format: tournament?.format ?? "match_point",
     division,
-    // 老赛事（改造前落库）没有 kind/mode/teamSize 字段，按接口默认值兜底：
-    // 社区 + 大逃杀 + 3 人，和创建接口的默认值一致。
+    // 老赛事（改造前落库）没有 kind/mode 字段，按接口默认值兜底：
+    // 社区 + 大逃杀，和创建接口的默认值一致。
     kind: tournament?.kind ?? "community",
     mode: tournament?.mode ?? "battle_royale",
-    teamSize: tournament?.teamSize ?? LOCKED_TEAM_SIZE,
+    mercenaryEnabled: tournament?.mercenaryEnabled ?? false,
     maxTeams: tournament?.maxTeams ?? 20,
     startsAtLocal: tournament?.startsAt ? toLocalInput(new Date(tournament.startsAt)) : "",
-    totalMatches: tournament?.totalMatches ?? 6,
+    totalMatches: tournament?.totalMatches ?? DEFAULT_TOTAL_MATCHES,
     matchPointThreshold: tournament?.matchPointThreshold ?? 50,
     status: tournament?.status ?? "registering",
     dropMap: tournament?.dropMap || "worlds-edge",
@@ -313,12 +389,13 @@ function buildCreateDefaults(): CreateValues {
     // 后台是官方控制台，默认建官方赛；社区赛走办赛申请流程，也能在这里手动改。
     kind: "official",
     mode: "battle_royale",
-    teamSize: LOCKED_TEAM_SIZE,
     maxTeams: tournamentModeDefaultTeams("battle_royale"),
     format: "match_point",
     division: "challenger",
+    customDivision: "",
+    mercenaryEnabled: false,
     matchPointThreshold: 50,
-    totalMatches: 6,
+    totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
   };
 }
@@ -330,12 +407,14 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     title: snapshot.title,
     description: snapshot.description,
     format: snapshot.format === "points" ? "points" : "match_point",
-    division: snapshot.division as DivisionValue,
+    // 库里是自定义组别时，下拉自动切到「自定义」并把原值回填进输入框。
+    division: divisionSelectOf(snapshot.division),
+    customDivision: isBuiltinDivision(snapshot.division) ? "" : snapshot.division,
+    mercenaryEnabled: snapshot.mercenaryEnabled,
     kind: snapshot.kind === "official" ? "official" : "community",
     mode: (["battle_royale", "casual", "arena"].includes(snapshot.mode)
       ? snapshot.mode
       : "battle_royale") as TournamentMode,
-    teamSize: LOCKED_TEAM_SIZE,
     maxTeams: snapshot.maxTeams,
     startsAt: snapshot.startsAtLocal,
     roomCode: "",
@@ -362,6 +441,7 @@ function NewTournamentDialog({
     handleSubmit,
     reset,
     setValue,
+    unregister,
     watch,
     formState: { errors },
   } = useForm<CreateValues>({
@@ -386,6 +466,20 @@ function NewTournamentDialog({
     });
   };
 
+  /**
+   * 赛制联动：总局数只在积分制下有意义。
+   * 切到赛点制就把字段从表单值里摘掉（unregister），否则隐藏的旧值/undefined
+   * 会跟着 handleSubmit 一起提交；切回积分制立刻补默认 6，免得空值过不了校验。
+   */
+  const changeFormat = (next: CreateValues["format"]) => {
+    setValue("format", next, { shouldDirty: true });
+    if (next === "points") {
+      setValue("totalMatches", DEFAULT_TOTAL_MATCHES, { shouldDirty: true, shouldValidate: false });
+      return;
+    }
+    unregister("totalMatches");
+  };
+
   const mutation = useMutation({
     mutationFn: (payload: {
       title: string;
@@ -393,12 +487,12 @@ function NewTournamentDialog({
       startsAt: string;
       kind: TournamentKind;
       mode: TournamentMode;
-      teamSize: number;
       maxTeams: number;
       format: CreateValues["format"];
-      division: DivisionValue;
+      division: string;
+      mercenaryEnabled: boolean;
       matchPointThreshold: number;
-      totalMatches: number;
+      totalMatches?: number;
       roomCode?: string;
     }) => api.post<TournamentView>("/admin/tournaments", payload),
     onSuccess: (created) => {
@@ -422,12 +516,13 @@ function NewTournamentDialog({
       startsAt: new Date(values.startsAt).toISOString(),
       kind: values.kind,
       mode: values.mode,
-      teamSize: values.teamSize,
       maxTeams: values.maxTeams,
       format: values.format,
-      division: values.division,
+      division: resolveDivision(values.division, values.customDivision),
+      mercenaryEnabled: values.mercenaryEnabled,
       matchPointThreshold: values.matchPointThreshold,
-      totalMatches: values.totalMatches,
+      // 赛点制不提交总局数：留空后端会按默认 6 落库，传旧值反而会凭空改赛程长度。
+      ...(values.format === "points" ? { totalMatches: values.totalMatches } : {}),
       ...(description ? { description } : {}),
       ...(roomCode ? { roomCode } : {}),
     });
@@ -435,6 +530,7 @@ function NewTournamentDialog({
 
   const format = watch("format");
   const mode = watch("mode");
+  const division = watch("division");
   const modeMeta = tournamentModeMeta(mode);
   const pending = mutation.isPending;
 
@@ -479,8 +575,9 @@ function NewTournamentDialog({
           <FieldError>{errors.description?.message}</FieldError>
         </Field>
 
-        {/* 来源 / 模式 / 每队人数：决定名额上限与计分口径，建赛时一次定死 */}
-        <div className="grid gap-4 sm:grid-cols-3">
+        {/* 来源 / 模式：决定名额上限与计分口径，建赛时一次定死。
+            每队人数不在这里 —— 本产品固定 3 人小队，后端也不接受其它值。 */}
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="nt-kind">来源</Label>
             <Select id="nt-kind" {...register("kind")}>
@@ -510,27 +607,9 @@ function NewTournamentDialog({
               ))}
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              换模式会把队伍上限填成 {modeMeta.defaultTeams}
+              每队固定 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
             </p>
             <FieldError>{errors.mode?.message}</FieldError>
-          </Field>
-
-          <Field>
-            <Label htmlFor="nt-team-size">每队人数</Label>
-            <Input
-              id="nt-team-size"
-              type="number"
-              min={LOCKED_TEAM_SIZE}
-              max={LOCKED_TEAM_SIZE}
-              readOnly
-              aria-readonly="true"
-              className="font-mono tabular-nums text-muted"
-              {...register("teamSize", { valueAsNumber: true })}
-            />
-            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              三种模式都固定 {LOCKED_TEAM_SIZE} 人一队
-            </p>
-            <FieldError>{errors.teamSize?.message}</FieldError>
           </Field>
         </div>
 
@@ -563,25 +642,64 @@ function NewTournamentDialog({
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="nt-format">赛制</Label>
-            <Select id="nt-format" {...register("format")}>
+            <Select
+              id="nt-format"
+              value={format}
+              onChange={(event) => changeFormat(event.target.value as CreateValues["format"])}
+            >
               <option value="match_point">ALGS 赛点制</option>
               <option value="points">常规积分制</option>
             </Select>
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              {format === "points" ? `积分制需填总局数 · 默认 ${DEFAULT_TOTAL_MATCHES}` : "赛点制不设总局数"}
+            </p>
             <FieldError>{errors.format?.message}</FieldError>
           </Field>
 
           <Field>
             <Label htmlFor="nt-division">组别</Label>
-            <Select id="nt-division" {...register("division")}>
+            <Select
+              id="nt-division"
+              value={division}
+              onChange={(event) =>
+                setValue("division", event.target.value as DivisionSelectValue, {
+                  shouldDirty: true,
+                  shouldValidate: false,
+                })
+              }
+            >
+              {/* 「全组别」只用于积分榜筛选，后端拒绝用它建赛，故只展示、不可选、不下发 */}
+              <option value="all" disabled>
+                全组别（筛选用，不可创建）
+              </option>
               <option value="elite">精英组 elite</option>
-              <option value="challenger">挑战组 challenger</option>
-              <option value="rookie">新秀组 rookie</option>
+              <option value="challenger">挑战者组 challenger</option>
+              <option value="rookie">新人组 rookie</option>
+              <option value={CUSTOM_DIVISION_OPTION}>自定义组别（自填）</option>
             </Select>
             <FieldError>{errors.division?.message}</FieldError>
           </Field>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        {division === CUSTOM_DIVISION_OPTION ? (
+          <Field>
+            <Label htmlFor="nt-division-custom">自定义组别标识</Label>
+            <Input
+              id="nt-division-custom"
+              maxLength={24}
+              autoComplete="off"
+              placeholder="例：major / open-qualifier"
+              className="font-mono lowercase"
+              {...register("customDivision")}
+            />
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted/70">
+              2-24 位小写字母 / 数字 / 中划线，提交时作为组别落库。
+            </p>
+            <FieldError>{errors.customDivision?.message}</FieldError>
+          </Field>
+        ) : null}
+
+        <div className={cn("grid gap-4", format === "points" ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
           <Field>
             <Label htmlFor="nt-threshold">赛点门槛</Label>
             <Input
@@ -595,18 +713,22 @@ function NewTournamentDialog({
             <FieldError>{errors.matchPointThreshold?.message}</FieldError>
           </Field>
 
-          <Field>
-            <Label htmlFor="nt-total">总局数</Label>
-            <Input
-              id="nt-total"
-              type="number"
-              min={1}
-              max={20}
-              className="font-mono tabular-nums"
-              {...register("totalMatches", { valueAsNumber: true })}
-            />
-            <FieldError>{errors.totalMatches?.message}</FieldError>
-          </Field>
+          {/* 赛点制下这一格整个不渲染：总局数由赛点门槛封盘，填了也没意义 */}
+          {format === "points" ? (
+            <Field>
+              <Label htmlFor="nt-total">总局数</Label>
+              <Input
+                id="nt-total"
+                type="number"
+                min={1}
+                max={20}
+                className="font-mono tabular-nums"
+                {...register("totalMatches", { valueAsNumber: true })}
+              />
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">1-20 局</p>
+              <FieldError>{errors.totalMatches?.message}</FieldError>
+            </Field>
+          ) : null}
 
           <Field>
             <Label htmlFor="nt-room">房间码</Label>
@@ -620,6 +742,20 @@ function NewTournamentDialog({
             <FieldError>{errors.roomCode?.message}</FieldError>
           </Field>
         </div>
+
+        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+            {...register("mercenaryEnabled")}
+          />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-ink">启用雇佣兵</span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+              每队首发最多 2 名雇佣兵。关闭后报名校验要求 3 名本队成员。
+            </span>
+          </span>
+        </label>
 
         <div className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <p className="flex items-center gap-1.5 text-flare">
@@ -657,6 +793,7 @@ function EditTournamentDialog({
     reset,
     getValues,
     setValue,
+    unregister,
     watch,
     formState: { errors },
   } = useForm<EditValues>({
@@ -713,21 +850,30 @@ function EditTournamentDialog({
     // 全字段可选：只提交真正改过的，避免回写把进行中赛事的时间/状态撞到校验上
     const original = snapshotOf(tournament);
     const payload: Record<string, unknown> = {};
+    // 组别先还原成真实值再比较：库里存的是 major，下拉里却是「自定义」，
+    // 直接比下拉值会把「没改过」误判成改动、每次都发一次 division。
+    const division = resolveDivision(values.division, values.customDivision);
     if (values.title.trim() !== original.title) payload.title = values.title.trim();
     if (values.description.trim() !== original.description) {
       payload.description = values.description.trim();
     }
     if (values.format !== original.format) payload.format = values.format;
-    if (values.division !== original.division) payload.division = values.division;
+    if (division !== original.division) payload.division = division;
     if (values.kind !== original.kind) payload.kind = values.kind;
     if (values.mode !== original.mode) payload.mode = values.mode;
-    if (values.teamSize !== original.teamSize) payload.teamSize = values.teamSize;
+    if (values.mercenaryEnabled !== original.mercenaryEnabled) {
+      payload.mercenaryEnabled = values.mercenaryEnabled;
+    }
     if (values.maxTeams !== original.maxTeams) payload.maxTeams = values.maxTeams;
     if (values.startsAt !== original.startsAtLocal) {
       payload.startsAt = new Date(values.startsAt).toISOString();
     }
     if (values.roomCode.trim()) payload.roomCode = values.roomCode.trim();
-    if (values.totalMatches !== original.totalMatches) payload.totalMatches = values.totalMatches;
+    // 只有积分制才提交总局数：赛点制下列表里的局数只用来显示「已打 X 局」，
+    // 回写会把赛点封盘的赛程长度改掉。
+    if (values.format === "points" && values.totalMatches !== original.totalMatches) {
+      payload.totalMatches = values.totalMatches;
+    }
     if (values.matchPointThreshold !== original.matchPointThreshold) {
       payload.matchPointThreshold = values.matchPointThreshold;
     }
@@ -746,6 +892,8 @@ function EditTournamentDialog({
   const originalDraft = tournament?.status === "draft";
   const mode = watch("mode");
   const kind = watch("kind");
+  const format = watch("format");
+  const division = watch("division");
   const modeMeta = tournamentModeMeta(mode);
 
   /** 与新建一致：换模式预填该模式默认队伍上限，越界由 schema 拦住。 */
@@ -755,6 +903,16 @@ function EditTournamentDialog({
       shouldDirty: true,
       shouldValidate: true,
     });
+  };
+
+  /** 与新建一致：赛点制不设总局数，切走时把字段整条摘掉；切回积分制补默认 6。 */
+  const changeFormat = (next: EditValues["format"]) => {
+    setValue("format", next, { shouldDirty: true });
+    if (next === "points") {
+      setValue("totalMatches", DEFAULT_TOTAL_MATCHES, { shouldDirty: true, shouldValidate: false });
+      return;
+    }
+    unregister("totalMatches");
   };
 
   return (
@@ -810,26 +968,67 @@ function EditTournamentDialog({
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="et-format">赛制</Label>
-            <Select id="et-format" {...register("format")}>
+            <Select
+              id="et-format"
+              value={format}
+              onChange={(event) => changeFormat(event.target.value as EditValues["format"])}
+            >
               <option value="match_point">ALGS 赛点制</option>
               <option value="points">常规积分制</option>
             </Select>
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              {format === "points" ? "积分制按总局数排满赛程" : "赛点制达到门槛即封盘，不设总局数"}
+            </p>
             <FieldError>{errors.format?.message}</FieldError>
           </Field>
 
           <Field>
             <Label htmlFor="et-division">组别</Label>
-            <Select id="et-division" {...register("division")}>
+            <Select
+              id="et-division"
+              value={division}
+              onChange={(event) =>
+                setValue("division", event.target.value as DivisionSelectValue, {
+                  shouldDirty: true,
+                  shouldValidate: false,
+                })
+              }
+            >
+              {/* 「全组别」只用于积分榜筛选，后端拒绝用它建赛，故只展示、不可选、不下发 */}
+              <option value="all" disabled>
+                全组别（筛选用，不可创建）
+              </option>
               <option value="elite">精英组 elite</option>
-              <option value="challenger">挑战组 challenger</option>
-              <option value="rookie">新秀组 rookie</option>
+              <option value="challenger">挑战者组 challenger</option>
+              <option value="rookie">新人组 rookie</option>
+              <option value={CUSTOM_DIVISION_OPTION}>自定义组别（自填）</option>
             </Select>
             <FieldError>{errors.division?.message}</FieldError>
           </Field>
         </div>
 
-        {/* 来源 / 模式 / 每队人数：改模式会给队伍上限填默认值，越界由 schema 拦住 */}
-        <div className="grid gap-4 sm:grid-cols-3">
+        {/* 自定义组别：只在选中「自定义」时出现，提交时取输入框内容当 division */}
+        {division === CUSTOM_DIVISION_OPTION ? (
+          <Field>
+            <Label htmlFor="et-division-custom">自定义组别标识</Label>
+            <Input
+              id="et-division-custom"
+              maxLength={24}
+              autoComplete="off"
+              placeholder="例：major / open-qualifier"
+              className="font-mono lowercase"
+              {...register("customDivision")}
+            />
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted/70">
+              2-24 位小写字母 / 数字 / 中划线，提交时作为组别落库。
+            </p>
+            <FieldError>{errors.customDivision?.message}</FieldError>
+          </Field>
+        ) : null}
+
+        {/* 来源 / 模式：改模式会给队伍上限填默认值，越界由 schema 拦住。
+            每队人数固定 3 人，不再作为可编辑项出现。 */}
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="et-kind">来源</Label>
             <Select id="et-kind" {...register("kind")}>
@@ -859,27 +1058,9 @@ function EditTournamentDialog({
               ))}
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              换模式会把队伍上限填成 {modeMeta.defaultTeams}
+              每队固定 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
             </p>
             <FieldError>{errors.mode?.message}</FieldError>
-          </Field>
-
-          <Field>
-            <Label htmlFor="et-team-size">每队人数</Label>
-            <Input
-              id="et-team-size"
-              type="number"
-              min={LOCKED_TEAM_SIZE}
-              max={LOCKED_TEAM_SIZE}
-              readOnly
-              aria-readonly="true"
-              className="font-mono tabular-nums text-muted"
-              {...register("teamSize", { valueAsNumber: true })}
-            />
-            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              固定 {LOCKED_TEAM_SIZE} 人一队
-            </p>
-            <FieldError>{errors.teamSize?.message}</FieldError>
           </Field>
         </div>
 
@@ -909,21 +1090,24 @@ function EditTournamentDialog({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field>
-            <Label htmlFor="et-total">总场数</Label>
-            <Input
-              id="et-total"
-              type="number"
-              min={1}
-              max={20}
-              className="font-mono tabular-nums"
-              {...register("totalMatches", { valueAsNumber: true })}
-            />
-            <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
-              已打 {tournament?.roundsPlayed ?? 0} 局
-            </p>
-            <FieldError>{errors.totalMatches?.message}</FieldError>
-          </Field>
+          {/* 赛点制下整个「总局数」不渲染也不提交：赛程长度由赛点封盘决定 */}
+          {format === "points" ? (
+            <Field>
+              <Label htmlFor="et-total">总局数</Label>
+              <Input
+                id="et-total"
+                type="number"
+                min={1}
+                max={20}
+                className="font-mono tabular-nums"
+                {...register("totalMatches", { valueAsNumber: true })}
+              />
+              <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
+                1-20 局 · 已打 {tournament?.roundsPlayed ?? 0} 局
+              </p>
+              <FieldError>{errors.totalMatches?.message}</FieldError>
+            </Field>
+          ) : null}
 
           <Field>
             <Label htmlFor="et-threshold">赛点门槛</Label>
@@ -968,6 +1152,20 @@ function EditTournamentDialog({
             <FieldError>{errors.status?.message}</FieldError>
           </Field>
         </div>
+
+        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+            {...register("mercenaryEnabled")}
+          />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-ink">启用雇佣兵</span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+              每队首发最多 2 名雇佣兵。关闭后报名校验要求 3 名本队成员。
+            </span>
+          </span>
+        </label>
 
         {/* 跳点板：左队伍右地图的选点页由 /tournaments/:id/drop 承载，
             这里只负责「用哪张图、按什么顺序生成顺位」。 */}
@@ -1400,17 +1598,18 @@ export default function Tournaments() {
             </div>
           </ToolbarField>
 
-          <ToolbarField label="组别" htmlFor="tour-division" className="w-28">
+          <ToolbarField label="组别" htmlFor="tour-division" className="w-36">
             <Select
               id="tour-division"
               value={divisionFilter}
               onChange={(event) => setDivisionFilter(event.target.value)}
               className="h-9 text-[13px]"
             >
-              <option value="all">全部</option>
+              {/* 「全组别」是筛选专用值：三档合并统计，不能拿去建赛 */}
+              <option value="all">全组别（筛选用）</option>
               <option value="elite">精英组</option>
-              <option value="challenger">挑战组</option>
-              <option value="rookie">新秀组</option>
+              <option value="challenger">挑战者组</option>
+              <option value="rookie">新人组</option>
             </Select>
           </ToolbarField>
 
@@ -1517,6 +1716,9 @@ export default function Tournaments() {
                       <span>
                         {tournament.roundsPlayed}/{tournament.totalMatches} 局
                       </span>
+                      <span>·</span>
+                      {/* 每队人数已固定 3 人：这里只做静态展示，不再可编辑 */}
+                      <span>{LOCKED_TEAM_SIZE} 人/队</span>
                     </div>
                   </TD>
                   <TD>
@@ -1544,6 +1746,11 @@ export default function Tournaments() {
                           tournament.teamSize,
                         )}
                       </Badge>
+                      {tournament.mercenaryEnabled ? (
+                        <Badge tone="flare" title="每队首发最多 2 名雇佣兵">
+                          雇佣兵
+                        </Badge>
+                      ) : null}
                     </div>
                   </TD>
                   <TD>

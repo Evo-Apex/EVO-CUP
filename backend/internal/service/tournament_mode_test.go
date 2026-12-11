@@ -104,14 +104,14 @@ func TestTournamentTeamSizeLimits(t *testing.T) {
 		want   int
 		status int
 	}{
-		{"缺省跟随模式", 0, model.ModeArena, 3, 0},
-		{"大逃杀 2 人", 2, model.ModeBattleRoyale, 2, 0},
-		{"娱乐 4 人", 4, model.ModeCasual, 4, 0},
+		{"缺省固定 3 人", 0, model.ModeArena, 3, 0},
+		{"大逃杀 3 人", 3, model.ModeBattleRoyale, 3, 0},
+		{"娱乐 3 人", 3, model.ModeCasual, 3, 0},
 		{"竞技场 3 人", 3, model.ModeArena, 3, 0},
-		{"0 人", 0, model.ModeBattleRoyale, 3, 0}, // 0 是缺省，不是非法值
+		{"0 是缺省", 0, model.ModeBattleRoyale, 3, 0},
 		{"负数", -1, model.ModeBattleRoyale, 0, http.StatusBadRequest},
-		{"超过 4 人", 5, model.ModeBattleRoyale, 0, http.StatusBadRequest},
-		{"竞技场不许 4 人", 4, model.ModeArena, 0, http.StatusBadRequest},
+		{"大逃杀不许 2 人", 2, model.ModeBattleRoyale, 0, http.StatusBadRequest},
+		{"娱乐不许 4 人", 4, model.ModeCasual, 0, http.StatusBadRequest},
 		{"竞技场不许 2 人", 2, model.ModeArena, 0, http.StatusBadRequest},
 	}
 	for _, tc := range cases {

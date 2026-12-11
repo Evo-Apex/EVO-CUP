@@ -26,7 +26,7 @@ export default function Feedback() {
     <div className="space-y-6">
       <Seo
         title="反馈中心 · SIGNAL CHANNEL"
-        description="ApexNexus 反馈中心：功能建议、Bug 与体验问题都收，无需登录即可提交，页面路径自动带入，按「提交 → 分诊 → 处理」推进。"
+        description="ApexNexus 反馈中心：功能建议、Bug、体验问题与开挂举报都收，无需登录即可提交，页面路径自动带入，按「提交 → 分诊 → 处理」推进。"
         canonicalPath="/feedback"
         jsonLd={FAQ_JSON_LD}
       />
@@ -69,8 +69,8 @@ export default function Feedback() {
                 <GradientText>反馈中心</GradientText>
               </h1>
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-                功能建议、Bug 与体验问题均可提交。请写明所在页面、期望结果与实际现象，按「提交 →
-                分诊 → 处理」推进。
+                功能建议、Bug 与体验问题均可提交，开挂与炸鱼举报同走此通道。请写明所在页面、期望结果与实际现象，按「提交
+                → 分诊 → 处理」推进。
               </p>
               <p className="mt-2 font-mono text-[12px] uppercase tracking-[0.18em] text-muted/70">
                 无需登录 · 登录后附账号，回访更快
@@ -138,7 +138,7 @@ export default function Feedback() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-4 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
         <span>SIGNAL CHANNEL · 反馈直达分诊队列</span>
-        <span>建议 / Bug / 体验 · 一视同仁</span>
+        <span>建议 / Bug / 举报 / 体验 · 一视同仁</span>
       </div>
     </div>
   );

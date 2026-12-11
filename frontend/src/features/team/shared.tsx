@@ -1,7 +1,3 @@
-import { Check, Copy } from "lucide-react";
-import { useState } from "react";
-import { toast } from "sonner";
-
 import { Badge } from "@/components/ui/badge";
 import { POSITION_ICONS, positionLabel } from "@/lib/format";
 import { rankMeta } from "@/lib/ranks";
@@ -119,48 +115,7 @@ export function RankTag({
   );
 }
 
-export function InviteCodeChip({
-  code,
-  label = "邀请码",
-  className,
-}: {
-  code: string;
-  label?: string;
-  className?: string;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    const ok = await copyToClipboard(code);
-    if (!ok) {
-      toast.error("复制失败，请手动选中邀请码");
-      return;
-    }
-    setCopied(true);
-    toast.success("邀请码已复制");
-    window.setTimeout(() => setCopied(false), 1600);
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={handleCopy}
-      title="点击复制邀请码"
-      className={cn(
-        "clip-notch-sm inline-flex items-center gap-2 border border-line bg-black/40 px-2.5 py-1.5 transition-colors hover:border-ember/50",
-        className,
-      )}
-    >
-      <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">{label}</span>
-      <span className="font-mono text-xs tracking-[0.3em] text-ember">{code}</span>
-      {copied ? (
-        <Check className="h-3.5 w-3.5 text-emerald-300" />
-      ) : (
-        <Copy className="h-3.5 w-3.5 text-muted" />
-      )}
-    </button>
-  );
-}
+// 已废弃：邀请码入队组件随「申请制入队」一起下线（后端 invite_code 列仍在，前端不再展示）。
 
 export function PositionPicker({
   value,

@@ -60,6 +60,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	players := &playerHandler{svc: svc}
 	organizers := &organizerHandler{svc: svc}
 	adminExtra := &adminExtraHandler{svc: svc}
+	adminTeam := &adminTeamHandler{svc: svc}
+	adminVerify := &adminVerifyHandler{svc: svc}
+	transfers := &transferHandler{svc: svc}
 	penalties := &penaltyHandler{svc: svc}
 	uploads := &uploadHandler{svc: svc, store: uploadStore}
 	chats := &chatHandler{svc: svc}
@@ -88,6 +91,13 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/invite-codes/:code", teams.lookup)
 	// 选手卡片：公开只读（只暴露公开资料，邮箱/Steam/密码一律不出网）。
 	api.GET("/players/:id", players.profile)
+
+	// 转会：大厅公开只读，池子与报价需要登录
+	api.GET("/transfers", transfers.hall)
+	api.GET("/transfers/pool", authRequired(svc), transfers.pool)
+	api.POST("/transfers/offers", authRequired(svc), transfers.createOffer)
+	api.POST("/transfers/offers/:id/accept", authRequired(svc), transfers.accept)
+	api.POST("/transfers/offers/:id/decline", authRequired(svc), transfers.decline)
 
 	// 公开：资讯（只返回 published）
 	api.GET("/news", news.list)
@@ -150,6 +160,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.DELETE("/lft", lft.close)
 	me.GET("/invites", lft.invites)
 	me.GET("/tournament-applications", applications.mine)
+	me.GET("/team-applications", teams.myApplications)
+	me.POST("/verify", adminVerify.submit)
+	me.GET("/transfers", transfers.mine)
 
 	// 战队
 	api.GET("/teams", teams.list)
@@ -160,6 +173,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.DELETE("/teams/:id/members/:userId", authRequired(svc), teams.removeMember)
 	// 队长改战队资料 / 直接邀请某人入队（聊天组队闭环）
 	api.PATCH("/teams/:id", authRequired(svc), teams.update)
+	// 入队改为申请制：玩家申请 → 队长同意（邀请码接口保留但不再暴露）
+	api.POST("/teams/:id/applications", authRequired(svc), teams.apply)
+	api.GET("/teams/:id/applications", authRequired(svc), teams.applications)
+	api.PATCH("/teams/:id/applications/:appId", authRequired(svc), teams.reviewApplication)
 	api.POST("/teams/:id/invites", authRequired(svc), teams.invite)
 
 	// 求组队邀请
@@ -214,6 +231,13 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.PATCH("/users/:id", adminMgr.updateUser)
 	admin.DELETE("/users/:id", adminMgr.deleteUser)
 	admin.GET("/teams", adminMgr.teams)
+	admin.POST("/teams", adminTeam.create)
+	admin.PATCH("/teams/:id", adminTeam.update)
+	admin.DELETE("/teams/:id", adminTeam.remove)
+	admin.GET("/team-applications", adminTeam.applications)
+	admin.GET("/player-verifications", adminVerify.list)
+	admin.PATCH("/player-verifications/:id", adminVerify.review)
+	admin.GET("/transfers", transfers.adminList)
 	admin.GET("/registrations", adminMgr.registrations)
 	// 批量判罚 / 审计检索 / 今日待办：后台运营三件套
 	admin.POST("/registrations/actions", adminExtra.registrationBulkAction)

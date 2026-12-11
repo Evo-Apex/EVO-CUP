@@ -19,6 +19,10 @@
 const BASE = (process.env.API_BASE || "http://127.0.0.1:48880/api").replace(/\/$/, "");
 const DEV_CODE = process.env.CAPTCHA_DEV_CODE || "246810";
 const stamp = Date.now().toString(36).slice(-6);
+// 战队名只允许英文字母，用时间派生的字母后缀保证唯一。
+const letterSuffix = Array.from({ length: 6 }, (_, i) =>
+  String.fromCharCode(97 + ((Date.now() + i * 7) % 26)),
+).join("");
 
 let pass = 0;
 const failures = [];
@@ -121,32 +125,61 @@ async function main() {
   const tokenB = regB.data?.data?.token ?? "";
   const userBId = regB.data?.data?.user?.id ?? "";
 
-  section("2. 战队：建队 → 邀请码加入 → 一人一队");
-  const created = await call("POST", "/teams", { name: `E2E Squad ${stamp}`, tag: `E${stamp.slice(-3).toUpperCase()}` }, tokenA);
-  check("建队", created.status, 201);
-  const teamId = created.data?.data?.id ?? "";
-  const inviteCode = created.data?.data?.inviteCode ?? "";
-  check("建队即带邀请码", inviteCode.length, 6);
-
-  const preview = await call("GET", `/invite-codes/${inviteCode}`);
-  check("邀请码预览", preview.status, 200);
-  check("预览不返回成员名单", (preview.data?.data?.members ?? []).length, 0);
-
-  const join = await call("POST", "/teams/join", { code: inviteCode }, tokenB);
-  check("B 用邀请码入队", join.status, 200);
-  check("B 入队后队伍人数", join.data?.data?.memberCount, 2);
-
-  const dup = await call("POST", "/teams/join", { code: inviteCode }, tokenB);
-  check("重复入队被拒", dup.status, 409);
+  // 选手资料 + 赛事组审核：建队的前置条件
+  const profileA = await call("PATCH", "/me", {
+    nickname: `E2E A ${stamp}`,
+    qq: "123456789",
+    eaId: "E2E-CAPTAIN-A",
+    rankTier: "diamond",
+    rankScreenshotUrl: "https://example.com/rank-a.png",
+    historyRankScreenshotUrl: "https://example.com/history-a.png",
+  }, tokenA);
+  check("完善选手资料 A", profileA.status, 200);
+  const verifyA = await call("POST", "/me/verify", { note: "E2E 审核" }, tokenA);
+  check("提交选手审核 A", verifyA.status, 200);
+  const profileB = await call("PATCH", "/me", {
+    nickname: `E2E B ${stamp}`,
+    qq: "223456789",
+    eaId: "E2E-MEMBER-B",
+    rankTier: "platinum",
+    rankScreenshotUrl: "https://example.com/rank-b.png",
+    historyRankScreenshotUrl: "https://example.com/history-b.png",
+  }, tokenB);
+  check("完善选手资料 B", profileB.status, 200);
+  const verifyB = await call("POST", "/me/verify", { note: "E2E 审核" }, tokenB);
+  check("提交选手审核 B", verifyB.status, 200);
 
   const adminToken = await login("referee");
-  const teams = await call("GET", "/admin/teams?limit=200", undefined, adminToken);
-  const otherTeam = (teams.data?.data?.items ?? []).find((t) => t.id !== teamId && t.inviteCode);
-  const cross = await call("POST", "/teams/join", { code: otherTeam?.inviteCode ?? "" }, tokenB);
-  check("一人一队（换队被拒）", cross.status, 409);
+  const queue = await call("GET", "/admin/player-verifications?status=pending&limit=50", undefined, adminToken);
+  check("选手审核队列", queue.status, 200);
+  for (const id of [userAId, userBId]) {
+    const res = await call("PATCH", `/admin/player-verifications/${id}`, { status: "approved" }, adminToken);
+    check(`审核通过 ${id.slice(0, 6)}`, res.status, 200);
+  }
+
+  section("2. 战队：建队 → 审核 → 申请 → 队长同意");
+  const created = await call("POST", "/teams", { name: `EESquad${letterSuffix}`, tag: `E${stamp.slice(-3).toUpperCase()}` }, tokenA);
+  check("建队", created.status, 201);
+  if (created.status !== 201) console.log("  CREATE TEAM ERR:", created.data);
+  const teamId = created.data?.data?.id ?? "";
+  check("新队待审核", created.data?.data?.verifyStatus, "pending");
+  const teamApprove = await call("PATCH", `/admin/teams/${teamId}`, { verifyStatus: "approved" }, adminToken);
+  check("赛事组审核战队", teamApprove.status, 200);
+
+  const applyB = await call("POST", `/teams/${teamId}/applications`, { message: "想加入" }, tokenB);
+  check("B 提交入队申请", applyB.status, 201);
+  const apps = await call("GET", `/teams/${teamId}/applications`, undefined, tokenA);
+  check("队长看到申请", (apps.data?.data?.items ?? []).length >= 1, true);
+  const appId = (apps.data?.data?.items ?? [])[0]?.id ?? "";
+  const approveB = await call("PATCH", `/teams/${teamId}/applications/${appId}`, { action: "approve" }, tokenA);
+  check("队长同意入队", approveB.status, 200);
+  const afterJoin = await call("GET", `/teams/${teamId}`, undefined, tokenA);
+  check("入队后成员数", afterJoin.data?.data?.memberCount, 2);
+  const dupApply = await call("POST", `/teams/${teamId}/applications`, {}, tokenB);
+  check("已在队重复申请被拒", dupApply.status, 409);
 
   section("2.5 战队编辑（队长 / 队员）");
-  const editTeam = await call("PATCH", `/teams/${teamId}`, { description: "E2E 编辑后的简介", tag: "E2E" }, tokenA);
+  const editTeam = await call("PATCH", `/teams/${teamId}`, { description: "E2E 编辑后的简介" }, tokenA);
   check("队长改战队资料", editTeam.status, 200);
   check("简介已更新", editTeam.data?.data?.description, "E2E 编辑后的简介");
   const editByMember = await call("PATCH", `/teams/${teamId}`, { description: "队员想改" }, tokenB);
@@ -171,7 +204,7 @@ async function main() {
   check("邮箱不外泄", card.data?.data?.email ?? null, null);
 
   section("4. 后台用户：资料 / 角色 / 维护员越权");
-  const patch = await call("PATCH", `/admin/users/${userAId}`, { rankTier: "diamond", rankRp: 12345, eaId: "E2E-CAPTAIN" }, adminToken);
+  const patch = await call("PATCH", `/admin/users/${userAId}`, { rankTier: "diamond", eaId: "E2E-CAPTAIN" }, adminToken);
   check("改用户资料", patch.status, 200);
   check("段位已更新", patch.data?.data?.rankTier, "diamond");
 
@@ -481,6 +514,9 @@ async function main() {
     "/admin/chat/word-suggestions?limit=5",
     "/admin/chat/reports?limit=5",
     "/admin/penalties?limit=5",
+    "/admin/player-verifications?limit=5",
+    "/admin/team-applications?limit=5",
+    "/admin/transfers?limit=5",
     "/admin/tournament-applications?limit=5",
     "/admin/news",
     "/admin/feedback?limit=5",
@@ -491,12 +527,40 @@ async function main() {
     check(`后台 ${path}`, res.status, 200);
   }
 
+  section("2.6 转会：选人池 → 报价 → 接受");
+  const playerD = `e2e_d_${stamp}`;
+  const regD = await register(playerD, `${playerD}@apexnexus.gg`);
+  check("注册 D（转会目标队队长）", regD.status, 201);
+  const tokenD = regD.data?.data?.token ?? "";
+  const userDId = regD.data?.data?.user?.id ?? "";
+  await call("PATCH", "/me", { nickname: `E2E D ${stamp}`, qq: "323456789", eaId: "E2E-CAPTAIN-D", rankTier: "master", rankScreenshotUrl: "https://example.com/rank-d.png", historyRankScreenshotUrl: "https://example.com/history-d.png" }, tokenD);
+  await call("POST", "/me/verify", {}, tokenD);
+  await call("PATCH", `/admin/player-verifications/${userDId}`, { status: "approved" }, adminToken);
+  const createdD = await call("POST", "/teams", { name: `EETwo${letterSuffix}`, tag: `T${stamp.slice(-3).toUpperCase()}` }, tokenD);
+  check("D 建队", createdD.status, 201);
+  const teamDId = createdD.data?.data?.id ?? "";
+  await call("PATCH", `/admin/teams/${teamDId}`, { verifyStatus: "approved" }, adminToken);
+
+  await call("PATCH", "/me", { openToTransfer: true }, tokenB);
+  const pool = await call("GET", "/transfers/pool?q=" + encodeURIComponent(playerB), undefined, tokenD);
+  check("转会选人池可搜到", (pool.data?.data?.items ?? []).some((item) => item.userId === userBId), true);
+  const offer = await call("POST", "/transfers/offers", { userId: userBId, message: "来我们队" }, tokenD);
+  check("发起转会邀请", offer.status, 201);
+  const inbox = await call("GET", "/me/transfers", undefined, tokenB);
+  check("选手收件箱收到邀请", (inbox.data?.data?.items ?? []).some((item) => item.id === offer.data?.data?.id), true);
+  const acceptTransfer = await call("POST", `/transfers/offers/${offer.data?.data?.id}/accept`, {}, tokenB);
+  check("接受转会", acceptTransfer.status, 200);
+  const hall = await call("GET", "/transfers?limit=10");
+  check("转会大厅有记录", (hall.data?.data?.items ?? []).length >= 1, true);
+
   section("10. 收尾");
   await call("DELETE", `/teams/${teamId}/members/${userBId}`, undefined, tokenB);
   const delC = await call("DELETE", `/admin/users/${userCId}`, undefined, adminToken);
   check("删除测试被邀请者", delC.status, 204);
   const delB = await call("DELETE", `/admin/users/${userBId}`, undefined, adminToken);
   check("删除测试队员", delB.status, 204);
+  const delD = await call("DELETE", `/admin/users/${userDId}`, undefined, adminToken);
+  check("删除测试转会队长", delD.status, 204);
   const delA = await call("DELETE", `/admin/users/${userAId}`, undefined, adminToken);
   check("删除测试队长（连带解散空队）", delA.status, 204);
   await call("POST", `/admin/tournaments/${ladderId}/drop-board/reset`, { mode: "algs", map: "worlds-edge" }, adminToken);

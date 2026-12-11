@@ -16,6 +16,9 @@ import (
 func teamStr(s string) *string { return &s }
 
 func TestNormalizeTeamName(t *testing.T) {
+	// v22 起队名只允许 3-24 位英文字母（建队与改名同一口径，见 team.go 的
+	// teamNamePattern），所以这里的边界样本全部换成英文；中文 / 数字 / 空格
+	// 一律应当被拒，而不是像 v16 那样允许 24 个汉字。
 	cases := []struct {
 		name string
 		in   string
@@ -23,10 +26,12 @@ func TestNormalizeTeamName(t *testing.T) {
 		code int
 	}{
 		{"恰好 3 字符", "ABC", "ABC", 0},
-		{"去首尾空白", "  Apex 战队  ", "Apex 战队", 0},
-		{"24 个汉字（上界）", strings.Repeat("队", 24), strings.Repeat("队", 24), 0},
-		{"25 个汉字（越界）", strings.Repeat("队", 25), "", http.StatusBadRequest},
+		{"去首尾空白", "  TeamAlpha  ", "TeamAlpha", 0},
+		{"24 个字母（上界）", strings.Repeat("a", 24), strings.Repeat("a", 24), 0},
+		{"25 个字母（越界）", strings.Repeat("a", 25), "", http.StatusBadRequest},
 		{"2 字符（下界外）", "AB", "", http.StatusBadRequest},
+		{"中文队名（v22 起拒绝）", "Apex战队", "", http.StatusBadRequest},
+		{"含数字", "Apex1", "", http.StatusBadRequest},
 		{"纯空白", "   ", "", http.StatusBadRequest},
 		{"空串", "", "", http.StatusBadRequest},
 	}
@@ -198,14 +203,14 @@ func TestTeamUpdateColumnsChangedValues(t *testing.T) {
 	team := &model.Team{ID: "team-1", Name: "Apex", Tag: "APX", LogoURL: "/uploads/t/a.png", Description: "老简介"}
 
 	columns, err := teamUpdateColumns(team, UpdateTeamInput{
-		Name:        teamStr("  Apex 二队 "),
+		Name:        teamStr("  TeamAlpha "),
 		Tag:         teamStr("ax2"),
 		Description: teamStr("新简介"),
 	})
 	if err != nil {
 		t.Fatalf("合法改动不该报错：%v", err)
 	}
-	if got, want := columns["name"], "Apex 二队"; got != want {
+	if got, want := columns["name"], "TeamAlpha"; got != want {
 		t.Fatalf("队名列不对：got %v want %v", got, want)
 	}
 	if got, want := columns["tag"], "AX2"; got != want {

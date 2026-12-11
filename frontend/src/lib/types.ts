@@ -1,5 +1,8 @@
 export type UserRole = "player" | "captain" | "organizer" | "maintainer" | "admin";
 
+/** 选手 / 战队的赛事组审核状态。 */
+export type VerifyStatus = "none" | "pending" | "approved" | "rejected";
+
 /** 段位 8 档（与后端 model.RankTier 一一对应）。RP 已从产品中移除。 */
 export type RankTier =
   | "rookie"
@@ -23,6 +26,19 @@ export interface User {
   preferredRoles: Position[] | null;
   /** 本命传奇（选手卡片），玩家在个人资料里维护。 */
   favoriteLegends: string[];
+  /** 平台昵称（展示名）；Username 仍是登录名。 */
+  nickname?: string;
+  /** 赛事组联系用 QQ。 */
+  qq?: string;
+  /** 上赛季排位数据图；历史段位图在 historyRankScreenshotUrl。 */
+  historyRankScreenshotUrl?: string;
+  verifyStatus?: VerifyStatus;
+  verifyNote?: string;
+  verifiedAt?: string | null;
+  /** 接受转会：开启后出现在队长的转会选人池。 */
+  openToTransfer?: boolean;
+  /** 可接受雇佣兵邀请（临时补位，不改变所属战队）。 */
+  mercenaryAvailable?: boolean;
   rankTier: RankTier | "";
   /** 后端给的中文段位名，前端不自己拼。 */
   rankTierLabel?: string;
@@ -52,7 +68,11 @@ export interface TeamView {
   logoUrl: string;
   description: string;
   captainId: string;
+  /** 已废弃：入队改为申请制，前端不再展示邀请码。 */
   inviteCode?: string;
+  verifyStatus?: VerifyStatus;
+  verifyNote?: string;
+  verifiedAt?: string | null;
   memberCount: number;
   members: TeamMemberView[];
   createdAt: string;
@@ -148,7 +168,9 @@ export interface TournamentView {
   mode: TournamentMode;
   modeLabel?: string;
   teamSize: number;
-  division: Division;
+  /** 是否允许雇佣兵临时补位（每队首发最多 2 名）。 */
+  mercenaryEnabled?: boolean;
+  division: Division | string;
   matchPointThreshold: number;
   killsCapPerMatch: number;
   totalMatches: number;
@@ -592,4 +614,48 @@ export interface PlayerProfile {
   teamHistory: PlayerTeamHistoryItem[];
   stats: PlayerStats;
   recentMatches: PlayerRecentMatch[];
+}
+
+/* -------------------------------------------------------------------------
+ * 入队申请 / 转会（v22）
+ * ---------------------------------------------------------------------- */
+
+/** 玩家申请加入战队，等待队长审批。 */
+export interface TeamApplicationView {
+  id: string;
+  teamId: string;
+  userId: string;
+  message?: string;
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+  handledAt?: string | null;
+  user?: TeamMemberView;
+  team?: TeamView;
+}
+
+/** 转会邀请（队长 → 选手），选手在收件箱处理。 */
+export interface TransferOfferView {
+  id: string;
+  userId: string;
+  fromTeamId?: string;
+  toTeamId: string;
+  message?: string;
+  status: "pending" | "accepted" | "declined" | "cancelled";
+  createdAt: string;
+  handledAt?: string | null;
+  user?: Pick<TeamMemberView, "userId" | "username" | "eaId" | "avatarUrl" | "rankTier">;
+  fromTeam?: TeamBrief | null;
+  toTeam?: TeamBrief | null;
+}
+
+/** 转会成功的记录（转会大厅 / 后台）。 */
+export interface TransferView {
+  id: string;
+  userId: string;
+  fromTeamId?: string;
+  toTeamId: string;
+  createdAt: string;
+  user?: Pick<TeamMemberView, "userId" | "username" | "eaId" | "avatarUrl">;
+  fromTeam?: TeamBrief | null;
+  toTeam?: TeamBrief | null;
 }

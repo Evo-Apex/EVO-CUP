@@ -20,6 +20,9 @@ const (
 	NotifyMatchSettled        = "match_settled"         // 单局结算
 	NotifyTeamInvite          = "team_invite"           // 战队邀请（聊天 / 战队页直接邀请）
 	NotifyChatMention         = "chat_mention"          // 聊天里被人 @ 到
+	// 选手资料审核结果：赛事组通过 / 驳回后各发一条，玩家从通知中心点进个人资料页。
+	NotifyPlayerVerified       = "player_verified"        // 选手资料审核通过
+	NotifyPlayerVerifyRejected = "player_verify_rejected" // 选手资料审核未通过
 )
 
 const (

@@ -8,6 +8,7 @@ import {
   MessagesSquare,
   RotateCcw,
   Send,
+  ShieldAlert,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 
 import { FeedbackSuccess, buildReceiptCode, type FeedbackReceipt } from "./FeedbackSuccess";
+import { isFeedbackType } from "./meta";
 import {
   FEEDBACK_LIMITS,
   FEEDBACK_TYPES,
@@ -35,9 +37,11 @@ import {
   type FeedbackValues,
 } from "./schema";
 
+/** 四种类型各一个图标：举报用警示盾，避免和「报错」的虫子混在一起。 */
 const TYPE_ICON: Record<FeedbackType, LucideIcon> = {
   bug: Bug,
   feature: Lightbulb,
+  cheat: ShieldAlert,
   other: MessagesSquare,
 };
 
@@ -74,7 +78,9 @@ function readStoredReceipt(): FeedbackReceipt | null {
       typeof parsed.code !== "string" ||
       typeof parsed.title !== "string" ||
       typeof parsed.at !== "string" ||
-      (parsed.type !== "bug" && parsed.type !== "feature" && parsed.type !== "other")
+      // 类型字典在扩容（多了 cheat），这里用运行时收窄而不是硬编码三个值，
+      // 否则新增类型后老回执会被判成损坏、直接清掉。
+      !isFeedbackType(parsed.type)
     ) {
       return null;
     }
@@ -128,6 +134,8 @@ export function FeedbackForm() {
   const titleText = form.watch("title");
   const bodyText = form.watch("body");
   const pageText = form.watch("page");
+  const targetText = form.watch("target");
+  const isCheat = type === "cheat";
 
   useEffect(() => {
     if (form.getValues("page") === autoPageRef.current) {
@@ -135,6 +143,14 @@ export function FeedbackForm() {
     }
     autoPageRef.current = currentPath;
   }, [currentPath, form]);
+
+  useEffect(() => {
+    // 切走「举报」就把对象清空：否则先填了对象再改回 Bug，
+    // 残留的名字会被当成普通反馈悄悄提交上去。
+    if (type !== "cheat" && form.getValues("target") !== "") {
+      form.setValue("target", "", { shouldDirty: false, shouldValidate: false });
+    }
+  }, [type, form]);
 
   const mutation = useMutation({
     mutationFn: (values: FeedbackValues) =>
@@ -144,6 +160,9 @@ export function FeedbackForm() {
         body: values.body,
         contact: values.contact,
         page: values.page,
+        // 只有举报才带 target：其它类型多传一个字段没有意义，
+        // 也会让后台「对象」列出现无主数据。
+        ...(values.type === "cheat" ? { target: values.target.trim() } : {}),
       }),
     onSuccess: (created, values) => {
       const next: FeedbackReceipt = {
@@ -156,7 +175,9 @@ export function FeedbackForm() {
       };
       setReceipt(next);
       writeStoredReceipt(next);
-      toast.success("反馈已提交，正在分诊");
+      toast.success(
+        values.type === "cheat" ? "举报已提交，赛事组会尽快核实" : "反馈已提交，正在分诊",
+      );
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -222,10 +243,10 @@ export function FeedbackForm() {
               <div className="flex items-center justify-between gap-2">
                 <Label className="mb-0">反馈类型</Label>
                 <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted/70">
-                  3 类 · 同一队列
+                  4 类 · 同一队列
                 </span>
               </div>
-              <div role="radiogroup" aria-label="反馈类型" className="mt-1.5 grid gap-2 sm:grid-cols-3">
+              <div role="radiogroup" aria-label="反馈类型" className="mt-1.5 grid gap-2 sm:grid-cols-2">
                 {FEEDBACK_TYPES.map((value) => {
                   const Icon = TYPE_ICON[value];
                   const active = type === value;
@@ -264,6 +285,31 @@ export function FeedbackForm() {
               </div>
               <FieldError>{errors.type?.message}</FieldError>
             </div>
+
+            {/* 举报专属：没有对象的举报赛事组无从核实，所以这里必填。
+                其余类型不渲染该输入，提交体里也不带 target。 */}
+            {isCheat ? (
+              <Field>
+                <div className="flex items-baseline justify-between gap-2">
+                  <Label htmlFor="feedback-target">
+                    被举报对象（EA ID / 昵称） <span className="text-ember">*</span>
+                  </Label>
+                  <Counter value={targetText.length} max={FEEDBACK_LIMITS.targetMax} />
+                </div>
+                <Input
+                  id="feedback-target"
+                  maxLength={FEEDBACK_LIMITS.targetMax}
+                  autoComplete="off"
+                  placeholder="例：EA ID、游戏昵称或对局里的显示名"
+                  aria-invalid={errors.target ? true : undefined}
+                  {...form.register("target")}
+                />
+                <p className="mt-1.5 text-[13px] leading-relaxed text-muted/70">
+                  赛事组按这个对象核对对局录像。同一局多人疑似开挂，逐个分开提。
+                </p>
+                <FieldError>{errors.target?.message}</FieldError>
+              </Field>
+            ) : null}
 
             <Field>
               <div className="flex items-baseline justify-between gap-2">

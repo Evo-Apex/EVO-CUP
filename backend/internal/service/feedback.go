@@ -13,6 +13,8 @@ const (
 	FeedbackBug     = "bug"
 	FeedbackFeature = "feature"
 	FeedbackOther   = "other"
+	// FeedbackCheat 是「举报开挂 / 炸鱼」：走同一个反馈通道，方便赛事组统一分诊。
+	FeedbackCheat = "cheat"
 )
 
 // 反馈处理状态：新提交 / 已分诊 / 已解决。
@@ -27,12 +29,14 @@ const (
 	feedbackBodyMax    = 2000
 	feedbackContactMax = 160
 	feedbackPageMax    = 160
+	feedbackTargetMax  = 200
 	feedbackListMax    = 200
 )
 
 // FeedbackInput 是反馈提交入参（允许匿名，因此没有登录态依赖）。
 type FeedbackInput struct {
 	Type    string `json:"type"`
+	Target  string `json:"target"`
 	Title   string `json:"title"`
 	Body    string `json:"body"`
 	Contact string `json:"contact"`
@@ -61,6 +65,14 @@ func (s *Service) CreateFeedback(user *model.User, in FeedbackInput) (*model.Fee
 	if err != nil {
 		return nil, err
 	}
+	target, err := normalizeHallText(in.Target, feedbackTargetMax, "被举报对象", false)
+	if err != nil {
+		return nil, err
+	}
+	// 举报类必须写清被举报对象，否则赛事组没法受理。
+	if feedbackType == FeedbackCheat && target == "" {
+		return nil, BadRequest("举报请填写被举报对象的 EA ID 或昵称")
+	}
 
 	entry := &model.Feedback{
 		ID:      uuid.NewString(),
@@ -69,6 +81,7 @@ func (s *Service) CreateFeedback(user *model.User, in FeedbackInput) (*model.Fee
 		Body:    body,
 		Contact: contact,
 		Page:    page,
+		Target:  target,
 		Status:  FeedbackStatusNew,
 	}
 	if user != nil && user.ID != "" {
@@ -123,15 +136,16 @@ func (s *Service) AdminUpdateFeedbackStatus(actor *model.User, feedbackID, statu
 }
 
 func normalizeFeedbackType(raw string) (string, error) {
+	// 举报开挂 / 炸鱼走同一个反馈通道，type=cheat，target 填被举报对象。
 	value := strings.ToLower(strings.TrimSpace(raw))
 	if value == "" {
 		return FeedbackOther, nil
 	}
 	switch value {
-	case FeedbackBug, FeedbackFeature, FeedbackOther:
+	case FeedbackBug, FeedbackFeature, FeedbackOther, FeedbackCheat:
 		return value, nil
 	default:
-		return "", BadRequest("未知反馈类型：%s（可选 bug / feature / other）", raw)
+		return "", BadRequest("未知反馈类型：%s（可选 bug / feature / cheat / other）", raw)
 	}
 }
 

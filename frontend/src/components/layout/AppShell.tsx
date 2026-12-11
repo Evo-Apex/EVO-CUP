@@ -5,6 +5,7 @@ import {
   BarChart3,
   CalendarDays,
   ChevronDown,
+  ArrowLeftRight,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -69,6 +70,7 @@ const NAV: NavEntry[] = [
   { to: "/news", labelKey: "nav.news", icon: Newspaper },
   { to: "/points", labelKey: "nav.points", icon: BarChart3 },
   { to: "/teams", labelKey: "nav.teams", icon: Users },
+  { to: "/transfers", labelKey: "nav.transfers", icon: ArrowLeftRight },
   { to: "/hall", labelKey: "nav.hall", icon: UsersRound },
   { to: "/chat", labelKey: "nav.chat", icon: MessagesSquare },
   { to: "/tools", labelKey: "nav.tools", icon: Wrench },
@@ -105,6 +107,7 @@ const SIDEBAR_GROUPS: { key: string; title: string; items: SidebarEntry[] }[] = 
     items: [
       { to: "/news", labelKey: "nav.news" },
       { to: "/teams", labelKey: "nav.teams" },
+      { to: "/transfers", labelKey: "nav.transfers" },
       { to: "/hall", labelKey: "nav.hall" },
       { to: "/chat", labelKey: "nav.chat" },
       { to: "/points", labelKey: "nav.points" },

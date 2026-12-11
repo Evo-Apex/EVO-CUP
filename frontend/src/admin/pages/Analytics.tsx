@@ -25,6 +25,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
+import {
+  FEEDBACK_TYPE_BADGE,
+  FEEDBACK_TYPE_TONE,
+  type FeedbackType,
+} from "@/features/feedback/meta";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, fromNow } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -50,23 +55,31 @@ import {
 
 type FeedbackStatus = FeedbackItem["status"];
 type FeedbackFilter = "all" | FeedbackStatus;
+/**
+ * 后端 feedback.type 已经多出 cheat（举报开挂/炸鱼），lib/types.ts 还没同步 ——
+ * 本地补一层，不改公共类型；target 同理，只有举报类会有值。
+ */
+type AdminFeedbackType = FeedbackItem["type"] | FeedbackType;
+type AdminFeedbackItem = Omit<FeedbackItem, "type"> & {
+  type: AdminFeedbackType;
+  /** 被举报对象（EA ID / 昵称），仅 type=cheat 时非空。 */
+  target?: string;
+};
+type FeedbackTypeFilter = "all" | AdminFeedbackType;
 type ChartMode = "line" | "bar";
 type BadgeTone = "default" | "ember" | "flare" | "ion" | "success" | "muted";
 
 const RANGES = [7, 14, 30] as const;
 type RangeDays = (typeof RANGES)[number];
 
-const FEEDBACK_TYPE_LABELS: Record<FeedbackItem["type"], string> = {
-  bug: "缺陷",
-  feature: "需求",
-  other: "其他",
-};
-
-const FEEDBACK_TYPE_TONES: Record<FeedbackItem["type"], BadgeTone> = {
-  bug: "ember",
-  feature: "ion",
-  other: "muted",
-};
+/** 类型筛选：cheat 单列一项，运营分诊时先把举报捞出来。 */
+const FEEDBACK_TYPE_FILTERS: { value: FeedbackTypeFilter; label: string }[] = [
+  { value: "all", label: "全部类型" },
+  { value: "cheat", label: "举报" },
+  { value: "bug", label: "缺陷" },
+  { value: "feature", label: "需求" },
+  { value: "other", label: "其他" },
+];
 
 const FEEDBACK_STATUS_META: Record<
   FeedbackStatus,
@@ -449,6 +462,7 @@ export default function Analytics() {
   const [days, setDays] = useState<RangeDays>(14);
   const [mode, setMode] = useState<ChartMode>("line");
   const [statusFilter, setStatusFilter] = useState<FeedbackFilter>("all");
+  const [typeFilter, setTypeFilter] = useState<FeedbackTypeFilter>("all");
   const [pendingId, setPendingId] = useState<string | null>(null);
   /** 同一条错误只弹一次 toast（react-query 会重试）。 */
   const lastErrorRef = useRef<string | null>(null);
@@ -462,7 +476,7 @@ export default function Analytics() {
   const feedbackQuery = useQuery({
     queryKey: qk.admin("feedback", statusFilter),
     queryFn: () =>
-      api.get<{ items: FeedbackItem[] }>(
+      api.get<{ items: AdminFeedbackItem[] }>(
         `/admin/feedback?status=${statusFilter === "all" ? "" : statusFilter}`,
       ),
     placeholderData: keepPreviousData,
@@ -511,7 +525,15 @@ export default function Analytics() {
   const daily = summary?.daily ?? [];
   const topPages = summary?.topPages ?? [];
   const topReferrers = summary?.topReferrers ?? [];
-  const feedbackItems = feedbackQuery.data?.items ?? [];
+  const feedbackItems = useMemo(() => feedbackQuery.data?.items ?? [], [feedbackQuery.data]);
+  /**
+   * 类型筛选走前端：/admin/feedback 只接受 status 参数，
+   * 加一个 type 查询参数后端会当作没传，筛选就静默失效了。
+   */
+  const filteredFeedback = useMemo(
+    () => (typeFilter === "all" ? feedbackItems : feedbackItems.filter((item) => item.type === typeFilter)),
+    [feedbackItems, typeFilter],
+  );
   const loading = analyticsQuery.isLoading;
   const feedbackLoading = feedbackQuery.isLoading;
 
@@ -575,7 +597,7 @@ export default function Analytics() {
   const pagesMax = topPages.reduce((max, row) => Math.max(max, row.views), 0);
   const referrersMax = topReferrers.reduce((max, row) => Math.max(max, row.views), 0);
 
-  const handleStatusChange = (item: FeedbackItem, next: FeedbackStatus) => {
+  const handleStatusChange = (item: AdminFeedbackItem, next: FeedbackStatus) => {
     if (next === item.status) return;
     setPendingId(item.id);
     statusMutation.mutate({ id: item.id, status: next });
@@ -838,7 +860,7 @@ export default function Analytics() {
       <Panel>
         <PanelHead
           title="反馈队列"
-          hint={`PATCH /api/admin/feedback/:id · 共 ${feedbackItems.length} 条`}
+          hint={`PATCH /api/admin/feedback/:id · 命中 ${filteredFeedback.length} / ${feedbackItems.length} 条`}
           icon={Inbox}
           actions={
             <>
@@ -864,6 +886,19 @@ export default function Analytics() {
                   </button>
                 ))}
               </div>
+              {/* 类型筛选单列：举报要能一条条捞出来核实，不该混在缺陷里翻 */}
+              <Select
+                value={typeFilter}
+                onChange={(event) => setTypeFilter(event.target.value as FeedbackTypeFilter)}
+                aria-label="反馈类型筛选"
+                className="h-8 w-[7.5rem] px-2 text-[12px]"
+              >
+                {FEEDBACK_TYPE_FILTERS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
               <Button
                 variant="outline"
                 size="sm"
@@ -891,23 +926,32 @@ export default function Analytics() {
 
         {feedbackLoading ? (
           <SkeletonRows rows={7} />
-        ) : feedbackItems.length === 0 ? (
+        ) : filteredFeedback.length === 0 ? (
           <div className="p-3">
             <EmptyState
               title={
-                statusFilter === "all"
-                  ? "收件箱是空的"
-                  : `「${FEEDBACK_STATUS_META[statusFilter].label}」里没有反馈`
+                statusFilter !== "all"
+                  ? `「${FEEDBACK_STATUS_META[statusFilter].label}」里没有反馈`
+                  : typeFilter !== "all"
+                    ? "这个类型下没有反馈"
+                    : "收件箱是空的"
               }
               hint={
-                statusFilter === "all"
-                  ? "用户从前台提交反馈后，会先落在这里等分诊。"
-                  : "换个状态，或清除筛选。"
+                statusFilter !== "all" || typeFilter !== "all"
+                  ? "换个状态或类型，或清除筛选。"
+                  : "用户从前台提交反馈后，会先落在这里等分诊。"
               }
               icon={MessageSquareWarning}
               action={
-                statusFilter !== "all" ? (
-                  <Button variant="outline" size="sm" onClick={() => setStatusFilter("all")}>
+                statusFilter !== "all" || typeFilter !== "all" ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setStatusFilter("all");
+                      setTypeFilter("all");
+                    }}
+                  >
                     清除筛选
                   </Button>
                 ) : undefined
@@ -915,24 +959,25 @@ export default function Analytics() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[900px]">
+          <TableWrap minWidth="min-w-[1040px]">
             <THead>
-              <TH className="w-16">类型</TH>
+              <TH className="w-20">类型</TH>
               <TH>标题</TH>
-              <TH className="w-[12%]">联系方式</TH>
-              <TH className="w-[12%]">页面</TH>
+              <TH className="w-[16%]">对象</TH>
+              <TH className="w-[11%]">联系方式</TH>
+              <TH className="w-[11%]">页面</TH>
               <TH className="w-44">状态</TH>
               <TH className="w-24 text-right max-[1365px]:hidden">时间</TH>
             </THead>
             <tbody>
-              {feedbackItems.map((item) => {
+              {filteredFeedback.map((item) => {
                 const meta = FEEDBACK_STATUS_META[item.status];
                 const rowPending = pendingId === item.id && statusMutation.isPending;
                 return (
                   <TR key={item.id}>
                     <TD className="whitespace-nowrap">
-                      <Badge tone={FEEDBACK_TYPE_TONES[item.type] ?? "muted"}>
-                        {FEEDBACK_TYPE_LABELS[item.type] ?? item.type}
+                      <Badge tone={FEEDBACK_TYPE_TONE[item.type] ?? "muted"}>
+                        {FEEDBACK_TYPE_BADGE[item.type] ?? item.type}
                       </Badge>
                     </TD>
                     <TD className="max-w-[18rem]">
@@ -944,6 +989,18 @@ export default function Analytics() {
                         title={item.body}
                       >
                         {item.body || "——"}
+                      </span>
+                    </TD>
+                    <TD className="max-w-[12rem]">
+                      {/* 只有举报类有对象：普通反馈显示 — 而不是一个空白格 */}
+                      <span
+                        className={cn(
+                          "block truncate font-mono text-[12px]",
+                          item.type === "cheat" && item.target ? "text-ink" : "text-muted",
+                        )}
+                        title={item.target}
+                      >
+                        {item.target ? `对象：${item.target}` : "—"}
                       </span>
                     </TD>
                     <TD className="max-w-[11rem]">
@@ -1004,7 +1061,8 @@ export default function Analytics() {
 
       <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
         GET /api/admin/analytics?days={days} · GET /api/admin/feedback?status=
-        {statusFilter === "all" ? "" : statusFilter} · 状态流转 new → triaged → resolved
+        {statusFilter === "all" ? "" : statusFilter} · 类型 {typeFilter === "all" ? "全部" : typeFilter}
+        在前端筛 · 状态流转 new → triaged → resolved
       </p>
     </div>
   );

@@ -530,6 +530,9 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	if in.TeamSize != nil {
 		parts = append(parts, fmt.Sprintf("每队人数→%d", *in.TeamSize))
 	}
+	if in.MercenaryEnabled != nil {
+		parts = append(parts, "雇佣兵→"+map[bool]string{true: "开启", false: "关闭"}[*in.MercenaryEnabled])
+	}
 	if in.RoomCode != nil {
 		parts = append(parts, "房间码已更新")
 	}

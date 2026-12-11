@@ -204,3 +204,95 @@ func (h *teamHandler) invite(c *gin.Context) {
 	h.svc.RecordAudit(actor, "team.invite", "team", teamID, "邀请玩家入队："+in.UserID)
 	respondOK(c, http.StatusCreated, view)
 }
+
+// applyTeamInput 是 POST /api/teams/:id/applications 的入参。
+// message 是选填的自我介绍，所以整个 body 也允许为空。
+type applyTeamInput struct {
+	Message string `json:"message"`
+}
+
+// apply 提交入队申请（v22 申请制，取代邀请码）。
+func (h *teamHandler) apply(c *gin.Context) {
+	teamID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in applyTeamInput
+	if !bindJSONOptional(c, &in) {
+		return
+	}
+	view, err := h.svc.ApplyToTeam(currentUser(c), teamID, in.Message)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusCreated, view)
+}
+
+// applications 返回本队待审的入队申请（仅队长）。
+func (h *teamHandler) applications(c *gin.Context) {
+	teamID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	items, err := h.svc.TeamApplications(currentUser(c), teamID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// reviewTeamApplicationInput 是 PATCH /api/teams/:id/applications/:appId 的入参。
+type reviewTeamApplicationInput struct {
+	Action string `json:"action"`
+	Note   string `json:"note"`
+}
+
+// reviewApplication 队长同意 / 拒绝一条入队申请。
+//
+// 权限、状态机、角色分配全在 service 层（那里才拿得到事务），
+// 这一层只绑定、写审计、回最新申请视图。
+func (h *teamHandler) reviewApplication(c *gin.Context) {
+	teamID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	appID, ok := pathID(c, "appId")
+	if !ok {
+		return
+	}
+	var in reviewTeamApplicationInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	actor := currentUser(c)
+	view, err := h.svc.ReviewTeamApplication(actor, appID, in.Action, in.Note)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	// 审计旁路：记「哪条申请 → 什么结果 → 理由」。入队是会影响报名资格的动作，
+	// 后台复查「这人是被谁放进来的」时只有这一处能查。
+	detail := "入队申请 " + appID + " 处理为 " + view.Status
+	if note := strings.TrimSpace(in.Note); note != "" {
+		detail += "；理由：" + note
+	}
+	h.svc.RecordAudit(actor, "team_application.review", "team_application", appID, detail)
+	respondOK(c, http.StatusOK, gin.H{"application": view, "teamId": teamID})
+}
+
+// myApplications 返回当前用户提交过的入队申请（含已处理的）。
+func (h *teamHandler) myApplications(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		respondError(c, service.Unauthorized("请先登录"))
+		return
+	}
+	items, err := h.svc.MyTeamApplications(user.ID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}

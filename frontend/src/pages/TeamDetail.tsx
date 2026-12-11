@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ArrowLeftRight,
+  Check,
   ChevronRight,
   Crown,
   IdCard,
@@ -11,11 +13,12 @@ import {
   Pencil,
   ShieldAlert,
   Swords,
-  Ticket,
   Timer,
   Trash2,
   Trophy,
   UserRoundMinus,
+  UserRoundPlus,
+  X,
 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -29,7 +32,7 @@ import { EmptyState, TeamLogo } from "@/components/hud";
 import { Seo } from "@/components/Seo";
 import { ShareMenu } from "@/components/share/ShareMenu";
 import { DetailErrorState } from "@/components/ux/DetailErrorState";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -38,8 +41,8 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { Progress, Skeleton } from "@/components/ui/misc";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
+import { ApplyTeamDialog } from "@/features/team/dialogs";
 import {
-  InviteCodeChip,
   MemberAvatar,
   PositionBadge,
   RankTag,
@@ -48,7 +51,13 @@ import {
 } from "@/features/team/shared";
 import { ApiError, api, qk } from "@/lib/api";
 import { formatFullDateTime, fromNow } from "@/lib/format";
-import type { TeamMemberView, TeamView } from "@/lib/types";
+import type {
+  RankTier,
+  TeamApplicationView,
+  TeamMemberView,
+  TeamView,
+  VerifyStatus,
+} from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
 type MemberRole = "captain" | "member" | "sub";
@@ -60,10 +69,40 @@ interface PendingAction {
   run: () => void;
 }
 
+/**
+ * 入队申请行。
+ *
+ * lib/types.ts 里的 TeamApplicationView 只声明了最小字段集，而后端在顶层
+ * 还回了申请人昵称 / EA ID / 段位 / 审核状态与处理备注（队长审批要看的正是这些）。
+ * 放本地扩展类型，既不改公共类型文件，也不用 any 抹掉字段。
+ */
+interface TeamApplicationRow extends TeamApplicationView {
+  nickname?: string;
+  eaId?: string;
+  rankTier?: RankTier | "";
+  rankTierLabel?: string;
+  verifyStatus?: VerifyStatus;
+  note?: string;
+}
+
+const VERIFY_META: Record<VerifyStatus, { label: string; tone: BadgeProps["tone"] }> = {
+  none: { label: "未提交审核", tone: "muted" },
+  pending: { label: "待审核", tone: "warning" },
+  approved: { label: "审核通过", tone: "success" },
+  rejected: { label: "已驳回", tone: "ember" },
+};
+
+/** 战队审核状态沿用同一套色系，但文案要和「选手审核」区分开，否则队长会以为自己没通过。 */
+function teamVerifyMeta(status?: string | null): { label: string; tone: BadgeProps["tone"] } {
+  if (status === "approved") return { label: "战队已通过审核", tone: "success" };
+  if (status === "rejected") return { label: "战队审核未通过", tone: "ember" };
+  return { label: "战队待赛事组审核", tone: "warning" };
+}
+
 const BRIEFS = [
   {
-    title: "招募话术",
-    text: "邀请码、训练时段与常打地图可一起发给队友。",
+    title: "入队方式",
+    text: "选手在战队主页提交入队申请，队长在审批面板里同意后自动占位，双方都留痕。",
   },
   {
     title: "赛事须知",
@@ -92,9 +131,9 @@ function countChars(value: string): number {
   return Array.from(value).length;
 }
 
-/** 与 POST /teams 的建队校验保持一致，避免建队能过、改名反而被拒。 */
-const TEAM_NAME_MIN = 3;
+/** 与 POST /teams 的建队校验保持一致（后端 teamNamePattern：3-24 位纯英文字母）。 */
 const TEAM_NAME_MAX = 24;
+const TEAM_NAME_RE = /^[A-Za-z]{3,24}$/;
 const TEAM_TAG_RE = /^[A-Z0-9]{2,5}$/;
 const TEAM_DESC_MAX = 280;
 
@@ -171,12 +210,8 @@ function EditTeamDialog({
     event.preventDefault();
     const nextName = name.trim();
     const nextTag = tag.trim().toUpperCase();
-    if (countChars(nextName) < TEAM_NAME_MIN) {
-      setError(`战队名称至少 ${TEAM_NAME_MIN} 个字符`);
-      return;
-    }
-    if (countChars(nextName) > TEAM_NAME_MAX) {
-      setError(`战队名称最多 ${TEAM_NAME_MAX} 个字符`);
+    if (!TEAM_NAME_RE.test(nextName)) {
+      setError("战队名只能包含英文字母，3-24 位");
       return;
     }
     if (!TEAM_TAG_RE.test(nextTag)) {
@@ -217,17 +252,17 @@ function EditTeamDialog({
     >
       <form id="edit-team-form" className="space-y-4" onSubmit={onSubmit} noValidate>
         <Field>
-          <Label htmlFor="edit-team-name">战队名称</Label>
+          <Label htmlFor="edit-team-name">战队名称（3-24 位英文字母）</Label>
           <Input
             id="edit-team-name"
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={TEAM_NAME_MAX}
-            placeholder="例如 Neon Wraiths"
+            placeholder="例如 NeonWraiths"
             autoComplete="off"
           />
           <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-            {countChars(name.trim())}/{TEAM_NAME_MAX} · 会同步到战队名录与赛事报名页
+            {countChars(name.trim())}/{TEAM_NAME_MAX} · 只收英文字母，会同步到名录与报名页
           </p>
         </Field>
 
@@ -297,6 +332,10 @@ export default function TeamDetail() {
   const [pending, setPending] = useState<PendingAction | null>(null);
   // 编辑资料弹窗：只在打开时挂载，初值取当前 team，关掉即卸载（见 EditTeamDialog 注释）
   const [editing, setEditing] = useState(false);
+  // 申请入队弹窗（非成员可见）与「拒绝理由」弹窗（队长可见）。
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [rejecting, setRejecting] = useState<TeamApplicationRow | null>(null);
+  const [rejectNote, setRejectNote] = useState("");
   // 选手卡片弹窗状态：成员行点击后按 userId 拉取，列表里的公开字段作为兜底。
   const playerCard = usePlayerCardDialog();
 
@@ -312,6 +351,55 @@ export default function TeamDetail() {
     void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
     void queryClient.invalidateQueries({ queryKey: teamKey });
   };
+
+  const team = teamQuery.data;
+  const isCaptain = Boolean(user && team && team.captainId === user.id);
+  const isMember = Boolean(user && team && team.members.some((item) => item.userId === user.id));
+
+  // 队长审批面板：只有队长会请求，免得普通玩家每开一次详情页就吃一条 403。
+  const applicationsQuery = useQuery({
+    queryKey: ["team-applications", id ?? ""],
+    queryFn: () => api.get<{ items: TeamApplicationRow[] }>(`/teams/${id}/applications`),
+    enabled: Boolean(id) && isCaptain,
+  });
+
+  // 非成员需要知道「我是不是已经申请过」：按钮据此变成不可点的「申请已提交」。
+  const myApplicationsQuery = useQuery({
+    queryKey: ["my-team-applications"],
+    queryFn: () => api.get<{ items: TeamApplicationView[] }>("/me/team-applications"),
+    enabled: Boolean(user && id) && !isMember,
+  });
+
+  const pendingApplications = (applicationsQuery.data?.items ?? []).filter(
+    (item) => item.status === "pending",
+  );
+  const myApplication = (myApplicationsQuery.data?.items ?? []).find((item) => item.teamId === id);
+  const appliedPending = myApplication?.status === "pending";
+  const teamVerify = teamVerifyMeta(team?.verifyStatus);
+
+  const reviewMutation = useMutation({
+    mutationFn: (vars: { appId: string; action: "approve" | "reject"; note?: string }) =>
+      api.patch<unknown>(`/teams/${id}/applications/${vars.appId}`, {
+        action: vars.action,
+        note: vars.note,
+      }),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ["team-applications", id ?? ""] });
+      void queryClient.invalidateQueries({ queryKey: ["my-team-applications"] });
+      if (vars.action === "approve") {
+        // 同意后成员与席位都变了：队伍、战队列表都要重拉一次。
+        refresh();
+        toast.success("已通过申请，该选手已入队");
+      } else {
+        toast.success("已拒绝该申请");
+      }
+      setRejecting(null);
+      setRejectNote("");
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
 
   const roleMutation = useMutation({
     mutationFn: (vars: { userId: string; role: MemberRole }) =>
@@ -343,10 +431,6 @@ export default function TeamDetail() {
     },
   });
 
-  const team = teamQuery.data;
-  const isCaptain = Boolean(user && team && team.captainId === user.id);
-  const isMember = Boolean(user && team && team.members.some((item) => item.userId === user.id));
-
   const starters = team ? team.members.filter((member) => member.role !== "sub") : [];
   const subs = team ? team.members.filter((member) => member.role === "sub") : [];
   const captain = team ? team.members.find((member) => member.userId === team.captainId) ?? null : null;
@@ -356,7 +440,7 @@ export default function TeamDetail() {
     if (role === "captain") {
       setPending({
         title: "转让队长",
-        description: `转让后原队长变为普通主力成员，${member.username} 会获得邀请码与成员管理权限，此操作不可撤销。`,
+        description: `转让后原队长变为普通主力成员，${member.username} 会获得成员管理与申请审批权限，此操作不可撤销。`,
         confirmLabel: "确认转让",
         run: () => roleMutation.mutate({ userId: member.userId, role }),
       });
@@ -369,8 +453,8 @@ export default function TeamDetail() {
     setPending({
       title: self ? "退出战队" : "移除成员",
       description: self
-        ? `退出后会离开 ${team?.name ?? "该战队"}，归队需队长重新发放邀请码。`
-        : `移除后 ${member.username} 需要重新使用邀请码才能回到战队。`,
+        ? `退出后会离开 ${team?.name ?? "该战队"}，想回来要重新向队长提交入队申请。`
+        : `移除后 ${member.username} 需要重新提交入队申请才能回到战队。`,
       confirmLabel: self ? "确认退出" : "确认移除",
       run: () => removeMutation.mutate({ userId: member.userId, self }),
     });
@@ -497,19 +581,22 @@ export default function TeamDetail() {
             </div>
 
             <div className="flex flex-col items-start gap-2.5 lg:items-end">
-              {isCaptain && team.inviteCode ? (
-                <InviteCodeChip code={team.inviteCode} />
-              ) : (
-                <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted/70">
-                  {isCaptain ? "邀请码生成中" : "邀请码仅队长可见"}
-                </span>
-              )}
+              {/* 邀请码已废弃：入队走申请制，这里只回显赛事组对本队的审核结论 */}
+              <Badge tone={teamVerify.tone}>{teamVerify.label}</Badge>
               <div className="flex flex-wrap gap-2">
                 {isCaptain ? (
                   <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
                     <Pencil className="h-3.5 w-3.5 text-ember" />
                     编辑战队
                   </Button>
+                ) : null}
+                {isCaptain ? (
+                  <Link to="/transfers?tab=pool">
+                    <Button variant="secondary" size="sm">
+                      <ArrowLeftRight className="h-3.5 w-3.5 text-ion" />
+                      转会选人
+                    </Button>
+                  </Link>
                 ) : null}
                 {isMember ? (
                   <Link to={`/chat?room=team&roomId=${encodeURIComponent(team.id)}`}>
@@ -524,6 +611,28 @@ export default function TeamDetail() {
                     <LogOut className="h-3.5 w-3.5" />
                     退出战队
                   </Button>
+                ) : null}
+                {!isMember ? (
+                  user ? (
+                    appliedPending ? (
+                      <Button size="sm" variant="outline" disabled title="申请已提交，等待队长审批">
+                        <Check className="h-3.5 w-3.5" />
+                        申请已提交
+                      </Button>
+                    ) : (
+                      <Button size="sm" onClick={() => setApplyOpen(true)}>
+                        <UserRoundPlus className="h-3.5 w-3.5" />
+                        申请加入
+                      </Button>
+                    )
+                  ) : (
+                    <Link to="/login" state={{ from: `/teams/${team.id}` }}>
+                      <Button size="sm" variant="secondary">
+                        <UserRoundPlus className="h-3.5 w-3.5" />
+                        登录后申请加入
+                      </Button>
+                    </Link>
+                  )
                 ) : null}
                 <Link to="/tournaments">
                   <Button size="sm">
@@ -593,8 +702,8 @@ export default function TeamDetail() {
             {team.members.length === 0 ? (
               <EmptyState
                 title="阵容还是空的"
-                description="把邀请码发给队友，输入后即可入队。"
-                icon={<Ticket className="h-6 w-6" />}
+                description="成员都是通过入队申请进来的，队长可在下方审批面板处理申请。"
+                icon={<UserRoundPlus className="h-6 w-6" />}
               />
             ) : (
               <Card className="divide-y divide-line/60 p-0">
@@ -724,12 +833,138 @@ export default function TeamDetail() {
             )}
           </section>
 
+          {/* 队长审批面板：只有队长挂载请求，队员与游客完全看不到这块 */}
+          {isCaptain ? (
+            <section>
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">03 / APPLICATIONS</span>
+                    <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
+                  </div>
+                  <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
+                    入队申请
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={pendingApplications.length > 0 ? "ember" : "muted"}>
+                    {pendingApplications.length} 条待审批
+                  </Badge>
+                  <Link to="/transfers?tab=pool">
+                    <Button variant="secondary" size="sm">
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                      转会选人
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+
+              {applicationsQuery.isLoading ? (
+                <Card className="space-y-2 p-4">
+                  <Skeleton className="h-4 w-1/3" />
+                  <Skeleton className="h-4 w-1/2" />
+                </Card>
+              ) : applicationsQuery.isError ? (
+                <EmptyState
+                  title="申请列表读取失败"
+                  description={(applicationsQuery.error as Error).message}
+                  icon={<ShieldAlert className="h-6 w-6" />}
+                  action={
+                    <Button variant="secondary" size="sm" onClick={() => void applicationsQuery.refetch()}>
+                      重新加载
+                    </Button>
+                  }
+                />
+              ) : pendingApplications.length === 0 ? (
+                <EmptyState
+                  title="没有待审批的入队申请"
+                  description="选手在战队页提交申请后会出现在这里，同意后自动占一个席位。"
+                  icon={<UserRoundPlus className="h-6 w-6" />}
+                />
+              ) : (
+                <Card className="divide-y divide-line/60 p-0">
+                  {pendingApplications.map((application) => {
+                    const name = application.nickname?.trim() || application.user?.username || "申请人";
+                    const eaId = application.eaId || application.user?.eaId || "";
+                    const rank = application.rankTier || application.user?.rankTier || "";
+                    const verify =
+                      VERIFY_META[(application.verifyStatus ?? "none") as VerifyStatus] ?? VERIFY_META.none;
+                    return (
+                      <div key={application.id} className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-start">
+                        <MemberAvatar
+                          name={name}
+                          avatarUrl={application.user?.avatarUrl}
+                          className="h-11 w-11 text-sm"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink">
+                              {name}
+                            </span>
+                            <RankTag tier={rank} className="text-[12px]" />
+                            <Badge tone={verify.tone}>{verify.label}</Badge>
+                          </div>
+                          <div className="mt-0.5 font-mono text-[12px] text-muted">
+                            EA ID：{eaId.length > 0 ? eaId : "未填写"} · 提交于 {fromNow(application.createdAt)}
+                          </div>
+                          <p className="mt-1.5 text-xs leading-relaxed text-muted">
+                            {application.message && application.message.trim().length > 0
+                              ? application.message
+                              : "没有填写申请说明。"}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            disabled={reviewMutation.isPending}
+                            onClick={() =>
+                              reviewMutation.mutate({ appId: application.id, action: "approve" })
+                            }
+                          >
+                            {reviewMutation.isPending ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Check className="h-3.5 w-3.5" />
+                            )}
+                            同意
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={reviewMutation.isPending}
+                            onClick={() => {
+                              setRejecting(application);
+                              setRejectNote("");
+                            }}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            拒绝
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </Card>
+              )}
+            </section>
+          ) : null}
+
           {!isMember && user ? (
-            <div className="flex flex-wrap items-center gap-2 border border-line/80 bg-white/[0.03] px-4 py-3">
-              <ShieldAlert className="h-4 w-4 text-flare" />
-              <span className="text-xs text-muted">
-                当前账号不是这支战队的成员，只能查看公开信息。加入需向队长索取邀请码。
+            <div className="flex flex-wrap items-center justify-between gap-3 border border-line/80 bg-white/[0.03] px-4 py-3">
+              <span className="flex items-start gap-2 text-xs leading-relaxed text-muted">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-flare" />
+                <span>
+                  当前账号不是这支战队的成员，只能查看公开信息。入队需要在右侧 / 页头点「申请加入」，由队长审批。
+                </span>
               </span>
+              {appliedPending ? (
+                <Badge tone="warning">申请已提交，等待队长审批</Badge>
+              ) : (
+                <Button size="sm" variant="secondary" onClick={() => setApplyOpen(true)}>
+                  <UserRoundPlus className="h-3.5 w-3.5" />
+                  申请加入
+                </Button>
+              )}
             </div>
           ) : null}
 
@@ -757,12 +992,8 @@ export default function TeamDetail() {
 
               <div className="mt-4 space-y-3">
                 <div className="flex items-center justify-between gap-3 border-b border-line/60 pb-2.5">
-                  <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">邀请码</span>
-                  {isCaptain && team.inviteCode ? (
-                    <InviteCodeChip code={team.inviteCode} label="code" />
-                  ) : (
-                    <span className="text-[12px] text-muted/70">仅队长可见</span>
-                  )}
+                  <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">入队方式</span>
+                  <span className="text-[12px] text-muted">申请制 · 队长审批</span>
                 </div>
 
                 <div className="flex items-center justify-between gap-3 border-b border-line/60 pb-2.5">
@@ -907,6 +1138,62 @@ export default function TeamDetail() {
           }}
         />
       ) : null}
+
+      {/* 拒绝申请：理由会随通知发给申请人，所以留一个可填的输入框 */}
+      <Dialog
+        open={rejecting !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRejecting(null);
+            setRejectNote("");
+          }
+        }}
+        title="拒绝入队申请"
+        description={rejecting ? `拒绝 ${rejecting.nickname || rejecting.user?.username || "该选手"} 的入队申请。` : undefined}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRejecting(null)} disabled={reviewMutation.isPending}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              disabled={reviewMutation.isPending || !rejecting}
+              onClick={() => {
+                if (!rejecting) return;
+                reviewMutation.mutate({
+                  appId: rejecting.id,
+                  action: "reject",
+                  note: rejectNote.trim(),
+                });
+              }}
+            >
+              {reviewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+              确认拒绝
+            </Button>
+          </>
+        }
+      >
+        <Field>
+          <Label htmlFor="reject-note">拒绝理由（选填，最多 300 字）</Label>
+          <Textarea
+            id="reject-note"
+            value={rejectNote}
+            onChange={(event) => setRejectNote(event.target.value)}
+            placeholder="例如：主力席位已满，欢迎下赛季再来；或段位截图不清晰……"
+            maxLength={300}
+            className="min-h-24"
+          />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+            {rejectNote.trim().length}/300 · 申请人会在通知里看到这段理由
+          </p>
+        </Field>
+      </Dialog>
+
+      <ApplyTeamDialog
+        open={applyOpen}
+        onOpenChange={setApplyOpen}
+        team={{ id: team.id, name: team.name, tag: team.tag, description: team.description }}
+      />
 
       <PlayerCardDialog {...playerCard.dialogProps} />
     </div>

@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Loader2, Radio } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Loader2, Send } from "lucide-react";
+import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -14,8 +14,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { POSITION_VALUES, PositionPicker } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
 import { RANK_TIERS, normalizeRank } from "@/lib/ranks";
-import type { LFTView, RankTier, TeamView } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import type { LFTView, RankTier, TeamApplicationView, TeamView } from "@/lib/types";
 
 /** z.enum 需要字面量元组，RANK_TIERS 是数组，这里收窄一次。 */
 const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
@@ -26,11 +25,13 @@ interface DialogControl {
 }
 
 const createTeamSchema = z.object({
+  // 队名口径与后端 teamNamePattern（^[A-Za-z]{3,24}$）逐字对齐：
+  // 队名会进记分表与直播画面，中文 / 空格 / 数字一律不收，前端先拦一道，
+  // 否则用户填完整个表单才被后端 400 打回，队徽还得重传。
   name: z
     .string()
     .trim()
-    .min(3, "战队名称至少 3 个字符")
-    .max(24, "战队名称最多 24 个字符"),
+    .regex(/^[A-Za-z]{3,24}$/, "战队名只能包含英文字母，3-24 位"),
   tag: z
     .string()
     .trim()
@@ -67,7 +68,9 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
       }),
     onSuccess: (team) => {
       void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
-      toast.success("战队创建成功，邀请码已生成");
+      // 新队一律落 pending（后端 CreateTeam 里写死），所以文案要说「等审核」，
+      // 否则队长会以为队员立刻能申请进来。
+      toast.success("战队已创建，等赛事组通过审核后即可接受入队申请");
       form.reset();
       onOpenChange(false);
       navigate(`/teams/${team.id}`);
@@ -88,7 +91,7 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
       open={open}
       onOpenChange={onOpenChange}
       title="创建战队"
-      description="每支队伍 3 名主力 + 1 名替补，满 3 名主力即可报名赛事。"
+      description="3 名主力 + 1 名替补；队名只收英文字母，提交后需赛事组审核通过才会进入可申请列表。"
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
@@ -107,13 +110,17 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
         onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
       >
         <Field>
-          <Label htmlFor="team-name">战队名称</Label>
+          <Label htmlFor="team-name">战队名称（3-24 位英文字母）</Label>
           <Input
             id="team-name"
-            placeholder="例如 Neon Wraiths"
+            placeholder="例如 NeonWraiths"
             maxLength={24}
+            autoComplete="off"
             {...form.register("name")}
           />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+            只能包含英文字母，不能有空格 / 数字 / 中文
+          </p>
           <FieldError>{form.formState.errors.name?.message}</FieldError>
         </Field>
 
@@ -163,128 +170,119 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
   );
 }
 
-export function JoinTeamDialog({ open, onOpenChange }: DialogControl) {
-  const navigate = useNavigate();
+/** 申请入队的目标战队：列表卡片与详情页都只需要这几个字段。 */
+export interface ApplyTeamTarget {
+  id: string;
+  name: string;
+  tag: string;
+  description?: string;
+}
+
+const applySchema = z.object({
+  // 留言是选填的（后端上限 200 字）：强制必填只会让所有人都写「1」，
+  // 队长反而更难判断这人到底想干什么。
+  message: z.string().trim().max(200, "申请说明最多 200 个字"),
+});
+
+type ApplyFormValues = z.infer<typeof applySchema>;
+
+/**
+ * 申请加入战队。
+ *
+ * 已废弃：旧的邀请码弹窗（JoinTeamDialog）已删除，入队一律走申请 + 队长审批。
+ * 为什么换成申请制：邀请码是单向凭据，队长不知道谁在用、也拦不住凑数的人；
+ * 申请有留言、有审批、有留痕，入队这件事的责任落在队长身上。
+ */
+export function ApplyTeamDialog({
+  open,
+  onOpenChange,
+  team,
+}: DialogControl & { team: ApplyTeamTarget | null }) {
   const queryClient = useQueryClient();
-  const [code, setCode] = useState("");
 
-  const normalized = code.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 6);
-  const ready = normalized.length === 6;
-
-  useEffect(() => {
-    if (!open) setCode("");
-  }, [open]);
-
-  const preview = useQuery({
-    queryKey: ["invite-preview", normalized],
-    queryFn: () => api.get<TeamView>(`/invite-codes/${normalized}`),
-    enabled: open && ready,
-    retry: false,
-    staleTime: 60_000,
+  const form = useForm<ApplyFormValues>({
+    resolver: zodResolver(applySchema),
+    defaultValues: { message: "" },
   });
 
+  // 换一支战队就清空草稿：否则会把写给 A 队的自我介绍原样发给 B 队。
+  useEffect(() => {
+    if (open) form.reset({ message: "" });
+  }, [open, team?.id, form]);
+
   const mutation = useMutation({
-    mutationFn: (inviteCode: string) => api.post<TeamView>("/teams/join", { code: inviteCode }),
-    onSuccess: (team) => {
-      void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
-      toast.success(`已加入 ${team.name}`);
-      setCode("");
+    mutationFn: (values: ApplyFormValues) => {
+      if (!team) throw new Error("请先选择要申请的战队");
+      return api.post<TeamApplicationView>(`/teams/${team.id}/applications`, {
+        message: values.message,
+      });
+    },
+    onSuccess: () => {
+      // 「我的入队申请」决定战队卡片 / 详情页的按钮是「申请加入」还是「申请已提交」。
+      void queryClient.invalidateQueries({ queryKey: ["my-team-applications"] });
+      toast.success("申请已提交，等队长审批");
       onOpenChange(false);
-      navigate(`/teams/${team.id}`);
     },
     onError: (error) => {
       toast.error((error as Error).message);
     },
   });
 
-  const previewError = preview.isError ? (preview.error as Error).message : null;
-
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="加入战队"
-      description="输入队长提供的 6 位邀请码，确认战队信息后提交。"
+      title={team ? `申请加入 ${team.name}` : "申请加入战队"}
+      description="队长会在入队申请面板里看到你的昵称与段位，通过后自动占一个席位。"
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button
-            type="button"
-            disabled={!ready || mutation.isPending}
-            onClick={() => mutation.mutate(normalized)}
-          >
-            {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            确认加入
+          <Button type="submit" form="apply-team-form" disabled={!team || mutation.isPending}>
+            {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            提交申请
           </Button>
         </>
       }
     >
-      <div className="space-y-4">
+      <form
+        id="apply-team-form"
+        className="space-y-4"
+        onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+      >
+        <div className="clip-notch-sm border border-ember/30 bg-ember/[0.06] p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-display text-lg font-bold uppercase tracking-[0.08em] text-ink">
+              {team?.name ?? "未选择战队"}
+            </span>
+            {team ? (
+              <span className="border border-ember/40 bg-ember/10 px-1.5 font-mono text-[12px] tracking-[0.2em] text-ember">
+                {team.tag}
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-muted">
+            {team?.description ? team.description : "队长还没有填写战术简介。"}
+          </p>
+        </div>
+
         <Field>
-          <Label htmlFor="invite-code">邀请码</Label>
-          <Input
-            id="invite-code"
-            value={normalized}
-            onChange={(event) => setCode(event.target.value)}
-            placeholder="ABC123"
-            maxLength={6}
-            autoComplete="off"
-            className="h-12 text-center font-mono text-xl uppercase tracking-[0.5em]"
+          <Label htmlFor="apply-message">申请说明（选填，最多 200 字）</Label>
+          <Textarea
+            id="apply-message"
+            placeholder="擅长定位、在线时段、可接受的训练强度……"
+            maxLength={200}
+            className="min-h-24"
+            {...form.register("message")}
           />
+          <FieldError>{form.formState.errors.message?.message}</FieldError>
         </Field>
 
-        <div
-          className={cn(
-            "clip-notch-sm min-h-[92px] border bg-black/30 p-4",
-            preview.data ? "border-ember/40" : "border-line/80",
-          )}
-        >
-          {!ready ? (
-            <p className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-              <Radio className="h-3.5 w-3.5" />
-              输入完整邀请码后自动预览战队
-            </p>
-          ) : preview.isLoading ? (
-            <p className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              正在校验邀请码
-            </p>
-          ) : previewError ? (
-            <p className="font-mono text-[12px] leading-relaxed tracking-[0.12em] text-muted">
-              预览失败：{previewError}
-              <br />
-              仍可点「确认加入」直接提交，服务端会再校验一次。
-            </p>
-          ) : preview.data ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="font-display text-lg font-bold uppercase tracking-[0.08em] text-white">
-                  {preview.data.name}
-                </span>
-                <span className="border border-ember/40 bg-ember/10 px-1.5 font-mono text-[12px] tracking-[0.2em] text-ember">
-                  {preview.data.tag}
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed text-muted">
-                {preview.data.description
-                  ? preview.data.description
-                  : "队长还没有填写战术简介。"}
-              </p>
-              <p className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-                当前阵容 {preview.data.memberCount}/4 人
-                {preview.data.memberCount >= 4 ? " · 已满员，需队长先清出位置" : ""}
-              </p>
-            </div>
-          ) : (
-            <p className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-              <ArrowRight className="h-3.5 w-3.5" />
-              邀请码有效即可加入
-            </p>
-          )}
-        </div>
-      </div>
+        <p className="border border-line/70 bg-panel-2/40 px-3 py-2 text-[12px] leading-relaxed text-muted">
+          提交前请留意：选手资料需要已通过赛事组审核，且你当前没有其他战队，队长才能批你入队。
+        </p>
+      </form>
     </Dialog>
   );
 }

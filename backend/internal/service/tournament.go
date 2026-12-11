@@ -32,9 +32,12 @@ type CreateTournamentInput struct {
 	StartsAt    time.Time `json:"startsAt"`
 	// Kind / Mode / TeamSize：赛事来源、比赛模式与每队人数。
 	// 三个字段都可缺省：official / battle_royale / 3 人，与模型默认值一致。
-	Kind                string `json:"kind"`
-	Mode                string `json:"mode"`
-	TeamSize            int    `json:"teamSize"`
+	Kind     string `json:"kind"`
+	Mode     string `json:"mode"`
+	TeamSize int    `json:"teamSize"`
+	// MercenaryEnabled 缺省 false：雇佣兵是「要申请才开」的例外通道，
+	// 默认开启会让社区赛的阵容悄悄混进非本队选手。
+	MercenaryEnabled    bool   `json:"mercenaryEnabled"`
 	MaxTeams            int    `json:"maxTeams"`
 	Format              string `json:"format"`
 	Division            string `json:"division"`
@@ -52,9 +55,12 @@ type TournamentPatch struct {
 	CoverURL    *string    `json:"coverUrl"`
 	StartsAt    *time.Time `json:"startsAt"`
 	// Kind 只有 staff 能改：服务层拿不到 actor 角色，因此由 handler 按角色拦截。
-	Kind                *string `json:"kind"`
-	Mode                *string `json:"mode"`
-	TeamSize            *int    `json:"teamSize"`
+	Kind     *string `json:"kind"`
+	Mode     *string `json:"mode"`
+	TeamSize *int    `json:"teamSize"`
+	// MercenaryEnabled 用 *bool：false 是「关掉雇佣兵」这个明确动作，
+	// 值语义会把「没传」和「传了 false」压成同一件事，运营就永远关不掉。
+	MercenaryEnabled    *bool   `json:"mercenaryEnabled"`
 	MaxTeams            *int    `json:"maxTeams"`
 	Format              *string `json:"format"`
 	Status              *string `json:"status"`
@@ -97,20 +103,22 @@ type RegistrationInput struct {
 }
 
 type TournamentView struct {
-	ID                  string            `json:"id"`
-	Slug                string            `json:"slug"`
-	Title               string            `json:"title"`
-	Description         string            `json:"description"`
-	CoverURL            string            `json:"coverUrl"`
-	StartsAt            time.Time         `json:"startsAt"`
-	CheckinOpensAt      time.Time         `json:"checkinOpensAt"`
-	CheckinClosesAt     time.Time         `json:"checkinClosesAt"`
-	MaxTeams            int               `json:"maxTeams"`
-	Kind                string            `json:"kind"`
-	KindLabel           string            `json:"kindLabel"`
-	Mode                string            `json:"mode"`
-	ModeLabel           string            `json:"modeLabel"`
-	TeamSize            int               `json:"teamSize"`
+	ID              string    `json:"id"`
+	Slug            string    `json:"slug"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description"`
+	CoverURL        string    `json:"coverUrl"`
+	StartsAt        time.Time `json:"startsAt"`
+	CheckinOpensAt  time.Time `json:"checkinOpensAt"`
+	CheckinClosesAt time.Time `json:"checkinClosesAt"`
+	MaxTeams        int       `json:"maxTeams"`
+	Kind            string    `json:"kind"`
+	KindLabel       string    `json:"kindLabel"`
+	Mode            string    `json:"mode"`
+	ModeLabel       string    `json:"modeLabel"`
+	TeamSize        int       `json:"teamSize"`
+	// MercenaryEnabled 决定本场赛事接不接受雇佣兵报名（阵容条目带 mercenary=true）。
+	MercenaryEnabled    bool              `json:"mercenaryEnabled"`
 	Format              string            `json:"format"`
 	Division            string            `json:"division"`
 	MatchPointThreshold int               `json:"matchPointThreshold"`
@@ -204,18 +212,20 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	}
 
 	tournament := &model.Tournament{
-		ID:                  uuid.NewString(),
-		Slug:                s.uniqueSlug(title),
-		Title:               title,
-		Description:         strings.TrimSpace(in.Description),
-		CoverURL:            strings.TrimSpace(in.CoverURL),
-		StartsAt:            startsAt,
-		CheckinOpensAt:      startsAt.Add(-checkinLead),
-		CheckinClosesAt:     startsAt.Add(-checkinCutoff),
-		MaxTeams:            maxTeams,
-		Kind:                kind,
-		Mode:                mode,
-		TeamSize:            teamSize,
+		ID:              uuid.NewString(),
+		Slug:            s.uniqueSlug(title),
+		Title:           title,
+		Description:     strings.TrimSpace(in.Description),
+		CoverURL:        strings.TrimSpace(in.CoverURL),
+		StartsAt:        startsAt,
+		CheckinOpensAt:  startsAt.Add(-checkinLead),
+		CheckinClosesAt: startsAt.Add(-checkinCutoff),
+		MaxTeams:        maxTeams,
+		Kind:            kind,
+		Mode:            mode,
+		TeamSize:        teamSize,
+		// 是否接受雇佣兵由建赛人显式勾选，缺省关闭（见 CreateTournamentInput 的说明）。
+		MercenaryEnabled:    in.MercenaryEnabled,
 		Format:              format,
 		Division:            division,
 		MatchPointThreshold: threshold,
@@ -280,8 +290,13 @@ func normalizeDivision(raw string) (model.Division, error) {
 	if d == "" {
 		return model.DivisionChallenger, nil
 	}
+	// all 只用于列表筛选，不是可创建的组别 —— 否则会多出一场「全组别」赛事，
+	// 积分榜归组、报名筛选全部要额外解释。
+	if d == model.DivisionAll {
+		return "", BadRequest("「全组别」只用于筛选，创建赛事请选择具体组别或自定义")
+	}
 	if !d.Valid() {
-		return "", BadRequest("未知赛事组别：%s（可选 %s / %s / %s）",
+		return "", BadRequest("未知赛事组别：%s（可选 %s / %s / %s，或 2-24 位小写字母/数字/中划线的自定义组别）",
 			raw, model.DivisionElite, model.DivisionChallenger, model.DivisionRookie)
 	}
 	return d, nil
@@ -320,16 +335,13 @@ func normalizeTournamentMode(raw string) (model.TournamentMode, error) {
 // 缺省跟随模式（本产品三种模式都是 3 人小队）；允许 1-4 是为了让社区赛能跑
 // 单人 / 双人 / 四人娱乐局，而竞技场是标准 3v3，人数固定 3 —— 改了就变成另一种模式了。
 func normalizeTournamentTeamSize(raw int, mode model.TournamentMode) (int, error) {
-	if raw == 0 {
-		return mode.TeamSize(), nil
+	// 本产品所有模式都是 3 人小队（大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3），
+	// 每队人数不再做成可配项：前端已经没有这个输入框，后端也不接受其它值，
+	// 避免历史客户端传 2/4 人把赛事配成排不进同一张图的队形。
+	if raw != 0 && raw != mode.TeamSize() {
+		return 0, BadRequest("每队人数固定为 3 人")
 	}
-	if raw < 1 || raw > 4 {
-		return 0, BadRequest("每队人数需在 1-4 之间")
-	}
-	if mode == model.ModeArena && raw != mode.TeamSize() {
-		return 0, BadRequest("竞技场固定 3v3，每队 3 人")
-	}
-	return raw, nil
+	return mode.TeamSize(), nil
 }
 
 // normalizeTournamentMaxTeams 校验队伍上限。
@@ -499,6 +511,11 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 			return nil, err
 		}
 		updates["division"] = division
+	}
+	if patch.MercenaryEnabled != nil {
+		// 直接写布尔列：已经提交过、带 mercenary=true 的阵容不做回收，
+		// 关掉只是「此后新报名 / 改报名不再接受」，历史报名资料属于已发生的事实。
+		updates["mercenary_enabled"] = *patch.MercenaryEnabled
 	}
 	if patch.TotalMatches != nil {
 		if *patch.TotalMatches < 1 || *patch.TotalMatches > 20 {
@@ -844,6 +861,7 @@ func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit
 			Mode:                string(modeOrDefault(t.Mode)),
 			ModeLabel:           modeOrDefault(t.Mode).Label(),
 			TeamSize:            teamSizeOrDefault(t.TeamSize),
+			MercenaryEnabled:    t.MercenaryEnabled,
 			Format:              string(t.Format),
 			Division:            divisionOrDefault(t.Division),
 			MatchPointThreshold: t.MatchPointThreshold,
@@ -1026,6 +1044,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		Mode:                string(modeOrDefault(t.Mode)),
 		ModeLabel:           modeOrDefault(t.Mode).Label(),
 		TeamSize:            teamSizeOrDefault(t.TeamSize),
+		MercenaryEnabled:    t.MercenaryEnabled,
 		Format:              string(t.Format),
 		Division:            divisionOrDefault(t.Division),
 		MatchPointThreshold: t.MatchPointThreshold,
@@ -1174,7 +1193,7 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	if err != nil {
 		return nil, err
 	}
-	roster, err := buildRegistrationRoster(in.Roster, &team)
+	roster, err := buildRegistrationRoster(in.Roster, &team, t.MercenaryEnabled)
 	if err != nil {
 		return nil, err
 	}
@@ -1282,12 +1301,23 @@ func normalizeSeasonBadges(raw []string) model.StringList {
 	return out
 }
 
+// maxMercenariesPerRoster 是每队阵容里允许的雇佣兵上限。
+//
+// 为什么是 2 而不是 3：3 人小队的全部首发都换成雇佣兵，这支队伍就不再是
+// 「社区赛里某个玩家社群自己的队」，变成花钱拼的野队；留 1 个本队主力做锚点，
+// 雇佣兵就只能补位、不能整队替代。
+const maxMercenariesPerRoster = 2
+
 // buildRegistrationRoster 校验提交的阵容；为空（或只有占位空行）时回落到队伍成员快照。
-func buildRegistrationRoster(raw []model.RosterEntry, team *model.Team) ([]model.RosterEntry, error) {
+//
+// 雇佣兵校验放在这里而不是写库前另跑一遍：阵容是唯一带 mercenary 标记的入口，
+// 校验和清洗在同一处返回，才不会出现「校验用的一份阵容」和「落库的另一份」。
+func buildRegistrationRoster(raw []model.RosterEntry, team *model.Team, mercenaryEnabled bool) ([]model.RosterEntry, error) {
 	if len(raw) > maxRosterEntries {
 		return nil, BadRequest("报名阵容最多 %d 人", maxRosterEntries)
 	}
 	roster := make([]model.RosterEntry, 0, maxRosterEntries)
+	mercenaries := 0
 	for _, item := range raw {
 		entry := model.RosterEntry{
 			Nickname: strings.TrimSpace(item.Nickname),
@@ -1295,9 +1325,24 @@ func buildRegistrationRoster(raw []model.RosterEntry, team *model.Team) ([]model
 			// 段位走 8 档枚举：非法值直接拒绝，避免「钻石 II」这类自由文本混进枚举列。
 			RankTier:          "",
 			RankScreenshotURL: strings.TrimSpace(item.RankScreenshotURL),
+			Mercenary:         item.Mercenary,
 		}
-		if entry.Nickname == "" && entry.EAID == "" && entry.RankTier == "" && entry.RankScreenshotURL == "" {
+		// 勾了雇佣兵的空行不算占位行：前端未填的空行要静默丢掉，
+		// 但「只勾了雇佣兵、没填人」是明确的填错，应当报缺少昵称而不是悄悄消失。
+		if entry.Nickname == "" && entry.EAID == "" && entry.RankTier == "" &&
+			entry.RankScreenshotURL == "" && !entry.Mercenary {
 			continue // 前端未填的占位行
+		}
+		// 先判「这场赛事到底收不收雇佣兵」，再判其它必填项：
+		// 赛事没开放的字段，纠结昵称填没填只会把一个明确的拒绝说成表单错误。
+		if entry.Mercenary {
+			if !mercenaryEnabled {
+				return nil, BadRequest("本赛事未启用雇佣兵")
+			}
+			mercenaries++
+			if mercenaries > maxMercenariesPerRoster {
+				return nil, BadRequest("每队阵容最多 %d 名雇佣兵", maxMercenariesPerRoster)
+			}
 		}
 		if entry.Nickname == "" {
 			return nil, BadRequest("阵容第 %d 位缺少昵称", len(roster)+1)
@@ -1945,15 +1990,18 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		Slug:  slug,
 		Title: title,
 		// 简介与封面属于内容字段：复制过来省得运营重填，改了也不影响历史赛事。
-		Description:         src.Description,
-		CoverURL:            src.CoverURL,
-		StartsAt:            startsAt,
-		CheckinOpensAt:      startsAt.Add(-checkinLead),
-		CheckinClosesAt:     startsAt.Add(-checkinCutoff),
-		MaxTeams:            maxTeams,
-		Kind:                kindOrDefault(src.Kind),
-		Mode:                mode,
-		TeamSize:            teamSizeOrDefault(src.TeamSize),
+		Description:     src.Description,
+		CoverURL:        src.CoverURL,
+		StartsAt:        startsAt,
+		CheckinOpensAt:  startsAt.Add(-checkinLead),
+		CheckinClosesAt: startsAt.Add(-checkinCutoff),
+		MaxTeams:        maxTeams,
+		Kind:            kindOrDefault(src.Kind),
+		Mode:            mode,
+		TeamSize:        teamSizeOrDefault(src.TeamSize),
+		// 雇佣兵开关属于赛事规则（跟赛制/组别一类），不是「已发生的事实」，
+		// 因此要随副本一起复制；否则复刻一场雇佣兵赛会变回默认关闭。
+		MercenaryEnabled:    src.MercenaryEnabled,
 		Format:              format,
 		Division:            model.Division(divisionOrDefault(src.Division)),
 		MatchPointThreshold: threshold,

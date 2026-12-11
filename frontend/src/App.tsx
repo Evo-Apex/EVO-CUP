@@ -28,6 +28,7 @@ const NotFound = lazy(() => import("@/pages/NotFound"));
 const Profile = lazy(() => import("@/pages/Profile"));
 const TeamDetail = lazy(() => import("@/pages/TeamDetail"));
 const Teams = lazy(() => import("@/pages/Teams"));
+const Transfers = lazy(() => import("@/pages/Transfers"));
 const TournamentDetail = lazy(() => import("@/pages/TournamentDetail"));
 const Tournaments = lazy(() => import("@/pages/Tournaments"));
 
@@ -69,6 +70,7 @@ export default function App() {
             <Route path="points" element={<Points />} />
             <Route path="teams" element={<Teams />} />
             <Route path="teams/:id" element={<TeamDetail />} />
+            <Route path="transfers" element={<Transfers />} />
             <Route path="lft" element={<Navigate to="/hall?type=lfg" replace />} />
             <Route path="hall" element={<Hall />} />
             <Route path="chat" element={<ChatPage />} />

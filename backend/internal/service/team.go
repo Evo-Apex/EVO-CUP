@@ -18,7 +18,19 @@ const (
 	maxMembersPerTeam  = 4 // 3 主力 + 1 替补
 )
 
-var teamTagPattern = regexp.MustCompile(`^[A-Z0-9]{2,5}$`)
+var (
+	teamTagPattern = regexp.MustCompile(`^[A-Z0-9]{2,5}$`)
+	// teamNamePattern 是 v22 起的建队队名口径：3-24 位纯英文字母。
+	//
+	// 为什么收紧成 ASCII 字母：队名与缩写会原样进赛事记分表、直播字幕和
+	// 对外公布的对阵图，中文与 emoji 在这三处都会糊成方块；而且纯字母让
+	// 「重名判定」不必再处理全角/半角、繁简、变体选择符这些归一化黑洞。
+	teamNamePattern = regexp.MustCompile(`^[A-Za-z]{3,24}$`)
+)
+
+// teamNameLettersMessage 是队名不合规时给用户的原话，handler / 前端都直接展示，
+// 不要再拼裸正则：玩家看不懂 ^[A-Za-z]{3,24}$。
+const teamNameLettersMessage = "战队名只能包含英文字母，3-24 位"
 
 type CreateTeamInput struct {
 	Name        string `json:"name"`
@@ -49,20 +61,26 @@ type TeamView struct {
 	InviteCode  string           `json:"inviteCode,omitempty"`
 	MemberCount int              `json:"memberCount"`
 	Members     []TeamMemberView `json:"members"`
-	CreatedAt   time.Time        `json:"createdAt"`
+	// VerifyStatus / VerifyNote 是赛事组对战队资料（队名/缩写/队徽）的审核结论。
+	// 前端据此决定「能不能报名」以及给队长显示哪一句驳回理由。
+	VerifyStatus model.VerifyStatus `json:"verifyStatus"`
+	VerifyNote   string             `json:"verifyNote"`
+	CreatedAt    time.Time          `json:"createdAt"`
 }
 
 func buildTeamView(team *model.Team, includeInvite bool) *TeamView {
 	view := &TeamView{
-		ID:          team.ID,
-		Name:        team.Name,
-		Tag:         team.Tag,
-		LogoURL:     team.LogoURL,
-		Description: team.Description,
-		CaptainID:   team.CaptainID,
-		MemberCount: len(team.Members),
-		CreatedAt:   team.CreatedAt,
-		Members:     make([]TeamMemberView, 0, len(team.Members)),
+		ID:           team.ID,
+		Name:         team.Name,
+		Tag:          team.Tag,
+		LogoURL:      team.LogoURL,
+		Description:  team.Description,
+		CaptainID:    team.CaptainID,
+		MemberCount:  len(team.Members),
+		VerifyStatus: team.VerifyStatus,
+		VerifyNote:   team.VerifyNote,
+		CreatedAt:    team.CreatedAt,
+		Members:      make([]TeamMemberView, 0, len(team.Members)),
 	}
 	if includeInvite {
 		view.InviteCode = team.InviteCode
@@ -99,6 +117,15 @@ func isTeamCaptain(team *model.Team, userID string) bool {
 	return team.CaptainID == userID
 }
 
+// isTeamApproved 判断战队是否已通过赛事组审核。
+//
+// 抽成函数而不是到处写 team.VerifyStatus == approved：
+// 「能不能建队 / 能不能被申请 / 能不能报名」三处都读同一个结论，
+// 以后要加「临时冻结」之类的状态，只需要改这里。
+func isTeamApproved(team *model.Team) bool {
+	return team != nil && team.VerifyStatus == model.VerifyApproved
+}
+
 func countStarters(team *model.Team) int {
 	n := 0
 	for _, member := range team.Members {
@@ -120,18 +147,46 @@ func countSubs(team *model.Team) int {
 }
 
 // CreateTeam 创建战队，并把创建者设为队长。
+//
+// v22 起建队有三道硬闸门，顺序就是用户会依次撞上的顺序：
+//  1. 必须登录 —— 没有身份，队长归属无从写起；
+//  2. 选手资料必须已通过赛事组审核 —— 社区赛先核对 EA ID / 段位截图，
+//     没核对过的人建出来的队不能进报名池，不如在创建这一步就挡住；
+//  3. 队名 3-24 位纯英文字母、缩写 2-5 位大写字母或数字 —— 见 teamNamePattern。
+//
+// 新队一律落 pending（待赛事组审核）：队名/缩写本身就是审核项，
+// 只有 approved 的战队才能被申请加入、才能报名。
 func (s *Service) CreateTeam(user *model.User, in CreateTeamInput) (*TeamView, error) {
-	name := strings.TrimSpace(in.Name)
-	tag := strings.ToUpper(strings.TrimSpace(in.Tag))
-
-	if len([]rune(name)) < 3 || len([]rune(name)) > 24 {
-		return nil, BadRequest("战队名称需为 3-24 个字符")
+	if user == nil || strings.TrimSpace(user.ID) == "" {
+		return nil, Unauthorized("请先登录")
 	}
-	if !teamTagPattern.MatchString(tag) {
-		return nil, BadRequest("战队缩写需为 2-5 位大写字母或数字")
+	if user.VerifyStatus != model.VerifyApproved {
+		return nil, Forbidden("请先完成选手资料审核")
 	}
-	if len(in.Description) > 280 {
-		return nil, BadRequest("战队简介最多 280 字")
+	name, err := normalizeTeamName(in.Name)
+	if err != nil {
+		return nil, err
+	}
+	tag, err := normalizeTeamTag(in.Tag)
+	if err != nil {
+		return nil, err
+	}
+	// 队徽在建队时就走和 PATCH 同一套白名单：它最终会进 <img src>，
+	// 建队口子不校验等于给伪协议开一条绕过路径。
+	logo, err := normalizeTeamLogoURL(in.LogoURL)
+	if err != nil {
+		return nil, err
+	}
+	description, err := normalizeTeamDescription(in.Description)
+	if err != nil {
+		return nil, err
+	}
+	// 一人一队：已经在队里的人再建一支，会让报名归属、观战互斥、队长判定
+	// 全部变成「看他当时点的哪个页面」。这里直接拦住，比事后合并数据便宜得多。
+	if current, err := s.userTeamOf(user.ID); err != nil {
+		return nil, err
+	} else if current != nil {
+		return nil, Conflict("你已加入「%s」，请先退出原战队再建队", current.Name)
 	}
 
 	var count int64
@@ -143,18 +198,21 @@ func (s *Service) CreateTeam(user *model.User, in CreateTeamInput) (*TeamView, e
 	}
 
 	team := &model.Team{
-		ID:          uuid.NewString(),
-		Name:        name,
-		Tag:         tag,
-		LogoURL:     strings.TrimSpace(in.LogoURL),
-		Description: strings.TrimSpace(in.Description),
-		CaptainID:   user.ID,
+		ID:           uuid.NewString(),
+		Name:         name,
+		Tag:          tag,
+		LogoURL:      logo,
+		Description:  description,
+		CaptainID:    user.ID,
+		VerifyStatus: model.VerifyPending,
 	}
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		code, err := s.generateInviteCode(tx)
 		if err != nil {
 			return err
 		}
+		// InviteCode 列仍是 not null + unique：入队流程已改成申请制，
+		// 但历史数据与旧接口（JoinTeamByCode）还要能查到它，所以照旧生成。
 		team.InviteCode = code
 		if err := tx.Create(team).Error; err != nil {
 			return err
@@ -236,6 +294,10 @@ func (s *Service) TeamDetail(teamID, viewerID string) (*TeamView, error) {
 
 // FindTeamByInviteCode 按邀请码查战队。
 //
+// Deprecated: 邀请码入队已由「申请 → 队长审批」取代（见 team_apply.go），
+// 路由 /api/invite-codes/:code 不再挂载。函数与下方 JoinTeamByCode 保留，
+// 是因为历史数据、旧客户端与既有单测还在引用它们；新代码请走 ApplyToTeam。
+//
 // 返回的是「预览视图」：只有队名/标签/简介/人数，不带成员名单。
 // 这个接口不需要登录，如果连阵容一起返回，就等于把 6 位邀请码变成了
 // 「枚举全站战队 + 拿到每个队员 EA ID」的入口。
@@ -312,6 +374,11 @@ func memberRoleFor(total, starters int) model.MemberRole {
 }
 
 // JoinTeamByCode 用邀请码加入战队。
+//
+// Deprecated: 这是 v16 之前的「队长发码、队员输码」流程，已被申请制
+// （team_apply.go 的 ApplyToTeam / ReviewTeamApplication）取代，路由
+// /api/teams/join 不再挂载。函数保留只为不破坏既有单测与历史调用，
+// 它的语义也不再跟随新规则演进（例如不做「战队必须已审核」的检查）。
 //
 // 三层校验缺一不可：
 //  1. 业务层：已在本队 / 已在别的队 / 战队满员，各给一句能直接照做的中文提示；
@@ -507,8 +574,6 @@ func (s *Service) loadTeamsByIDs(ids []string) (map[string]*model.Team, error) {
 // ---------------------------------------------------------------------------
 
 const (
-	teamNameMinRunes = 3
-	teamNameMaxRunes = 24
 	teamDescMaxRunes = 280
 	teamLogoMaxRunes = 512
 	// teamUploadPrefix 必须与 upload.Store 的 publicPrefix 保持一致
@@ -546,14 +611,20 @@ func authorizeTeamEdit(team *model.Team, actorID string) error {
 	return nil
 }
 
-// normalizeTeamName 校验并归一队名：去首尾空白，3-24 个字符。
+// normalizeTeamName 校验并归一队名：去首尾空白，3-24 位纯英文字母。
 //
-// 按 rune 计数而不是字节：中文队名一个字 3 字节，按字节算会让
-// 「八字符中文队名」直接被判超长，和产品说的「24 个字」对不上。
+// 为什么必须是 ASCII 字母：队名与缩写会原样进赛事记分表、直播字幕与
+// 对外公布的对阵图，中文与 emoji 在这三处都会糊成方块；纯字母也让
+// 「重名判定」不必再处理全角/半角、繁简、变体选择符这些归一化黑洞。
+//
+// 为什么建队与改名共用这一个口径：只拦建队的话，「先随便建一支、
+// 再 PATCH 改成中文」就是一条现成的绕过路径 —— 同一个字段只留一条规则。
+// 历史队名（种子里有带空格的 "Neon Wraiths"）仍可正常使用，
+// 只要队长不动队名就不会被这条校验挡住。
 func normalizeTeamName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
-	if n := len([]rune(name)); n < teamNameMinRunes || n > teamNameMaxRunes {
-		return "", BadRequest("战队名称需为 %d-%d 个字符", teamNameMinRunes, teamNameMaxRunes)
+	if !teamNamePattern.MatchString(name) {
+		return "", BadRequest(teamNameLettersMessage)
 	}
 	return name, nil
 }

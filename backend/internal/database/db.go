@@ -61,6 +61,9 @@ func Migrate(db *gorm.DB) error {
 		&model.ChatBlocklist{},
 		&model.Penalty{},
 		&model.ChatReport{},
+		&model.TeamApplication{},
+		&model.TransferOffer{},
+		&model.Transfer{},
 	); err != nil {
 		return err
 	}

@@ -3,9 +3,11 @@ package service
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/golang-jwt/jwt/v5"
@@ -176,14 +178,101 @@ func (s *Service) Authenticate(tokenStr string) (*model.User, error) {
 }
 
 type ProfileInput struct {
-	EAID              *string   `json:"eaId"`
-	SteamID           *string   `json:"steamId"`
+	EAID    *string `json:"eaId"`
+	SteamID *string `json:"steamId"`
+	// Nickname / QQ 是「选手资料完善」新增的两项：昵称用于报名名单与选手卡片，
+	// QQ 供赛事组核对身份（提交审核时必填）。
+	Nickname          *string   `json:"nickname"`
+	QQ                *string   `json:"qq"`
 	PreferredRoles    *[]string `json:"preferredRoles"`
 	FavoriteLegends   *[]string `json:"favoriteLegends"`
 	RankTier          *string   `json:"rankTier"`
 	RankScreenshotURL *string   `json:"rankScreenshotUrl"`
-	AvatarURL         *string   `json:"avatarUrl"`
-	Bio               *string   `json:"bio"`
+	// HistoryRankScreenshotURL 是历史段位截图，与「上赛季排位图」分开存：
+	// 赛事组要看的是长期水平，单赛季的一张图换号代打的成本太低。
+	HistoryRankScreenshotURL *string `json:"historyRankScreenshotUrl"`
+	AvatarURL                *string `json:"avatarUrl"`
+	Bio                      *string `json:"bio"`
+	// OpenToTransfer / MercenaryAvailable 必须是指针：值语义下「没传这个字段」
+	// 与「传了 false」都是 false，玩家就永远关不掉这两个开关。
+	OpenToTransfer     *bool `json:"openToTransfer"`
+	MercenaryAvailable *bool `json:"mercenaryAvailable"`
+}
+
+// 昵称与 QQ 的边界。
+//
+// 昵称按字符（rune）计数而不是字节：中文昵称一个字 3 字节，按字节算会把
+// 8 个汉字直接判成超长，和产品口径「2-24 个字」对不上。
+// QQ 只收纯数字：号段会变，能判断真实性的是人，不是正则。
+const (
+	playerNicknameMinRunes = 2
+	playerNicknameMaxRunes = 24
+	playerQQMinDigits      = 5
+	playerQQMaxDigits      = 16
+	// playerImageURLMaxRunes 与 users.rank_screenshot_url / history_rank_screenshot_url
+	// 的 varchar(512) 对齐：更长的值入库会被数据库拒绝，不如在入口就回 400。
+	playerImageURLMaxRunes = 512
+)
+
+var playerQQPattern = regexp.MustCompile(`^[0-9]{5,16}$`)
+
+// normalizePlayerNickname 归一选手昵称：去首尾空白，2-24 个字符。
+//
+// 空串是合法值，表示「还没填 / 主动清空」：个人资料是 PATCH 语义，
+// 前端会把整份表单一起提交，这里强制必填会让「只想改头像」的老用户被昵称卡住。
+// 真正的必填校验放在提交审核那一步（SubmitPlayerVerification）。
+func normalizePlayerNickname(raw string) (string, error) {
+	nickname := strings.TrimSpace(raw)
+	if nickname == "" {
+		return "", nil
+	}
+	if n := utf8.RuneCountInString(nickname); n < playerNicknameMinRunes || n > playerNicknameMaxRunes {
+		return "", BadRequest("昵称需为 %d-%d 个字符", playerNicknameMinRunes, playerNicknameMaxRunes)
+	}
+	return nickname, nil
+}
+
+// normalizePlayerQQ 归一 QQ 号：去空白后必须是 5-16 位纯数字；空串表示还没填。
+func normalizePlayerQQ(raw string) (string, error) {
+	qq := strings.TrimSpace(raw)
+	if qq == "" {
+		return "", nil
+	}
+	if !playerQQPattern.MatchString(qq) {
+		return "", BadRequest("QQ 号需为 %d-%d 位数字", playerQQMinDigits, playerQQMaxDigits)
+	}
+	return qq, nil
+}
+
+// normalizePlayerImageURL 校验选手截图地址（上赛季排位图 / 历史段位图）。
+//
+// 只放行两类值，白名单而不是黑名单：
+//  1. 站内上传路径（/uploads/ 开头，且不含上跳段 ".."）；
+//  2. http(s) 绝对地址且带主机名。
+//
+// 这两个值最终会进 <img src>，放过 javascript: / data: 等于把伪协议直接
+// 送进前端渲染路径。空串合法，表示「还没传 / 清空」。
+func normalizePlayerImageURL(raw, label string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(value) > playerImageURLMaxRunes {
+		return "", BadRequest("%s最多 %d 个字符", label, playerImageURLMaxRunes)
+	}
+	if strings.HasPrefix(value, "/uploads/") {
+		// 静态目录只服务 uploads 下的子目录；放行 ".." 等于给出一个
+		// 探测服务器任意文件的字符串入口。
+		if strings.Contains(value, "..") {
+			return "", BadRequest("%s地址不合法", label)
+		}
+		return value, nil
+	}
+	parsed, err := url.Parse(value)
+	if err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" {
+		return value, nil
+	}
+	return "", BadRequest("%s需为 /uploads/ 站内图片或 http(s) 图片地址", label)
 }
 
 // rankTierAliases 是段位的中文别名。
@@ -260,6 +349,11 @@ var validPositions = map[string]bool{
 }
 
 // UpdateProfile 更新玩家游戏资料。
+//
+// 注意：这里**永远不碰 verify_status**。改动昵称/QQ/截图不会把已通过的选手
+// 自动打回待审 —— 这些资料是玩家日常在改的（换头像、补个 QQ），若每次编辑都
+// 触发重审，赛事组队列会被无意义的改动淹没。确实需要复核时，由赛事组在后台
+// 手动驳回（ReviewPlayerVerification rejected），降级是显式且可追溯的动作。
 func (s *Service) UpdateProfile(userID string, in ProfileInput) (*model.User, error) {
 	var user model.User
 	if err := s.DB.First(&user, "id = ?", userID).Error; err != nil {
@@ -273,6 +367,20 @@ func (s *Service) UpdateProfile(userID string, in ProfileInput) (*model.User, er
 	if in.SteamID != nil {
 		updates["steam_id"] = strings.TrimSpace(*in.SteamID)
 	}
+	if in.Nickname != nil {
+		nickname, err := normalizePlayerNickname(*in.Nickname)
+		if err != nil {
+			return nil, err
+		}
+		updates["nickname"] = nickname
+	}
+	if in.QQ != nil {
+		qq, err := normalizePlayerQQ(*in.QQ)
+		if err != nil {
+			return nil, err
+		}
+		updates["qq"] = qq
+	}
 	if in.RankTier != nil {
 		tier, err := normalizeRankTier(*in.RankTier)
 		if err != nil {
@@ -283,7 +391,24 @@ func (s *Service) UpdateProfile(userID string, in ProfileInput) (*model.User, er
 		updates["rank_tier"] = string(tier)
 	}
 	if in.RankScreenshotURL != nil {
-		updates["rank_screenshot_url"] = strings.TrimSpace(*in.RankScreenshotURL)
+		screenshot, err := normalizePlayerImageURL(*in.RankScreenshotURL, "上赛季排位截图")
+		if err != nil {
+			return nil, err
+		}
+		updates["rank_screenshot_url"] = screenshot
+	}
+	if in.HistoryRankScreenshotURL != nil {
+		screenshot, err := normalizePlayerImageURL(*in.HistoryRankScreenshotURL, "历史段位截图")
+		if err != nil {
+			return nil, err
+		}
+		updates["history_rank_screenshot_url"] = screenshot
+	}
+	if in.OpenToTransfer != nil {
+		updates["open_to_transfer"] = *in.OpenToTransfer
+	}
+	if in.MercenaryAvailable != nil {
+		updates["mercenary_available"] = *in.MercenaryAvailable
 	}
 	if in.AvatarURL != nil {
 		updates["avatar_url"] = strings.TrimSpace(*in.AvatarURL)
