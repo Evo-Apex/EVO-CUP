@@ -412,6 +412,8 @@ function SidebarNav({
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
   const admin = isAdmin(user);
+  // 「我的赛事」只对能办赛的人显示：organizer（主播/爱好者）与后台人员。
+  const organizer = admin || user?.role === "organizer";
 
   return (
     <>
@@ -463,6 +465,19 @@ function SidebarNav({
         </div>
       ))}
 
+      {organizer ? (
+        <div className="algs-side-group">
+          <div className="algs-side-group-title">办赛</div>
+          <NavLink
+            to="/organizer"
+            onClick={onNavigate}
+            className={({ isActive }) => cn("algs-side-link", isActive && "is-active")}
+          >
+            {t("nav.organizer", "我的赛事")}
+          </NavLink>
+        </div>
+      ) : null}
+
       {admin ? (
         <div className="algs-side-group">
           <div className="algs-side-group-title">后台</div>
@@ -501,6 +516,8 @@ export function AppShell() {
   };
 
   const admin = isAdmin(user);
+  // 顶部导航与侧栏共用同一个口径：能办赛的人才看到「我的赛事」。
+  const organizer = admin || user?.role === "organizer";
   const isApex = skin === "apex";
 
   return (
@@ -628,6 +645,9 @@ export function AppShell() {
                 {NAV.map((item) => (
                   <NavItem key={item.to} to={item.to} label={t(item.labelKey)} end={item.end} />
                 ))}
+                {organizer ? (
+                  <NavItem to="/organizer" label={t("nav.organizer", "我的赛事")} />
+                ) : null}
                 {admin && !isApex ? (
                   <a
                     href={ADMIN_HREF}

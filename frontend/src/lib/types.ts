@@ -1,4 +1,4 @@
-﻿export type UserRole = "player" | "admin";
+export type UserRole = "player" | "captain" | "organizer" | "maintainer" | "admin";
 
 export type Position = "assault" | "skirmisher" | "recon" | "controller" | "support";
 
@@ -10,6 +10,8 @@ export interface User {
   eaId: string;
   steamId: string;
   preferredRoles: Position[] | null;
+  /** 本命传奇（选手卡片），玩家在个人资料里维护。 */
+  favoriteLegends: string[];
   rankTier: string;
   rankRp: number;
   rankScreenshotUrl: string;
@@ -122,9 +124,13 @@ export interface TournamentView {
   checkinClosesAt: string;
   maxTeams: number;
   format: TournamentFormat;
+  division: Division;
   matchPointThreshold: number;
   killsCapPerMatch: number;
   totalMatches: number;
+  /** 跳点板：地图 key 与选点模式（random / algs / weak）。 */
+  dropMap: string;
+  dropMode: string;
   status: TournamentStatus;
   confirmedCount: number;
   waitlistCount: number;
@@ -443,4 +449,123 @@ export interface AnalyticsSummary {
   daily: { date: string; pageviews: number; sessions: number }[];
   topPages: { path: string; views: number }[];
   topReferrers: { referrer: string; views: number }[];
+}
+
+/* -------------------------------------------------------------------------
+ * 跳点板（DROP BOARD）
+ * ---------------------------------------------------------------------- */
+
+/**
+ * 跳点板上的一支队伍：第几个选（order）、选了哪个点（poi）。
+ * 与后端 service.DropBoardTeam 一一对应，poi 为空表示还没轮到 / 还没选。
+ */
+export interface DropTeam {
+  order: number;
+  teamId: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  poi: string;
+  pickedAt?: string | null;
+}
+
+/** picking = 还在选点；complete = 全部队伍选完。 */
+export type DropPhase = "picking" | "complete";
+
+/** GET /api/tournaments/:id/drop-board 的响应。 */
+export interface DropBoard {
+  tournamentId: string;
+  /** 地图 key（worlds-edge / broken-moon / storm-point / olympus / kings-canyon / edistrict）。 */
+  map: string;
+  /** 后端给的地图展示名，前端不自己拼。 */
+  mapName: string;
+  /** 当前选点模式（服务端落库值，前端切换只影响排序与下一次生成）。 */
+  mode: DropMode;
+  modeName: string;
+  phase: DropPhase;
+  /** 当前该谁选（1 起，complete 时等于队伍总数）。 */
+  currentOrder: number;
+  /** 当前顺位队伍 id，complete 时为空串。 */
+  currentTeamId: string;
+  /** 当前登录用户所在队伍中、在选点顺序里的那一支；未登录为空串。 */
+  myTeamId: string;
+  /** 只有「当前顺位队伍的队长」为 true。 */
+  canPick: boolean;
+  teams: DropTeam[];
+}
+
+/**
+ * 跳点页的展示模式：
+ * - random：按后端抽签顺序（真实选点顺位）
+ * - algs  ：ALGS 常规赛种子顺位，强队先选
+ * - weak  ：弱者优先，名次靠后的先选
+ * 只是列表的排序视角，真正能选点的队伍永远以后端 currentTeamId 为准。
+ */
+export type DropMode = "random" | "algs" | "weak";
+
+/* -------------------------------------------------------------------------
+ * 选手卡片（PLAYER CARD）
+ * ---------------------------------------------------------------------- */
+
+/** 职业位置之外还要区分队长 / 主力 / 替补。 */
+export type PlayerTeamRole = "captain" | "member" | "sub";
+
+/** 战队历史上的一站：这名选手曾经 / 正在哪支队伍。 */
+export interface PlayerTeamHistoryItem {
+  teamId: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  role: PlayerTeamRole;
+  joinedAt: string;
+  /** 是否当前所在的队伍。 */
+  current: boolean;
+}
+
+/** 最近比赛表格的一行。 */
+export interface PlayerRecentMatch {
+  key: string;
+  tournamentId: string;
+  tournamentTitle: string;
+  matchNumber: number;
+  mapName: string;
+  placement: number;
+  kills: number;
+  points: number;
+  playedAt?: string | null;
+}
+
+/** 选手统计卡：数值来自战队战绩归属到个人。 */
+export interface PlayerStats {
+  kills: number;
+  matches: number;
+  points: number;
+  wins: number;
+  bestPlacement: number;
+  /** 榜单名次，0 表示未上榜。 */
+  rank: number;
+}
+
+/** GET /api/players/:id 的响应；前端也会用公开数据拼出同结构兜底。 */
+export interface PlayerProfile {
+  userId: string;
+  username: string;
+  avatarUrl: string;
+  eaId: string;
+  rankTier: string;
+  rankRp: number;
+  bio: string;
+  favoriteLegends: string[];
+  preferredRoles: Position[];
+  createdAt?: string | null;
+  team: {
+    teamId: string;
+    name: string;
+    tag: string;
+    logoUrl: string;
+    role: PlayerTeamRole;
+  } | null;
+  teamHistory: PlayerTeamHistoryItem[];
+  stats: PlayerStats;
+  recentMatches: PlayerRecentMatch[];
 }

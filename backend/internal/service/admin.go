@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -110,8 +111,51 @@ func (s *Service) AdminStats() (*AdminStats, error) {
 	return stats, nil
 }
 
+// AdminUserView 是后台用户列表/编辑返回的字段集。
+// 全部是运营需要看的资料字段，密码哈希与内部字段一律不出现在这里。
+type AdminUserView struct {
+	ID              string    `json:"id"`
+	Username        string    `json:"username"`
+	Email           string    `json:"email"`
+	Role            string    `json:"role"`
+	RoleLabel       string    `json:"roleLabel"`
+	EAID            string    `json:"eaId"`
+	RankTier        string    `json:"rankTier"`
+	RankRP          int       `json:"rankRp"`
+	PreferredRoles  []string  `json:"preferredRoles"`
+	FavoriteLegends []string  `json:"favoriteLegends"`
+	AvatarURL       string    `json:"avatarUrl"`
+	Bio             string    `json:"bio"`
+	CreatedAt       time.Time `json:"createdAt"`
+}
+
+func buildAdminUserView(user *model.User) *AdminUserView {
+	if user == nil {
+		return nil
+	}
+	roles := make([]string, 0, len(user.PreferredRoles))
+	roles = append(roles, user.PreferredRoles...)
+	legends := make([]string, 0, len(user.FavoriteLegends))
+	legends = append(legends, user.FavoriteLegends...)
+	return &AdminUserView{
+		ID:              user.ID,
+		Username:        user.Username,
+		Email:           user.Email,
+		Role:            string(user.Role),
+		RoleLabel:       user.Role.Label(),
+		EAID:            user.EAID,
+		RankTier:        user.RankTier,
+		RankRP:          user.RankRP,
+		PreferredRoles:  roles,
+		FavoriteLegends: legends,
+		AvatarURL:       user.AvatarURL,
+		Bio:             user.Bio,
+		CreatedAt:       user.CreatedAt,
+	}
+}
+
 // AdminUsers 返回用户列表；q 同时匹配用户名、邮箱与 EA ID。
-func (s *Service) AdminUsers(q string, limit int) ([]*model.User, error) {
+func (s *Service) AdminUsers(q string, limit int) ([]*AdminUserView, error) {
 	query := s.DB.Model(&model.User{})
 	if keyword := strings.TrimSpace(q); keyword != "" {
 		like := "%" + strings.ToLower(keyword) + "%"
@@ -121,23 +165,51 @@ func (s *Service) AdminUsers(q string, limit int) ([]*model.User, error) {
 	if err := query.Order("created_at DESC").Limit(normalizeAdminLimit(limit)).Find(&users).Error; err != nil {
 		return nil, err
 	}
-	out := make([]*model.User, 0, len(users))
+	out := make([]*AdminUserView, 0, len(users))
 	for i := range users {
-		out = append(out, &users[i])
+		out = append(out, buildAdminUserView(&users[i]))
 	}
 	return out, nil
 }
 
-// AdminUpdateUserRole 调整用户角色；管理员不能把自己降级。
-func (s *Service) AdminUpdateUserRole(actor *model.User, userID, role string) (*model.User, error) {
-	if actor == nil {
-		return nil, Unauthorized("请先登录")
+// AdminUserPatch 是后台用户编辑的入参：全部字段可选，只改传了的。
+//
+// 全部用指针而不是空值判断，是为了区分「没传这个字段」和「传了但内容为空」：
+// 前者必须保持原值不动，后者在资料字段上等价于「跳过」，但审计摘要要能说清到底传了什么。
+type AdminUserPatch struct {
+	Username *string `json:"username"`
+	Email    *string `json:"email"`
+	Role     *string `json:"role"`
+	RankTier *string `json:"rankTier"`
+	RankRP   *int    `json:"rankRp"`
+	EAID     *string `json:"eaId"`
+}
+
+// adminRoleConflict 是「最后一个管理员」的统一文案。
+const adminRoleConflict = "系统至少需要保留一名超级管理员"
+
+// countSuperAdmins 统计超级管理员数量（排除 excludeID 时用于「删/降后是否还有」的判断）。
+func (s *Service) countSuperAdmins(excludeID string) (int64, error) {
+	query := s.DB.Model(&model.User{}).Where("role = ?", model.RoleAdmin)
+	if excludeID != "" {
+		query = query.Where("id <> ?", excludeID)
 	}
-	next := model.Role(strings.ToLower(strings.TrimSpace(role)))
-	switch next {
-	case model.RolePlayer, model.RoleAdmin:
-	default:
-		return nil, BadRequest("未知角色：%s（可选 player / admin）", role)
+	var count int64
+	err := query.Count(&count).Error
+	return count, err
+}
+
+// AdminUpdateUser 是后台用户编辑：资料字段 + 角色。
+//
+// 权限分界：
+//   - admin / maintainer 都能改 username / email / eaId / rankTier / rankRp；
+//   - 只有 admin（超管）能改 role；maintainer 传 role 直接 403。
+//
+// 另外两条硬规则：不能改自己的角色（避免自己把自己踢出后台），
+// 不能把最后一名超级管理员降级。
+func (s *Service) AdminUpdateUser(actor *model.User, userID string, in AdminUserPatch) (*AdminUserView, error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, err
 	}
 
 	var user model.User
@@ -148,18 +220,278 @@ func (s *Service) AdminUpdateUserRole(actor *model.User, userID, role string) (*
 	if err != nil {
 		return nil, err
 	}
-	if actor.ID == user.ID && next != model.RoleAdmin {
-		return nil, BadRequest("不能把自己降级为普通玩家")
-	}
-	if user.Role != next {
-		if err := s.DB.Model(&user).Update("role", next).Error; err != nil {
-			return nil, ErrFromDB(err, "更新用户角色失败")
+
+	updates := map[string]any{}
+
+	// Username / Email 用指针区分「没传」与「传了空串」：
+	// 只在前端确实提交了该字段时才校验并写库，避免保存段位时把用户名清空。
+	if in.Username != nil {
+		username := strings.TrimSpace(*in.Username)
+		if username != "" && username != user.Username {
+			if !usernamePattern.MatchString(username) {
+				return nil, BadRequest("用户名需为 3-20 位字母、数字或下划线")
+			}
+			var taken int64
+			if err := s.DB.Model(&model.User{}).
+				Where("LOWER(username) = ? AND id <> ?", strings.ToLower(username), user.ID).
+				Count(&taken).Error; err != nil {
+				return nil, err
+			}
+			if taken > 0 {
+				return nil, Conflict("用户名已被占用")
+			}
+			updates["username"] = username
 		}
-		if err := s.DB.First(&user, "id = ?", userID).Error; err != nil {
+	}
+
+	if in.Email != nil {
+		email := strings.ToLower(strings.TrimSpace(*in.Email))
+		if email != "" && email != strings.ToLower(user.Email) {
+			if !strings.Contains(email, "@") || len(email) > 160 {
+				return nil, BadRequest("请输入有效邮箱")
+			}
+			var taken int64
+			if err := s.DB.Model(&model.User{}).
+				Where("LOWER(email) = ? AND id <> ?", email, user.ID).
+				Count(&taken).Error; err != nil {
+				return nil, err
+			}
+			if taken > 0 {
+				return nil, Conflict("邮箱已被占用")
+			}
+			updates["email"] = email
+		}
+	}
+
+	if in.EAID != nil {
+		eaID := strings.TrimSpace(*in.EAID)
+		if len([]rune(eaID)) > 64 {
+			return nil, BadRequest("EA ID 最多 64 个字符")
+		}
+		updates["ea_id"] = eaID
+	}
+	if in.RankTier != nil {
+		tier := strings.TrimSpace(*in.RankTier)
+		if len([]rune(tier)) > 32 {
+			return nil, BadRequest("段位名最多 32 个字符")
+		}
+		updates["rank_tier"] = tier
+	}
+	if in.RankRP != nil {
+		if *in.RankRP < 0 || *in.RankRP > 100000 {
+			return nil, BadRequest("段位分数不合法")
+		}
+		updates["rank_rp"] = *in.RankRP
+	}
+
+	if in.Role != nil {
+		if !IsSuperAdmin(actor) {
+			return nil, Forbidden("仅超级管理员可修改用户角色")
+		}
+		next := model.Role(strings.ToLower(strings.TrimSpace(*in.Role)))
+		if !next.Valid() {
+			return nil, BadRequest("未知角色：%s（可选 admin / maintainer / organizer / captain / player）", *in.Role)
+		}
+		if actor.ID == user.ID {
+			return nil, BadRequest("不能修改自己的角色")
+		}
+		if next != user.Role {
+			if user.Role == model.RoleAdmin {
+				remaining, err := s.countSuperAdmins(user.ID)
+				if err != nil {
+					return nil, err
+				}
+				if remaining == 0 {
+					return nil, Conflict(adminRoleConflict)
+				}
+			}
+			updates["role"] = next
+		}
+	}
+
+	if len(updates) > 0 {
+		if err := s.DB.Model(&user).Updates(updates).Error; err != nil {
+			return nil, ErrFromDB(err, "更新用户资料失败")
+		}
+		if err := s.DB.First(&user, "id = ?", user.ID).Error; err != nil {
 			return nil, err
 		}
 	}
-	return &user, nil
+	return buildAdminUserView(&user), nil
+}
+
+// AdminUpdateUserRole 是旧的「只改角色」入口，保留给现有调用方；语义等同 AdminUpdateUser。
+func (s *Service) AdminUpdateUserRole(actor *model.User, userID, role string) (*AdminUserView, error) {
+	role = strings.TrimSpace(role)
+	return s.AdminUpdateUser(actor, userID, AdminUserPatch{Role: &role})
+}
+
+// ErrUserDeleteBlocked 是删除用户时的「有关联数据」冲突。
+func userDeleteBlocked(format string, args ...any) *AppError {
+	return E(http.StatusConflict, "conflict", format, args...)
+}
+
+// AdminDeleteUser 删除用户（仅超管）。
+//
+// 三条前置拒绝，避免删出孤儿数据：
+//  1. 不能删自己；
+//  2. 不能删最后一名超级管理员；
+//  3. 该用户是某支战队的队长且队里还有别人 —— 必须先转让队长或解散战队；
+//     队长是唯一成员时直接连队带报名一起清掉。
+//
+// 删除在一个事务里完成：通知 / 邀请 / 求组队 / 观战 / 大厅点赞与评论先清，
+// 再清队内关系，最后删用户；大厅帖子随作者一起删（author_id NOT NULL，无法置空留档），
+// 反馈与埋点保留内容但把 user_id 置空。
+func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
+	if err := AuthorizeSuperAdmin(actor); err != nil {
+		return err
+	}
+	var user model.User
+	err := s.DB.First(&user, "id = ?", userID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return NotFound("用户不存在")
+	}
+	if err != nil {
+		return err
+	}
+	if actor.ID == user.ID {
+		return BadRequest("不能删除自己")
+	}
+	if user.Role == model.RoleAdmin {
+		remaining, err := s.countSuperAdmins(user.ID)
+		if err != nil {
+			return err
+		}
+		if remaining == 0 {
+			return userDeleteBlocked(adminRoleConflict + "，请先把其他账号设为超级管理员")
+		}
+	}
+
+	// 队长身份检查：队里还有人就拒绝，避免把战队删成孤儿。
+	var captained []model.Team
+	if err := s.DB.Preload("Members").Where("captain_id = ?", user.ID).Find(&captained).Error; err != nil {
+		return err
+	}
+	soleTeams := make([]*model.Team, 0, len(captained))
+	for i := range captained {
+		team := &captained[i]
+		others := 0
+		for _, member := range team.Members {
+			if member.UserID != user.ID {
+				others++
+			}
+		}
+		if others > 0 {
+			return userDeleteBlocked("该用户是战队「%s」的队长，请先转让队长或解散战队", team.Name)
+		}
+		soleTeams = append(soleTeams, team)
+	}
+
+	teamIDs := make([]string, 0, len(soleTeams))
+	for _, team := range soleTeams {
+		teamIDs = append(teamIDs, team.ID)
+	}
+
+	// 记录需要同步给名额系统的赛事，事务提交后尽力而为地清理。
+	type allocEntry struct{ TournamentID, TeamID string }
+	allocQueue := make([]allocEntry, 0)
+
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		if len(teamIDs) > 0 {
+			var regs []model.Registration
+			if err := tx.Where("team_id IN ?", teamIDs).Find(&regs).Error; err != nil {
+				return err
+			}
+			for _, reg := range regs {
+				allocQueue = append(allocQueue, allocEntry{TournamentID: reg.TournamentID, TeamID: reg.TeamID})
+			}
+			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.Registration{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.DropPick{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.MatchResult{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("id IN ?", teamIDs).Delete(&model.Team{}).Error; err != nil {
+				return err
+			}
+		}
+		// 队内关系：自己的成员身份与他人战队里的残留都清掉。
+		// 注意不能写成 team_id IN (append(teamIDs, "")...) —— 空串会被 Postgres 当成
+		// 非法 uuid 直接报 22P02，所以没有队伍时只按 user_id 删。
+		var memberErr error
+		if len(teamIDs) > 0 {
+			memberErr = tx.Where("user_id = ? OR team_id IN ?", user.ID, teamIDs).
+				Delete(&model.TeamMember{}).Error
+		} else {
+			memberErr = tx.Where("user_id = ?", user.ID).Delete(&model.TeamMember{}).Error
+		}
+		if memberErr != nil {
+			return memberErr
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.TeamInvite{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.LFTPost{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.Notification{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.SpectatorApplication{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.HallLike{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.HallComment{}).Error; err != nil {
+			return err
+		}
+		// 大厅帖子：hall_posts.author_id 是 NOT NULL，没法像反馈那样「置空留档」，
+		// 所以连同楼中楼一起删掉（否则会留下没有作者的帖子，详情页 preload 空指针）。
+		// 反馈与埋点这两张表的 user_id 可空，保留内容、只断开关联。
+		var postIDs []string
+		if err := tx.Model(&model.HallPost{}).Where("author_id = ?", user.ID).
+			Pluck("id", &postIDs).Error; err != nil {
+			return err
+		}
+		if len(postIDs) > 0 {
+			if err := tx.Where("post_id IN ?", postIDs).Delete(&model.HallComment{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("post_id IN ?", postIDs).Delete(&model.HallLike{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("id IN ?", postIDs).Delete(&model.HallPost{}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Model(&model.Feedback{}).Where("user_id = ?", user.ID).
+			Update("user_id", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.AnalyticsEvent{}).Where("user_id = ?", user.ID).
+			Update("user_id", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.TournamentApplication{}).Where("applicant_id = ?", user.ID).
+			Delete(&model.TournamentApplication{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", user.ID).Delete(&model.User{}).Error
+	})
+	if err != nil {
+		return ErrFromDB(err, "删除用户失败")
+	}
+
+	// 名额系统与缓存是外部状态：事务成功后再尽力同步，失败不影响删除结果。
+	for _, entry := range allocQueue {
+		_, _ = s.Alloc.Remove(s.ctx(), entry.TournamentID, entry.TeamID)
+		s.InvalidateTournaments(entry.TournamentID)
+	}
+	return nil
 }
 
 // AdminTeams 返回战队列表（含成员与邀请码）；q 匹配队名或缩写。

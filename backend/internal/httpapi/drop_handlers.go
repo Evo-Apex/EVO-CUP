@@ -23,7 +23,7 @@ func (h *dropHandler) board(c *gin.Context) {
 	if user := currentUser(c); user != nil {
 		viewer = user.ID
 	}
-	board, err := h.svc.DropBoard(id, viewer)
+	board, err := h.svc.DropBoard(id, viewer, c.Query("mode"))
 	if err != nil {
 		respondError(c, err)
 		return
@@ -32,7 +32,8 @@ func (h *dropHandler) board(c *gin.Context) {
 }
 
 type dropPickInput struct {
-	POI string `json:"poi"`
+	POI  string `json:"poi"`
+	Mode string `json:"mode"`
 }
 
 // pick 当前顺位队伍的队长提交点位。
@@ -45,7 +46,7 @@ func (h *dropHandler) pick(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	board, err := h.svc.PickDropPOI(currentUser(c), id, in.POI)
+	board, err := h.svc.PickDropPOI(currentUser(c), id, in.POI, in.Mode)
 	if err != nil {
 		respondError(c, err)
 		return
@@ -54,7 +55,8 @@ func (h *dropHandler) pick(c *gin.Context) {
 }
 
 type dropResetInput struct {
-	Map string `json:"map"`
+	Map  string `json:"map"`
+	Mode string `json:"mode"`
 }
 
 // reset 清空选点与顺序，可选换地图（admin）。
@@ -68,7 +70,7 @@ func (h *dropHandler) reset(c *gin.Context) {
 	if !bindJSONOptional(c, &in) {
 		return
 	}
-	board, err := h.svc.ResetDropBoard(currentUser(c), id, in.Map)
+	board, err := h.svc.ResetDropBoard(currentUser(c), id, in.Map, in.Mode)
 	if err != nil {
 		respondError(c, err)
 		return

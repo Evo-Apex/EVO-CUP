@@ -37,12 +37,22 @@ type CreateTournamentInput struct {
 	RoomCode            string    `json:"roomCode"`
 }
 
+// TournamentPatch 是后台 PATCH 赛事的入参：全部字段可选，只改传了的。
 type TournamentPatch struct {
-	Status              *string `json:"status"`
-	Division            *string `json:"division"`
-	RoomCode            *string `json:"roomCode"`
-	TotalMatches        *int    `json:"totalMatches"`
-	MatchPointThreshold *int    `json:"matchPointThreshold"`
+	Title               *string    `json:"title"`
+	Description         *string    `json:"description"`
+	CoverURL            *string    `json:"coverUrl"`
+	StartsAt            *time.Time `json:"startsAt"`
+	MaxTeams            *int       `json:"maxTeams"`
+	Format              *string    `json:"format"`
+	Status              *string    `json:"status"`
+	Division            *string    `json:"division"`
+	RoomCode            *string    `json:"roomCode"`
+	TotalMatches        *int       `json:"totalMatches"`
+	KillsCapPerMatch    *int       `json:"killsCapPerMatch"`
+	MatchPointThreshold *int       `json:"matchPointThreshold"`
+	DropMap             *string    `json:"dropMap"`
+	DropMode            *string    `json:"dropMode"`
 }
 
 // RegistrationView 是报名名单的一行。
@@ -89,6 +99,8 @@ type TournamentView struct {
 	MatchPointThreshold int               `json:"matchPointThreshold"`
 	KillsCapPerMatch    int               `json:"killsCapPerMatch"`
 	TotalMatches        int               `json:"totalMatches"`
+	DropMap             string            `json:"dropMap"`
+	DropMode            string            `json:"dropMode"`
 	Status              string            `json:"status"`
 	ConfirmedCount      int               `json:"confirmedCount"`
 	WaitlistCount       int               `json:"waitlistCount"`
@@ -266,7 +278,10 @@ func divisionOrDefault(d model.Division) string {
 	return string(d)
 }
 
-// UpdateTournament 管理员更新赛事状态/房间码/局数。
+// UpdateTournament 管理员更新赛事：状态 / 组别 / 局数 / 房间码 / 基本信息 / 跳点参数。
+//
+// 所有字段都是可选的，只有出现了才写库；startsAt 变化会按同一套规则重算签到窗口，
+// 否则改了开赛时间而签到窗口还停在旧时间，签到要么提前开、要么永远开不了。
 func (s *Service) UpdateTournament(adminID, tournamentID string, patch TournamentPatch) (*TournamentView, error) {
 	var t model.Tournament
 	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
@@ -307,6 +322,63 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		}
 		updates["match_point_threshold"] = *patch.MatchPointThreshold
 	}
+	if patch.Title != nil {
+		title := strings.TrimSpace(*patch.Title)
+		if len([]rune(title)) < 4 || len([]rune(title)) > 60 {
+			return nil, BadRequest("赛事标题需为 4-60 个字符")
+		}
+		updates["title"] = title
+	}
+	if patch.Description != nil {
+		updates["description"] = strings.TrimSpace(*patch.Description)
+	}
+	if patch.CoverURL != nil {
+		updates["cover_url"] = strings.TrimSpace(*patch.CoverURL)
+	}
+	if patch.StartsAt != nil {
+		startsAt := patch.StartsAt.UTC()
+		if startsAt.IsZero() {
+			return nil, BadRequest("请选择开赛时间")
+		}
+		updates["starts_at"] = startsAt
+		updates["checkin_opens_at"] = startsAt.Add(-checkinLead)
+		updates["checkin_closes_at"] = startsAt.Add(-checkinCutoff)
+	}
+	if patch.MaxTeams != nil {
+		if *patch.MaxTeams < 2 || *patch.MaxTeams > 20 {
+			return nil, BadRequest("队伍上限需在 2-20 之间")
+		}
+		updates["max_teams"] = *patch.MaxTeams
+	}
+	if patch.Format != nil {
+		format := model.Format(strings.ToLower(strings.TrimSpace(*patch.Format)))
+		if format != model.FormatPoints && format != model.FormatMatchPoint {
+			return nil, BadRequest("未知赛制（可选 points / match_point）")
+		}
+		updates["format"] = format
+	}
+	if patch.KillsCapPerMatch != nil {
+		if *patch.KillsCapPerMatch < 0 || *patch.KillsCapPerMatch > 30 {
+			return nil, BadRequest("单局击杀上限需在 0-30 之间（0 表示不封顶）")
+		}
+		updates["kills_cap_per_match"] = *patch.KillsCapPerMatch
+	}
+	if patch.DropMap != nil {
+		key, err := normalizeDropMap(*patch.DropMap)
+		if err != nil {
+			return nil, err
+		}
+		updates["drop_map"] = key
+	}
+	if patch.DropMode != nil {
+		mode, err := normalizeDropMode(*patch.DropMode)
+		if err != nil {
+			return nil, err
+		}
+		updates["drop_mode"] = mode
+		// 换模式等于换顺序：清掉旧顺序，下次打开跳点板按新模式重排。
+		updates["drop_order"] = model.StringList{}
+	}
 	if len(updates) > 0 {
 		if err := s.DB.Model(&t).Updates(updates).Error; err != nil {
 			return nil, err
@@ -320,6 +392,67 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	}
 	s.publish(tournamentID, "tournament", view)
 	return view, nil
+}
+
+// deletableTournamentStatus 判断赛事是否允许硬删除。
+// 只有 draft / registering 可以删：这两种状态还没有比赛记录与房间码，
+// 删掉不会丢成绩；一旦进入 checkin 之后就必须走 cancelled，保留历史。
+func deletableTournamentStatus(status model.TournamentStatus) bool {
+	return status == model.TStatusDraft || status == model.TStatusRegistering
+}
+
+// DeleteTournament 硬删除赛事（admin / maintainer）。
+//
+// 之所以只允许 draft / registering：这两种状态下没有任何成绩，
+// 事务里把报名、选点、观战一并清掉即可；checkin 之后删会连成绩一起抹掉，
+// 积分榜的历史就断了，因此一律 409 并提示改用取消。
+func (s *Service) DeleteTournament(actor *model.User, tournamentID string) error {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return err
+	}
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return err
+	}
+	if !deletableTournamentStatus(t.Status) {
+		return Conflict("只有 draft / registering 状态的赛事可以删除（当前 %s），其它状态请改为取消", t.Status)
+	}
+
+	// 先记下报名队伍，事务提交后同步名额系统。
+	var teamIDs []string
+	if err := s.DB.Model(&model.Registration{}).
+		Where("tournament_id = ?", t.ID).Pluck("team_id", &teamIDs).Error; err != nil {
+		return err
+	}
+
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.MatchResult{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.Match{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.Registration{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.DropPick{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.SpectatorApplication{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", t.ID).Delete(&model.Tournament{}).Error
+	})
+	if err != nil {
+		return ErrFromDB(err, "删除赛事失败")
+	}
+
+	for _, teamID := range teamIDs {
+		_, _ = s.Alloc.Remove(s.ctx(), t.ID, teamID)
+	}
+	s.InvalidateTournaments(t.ID)
+	s.publish(t.ID, "tournament", map[string]any{"tournamentId": t.ID, "deleted": true})
+	return nil
 }
 
 type countResult struct {
@@ -457,6 +590,8 @@ func (s *Service) ListTournamentsPage(status, division string, limit, offset int
 			MatchPointThreshold: t.MatchPointThreshold,
 			KillsCapPerMatch:    t.KillsCapPerMatch,
 			TotalMatches:        t.TotalMatches,
+			DropMap:             dropMapKey(t.DropMap),
+			DropMode:            string(dropModeOrDefault(t.DropMode)),
 			Status:              string(t.Status),
 			ConfirmedCount:      c[0],
 			WaitlistCount:       c[1],
@@ -621,6 +756,8 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		MatchPointThreshold: t.MatchPointThreshold,
 		KillsCapPerMatch:    t.KillsCapPerMatch,
 		TotalMatches:        t.TotalMatches,
+		DropMap:             dropMapKey(t.DropMap),
+		DropMode:            string(dropModeOrDefault(t.DropMode)),
 		Status:              string(t.Status),
 		ConfirmedCount:      c[0],
 		WaitlistCount:       c[1],
@@ -678,17 +815,27 @@ func (s *Service) registrationForUser(tournamentID, userID string) (*model.Regis
 	if err != nil || len(teamIDs) == 0 {
 		return nil, err
 	}
-	var reg model.Registration
-	err = s.DB.Preload("Team").Preload("Team.Members").
+	// 一人一队是产品口径，但历史数据可能残留「同一人在多队」的关系。
+	// 这里不能直接 First()：没有排序时命中的是哪一条由数据库决定，
+	// 可能拿到「自己不是队长」的那支队，签到 / 退赛就会误判成 403。
+	var regs []model.Registration
+	if err := s.DB.Preload("Team").Preload("Team.Members").
 		Where("tournament_id = ? AND team_id IN ?", tournamentID, teamIDs).
-		First(&reg).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
-	if err != nil {
+		Order("created_at ASC").
+		Find(&regs).Error; err != nil {
 		return nil, err
 	}
-	return &reg, nil
+	if len(regs) == 0 {
+		return nil, nil
+	}
+	pick := 0
+	for i := range regs {
+		if regs[i].Team != nil && regs[i].Team.CaptainID == userID {
+			pick = i
+			break
+		}
+	}
+	return &regs[pick], nil
 }
 
 const (

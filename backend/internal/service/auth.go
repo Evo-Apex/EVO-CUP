@@ -17,9 +17,12 @@ import (
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_]{3,20}$`)
 
 // Claims 是 JWT 载荷。
+//
+// 注意：这里**故意不携带 role**。角色只从数据库读（Authenticate），
+// 目的有两个 —— 一是改角色后旧 token 立刻失效为旧权限（降到 player 立即生效），
+// 二是彻底堵死「伪造 role claim 提权」这条路：解析时根本没有这个字段可依赖。
 type Claims struct {
 	UserID string `json:"uid"`
-	Role   string `json:"role"`
 	jwt.RegisteredClaims
 }
 
@@ -119,7 +122,6 @@ func (s *Service) IssueToken(user *model.User) (string, error) {
 	now := time.Now()
 	claims := Claims{
 		UserID: user.ID,
-		Role:   string(user.Role),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   user.ID,
 			Issuer:    "apexnexus",
@@ -157,11 +159,40 @@ type ProfileInput struct {
 	EAID              *string   `json:"eaId"`
 	SteamID           *string   `json:"steamId"`
 	PreferredRoles    *[]string `json:"preferredRoles"`
+	FavoriteLegends   *[]string `json:"favoriteLegends"`
 	RankTier          *string   `json:"rankTier"`
 	RankRP            *int      `json:"rankRp"`
 	RankScreenshotURL *string   `json:"rankScreenshotUrl"`
 	AvatarURL         *string   `json:"avatarUrl"`
 	Bio               *string   `json:"bio"`
+}
+
+// 本命传奇的清洗上限：最多 8 个，单个最长 24 字符。
+const (
+	maxFavoriteLegends = 8
+	maxLegendNameRunes = 24
+)
+
+// normalizeFavoriteLegends 清洗本命传奇：去空白、去重、限条数、限长度。
+// 允许传空数组（等于清空）；逐项校验，第一个非法项直接回 400。
+func normalizeFavoriteLegends(raw []string) (model.StringList, error) {
+	out := make(model.StringList, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		legend := strings.TrimSpace(item)
+		if legend == "" || seen[legend] {
+			continue
+		}
+		if len([]rune(legend)) > maxLegendNameRunes {
+			return nil, BadRequest("本命传奇名最多 %d 个字符：%s", maxLegendNameRunes, legend)
+		}
+		seen[legend] = true
+		out = append(out, legend)
+		if len(out) > maxFavoriteLegends {
+			return nil, BadRequest("本命传奇最多 %d 个", maxFavoriteLegends)
+		}
+	}
+	return out, nil
 }
 
 var validPositions = map[string]bool{
@@ -226,6 +257,13 @@ func (s *Service) UpdateProfile(userID string, in ProfileInput) (*model.User, er
 		}
 		updates["preferred_roles"] = roles
 	}
+	if in.FavoriteLegends != nil {
+		legends, err := normalizeFavoriteLegends(*in.FavoriteLegends)
+		if err != nil {
+			return nil, err
+		}
+		updates["favorite_legends"] = legends
+	}
 
 	if len(updates) > 0 {
 		if err := s.DB.Model(&user).Updates(updates).Error; err != nil {
@@ -247,13 +285,24 @@ func (s *Service) GetUser(userID string) (*model.User, error) {
 	return &user, nil
 }
 
-// RequireAdmin 断言管理员。
+// RequireAdmin 断言后台身份（admin / maintainer），与 IsAdmin 口径一致。
 func RequireAdmin(user *model.User) error {
 	if user == nil {
 		return Unauthorized("请先登录")
 	}
-	if user.Role != model.RoleAdmin {
-		return E(http.StatusForbidden, "forbidden", "仅管理员可执行此操作")
+	if !IsStaff(user) {
+		return E(http.StatusForbidden, "forbidden", "仅管理员或维护员可执行此操作")
+	}
+	return nil
+}
+
+// RequireSuperAdmin 断言超级管理员（admin）。
+func RequireSuperAdmin(user *model.User) error {
+	if user == nil {
+		return Unauthorized("请先登录")
+	}
+	if !IsSuperAdmin(user) {
+		return E(http.StatusForbidden, "forbidden", "仅超级管理员可执行此操作")
 	}
 	return nil
 }

@@ -54,6 +54,8 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	applications := &applicationHandler{svc: svc}
 	spectators := &spectatorHandler{svc: svc}
 	drops := &dropHandler{svc: svc}
+	players := &playerHandler{svc: svc}
+	organizers := &organizerHandler{svc: svc}
 
 	router.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -77,6 +79,8 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	api.GET("/calendar.ics", authOptional(svc), calendar.ics)
 	api.GET("/lft", lft.list)
 	api.GET("/invite-codes/:code", teams.lookup)
+	// 选手卡片：公开只读（只暴露公开资料，邮箱/Steam/密码一律不出网）。
+	api.GET("/players/:id", players.profile)
 
 	// 公开：资讯（只返回 published）
 	api.GET("/news", news.list)
@@ -151,10 +155,18 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	notifications.POST("/read-all", notices.markAllRead)
 	notifications.POST("/:id/read", notices.markRead)
 
+	// 组织者工作台（主播 / 爱好者）：只能碰自己名下的赛事，
+	// 具体归属由 service.AuthorizeTournamentManage 按 created_by 判定。
+	org := api.Group("/organizer", authRequired(svc))
+	org.GET("/tournaments", organizers.list)
+	org.PATCH("/tournaments/:id", organizers.update)
+	org.POST("/tournaments/:id/drop-board/reset", organizers.resetDrop)
+
 	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
 	admin := api.Group("/admin", authRequired(svc), adminOnly())
 	admin.POST("/tournaments", tournaments.create)
 	admin.PATCH("/tournaments/:id", tournaments.update)
+	admin.DELETE("/tournaments/:id", tournaments.remove)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
 	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
@@ -165,7 +177,8 @@ func NewRouter(svc *service.Service, cfg config.Config) *gin.Engine {
 	admin.GET("/tournaments/:id/spectators", spectators.adminList)
 	admin.GET("/stats", adminMgr.stats)
 	admin.GET("/users", adminMgr.users)
-	admin.PATCH("/users/:id", adminMgr.updateUserRole)
+	admin.PATCH("/users/:id", adminMgr.updateUser)
+	admin.DELETE("/users/:id", adminMgr.deleteUser)
 	admin.GET("/teams", adminMgr.teams)
 	admin.GET("/registrations", adminMgr.registrations)
 	admin.GET("/audit", notices.audit)

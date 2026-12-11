@@ -4,8 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronLeft,
+  ChevronRight,
   Clock,
   KeyRound,
+  MapPin,
   RefreshCw,
   ShieldCheck,
   Trophy,
@@ -13,7 +15,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -29,6 +31,7 @@ import { Aurora } from "@/components/fx/Aurora";
 import { Seo } from "@/components/Seo";
 import { ShareMenu } from "@/components/share/ShareMenu";
 import { DetailErrorState } from "@/components/ux/DetailErrorState";
+import { dropModeMeta, normalizeDropMode } from "@/features/drop/modes";
 import SpectatorPanel from "@/features/spectator/SpectatorPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
@@ -40,6 +43,7 @@ import { ApiError, api, qk } from "@/lib/api";
 import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
+  DropBoard,
   MatchView,
   StandingsView,
   TournamentDetailResponse,
@@ -48,6 +52,7 @@ import type {
 
 /** ALGS 名次分表：第 1-20 名，与后端计分引擎一致。 */
 const ALGS_PLACEMENT_POINTS = [12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+
 
 function StreamHint({
   status,
@@ -177,6 +182,16 @@ export default function TournamentDetail() {
     enabled: tournamentId.length > 0,
   });
 
+  // 跳点板预告卡：用和跳点页同前缀的键，任何一页刷新都能一起失效。
+  const dropQuery = useQuery({
+    queryKey: [...qk.dropBoard(tournamentId), "preview"] as const,
+    queryFn: () => api.dropBoard(tournamentId),
+    enabled: tournamentId.length > 0,
+    // 只是预览：失败就退回静态文案，不重试、不拖慢详情页主内容。
+    retry: false,
+    staleTime: 30_000,
+  });
+
   const refetchAll = () => {
     void detailQuery.refetch();
     void standingsQuery.refetch();
@@ -243,6 +258,14 @@ export default function TournamentDetail() {
   const registrationList = registrations ?? [];
   const standings = standingsQuery.data ?? null;
   const matches = matchesQuery.data?.items ?? [];
+
+  const dropPreview = dropQuery.data ?? null;
+  const dropTeamCount = dropPreview?.teams.length ?? 0;
+  const dropPickedCount =
+    dropPreview?.teams.filter((team) => team.poi.trim().length > 0).length ?? 0;
+  const dropModeText = dropPreview
+    ? dropPreview.modeName?.trim() || dropModeMeta(normalizeDropMode(dropPreview.mode)).label
+    : "";
 
   const live = tournament.status === "ongoing" || tournament.status === "checkin";
   const frozen = standings?.frozen ?? false;
@@ -676,6 +699,64 @@ export default function TournamentDetail() {
 
         <aside className="min-w-0 space-y-4 lg:col-span-4 lg:sticky lg:top-20">
           <RegistrationPanel tournament={tournament} />
+
+          {/* 跳点板入口：查询失败只降级成静态说明，不阻塞详情页其它区块 */}
+          <Card className="p-4">
+            <div className="flex items-center justify-between border-b border-line/60 pb-2">
+              <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
+                跳点板
+              </div>
+              <MapPin className="h-3.5 w-3.5 text-ember" />
+            </div>
+
+            {dropPreview ? (
+              <dl className="mt-2 divide-y divide-line/40 text-xs">
+                <div className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-muted">地图</dt>
+                  <dd className="font-display text-sm tracking-wide text-ink">
+                    {dropPreview.mapName || "待定"}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-muted">选点模式</dt>
+                  <dd className="text-[12px] text-ink">{dropModeText}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-muted">当前顺位</dt>
+                  <dd className="font-mono text-[12px] tabular-nums text-ink">
+                    {dropPreview.phase === "complete"
+                      ? "已全部选完"
+                      : dropTeamCount === 0
+                        ? "暂无确认队伍"
+                        : `第 ${dropPreview.currentOrder} / ${dropTeamCount} 顺位`}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-muted">已选队伍</dt>
+                  <dd className="font-mono text-[12px] tabular-nums text-ink">
+                    {dropPickedCount} / {dropTeamCount}
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="mt-2 text-xs leading-relaxed text-muted">
+                {dropQuery.isLoading
+                  ? "正在读取跳点板…"
+                  : "队伍确认后开放：地图与顺位由主办方设定，各队队长按顺位依次锁定落点。"}
+              </p>
+            )}
+
+            <Link
+              to={`/tournaments/${tournament.slug || tournament.id}/drop`}
+              className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mt-3 w-full")}
+            >
+              进入跳点板
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+            <p className="mt-2 font-mono text-[11px] leading-relaxed tracking-[0.12em] text-muted">
+              左队伍、右地图，只有当前顺位队长能提交
+            </p>
+          </Card>
 
           {/* 观战与参赛分流：已报名参赛的队伍成员不再展示观战入口 */}
           {tournament.myRegistration ? null : <SpectatorPanel tournament={tournament} />}

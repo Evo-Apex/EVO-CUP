@@ -1,4 +1,4 @@
-﻿import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Crosshair, Radar, RefreshCw, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import { Skeleton } from "@/components/ui/misc";
+import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
+import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import { api, qk } from "@/lib/api";
 import type { PointsPlayerRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -50,6 +52,8 @@ export function PlayersBoard({
 }) {
   const { t } = useTranslation();
   const meta = divisionMeta(division);
+  // 选手卡片弹窗状态：表格行只有公开字段（昵称 / 战队），作为接口未上线时的兜底。
+  const playerCard = usePlayerCardDialog();
 
   const query = useQuery({
     queryKey: qk.points(division, "players"),
@@ -165,14 +169,26 @@ export function PlayersBoard({
                     </span>
                   </td>
                   <td className="px-2 py-2">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center border border-line/70 bg-black/40 font-display text-[12px] font-bold uppercase text-muted">
+                    {/* 用 button 而不是整行点击：表格行不能是交互元素，键盘 Enter 也要能打开卡片 */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        playerCard.openPlayer(row.userId, {
+                          username: row.username,
+                          teamName: row.teamName,
+                        })
+                      }
+                      className="group flex max-w-full items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40"
+                      aria-label={`查看 ${row.username} 的选手卡片`}
+                      title="查看选手卡片"
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center border border-line/70 bg-black/40 font-display text-[12px] font-bold uppercase text-muted transition-colors group-hover:border-ember/50 group-hover:text-ember">
                         {row.username.slice(0, 1) || "?"}
                       </span>
-                      <span className="truncate font-display text-[13px] font-semibold tracking-wide text-ink">
+                      <span className="truncate font-display text-[13px] font-semibold tracking-wide text-ink transition-colors group-hover:text-ember">
                         {row.username}
                       </span>
-                    </div>
+                    </button>
                   </td>
                   <td className="px-2 py-2">
                     <div className="flex items-center gap-2">
@@ -220,6 +236,8 @@ export function PlayersBoard({
         <span>数据口径：选手归属战队 · 组别独立</span>
         <span>场均击杀 = 击杀 ÷ 对局</span>
       </div>
+
+      <PlayerCardDialog {...playerCard.dialogProps} />
     </Panel>
   );
 }

@@ -16,7 +16,8 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 
 import { Aurora } from "@/components/fx/Aurora";
 import { CountUp } from "@/components/fx/CountUp";
@@ -384,8 +385,20 @@ function GuestPanel() {
 
 export default function Teams() {
   const token = useAuthStore((state) => state.token);
+  const navigate = useNavigate();
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+
+  // 未登录直接弹窗会走到「填完邀请码才吃 401 → 被踢去登录页」的体验。
+  // 在入口就拦下来，并把 from 带上，登录后能回到战队页继续。
+  const openJoin = () => {
+    if (!token) {
+      toast.error("请先登录，再输入队长给你的邀请码");
+      navigate("/login", { state: { from: "/teams" } });
+      return;
+    }
+    setJoinOpen(true);
+  };
 
   const teamsQuery = useQuery({
     queryKey: qk.myTeams(),
@@ -432,7 +445,7 @@ export default function Teams() {
             hint="每支战队最多 3 名主力 + 1 名替补，队长可见邀请码。"
             action={
               <div className="flex flex-wrap items-center gap-2">
-                <Button variant="secondary" size="sm" onClick={() => setJoinOpen(true)}>
+                <Button variant="secondary" size="sm" onClick={openJoin}>
                   <Ticket className="h-3.5 w-3.5" />
                   加入战队
                 </Button>
@@ -472,7 +485,7 @@ export default function Teams() {
                     <Plus className="h-4 w-4" />
                     创建战队
                   </Button>
-                  <Button variant="secondary" onClick={() => setJoinOpen(true)}>
+                  <Button variant="secondary" onClick={openJoin}>
                     <Ticket className="h-4 w-4" />
                     加入战队
                   </Button>
@@ -587,7 +600,7 @@ export default function Teams() {
             <div className="flex flex-wrap gap-2">
               {token ? (
                 <>
-                  <Button size="sm" variant="secondary" onClick={() => setJoinOpen(true)}>
+                  <Button size="sm" variant="secondary" onClick={openJoin}>
                     <KeyRound className="h-3.5 w-3.5" />
                     用邀请码加入
                   </Button>

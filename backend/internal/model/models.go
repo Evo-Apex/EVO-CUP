@@ -8,12 +8,58 @@ import (
 	"time"
 )
 
+// Role 是站内五级角色，权限从高到低：
+//
+//	admin      超级管理员：唯一能改用户角色、删用户，后台全部能力
+//	maintainer 管理维护员：后台赛事/内容/用户资料维护，不能改角色、不能删用户
+//	organizer  主播 / 爱好者：可提交办赛申请，其余等同普通玩家
+//	captain    战队队长：身份标记（队伍实权仍由 team.captain_id 决定）
+//	player     普通玩家
+//
+// JWT 里虽然也写过 role，但鉴权时一律以数据库最新值为准（见 service.Authenticate），
+// 因此改角色不需要等旧 token 过期。
 type Role string
 
 const (
-	RolePlayer Role = "player"
-	RoleAdmin  Role = "admin"
+	RoleAdmin      Role = "admin"
+	RoleMaintainer Role = "maintainer"
+	RoleOrganizer  Role = "organizer"
+	RoleCaptain    Role = "captain"
+	RolePlayer     Role = "player"
 )
+
+// Valid 判断角色取值是否合法。
+func (r Role) Valid() bool {
+	switch r {
+	case RoleAdmin, RoleMaintainer, RoleOrganizer, RoleCaptain, RolePlayer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Roles 返回全部合法角色（从高到低），供校验与文档使用。
+func Roles() []Role {
+	return []Role{RoleAdmin, RoleMaintainer, RoleOrganizer, RoleCaptain, RolePlayer}
+}
+
+// Label 是角色的中文名，后台列表与审计文案用。
+func (r Role) Label() string {
+	switch r {
+	case RoleAdmin:
+		return "超级管理员"
+	case RoleMaintainer:
+		return "管理维护员"
+	case RoleOrganizer:
+		return "主播/爱好者"
+	case RoleCaptain:
+		return "战队队长"
+	case RolePlayer:
+		return "普通玩家"
+	default:
+		return string(r)
+	}
+}
 
 // Position 对应 Apex 英雄的五类传奇定位。
 type Position string
@@ -66,6 +112,48 @@ func (d Division) Valid() bool {
 // Divisions 返回全部合法组别，供校验与文档使用。
 func Divisions() []Division {
 	return []Division{DivisionElite, DivisionChallenger, DivisionRookie}
+}
+
+// DropMode 是跳点板选点顺序的生成模式。
+//
+//   - random：完全随机（默认，适合赛前娱乐局）
+//   - algs：按上一局名次升序，没打完的按当前排名（贴近 ALGS 的“上局名次优先”）
+//   - weak：按当前总积分升序（弱者先选，照顾弱队）
+type DropMode string
+
+const (
+	DropModeRandom DropMode = "random"
+	DropModeALGS   DropMode = "algs"
+	DropModeWeak   DropMode = "weak"
+)
+
+// Valid 判断选点模式取值是否合法。
+func (m DropMode) Valid() bool {
+	switch m {
+	case DropModeRandom, DropModeALGS, DropModeWeak:
+		return true
+	default:
+		return false
+	}
+}
+
+// DropModes 返回全部合法选点模式，供校验与文档使用。
+func DropModes() []DropMode {
+	return []DropMode{DropModeRandom, DropModeALGS, DropModeWeak}
+}
+
+// DropModeLabel 是模式的中文名。
+func (m DropMode) Label() string {
+	switch m {
+	case DropModeALGS:
+		return "上局名次优先"
+	case DropModeWeak:
+		return "弱者优先"
+	case DropModeRandom:
+		return "随机"
+	default:
+		return string(m)
+	}
 }
 
 // NewsStatus 是资讯的发布状态。
@@ -193,14 +281,16 @@ type RosterEntry struct {
 }
 
 type User struct {
-	ID                string     `gorm:"type:uuid;primaryKey" json:"id"`
-	Username          string     `gorm:"size:32;uniqueIndex;not null" json:"username"`
-	Email             string     `gorm:"size:160;uniqueIndex;not null" json:"email"`
-	PasswordHash      string     `gorm:"size:120;not null" json:"-"`
-	Role              Role       `gorm:"size:16;not null;default:player" json:"role"`
-	EAID              string     `gorm:"size:64" json:"eaId"`
-	SteamID           string     `gorm:"size:64" json:"steamId"`
-	PreferredRoles    StringList `gorm:"type:jsonb" json:"preferredRoles"`
+	ID             string     `gorm:"type:uuid;primaryKey" json:"id"`
+	Username       string     `gorm:"size:32;uniqueIndex;not null" json:"username"`
+	Email          string     `gorm:"size:160;uniqueIndex;not null" json:"email"`
+	PasswordHash   string     `gorm:"size:120;not null" json:"-"`
+	Role           Role       `gorm:"size:16;not null;default:player" json:"role"`
+	EAID           string     `gorm:"size:64" json:"eaId"`
+	SteamID        string     `gorm:"size:64" json:"steamId"`
+	PreferredRoles StringList `gorm:"type:jsonb" json:"preferredRoles"`
+	// FavoriteLegends 是选手卡片上的「本命传奇」，玩家自己维护。
+	FavoriteLegends   StringList `gorm:"type:jsonb" json:"favoriteLegends"`
 	RankTier          string     `gorm:"size:32" json:"rankTier"`
 	RankRP            int        `json:"rankRp"`
 	RankScreenshotURL string     `gorm:"size:512" json:"rankScreenshotUrl"`
@@ -271,8 +361,10 @@ type Tournament struct {
 	TotalMatches        int       `gorm:"not null;default:6" json:"totalMatches"`
 	CustomPoints        IntList   `gorm:"type:jsonb" json:"customPoints"`
 	RoomCode            string    `gorm:"size:64" json:"roomCode"`
-	// DropMap / DropOrder 是「跳点板」：地图槽位与随机抽出的选点顺序（teamID 列表）。
-	DropMap        string           `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
+	// DropMap / DropOrder 是「跳点板」：地图槽位与按模式抽出的选点顺序（teamID 列表）。
+	DropMap string `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
+	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
+	DropMode       DropMode         `gorm:"size:16;not null;default:random" json:"dropMode"`
 	DropOrder      StringList       `gorm:"type:jsonb" json:"dropOrder"`
 	Status         TournamentStatus `gorm:"size:16;not null;default:draft;index;index:idx_tournaments_status_starts_at,priority:1" json:"status"`
 	ChampionTeamID string           `gorm:"type:text" json:"championTeamId"`

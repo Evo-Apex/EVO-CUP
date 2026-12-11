@@ -424,3 +424,42 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $T_CAPTAIN" \
 3. **SSE 通道越权**：`GET /tournaments/:id/stream` 公开，推送内容是"公开视图 + 公开积分榜"（代码已确认不含 QQ/阵容），建议补一条回归断言，防止将来把 `myRegistration` 塞进广播。
 4. **上传面**：项目无文件上传接口（截图只存 URL 字符串），所以没有附件越权面；但 `lastRankScreenshotUrl` 允许任意 `http(s)` 外链，等于把裁判浏览器暴露给外部域名（建议白名单或转存）。
 5. **后台角色细分**：如产品需要"只读运营"，需要新角色 + 分级中间件（当前只有 `adminOnly` 单一闸门）。
+
+---
+
+## 10. v11 角色细分与本次修复（2026-12）
+
+> 第 5 条「后台角色细分」已落地：现在是五级角色 + 一条主办人自助通道。
+
+### 10.1 五级角色与能力边界
+
+| 角色 | 后台 | 改用户角色 | 删用户 | 自己办赛 | 队伍实权 |
+| --- | --- | --- | --- | --- | --- |
+| `admin` 超级管理员 | ✅ | ✅ | ✅ | ✅ | — |
+| `maintainer` 管理维护员 | ✅ | ❌ 403 | ❌ 403 | ✅ | — |
+| `organizer` 主播/爱好者 | ❌ | ❌ | ❌ | ✅ 仅自己 `created_by` 的赛事 | — |
+| `captain` 战队队长 | ❌ | ❌ | ❌ | ❌ | 报名/签到/选点/成员管理 |
+| `player` 玩家 | ❌ | ❌ | ❌ | ❌ | 仅本人操作 |
+
+判定集中在 `service/authz.go`（`IsStaff` / `IsSuperAdmin` / `AuthorizeTournamentAdmin` / `AuthorizeSuperAdmin`）与 `service/organizer.go`（`AuthorizeTournamentManage`）。JWT 不再携带 `role`，每次请求从数据库读最新角色 —— 降级立即生效，也不存在伪造 role claim 提权的面。
+
+### 10.2 本次修复的三个真实缺陷
+
+1. **邀请码入队失败（BUG-02 残留 + 前端门槛）**
+   - 后端 `/api/invite-codes/:code` 已改为读路径参数；预览只返回队名/标签/简介/人数，不再带成员名单（防 6 位码枚举阵容）。
+   - 前端「预览失败就不能点确认加入」的门槛去掉：预览只作提示，提交以服务端校验为准。
+   - 未登录点「加入战队」不再先填码再吃 401：入口直接跳登录并带 `from`。
+
+2. **一人多队（BUG-03）**
+   - `team_members(user_id)` 增加唯一索引（迁移前先按 `joined_at` 去重保留最早一条）。
+   - `JoinTeamByCode` 在事务里锁 `teams` 行重数成员，返回可读文案：「你已加入「X」，请先退出原战队再加入新队」。
+   - `registrationForUser` 改为「自己是队长的那条报名优先」，避免跨队残留数据导致签到/退赛误判 403。
+
+3. **后台只有「提权」一个按钮（BUG-07/08）**
+   - 用户：`PATCH /api/admin/users/:id` 支持改用户名/邮箱/EA ID/段位/段位分/角色；`DELETE /api/admin/users/:id` 事务级清理关联数据（队籍、报名、邀请、通知、观战、大厅、反馈）。
+   - 赛事：`DELETE /api/admin/tournaments/:id`，只允许 draft/registering，其它状态 409 并提示改用取消。
+   - 所有写操作写审计流水（`user.update` / `user.delete` / `tournament.delete` / `organizer.*`）。
+
+### 10.3 本地端到端验证
+
+`docker compose` 之外新增了一条不依赖容器的手工验证路径（PostgreSQL 16 便携版 + `go run ./cmd/api`），40 项断言覆盖：注册 → 邀请码预览 → 入队 → 重复/换队拦截 → 选手卡片 → 管理员资料编辑/角色/删用户 → 维护员越权 403 → 建赛/切模式/删赛 → 办赛申请 → 组织者自助改赛与越权 403 → 删用户收尾。另有 16 项跳点板断言覆盖「按顺位选点 / 点位不可重复 / 非顺位 403 / 管理员重置」。

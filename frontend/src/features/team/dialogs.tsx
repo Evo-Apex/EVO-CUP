@@ -187,7 +187,7 @@ export function JoinTeamDialog({ open, onOpenChange }: DialogControl) {
           </Button>
           <Button
             type="button"
-            disabled={!ready || mutation.isPending || !preview.data}
+            disabled={!ready || mutation.isPending}
             onClick={() => mutation.mutate(normalized)}
           >
             {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
@@ -227,8 +227,10 @@ export function JoinTeamDialog({ open, onOpenChange }: DialogControl) {
               正在校验邀请码
             </p>
           ) : previewError ? (
-            <p className="font-mono text-[12px] uppercase tracking-[0.2em] text-ember">
-              {previewError}
+            <p className="font-mono text-[12px] leading-relaxed tracking-[0.12em] text-muted">
+              预览失败：{previewError}
+              <br />
+              仍可点「确认加入」直接提交，服务端会再校验一次。
             </p>
           ) : preview.data ? (
             <div className="space-y-2">
@@ -247,6 +249,7 @@ export function JoinTeamDialog({ open, onOpenChange }: DialogControl) {
               </p>
               <p className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                 当前阵容 {preview.data.memberCount}/4 人
+                {preview.data.memberCount >= 4 ? " · 已满员，需队长先清出位置" : ""}
               </p>
             </div>
           ) : (

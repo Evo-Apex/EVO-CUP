@@ -241,6 +241,29 @@ func (h *tournamentHandler) deleteMatch(c *gin.Context) {
 	noContent(c)
 }
 
+// remove 删除赛事（DELETE /api/admin/tournaments/:id）。
+//
+// 只允许 draft / registering：进入签到之后成绩已经产生，硬删会让积分榜历史断档，
+// 那种情况必须走「取消」。具体判定在 service.DeleteTournament 里，这里只做转发与审计。
+func (h *tournamentHandler) remove(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	tournament, _, detailErr := h.svc.TournamentDetail(id, "")
+	if err := h.svc.DeleteTournament(currentUser(c), id); err != nil {
+		respondError(c, err)
+		return
+	}
+	title := id
+	if detailErr == nil && tournament != nil {
+		title = tournament.Title
+	}
+	h.svc.RecordAudit(currentUser(c), "tournament.delete", "tournament", id,
+		"删除赛事："+title)
+	noContent(c)
+}
+
 // stream 是 SSE 实时积分榜通道：裁判录分后前端免刷新跳分。
 func (h *tournamentHandler) stream(c *gin.Context) {
 	id, ok := pathID(c, "id")

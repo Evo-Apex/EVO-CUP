@@ -14,12 +14,14 @@ import { ThemeEntry } from "@/components/theme/ThemeEntry";
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
+const DropMap = lazy(() => import("@/pages/DropMap"));
 const Feedback = lazy(() => import("@/pages/Feedback"));
 const Hall = lazy(() => import("@/pages/Hall"));
 const Home = lazy(() => import("@/pages/Home"));
 const Tools = lazy(() => import("@/pages/Tools"));
 const News = lazy(() => import("@/pages/News"));
 const NewsDetail = lazy(() => import("@/pages/NewsDetail"));
+const Organizer = lazy(() => import("@/pages/Organizer"));
 const Points = lazy(() => import("@/pages/Points"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 const Profile = lazy(() => import("@/pages/Profile"));
@@ -36,7 +38,7 @@ function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adm
   if (!token) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
-  if (adminOnly && user?.role !== "admin") {
+  if (adminOnly && user?.role !== "admin" && user?.role !== "maintainer") {
     return <Navigate to="/" replace />;
   }
   return <>{children}</>;
@@ -58,6 +60,7 @@ export default function App() {
           <Route element={<AppShell />}>
             <Route index element={<Home />} />
             <Route path="tournaments" element={<Tournaments />} />
+            <Route path="tournaments/:id/drop" element={<DropMap />} />
             <Route path="tournaments/:id" element={<TournamentDetail />} />
             <Route path="calendar" element={<CalendarPage />} />
             <Route path="news" element={<News />} />
@@ -74,6 +77,14 @@ export default function App() {
               element={
                 <RequireAuth>
                   <Profile />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="organizer"
+              element={
+                <RequireAuth>
+                  <Organizer />
                 </RequireAuth>
               }
             />

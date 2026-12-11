@@ -31,6 +31,7 @@ import SettingsPage from "./pages/Settings";
 import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
 import UsersPage from "./pages/Users";
+import { STAFF_ROLES, isStaffRole, isSuperAdmin, normalizeRole, roleLabel, type AdminRole } from "./components/roles";
 
 interface NavItem {
   to: string;
@@ -38,6 +39,8 @@ interface NavItem {
   hint: string;
   icon: LucideIcon;
   end?: boolean;
+  /** 省略 = 所有后台角色可见；否则只在列出的角色下出现。 */
+  allow?: readonly AdminRole[];
 }
 
 interface NavGroup {
@@ -45,7 +48,7 @@ interface NavGroup {
   items: NavItem[];
 }
 
-/** 四个分组：运营 / 内容 / 社区 / 系统。 */
+/** 四个分组：运营 / 内容 / 社区 / 系统。用户管理与设置按角色收回。 */
 const NAV_GROUPS: NavGroup[] = [
   {
     label: "运营",
@@ -64,19 +67,29 @@ const NAV_GROUPS: NavGroup[] = [
     label: "社区",
     items: [
       { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound },
-      { to: "/admin/users", label: "用户", hint: "user", icon: Users },
+      { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES },
     ],
   },
   {
     label: "系统",
     items: [
       { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText },
-      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings },
+      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"] },
     ],
   },
 ];
 
-const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
+/** 当前角色可见的分组：空分组直接丢掉，不留光标题。 */
+function visibleGroups(role: AdminRole): NavGroup[] {
+  return NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.allow || item.allow.includes(role)),
+  })).filter((group) => group.items.length > 0);
+}
+
+function visibleItems(role: AdminRole): NavItem[] {
+  return visibleGroups(role).flatMap((group) => group.items);
+}
 
 function SidebarBrand({ onClose }: { onClose?: () => void }) {
   return (
@@ -106,10 +119,11 @@ function SidebarBrand({ onClose }: { onClose?: () => void }) {
   );
 }
 
-function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+function SidebarNav({ role, onNavigate }: { role: AdminRole; onNavigate?: () => void }) {
+  const groups = visibleGroups(role);
   return (
     <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-      {NAV_GROUPS.map((group) => (
+      {groups.map((group) => (
         <div key={group.label} className="mb-3 last:mb-0">
           <div className="flex items-center gap-2 px-1.5 pb-1.5">
             <span className="h-px w-2.5 shrink-0 bg-ember/70" />
@@ -178,7 +192,7 @@ function SidebarFoot({
   onNavigate,
 }: {
   username: string;
-  role: string;
+  role: AdminRole;
   onNavigate?: () => void;
 }) {
   const { t } = useTranslation();
@@ -191,7 +205,7 @@ function SidebarFoot({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-medium text-ink">{username}</span>
           <span className="block font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
-            {role}
+            {roleLabel(role)}
           </span>
         </span>
       </div>
@@ -244,7 +258,10 @@ export function AdminApp() {
     return () => media.removeEventListener("change", onChange);
   }, []);
 
-  if (!token || !user || user.role !== "admin") {
+  const role = normalizeRole(user?.role);
+
+  if (!token || !user || !isStaffRole(role)) {
+    const signedIn = Boolean(token && user);
     return (
       <div className="flex min-h-screen items-center justify-center bg-void px-6" data-skin="apex" data-mode="dark">
         <div className="w-full max-w-md border border-line bg-panel p-8 text-center">
@@ -253,23 +270,34 @@ export function AdminApp() {
             {t("admin.noPermission")}
           </h1>
           <p className="mt-2 text-[13px] leading-relaxed text-muted">
-            请先用管理员账号登录前台，再回到此页面。
+            {!signedIn
+              ? "请先用管理员账号登录前台，再回到此页面。"
+              : `当前角色：${roleLabel(role)}。后台只对超级管理员与管理维护员开放。`}
           </p>
+          {signedIn ? (
+            <p className="mt-1.5 text-[12px] leading-relaxed text-muted/80">
+              主播 / 爱好者请用前台「办赛申请」提交赛事；战队队长与玩家在前台管理本队与报名。
+            </p>
+          ) : null}
           <a
-            href="/login"
+            href={signedIn ? "/" : "/login"}
             className="mt-5 inline-flex h-9 items-center bg-ember px-5 font-display text-[13px] font-semibold uppercase tracking-[0.16em] text-[color:var(--on-accent)]"
           >
-            {t("nav.login")}
+            {signedIn ? "回到前台" : t("nav.login")}
           </a>
         </div>
       </div>
     );
   }
 
+  // 兜底：如果外层门禁没拦住，这里把能力不足的角色按路径送回可见页面
+  const allowedItems = visibleItems(role);
+  const lastAllowed = allowedItems[allowedItems.length - 1] ?? allowedItems[0];
+
   const activeItem =
-    NAV_ITEMS.find((item) =>
+    allowedItems.find((item) =>
       item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
-    ) ?? NAV_ITEMS[0];
+    ) ?? allowedItems[0];
 
   return (
     <div
@@ -280,8 +308,8 @@ export function AdminApp() {
       {/* 桌面固定侧栏 260px（1280 宽度下给内容区留 1020px，表格不挤） */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] flex-col border-r border-line bg-panel lg:flex">
         <SidebarBrand />
-        <SidebarNav />
-        <SidebarFoot username={user.username} role={user.role} />
+        <SidebarNav role={role} />
+        <SidebarFoot username={user.username} role={role} />
       </aside>
 
       {/* 移动端抽屉 */}
@@ -304,10 +332,10 @@ export function AdminApp() {
           )}
         >
           <SidebarBrand onClose={() => setDrawerOpen(false)} />
-          <SidebarNav onNavigate={() => setDrawerOpen(false)} />
+          <SidebarNav role={role} onNavigate={() => setDrawerOpen(false)} />
           <SidebarFoot
             username={user.username}
-            role={user.role}
+            role={role}
             onNavigate={() => setDrawerOpen(false)}
           />
         </aside>
@@ -326,9 +354,9 @@ export function AdminApp() {
             <Menu className="h-4 w-4" />
           </button>
           <span className="min-w-0 flex-1 truncate font-display text-[14px] font-semibold uppercase tracking-[0.08em] text-ink">
-            {activeItem.label}
+            {activeItem?.label ?? "总览"}
             <span className="ml-2 font-mono text-[11px] uppercase tracking-[0.18em] text-ember/80">
-              admin
+              {roleLabel(role)}
             </span>
           </span>
           <span className="max-w-[7rem] shrink-0 truncate font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
@@ -343,10 +371,20 @@ export function AdminApp() {
             <Route path="tournaments" element={<Tournaments />} />
             <Route path="applications" element={<Applications />} />
             <Route path="teams" element={<Teams />} />
+            {/* 维护员能看用户表，但页面内角色列 / 删除按钮按权限只读 */}
             <Route path="users" element={<UsersPage />} />
             <Route path="analytics" element={<Analytics />} />
             <Route path="audit" element={<Audit />} />
-            <Route path="settings" element={<SettingsPage />} />
+            <Route
+              path="settings"
+              element={
+                isSuperAdmin(role) ? (
+                  <SettingsPage />
+                ) : (
+                  <Navigate to={lastAllowed?.to ?? "/admin"} replace />
+                )
+              }
+            />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Routes>
         </main>

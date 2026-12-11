@@ -9,6 +9,7 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -233,8 +234,12 @@ func (s *Service) TeamDetail(teamID, viewerID string) (*TeamView, error) {
 }
 
 // FindTeamByInviteCode 按邀请码查战队。
+//
+// 返回的是「预览视图」：只有队名/标签/简介/人数，不带成员名单。
+// 这个接口不需要登录，如果连阵容一起返回，就等于把 6 位邀请码变成了
+// 「枚举全站战队 + 拿到每个队员 EA ID」的入口。
 func (s *Service) FindTeamByInviteCode(code string) (*TeamView, error) {
-	code = strings.ToUpper(strings.TrimSpace(code))
+	code = normalizeInviteCode(code)
 	if code == "" {
 		return nil, BadRequest("请输入邀请码")
 	}
@@ -242,39 +247,128 @@ func (s *Service) FindTeamByInviteCode(code string) (*TeamView, error) {
 	if err := s.DB.Preload("Members.User").Where("invite_code = ?", code).First(&team).Error; err != nil {
 		return nil, NotFound("邀请码无效或战队已解散")
 	}
-	return buildTeamView(&team, false), nil
+	view := buildTeamView(&team, false)
+	// 人数照算，名单清空（frontend/src/features/team/dialogs.tsx 只用到 memberCount）。
+	view.Members = make([]TeamMemberView, 0)
+	return view, nil
+}
+
+// normalizeInviteCode 统一邀请码口径：去空白、转大写、只保留字母数字。
+//
+// 邀请码是人手抄写的，粘贴时常带空格或全角字符；统一在这里清洗，
+// 避免「看起来一样但查不到」的入队失败。
+func normalizeInviteCode(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(strings.TrimSpace(raw)) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// userTeamOf 返回用户当前所在战队；没有队伍时返回 (nil, nil)。
+//
+// 一人一队是产品硬口径：报名归属、观战互斥、队长判定都建立在
+// 「一个 user 只对应一支队」上，跨队会让这些判定全部含糊。
+func (s *Service) userTeamOf(userID string) (*model.Team, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, nil
+	}
+	var teams []model.Team
+	err := s.DB.
+		Joins("JOIN team_members ON team_members.team_id = teams.id").
+		Where("team_members.user_id = ?", userID).
+		Order("team_members.joined_at ASC").
+		Limit(1).
+		Find(&teams).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(teams) == 0 {
+		return nil, nil
+	}
+	return &teams[0], nil
+}
+
+// countStarterMembers 数主力（非替补）人数，纯函数，便于单测。
+func countStarterMembers(members []model.TeamMember) int {
+	n := 0
+	for _, member := range members {
+		if member.Role != model.MemberSub {
+			n++
+		}
+	}
+	return n
+}
+
+// memberRoleFor 决定新队员该占主力还是替补位：3 个主力位满了就进替补。
+func memberRoleFor(total, starters int) model.MemberRole {
+	if total < maxStartersPerTeam && starters < maxStartersPerTeam {
+		return model.MemberMember
+	}
+	return model.MemberSub
 }
 
 // JoinTeamByCode 用邀请码加入战队。
+//
+// 三层校验缺一不可：
+//  1. 业务层：已在本队 / 已在别的队 / 战队满员，各给一句能直接照做的中文提示；
+//  2. 事务层：锁住 teams 行再重数成员，避免两队并发抢最后一个空位；
+//  3. 数据层：team_members(user_id) 唯一索引（见 database.Migrate），
+//     即使前两层被绕过也不会出现一人多队。
 func (s *Service) JoinTeamByCode(userID, code string) (*TeamView, error) {
-	code = strings.ToUpper(strings.TrimSpace(code))
-	if code == "" {
+	if strings.TrimSpace(userID) == "" {
+		return nil, Unauthorized("请先登录")
+	}
+	inviteCode := normalizeInviteCode(code)
+	if inviteCode == "" {
 		return nil, BadRequest("请输入邀请码")
 	}
+
 	var team model.Team
-	if err := s.DB.Preload("Members").Where("invite_code = ?", code).First(&team).Error; err != nil {
+	if err := s.DB.Preload("Members").Where("invite_code = ?", inviteCode).First(&team).Error; err != nil {
 		return nil, NotFound("邀请码无效或战队已解散")
 	}
 	if isTeamMember(&team, userID) {
-		return nil, Conflict("你已在该战队中")
+		return nil, Conflict("你已在「%s」战队中，不需要重复加入", team.Name)
 	}
-	if len(team.Members) >= maxMembersPerTeam {
-		return nil, Conflict("战队已满员（3 主力 + 1 替补）")
+	other, err := s.userTeamOf(userID)
+	if err != nil {
+		return nil, err
+	}
+	if other != nil {
+		return nil, Conflict("你已加入「%s」，请先退出原战队再加入新队", other.Name)
 	}
 
-	role := model.MemberMember
-	if countStarters(&team) >= maxStartersPerTeam {
-		role = model.MemberSub
-	}
-	member := model.TeamMember{
-		ID:       uuid.NewString(),
-		TeamID:   team.ID,
-		UserID:   userID,
-		Role:     role,
-		JoinedAt: time.Now().UTC(),
-	}
-	if err := s.DB.Create(&member).Error; err != nil {
-		return nil, Conflict("加入失败：你可能已在其他战队中，或该战队已满员")
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		var locked model.Team
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			First(&locked, "id = ?", team.ID).Error; err != nil {
+			return NotFound("战队不存在")
+		}
+		var members []model.TeamMember
+		if err := tx.Where("team_id = ?", locked.ID).Find(&members).Error; err != nil {
+			return err
+		}
+		if len(members) >= maxMembersPerTeam {
+			return Conflict("「%s」已满员（3 主力 + 1 替补），请让队长清出位置", locked.Name)
+		}
+		role := memberRoleFor(len(members), countStarterMembers(members))
+		return tx.Create(&model.TeamMember{
+			ID:       uuid.NewString(),
+			TeamID:   locked.ID,
+			UserID:   userID,
+			Role:     role,
+			JoinedAt: time.Now().UTC(),
+		}).Error
+	})
+	if err != nil {
+		if appErr, ok := err.(*AppError); ok {
+			return nil, appErr
+		}
+		// 唯一索引冲突（并发下同一个人被两队同时加入）走这里。
+		return nil, Conflict("加入失败：你已经在其它战队中，或该战队名额刚被占满")
 	}
 	return s.TeamDetail(team.ID, userID)
 }

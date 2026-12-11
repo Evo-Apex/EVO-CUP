@@ -11,8 +11,11 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// SeedExtraDemo 在已有演示库上补齐到 20 支战队与 60 名玩家，并补充测试管理员。
+// SeedExtraDemo 在已有演示库上补齐到 20 支战队与 60 名玩家，并补充测试维护员。
 // 幂等：按战队名/用户名去重，可安全重复调用。
+//
+// ops / ops2 是 maintainer（管理维护员）而不是 admin：演示环境里用它们验证
+// 「能进后台维护、但不能改别人角色、不能删用户」这条分界线。
 func SeedExtraDemo(svc *Service) error {
 	hash, err := bcrypt.GenerateFromPassword([]byte("apexnexus2026"), bcrypt.DefaultCost)
 	if err != nil {
@@ -201,23 +204,43 @@ func SeedExtraDemo(svc *Service) error {
 		created++
 	}
 
-	for _, adminName := range []string{"ops", "ops2"} {
-		var count int64
-		svc.DB.Model(&model.User{}).Where("username = ?", adminName).Count(&count)
-		if count > 0 {
+	// 后台与办赛演示账号：角色不同，能看到的入口也不同。
+	//   ops / ops2 → maintainer（能维护，不能改角色/删用户）
+	//   caster     → organizer（主播/爱好者，只能管自己申请下来的赛事）
+	staffSpecs := []struct {
+		name  string
+		role  model.Role
+		bio   string
+		eaTag string
+	}{
+		{"ops", model.RoleMaintainer, "管理维护员演示账号，密码 apexnexus2026。", "OPS"},
+		{"ops2", model.RoleMaintainer, "管理维护员演示账号（二号），密码 apexnexus2026。", "OPS2"},
+		{"caster", model.RoleOrganizer, "主播 / 爱好者演示账号：可提交办赛申请并管理自己名下的赛事。", "CASTER"},
+	}
+	for _, spec := range staffSpecs {
+		var existing model.User
+		found := svc.DB.Where("username = ?", spec.name).First(&existing).Error == nil
+		if found {
+			// 老库里这两个账号是 admin，统一收敛成目标角色，保证演示环境角色口径一致。
+			if existing.Role != spec.role {
+				if err := svc.DB.Model(&existing).Update("role", spec.role).Error; err != nil {
+					return err
+				}
+			}
 			continue
 		}
-		admin := model.User{
+		staff := model.User{
 			ID:           uuid.NewString(),
-			Username:     adminName,
-			Email:        adminName + "@apexnexus.gg",
+			Username:     spec.name,
+			Email:        spec.name + "@apexnexus.gg",
 			PasswordHash: string(hash),
-			Role:         model.RoleAdmin,
-			EAID:         "ApexNexus-" + strings.ToUpper(adminName),
+			Role:         spec.role,
+			EAID:         "ApexNexus-" + spec.eaTag,
 			RankTier:     "Apex Predator",
 			RankRP:       20000,
+			Bio:          spec.bio,
 		}
-		if err := svc.DB.Create(&admin).Error; err != nil {
+		if err := svc.DB.Create(&staff).Error; err != nil {
 			return err
 		}
 	}
@@ -226,7 +249,7 @@ func SeedExtraDemo(svc *Service) error {
 		svc.rebuildAllocator(svc.ctx(), tournament.ID)
 		svc.syncWaitlistPositions(tournament.ID)
 	}
-	log.Printf("seed-extra: 新增 %d 支战队，测试管理员 ops/ops2 就绪", created)
+	log.Printf("seed-extra: 新增 %d 支战队；演示账号 referee/admin、ops/ops2 维护、caster 办赛就绪", created)
 	return nil
 }
 

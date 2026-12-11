@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronRight,
   Crown,
+  IdCard,
   ListOrdered,
   Loader2,
   LogOut,
@@ -31,6 +32,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Progress, Skeleton } from "@/components/ui/misc";
+import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
+import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import {
   InviteCodeChip,
   MemberAvatar,
@@ -73,6 +76,8 @@ export default function TeamDetail() {
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<PendingAction | null>(null);
+  // 选手卡片弹窗状态：成员行点击后按 userId 拉取，列表里的公开字段作为兜底。
+  const playerCard = usePlayerCardDialog();
 
   const teamKey = useMemo(() => [...qk.myTeams(), "team", id ?? ""], [id]);
 
@@ -372,48 +377,65 @@ export default function TeamDetail() {
                       className="flex flex-col gap-3 p-3.5 transition-colors hover:bg-white/[0.02] sm:flex-row sm:items-center"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <MemberAvatar
-                          name={member.username}
-                          avatarUrl={member.avatarUrl}
-                          className="h-11 w-11 text-sm"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink">
-                              {member.username}
-                            </span>
-                            <RoleBadge role={member.role} />
-                            {isTeamCaptain ? (
-                              <span className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.18em] text-ember">
-                                <Crown className="h-3 w-3" />
-                                掌队
+                        {/* 身份区整体做成 button：点开选手卡片，键盘 Enter / Space 也能触发 */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            playerCard.openPlayer(member.userId, {
+                              username: member.username,
+                              avatarUrl: member.avatarUrl,
+                              rankTier: member.rankTier,
+                              rankRp: member.rankRp,
+                              teamName: team.name,
+                            })
+                          }
+                          aria-label={`查看 ${member.username} 的选手卡片`}
+                          className="group flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40"
+                        >
+                          <MemberAvatar
+                            name={member.username}
+                            avatarUrl={member.avatarUrl}
+                            className="h-11 w-11 text-sm transition-colors group-hover:border-ember/60"
+                          />
+                          <span className="block min-w-0">
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink transition-colors group-hover:text-ember">
+                                {member.username}
                               </span>
-                            ) : null}
-                            {isSelf ? (
-                              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">本人</span>
-                            ) : null}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <span className="font-mono text-[12px] text-muted">
-                              EA ID：{member.eaId.length > 0 ? member.eaId : "未填写"}
+                              <RoleBadge role={member.role} />
+                              {isTeamCaptain ? (
+                                <span className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.18em] text-ember">
+                                  <Crown className="h-3 w-3" />
+                                  掌队
+                                </span>
+                              ) : null}
+                              {isSelf ? (
+                                <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">本人</span>
+                              ) : null}
+                              <IdCard className="h-3 w-3 shrink-0 text-muted/40 transition-colors group-hover:text-ember" />
                             </span>
-                            <RankTag tier={member.rankTier} rp={member.rankRp} className="text-[12px]" />
-                          </div>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                            {member.preferredRoles && member.preferredRoles.length > 0 ? (
-                              member.preferredRoles.map((role) => (
-                                <PositionBadge key={role} role={role} />
-                              ))
-                            ) : (
+                            <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <span className="font-mono text-[12px] text-muted">
+                                EA ID：{member.eaId.length > 0 ? member.eaId : "未填写"}
+                              </span>
+                              <RankTag tier={member.rankTier} rp={member.rankRp} className="text-[12px]" />
+                            </span>
+                            <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              {member.preferredRoles && member.preferredRoles.length > 0 ? (
+                                member.preferredRoles.map((role) => (
+                                  <PositionBadge key={role} role={role} />
+                                ))
+                              ) : (
+                                <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">
+                                  未填写定位
+                                </span>
+                              )}
                               <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">
-                                未填写定位
+                                入队 {fromNow(member.joinedAt)}
                               </span>
-                            )}
-                            <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">
-                              入队 {fromNow(member.joinedAt)}
                             </span>
-                          </div>
-                        </div>
+                          </span>
+                        </button>
                       </div>
 
                       {isCaptain && !isTeamCaptain ? (
@@ -636,6 +658,8 @@ export default function TeamDetail() {
           该操作会立即写入后端并刷新阵容数据，请再次确认目标成员无误。
         </p>
       </Dialog>
+
+      <PlayerCardDialog {...playerCard.dialogProps} />
     </div>
   );
 }

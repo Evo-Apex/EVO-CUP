@@ -8,11 +8,15 @@ import {
   Crown,
   ExternalLink,
   Loader2,
+  MapPin,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
+  ShieldAlert,
   Swords,
+  Trash2,
   TriangleAlert,
   Trophy,
 } from "lucide-react";
@@ -25,9 +29,11 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
+import { DROP_MODES } from "@/features/drop/modes";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
-import type { TournamentStatus, TournamentView } from "@/lib/types";
+import { APEX_MAPS } from "@/lib/maps";
+import type { DropMode, TournamentStatus, TournamentView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import {
@@ -143,8 +149,19 @@ const createSchema = z.object({
 type CreateValues = z.infer<typeof createSchema>;
 
 const editSchema = z.object({
+  title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
+  description: z.string().trim().max(400, "说明最多 400 字"),
+  format: z.enum(["points", "match_point"]),
   division: z.enum(["elite", "challenger", "rookie"]),
-  status: z.enum(["registering", "checkin", "ongoing", "finished", "cancelled"]),
+  maxTeams: z
+    .number({ invalid_type_error: "请填写队伍上限" })
+    .int("队伍上限必须是整数")
+    .min(2, "至少 2 支队伍")
+    .max(20, "最多 20 支队伍"),
+  startsAt: z
+    .string()
+    .min(1, "请选择开赛时间")
+    .refine((value) => !Number.isNaN(new Date(value).getTime()), "开赛时间格式无效"),
   roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
   totalMatches: z
     .number({ invalid_type_error: "请填写总局数" })
@@ -156,9 +173,46 @@ const editSchema = z.object({
     .int("赛点门槛必须是整数")
     .min(10, "赛点门槛至少 10 分")
     .max(200, "赛点门槛最多 200 分"),
+  /** 空串 = 不改变状态（草稿不能写回 draft，接口也不接受）。 */
+  status: z.enum(["", "registering", "checkin", "ongoing", "finished", "cancelled"]),
+  // 跳点板：地图与选点模式都落库，改模式会清空旧顺位（后端行为）。
+  dropMap: z.string().min(1, "请选择跳点地图"),
+  dropMode: z.enum(["random", "algs", "weak"]),
 });
 
 type EditValues = z.infer<typeof editSchema>;
+
+/** 编辑前的原值快照：保存时只提交真正改动过的字段。 */
+interface EditSnapshot {
+  title: string;
+  description: string;
+  format: string;
+  division: string;
+  maxTeams: number;
+  startsAtLocal: string;
+  totalMatches: number;
+  matchPointThreshold: number;
+  status: string;
+  dropMap: string;
+  dropMode: string;
+}
+
+function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
+  const division = (tournament?.division ?? "challenger") as DivisionValue;
+  return {
+    title: tournament?.title ?? "",
+    description: tournament?.description ?? "",
+    format: tournament?.format ?? "match_point",
+    division,
+    maxTeams: tournament?.maxTeams ?? 20,
+    startsAtLocal: tournament?.startsAt ? toLocalInput(new Date(tournament.startsAt)) : "",
+    totalMatches: tournament?.totalMatches ?? 6,
+    matchPointThreshold: tournament?.matchPointThreshold ?? 50,
+    status: tournament?.status ?? "registering",
+    dropMap: tournament?.dropMap || "worlds-edge",
+    dropMode: tournament?.dropMode || "random",
+  };
+}
 
 function buildCreateDefaults(): CreateValues {
   return {
@@ -175,14 +229,21 @@ function buildCreateDefaults(): CreateValues {
 }
 
 function buildEditDefaults(tournament: AdminTournament | null): EditValues {
-  const division = (tournament?.division ?? "challenger") as DivisionValue;
+  const snapshot = snapshotOf(tournament);
   const status = tournament?.status;
   return {
-    division,
-    status: status && isPatchableStatus(status) ? (status as EditValues["status"]) : "registering",
+    title: snapshot.title,
+    description: snapshot.description,
+    format: snapshot.format === "points" ? "points" : "match_point",
+    division: snapshot.division as DivisionValue,
+    maxTeams: snapshot.maxTeams,
+    startsAt: snapshot.startsAtLocal,
     roomCode: "",
-    totalMatches: tournament?.totalMatches ?? 6,
-    matchPointThreshold: tournament?.matchPointThreshold ?? 50,
+    totalMatches: snapshot.totalMatches,
+    matchPointThreshold: snapshot.matchPointThreshold,
+    status: status && isPatchableStatus(status) ? (status as EditValues["status"]) : "",
+    dropMap: snapshot.dropMap,
+    dropMode: (snapshot.dropMode === "algs" || snapshot.dropMode === "weak" ? snapshot.dropMode : "random") as EditValues["dropMode"],
   };
 }
 
@@ -407,11 +468,13 @@ function EditTournamentDialog({
 }) {
   const queryClient = useQueryClient();
   const defaults = useMemo(() => buildEditDefaults(tournament), [tournament]);
+  const [resetOpen, setResetOpen] = useState(false);
 
   const {
     register,
     handleSubmit,
     reset,
+    getValues,
     formState: { errors },
   } = useForm<EditValues>({
     resolver: zodResolver(editSchema),
@@ -424,15 +487,30 @@ function EditTournamentDialog({
     if (open) reset(buildEditDefaults(tournament));
   }, [open, tournament?.id, reset]);
 
-  const mutation = useMutation({
-    mutationFn: (vars: { id: string; payload: EditValues }) =>
-      api.patch<TournamentView>(`/admin/tournaments/${vars.id}`, {
-        division: vars.payload.division,
-        status: vars.payload.status,
-        roomCode: vars.payload.roomCode.trim(),
-        totalMatches: vars.payload.totalMatches,
-        matchPointThreshold: vars.payload.matchPointThreshold,
+  useEffect(() => {
+    // 关窗时顺手收起「清空选点」的二次确认，下次打开不会带着上一场的确认层。
+    if (!open) setResetOpen(false);
+  }, [open]);
+
+  // 清空选点会连带删掉 drop_picks 并重排 drop_order，成功后跳点页缓存必须失效。
+  const resetMutation = useMutation({
+    mutationFn: () =>
+      api.resetDropBoard(tournament?.id ?? "", {
+        map: getValues("dropMap"),
+        mode: getValues("dropMode") as DropMode,
       }),
+    onSuccess: (board) => {
+      toast.success(`跳点板已重置：${board.mapName} · ${board.modeName}`);
+      void queryClient.invalidateQueries({ queryKey: ["drop-board"] });
+      void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
+      setResetOpen(false);
+    },
+    onError: (error) => toast.error((error as Error).message || "重置失败"),
+  });
+
+  const mutation = useMutation({
+    mutationFn: (vars: { id: string; payload: Record<string, unknown> }) =>
+      api.patch<TournamentView>(`/admin/tournaments/${vars.id}`, vars.payload),
     onSuccess: (saved) => {
       toast.success(`《${saved.title}》已更新`);
       void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
@@ -447,7 +525,33 @@ function EditTournamentDialog({
 
   const onSubmit = handleSubmit((values) => {
     if (!tournament) return;
-    mutation.mutate({ id: tournament.id, payload: values });
+    // 全字段可选：只提交真正改过的，避免回写把进行中赛事的时间/状态撞到校验上
+    const original = snapshotOf(tournament);
+    const payload: Record<string, unknown> = {};
+    if (values.title.trim() !== original.title) payload.title = values.title.trim();
+    if (values.description.trim() !== original.description) {
+      payload.description = values.description.trim();
+    }
+    if (values.format !== original.format) payload.format = values.format;
+    if (values.division !== original.division) payload.division = values.division;
+    if (values.maxTeams !== original.maxTeams) payload.maxTeams = values.maxTeams;
+    if (values.startsAt !== original.startsAtLocal) {
+      payload.startsAt = new Date(values.startsAt).toISOString();
+    }
+    if (values.roomCode.trim()) payload.roomCode = values.roomCode.trim();
+    if (values.totalMatches !== original.totalMatches) payload.totalMatches = values.totalMatches;
+    if (values.matchPointThreshold !== original.matchPointThreshold) {
+      payload.matchPointThreshold = values.matchPointThreshold;
+    }
+    if (values.status && values.status !== original.status) payload.status = values.status;
+    if (values.dropMap !== original.dropMap) payload.dropMap = values.dropMap;
+    if (values.dropMode !== original.dropMode) payload.dropMode = values.dropMode;
+
+    if (Object.keys(payload).length === 0) {
+      toast.message("没有需要保存的改动");
+      return;
+    }
+    mutation.mutate({ id: tournament.id, payload });
   });
 
   const pending = mutation.isPending;
@@ -459,7 +563,7 @@ function EditTournamentDialog({
       onOpenChange={onOpenChange}
       title="编辑赛事"
       description={tournament ? `${tournament.title} · ${tournament.slug}` : undefined}
-      className="max-w-xl"
+      className="max-w-2xl"
       footer={
         <>
           <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
@@ -477,12 +581,42 @@ function EditTournamentDialog({
           <div className="flex items-start gap-2 border border-flare/40 bg-flare/10 px-4 py-2.5 text-[12px] leading-relaxed text-flare">
             <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              当前是筹备中（draft），接口不接受把状态写回 draft。保存会把赛事推进到下面选中的状态。
+              当前是筹备中（draft），接口不接受把状态写回 draft。想保持草稿就别动「状态」；
+              选了新状态保存后会直接推进过去。
             </span>
           </div>
         ) : null}
 
+        <Field>
+          <Label htmlFor="et-title">
+            赛事标题 <span className="text-ember">*</span>
+          </Label>
+          <Input id="et-title" maxLength={60} {...register("title")} />
+          <FieldError>{errors.title?.message}</FieldError>
+        </Field>
+
+        <Field>
+          <Label htmlFor="et-desc">赛事说明</Label>
+          <Textarea
+            id="et-desc"
+            maxLength={400}
+            rows={3}
+            className="min-h-20"
+            {...register("description")}
+          />
+          <FieldError>{errors.description?.message}</FieldError>
+        </Field>
+
         <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor="et-format">赛制</Label>
+            <Select id="et-format" {...register("format")}>
+              <option value="match_point">ALGS 赛点制</option>
+              <option value="points">常规积分制</option>
+            </Select>
+            <FieldError>{errors.format?.message}</FieldError>
+          </Field>
+
           <Field>
             <Label htmlFor="et-division">组别</Label>
             <Select id="et-division" {...register("division")}>
@@ -492,38 +626,35 @@ function EditTournamentDialog({
             </Select>
             <FieldError>{errors.division?.message}</FieldError>
           </Field>
-
-          <Field>
-            <Label htmlFor="et-status">状态</Label>
-            <Select id="et-status" {...register("status")}>
-              {PATCHABLE_STATUSES.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label} · {item.value}
-                </option>
-              ))}
-            </Select>
-            <FieldError>{errors.status?.message}</FieldError>
-          </Field>
         </div>
-
-        <Field>
-          <Label htmlFor="et-room">房间码</Label>
-          <Input
-            id="et-room"
-            placeholder="留空表示暂不下发"
-            maxLength={40}
-            className="font-mono uppercase tracking-[0.16em]"
-            {...register("roomCode")}
-          />
-          <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
-            保存后选手端签到完成才可见
-          </p>
-          <FieldError>{errors.roomCode?.message}</FieldError>
-        </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
-            <Label htmlFor="et-total">总局数</Label>
+            <Label htmlFor="et-max">队伍上限</Label>
+            <Input
+              id="et-max"
+              type="number"
+              min={2}
+              max={20}
+              className="font-mono tabular-nums"
+              {...register("maxTeams", { valueAsNumber: true })}
+            />
+            <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
+              已确认 {tournament?.confirmedCount ?? 0} / 候补 {tournament?.waitlistCount ?? 0}
+            </p>
+            <FieldError>{errors.maxTeams?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="et-start">开赛时间</Label>
+            <Input id="et-start" type="datetime-local" {...register("startsAt")} />
+            <FieldError>{errors.startsAt?.message}</FieldError>
+          </Field>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor="et-total">总场数</Label>
             <Input
               id="et-total"
               type="number"
@@ -551,7 +682,220 @@ function EditTournamentDialog({
             <FieldError>{errors.matchPointThreshold?.message}</FieldError>
           </Field>
         </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor="et-room">房间码</Label>
+            <Input
+              id="et-room"
+              placeholder={originalDraft ? "留空表示暂不下发" : "留空表示不修改当前房间码"}
+              maxLength={40}
+              className="font-mono uppercase tracking-[0.16em]"
+              {...register("roomCode")}
+            />
+            <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
+              保存后选手端签到完成才可见
+            </p>
+            <FieldError>{errors.roomCode?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="et-status">状态</Label>
+            <Select id="et-status" {...register("status")}>
+              {originalDraft ? <option value="">保持筹备中（不改状态）</option> : null}
+              {PATCHABLE_STATUSES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label} · {item.value}
+                </option>
+              ))}
+            </Select>
+            <FieldError>{errors.status?.message}</FieldError>
+          </Field>
+        </div>
+
+        {/* 跳点板：左队伍右地图的选点页由 /tournaments/:id/drop 承载，
+            这里只负责「用哪张图、按什么顺序生成顺位」。 */}
+        <section className="border border-line/70 bg-panel/40 p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.22em] text-ember">
+              <MapPin className="h-3.5 w-3.5" aria-hidden />
+              跳点板 DROP BOARD
+            </span>
+            {tournament ? (
+              <a
+                href={`/tournaments/${tournament.id}/drop`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.16em] text-ink transition-colors hover:text-ember"
+              >
+                打开跳点板
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            ) : null}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field>
+              <Label htmlFor="et-drop-map">跳点地图</Label>
+              <Select id="et-drop-map" {...register("dropMap")}>
+                {APEX_MAPS.map((map) => (
+                  <option key={map.id} value={map.id}>
+                    {map.name}
+                  </option>
+                ))}
+              </Select>
+              <FieldError>{errors.dropMap?.message}</FieldError>
+            </Field>
+            <Field>
+              <Label htmlFor="et-drop-mode">选点模式</Label>
+              <Select id="et-drop-mode" {...register("dropMode")}>
+                {DROP_MODES.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.label}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1 font-mono text-[11px] uppercase leading-relaxed tracking-[0.12em] text-muted">
+                随机 / ALGS 上局名次 / 弱者优先；换模式会清空旧顺位
+              </p>
+            </Field>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
+            <p className="text-[12px] leading-relaxed text-muted">
+              已经有人选过点时，改模式不会重排；需要重开就点右侧「清空选点」。
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setResetOpen(true)}
+              disabled={!tournament}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              清空选点
+            </Button>
+          </div>
+        </section>
+
+        <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+          只提交改动过的字段 · PATCH /api/admin/tournaments/:id
+        </p>
       </form>
+
+      {/* 清空选点：破坏性操作，单独一层确认，避免和「保存修改」混在一起误触。 */}
+      <Dialog
+        open={resetOpen}
+        onOpenChange={setResetOpen}
+        title="清空跳点选点"
+        description={tournament ? `${tournament.title}：所有队伍已锁定的点位会被删除，顺位按当前模式重新生成。` : undefined}
+        footer={
+          <>
+            <Button type="button" variant="ghost" onClick={() => setResetOpen(false)} disabled={resetMutation.isPending}>
+              取消
+            </Button>
+            <Button type="button" onClick={() => resetMutation.mutate()} disabled={resetMutation.isPending || !tournament}>
+              {resetMutation.isPending ? "清空中" : "确认清空"}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-muted">
+          已选点位不可恢复，队长需要重新选一遍。只想换点位的话，让队长在跳点板里自己重选即可，不必清空。
+        </p>
+      </Dialog>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 删除赛事                                                                    */
+/* -------------------------------------------------------------------------- */
+
+function DeleteTournamentDialog({
+  tournament,
+  open,
+  onOpenChange,
+}: {
+  tournament: AdminTournament | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) setReason(null);
+  }, [open, tournament?.id]);
+
+  const mutation = useMutation({
+    mutationFn: (id: string) => api.del<void>(`/admin/tournaments/${id}`),
+    onSuccess: () => {
+      toast.success(`《${tournament?.title ?? "赛事"}》已删除`);
+      void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
+      void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      const message = (error as Error).message || "删除失败";
+      setReason(message);
+      toast.error(message);
+    },
+  });
+
+  const pending = mutation.isPending;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="删除赛事"
+      description="不可撤销，报名、对局与积分记录会一并移除。"
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            取消
+          </Button>
+          <Button
+            variant="danger"
+            type="button"
+            disabled={pending || !tournament}
+            onClick={() => {
+              if (tournament) mutation.mutate(tournament.id);
+            }}
+          >
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            {pending ? "删除中" : "确认删除"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="border border-line bg-void/40 px-3 py-2.5">
+          <div className="truncate font-display text-[14px] font-semibold text-ink">
+            {tournament?.title ?? "——"}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            <span className="lowercase">/{tournament?.slug ?? ""}</span>
+            <span>·</span>
+            <span>{statusLabel(tournament?.status)}</span>
+            <span>·</span>
+            <span>
+              已确认 {tournament?.confirmedCount ?? 0} / {tournament?.maxTeams ?? 0} 队
+            </span>
+          </div>
+        </div>
+
+        <p className="text-[13px] leading-relaxed text-muted">
+          只有筹备中（draft）与报名中（registering）的赛事可以删除；其它状态服务端会拒绝并给出原因。
+        </p>
+
+        {reason ? (
+          <div className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span className="break-words">{reason}</span>
+          </div>
+        ) : null}
+      </div>
     </Dialog>
   );
 }
@@ -565,6 +909,7 @@ export default function Tournaments() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<AdminTournament | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [deleting, setDeleting] = useState<AdminTournament | null>(null);
   const [scoreTarget, setScoreTarget] = useState<AdminTournament | null>(null);
 
   const tournamentsQuery = useQuery({
@@ -591,11 +936,8 @@ export default function Tournaments() {
     return { ongoing, draft, finished };
   }, [tournaments]);
 
-  const statusOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of tournaments) set.add(item.status);
-    return Array.from(set);
-  }, [tournaments]);
+  // 状态筛选给全量枚举，避免「当前没有这个状态就选不到」的坑
+  const statusOptions = useMemo(() => ["draft", "registering", "checkin", "ongoing", "finished", "cancelled"], []);
 
   const filtered = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
@@ -631,7 +973,7 @@ export default function Tournaments() {
       <PageHeader
         eyebrow="admin / event ops"
         title="赛事管理"
-        description="建赛 → 调组别/状态 → 下发房间码 → 逐局录分；列表含草稿与已取消，全部写入审计流水。"
+        description="建赛 → 调资料/组别/状态 → 下发房间码 → 逐局录分；列表含草稿与已取消，编辑与删除全部写入审计流水。"
         actions={
           <>
             <Badge tone="ion" className="gap-1.5">
@@ -724,14 +1066,14 @@ export default function Tournaments() {
           </div>
         ) : null}
 
-        <TableWrap minWidth="min-w-[940px]">
+        <TableWrap minWidth="min-w-[1000px]">
           <THead>
-            <TH className="w-[30%]">标题</TH>
+            <TH className="w-[28%]">标题</TH>
             <TH className="w-24">组别</TH>
             <TH className="w-28">状态</TH>
             <TH className="w-28">确认队</TH>
             <TH className="w-36">开赛时间</TH>
-            <TH className="w-32 text-right">操作</TH>
+            <TH className="w-40 text-right">操作</TH>
           </THead>
           <tbody>
             {loading ? (
@@ -818,6 +1160,16 @@ export default function Tournaments() {
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
                       <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-ember hover:bg-ember/10"
+                        title="删除"
+                        aria-label={`删除《${tournament.title}》`}
+                        onClick={() => setDeleting(tournament)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
                         variant="secondary"
                         size="sm"
                         title="录分"
@@ -864,7 +1216,10 @@ export default function Tournaments() {
         ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
-          <Meta>显示 {filtered.length} 条 · 共 {tournaments.length} 条（含草稿与已取消）</Meta>
+          <Meta>
+            显示 {filtered.length} 条 · 共 {tournaments.length} 条（含草稿与已取消）· 删除仅
+            draft / registering
+          </Meta>
           <Meta className="tabular-nums">
             进行中 {counts.ongoing} · 筹备 {counts.draft} · 已结束 {counts.finished}
           </Meta>
@@ -879,6 +1234,14 @@ export default function Tournaments() {
         onOpenChange={(open) => {
           setEditOpen(open);
           if (!open) setEditing(null);
+        }}
+      />
+
+      <DeleteTournamentDialog
+        open={deleting !== null}
+        tournament={deleting}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
         }}
       />
 

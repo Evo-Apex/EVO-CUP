@@ -67,5 +67,26 @@ func Migrate(db *gorm.DB) error {
 	).Error; err != nil {
 		return err
 	}
+
+	// 一人一队：team_members 的唯一索引原本只有 (team_id, user_id)，
+	// 等于「同一支队不能重复加人」，却允许同一个人同时出现在多支队里。
+	// 这会让报名归属、观战互斥、队长判定全部含糊（见 docs/PERMISSIONS.md BUG-03），
+	// 所以在数据库层补一条 user_id 单列唯一。
+	// 先清历史重复（保留最早加入的那条），否则老库上建索引会直接失败。
+	if err := db.Exec(
+		`DELETE FROM team_members a
+		 USING team_members b
+		 WHERE a.user_id = b.user_id
+		   AND (a.joined_at > b.joined_at
+		        OR (a.joined_at = b.joined_at AND a.id > b.id))`,
+	).Error; err != nil {
+		return err
+	}
+	if err := db.Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_team_members_user_unique
+		 ON team_members (user_id)`,
+	).Error; err != nil {
+		return err
+	}
 	return nil
 }

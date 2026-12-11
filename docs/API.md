@@ -1,4 +1,4 @@
-﻿# ApexNexus API 契约（v1）
+# ApexNexus API 契约（v1）
 
 后端地址：`http://localhost:48880`（冷门高位端口，避免冲突）
 统一响应：成功 `{ "data": ... }`；失败 `{ "error": { "code": "...", "message": "..." } }`
@@ -148,11 +148,43 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/tournaments/:id/drop-board` | 可选 | `DropBoard`；首次访问时随机生成 20 队选点顺序 |
-| POST | `/api/tournaments/:id/drop-pick` | 需（队长） | `{poi}`；仅当前顺位队伍可选，POI 不可重复 |
-| POST | `/api/admin/tournaments/:id/drop-reset` | 管理员 | `{map?}` 清空选点并重抽顺序 |
+| GET | `/api/tournaments/:id/drop-board?mode=` | 可选 | `DropBoard`；`mode` 只在「还没有任何选点」时生效并落库 |
+| POST | `/api/tournaments/:id/drop-board/pick` | 需（当前顺位队长） | `{poi}`；POI 不区分大小写去重，提交后不可撤销 |
+| POST | `/api/admin/tournaments/:id/drop-board/reset` | staff | `{map?, mode?}` 清空选点与顺位，按（可能换过的）模式重排 |
+| POST | `/api/organizer/tournaments/:id/drop-board/reset` | 主办人 / staff | 同上，但只能重置自己名下的赛事 |
 
-`DropBoard`：`{tournamentId, map, mapName, phase(picking|complete), currentOrder, currentTeamId, myTeamId, canPick, teams:[{order, teamId, name, tag, logoUrl, poi, pickedAt}]}`
+`DropBoard`：`{tournamentId, map, mapName, mode(random|algs|weak), modeName, phase(picking|complete), currentOrder, currentTeamId, myTeamId, canPick, teams:[{order, teamId, name, tag, logoUrl, poi, pickedAt}]}`
+
+三种选点模式的生成规则（`service.drop.go:orderDropSeeds`）：
+
+- `random`：开赛前随机打乱，顺序一旦落库就不再变；
+- `algs`：上一局名次升序（没打上一局的按当前排名），贴近 ALGS 常规赛种子顺位；
+- `weak`：当前总积分升序，弱者先选。
+
+`mode` 只在 `drop_picks` 为空时可切换；一旦有人选点，后端忽略查询参数，避免换参数洗掉别人的顺序。
+
+## 4.12 选手卡片
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/players/:id` | 可选 | `PlayerProfile`：公开资料 + 本命传奇 + 队伍历史 + 统计 + 最近战绩 |
+
+`PlayerProfile`：`{userId, username, avatarUrl, eaId, rankTier, rankRp, bio, favoriteLegends, preferredRoles, createdAt, team, teamHistory[{teamId,name,tag,logoUrl,role,joinedAt,current}], stats{kills,matches,points,wins,bestPlacement,rank}, recentMatches[{key,tournamentId,tournamentTitle,matchNumber,mapName,placement,kills,points,playedAt}]}`
+
+只暴露公开字段：邮箱、Steam ID、密码哈希、段位截图都不出网。战绩按「当前所在战队的比赛结果」归属到个人。
+
+## 4.13 组织者工作台（主播 / 爱好者）
+
+`organizer` 角色（以及 staff）可以管理自己申请下来的赛事：审核通过时后台自动建 draft 赛事并把 `created_by` 指向申请人，因此这里只能看到/修改自己名下的场次。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/organizer/tournaments` | 登录（organizer/staff） | `{items: TournamentView[]}`，只含自己创建的赛事 |
+| PATCH | `/api/organizer/tournaments/:id` | 主办人 / staff | 可改 `title/description/coverUrl/startsAt/maxTeams/totalMatches/roomCode/dropMap/dropMode`；`status/division/matchPointThreshold/killsCapPerMatch` 传了直接 403 |
+| POST | `/api/organizer/tournaments/:id/drop-board/reset` | 主办人 / staff | 重置自己赛事的跳点板 |
+
+越权判定在 `service.AuthorizeTournamentManage`：staff 放行全部，organizer 只放行 `CreatedBy == 自己` 的赛事，其它角色一律 403。
+
 
 ## 4.8 反馈中心
 
@@ -192,17 +224,21 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 房间码只对 approved 观战者、且 `roomCodeUnlocked` 后返回；非 approved 一律不泄露。
 ## 5. 管理员
 
-所有 `/api/admin/*` 都需要 `Authorization: Bearer <jwt>` 且角色为 `admin`（未登录 401，非管理员 403）。
+所有 `/api/admin/*` 都需要 `Authorization: Bearer <jwt>`，且角色为 `admin` 或 `maintainer`（未登录 401，其它角色 403）。两种身份的分界线：
+
+- `maintainer`（管理维护员）：赛事、资讯、报名、用户资料维护；
+- `admin`（超级管理员）：额外拥有**改用户角色**与**删用户**两项能力，其它写操作与维护员相同。
 
 | 方法 | 路径 | 请求体 |
 | --- | --- | --- |
 | POST | `/api/admin/tournaments` | `{title, description?, coverUrl?, startsAt(ISO), maxTeams?, format?, division?, matchPointThreshold?, killsCapPerMatch?, totalMatches?, customPoints?[20], roomCode?}` |
-| PATCH | `/api/admin/tournaments/:id` | `{status?, division?, roomCode?, totalMatches?, matchPointThreshold?}` |
+| PATCH | `/api/admin/tournaments/:id` | `{status?, division?, roomCode?, totalMatches?, matchPointThreshold?, dropMap?, dropMode?, title?, description?, startsAt?, maxTeams?, format?, killsCapPerMatch?}` |
+| DELETE | `/api/admin/tournaments/:id` | 204；只有 `draft / registering` 可硬删，其余 409（避免成绩断档，请改用取消） |
 | POST | `/api/admin/tournaments/:id/matches` | `{mapName}` → MatchView |
 | POST | `/api/admin/matches/:id/results` | `{results: [{teamId, placement(1-20), kills}]}` → StandingsView |
 | DELETE | `/api/admin/matches/:id` | 204 |
 
-`division` 取值 `elite|challenger|rookie`，省略时创建赛事按 `challenger`、PATCH 传空串回落到 `challenger`。
+`division` 取值 `elite|challenger|rookie`，省略时创建赛事按 `challenger`、PATCH 传空串回落到 `challenger`。改 `dropMode` 会清空已有选点顺位（下次打开跳点板按新模式重排）。
 
 ### 5.1 后台联动
 
@@ -210,8 +246,9 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | --- | --- | --- |
 | GET | `/api/admin/stats` | 数据看板 |
 | GET | `/api/admin/tournaments` | 全量赛事（含 draft / cancelled），供后台列表使用 |
-| GET | `/api/admin/users?q=&limit=100` | `{items: User[]}`，`q` 匹配用户名/邮箱/EA ID |
-| PATCH | `/api/admin/users/:id` | `{role: player\|admin}` → User；**不能把自己降级**（返回 400） |
+| GET | `/api/admin/users?q=&limit=100` | `{items: AdminUserView[]}`，`q` 匹配用户名/邮箱/EA ID |
+| PATCH | `/api/admin/users/:id` | `{username?, email?, eaId?, rankTier?, rankRp?, role?}` → AdminUserView；字段全部可选。改 `role` 仅超管可做，且不能改自己、不能把最后一名超管降级 |
+| DELETE | `/api/admin/users/:id` | 204；仅超管。不能删自己、不能删最后一名超管；是某队队长且队里还有别人时 409 |
 | GET | `/api/admin/teams?q=&limit=100` | `{items: TeamView[]}`，含成员与邀请码 |
 | GET | `/api/admin/registrations?tournamentId=` | `{items: AdminRegistrationView[]}` |
 
@@ -248,6 +285,10 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 | 账号 | 密码 | 角色 |
 | --- | --- | --- |
-| `referee` | `apexnexus2026` | 管理员（裁判） |
+| `referee` | `apexnexus2026` | 超级管理员（裁判） |
+| `ops` / `ops2` | `apexnexus2026` | 管理维护员（能维护赛事/内容/用户资料，不能改角色、不能删用户） |
+| `caster` | `apexnexus2026` | 主播 / 爱好者（organizer，可提交办赛申请并管理自己名下的赛事） |
 | `wraith_king` | `apexnexus2026` | 玩家（Neon Wraiths 队长） |
 | `catalyst_main` | `apexnexus2026` | 玩家（Iron Protocol 队长） |
+
+角色优先级：`admin` > `maintainer` > `organizer` > `captain` > `player`。`captain` 是身份标记，队伍实权仍由 `teams.captain_id` 决定。

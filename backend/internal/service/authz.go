@@ -17,9 +17,36 @@ import (
 //
 // 约定：返回 nil 表示放行，返回 *AppError 表示拒绝并可直接映射成 HTTP 状态码。
 
-// IsAdmin 判断是否为管理员。所有后台写操作先过这一层。
-func IsAdmin(user *model.User) bool {
+// IsSuperAdmin 判断是否为超级管理员（admin）。
+//
+// 只有超级管理员能动「人的身份」：改别人的 role、删用户。
+// 这两件事一旦放开给 maintainer，后台就出现了「谁能提权」的模糊地带。
+func IsSuperAdmin(user *model.User) bool {
 	return user != nil && user.Role == model.RoleAdmin
+}
+
+// IsStaff 判断是否为后台工作人员（admin / maintainer）。
+//
+// 所有 /api/admin/* 的准入都以这一条为准：maintainer 能维护赛事、资讯、报名、
+// 用户资料，但改角色/删用户仍然要走 IsSuperAdmin。
+func IsStaff(user *model.User) bool {
+	if user == nil {
+		return false
+	}
+	switch user.Role {
+	case model.RoleAdmin, model.RoleMaintainer:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsAdmin 是后台能力的通用判定，语义等于「staff 及以上」。
+//
+// 历史代码里到处是 IsAdmin，直接改成 staff 语义比逐个替换调用点安全：
+// 既有的所有后台守卫会自动放行 maintainer，而超管专属操作改走 IsSuperAdmin。
+func IsAdmin(user *model.User) bool {
+	return IsStaff(user)
 }
 
 // AuthorizeTeamRoleChange 校验「调整队内角色」的权限：只有本队队长可以。
@@ -169,14 +196,25 @@ func AuthorizeDropPick(phase, currentTeamID, myTeamID, viewerID string, team *mo
 	return nil
 }
 
-// AuthorizeTournamentAdmin 是后台写操作的统一守卫。
-// 路由层已经有 adminOnly，这里是第二道：服务层单独被调用时也不会漏。
+// AuthorizeTournamentAdmin 是后台写操作的统一守卫（admin / maintainer 均可）。
+// 路由层已经有 staffOnly，这里是第二道：服务层单独被调用时也不会漏。
 func AuthorizeTournamentAdmin(actor *model.User) error {
 	if actor == nil || actor.ID == "" {
 		return Unauthorized("请先登录")
 	}
-	if !IsAdmin(actor) {
-		return Forbidden("仅管理员可执行此操作")
+	if !IsStaff(actor) {
+		return Forbidden("仅管理员或维护员可执行此操作")
+	}
+	return nil
+}
+
+// AuthorizeSuperAdmin 是超管专属守卫：改用户角色、删用户。
+func AuthorizeSuperAdmin(actor *model.User) error {
+	if actor == nil || actor.ID == "" {
+		return Unauthorized("请先登录")
+	}
+	if !IsSuperAdmin(actor) {
+		return Forbidden("仅超级管理员可执行此操作")
 	}
 	return nil
 }

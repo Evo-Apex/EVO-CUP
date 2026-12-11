@@ -1,4 +1,4 @@
-﻿# ApexNexus · Apex 社区赛指挥中枢
+# ApexNexus · Apex 社区赛指挥中枢
 
 > 面向《Apex 英雄》玩家的社区赛报名、三人小队集结与自动化赛事组织平台。
 
@@ -90,6 +90,7 @@ npm run dev                               # :48773，/api 代理到 48880
 | --- | --- | --- |
 | `referee` | `apexnexus2026` | 管理员 / 裁判 |
 | `ops` / `ops2` | `apexnexus2026` | 运营管理员 |
+| `caster` | `apexnexus2026` | 主播 / 爱好者（可自己办赛） |
 | `wraith_king` | `apexnexus2026` | Neon Wraiths 队长 |
 | `catalyst_main` | `apexnexus2026` | Iron Protocol 队长 |
 | `octane_rush` | `apexnexus2026` | Solstice Squad 队长 |

@@ -1,4 +1,4 @@
-import { create } from "zustand";
+﻿import { create } from "zustand";
 
 import { setAuthToken } from "@/lib/api";
 import type { User } from "@/lib/types";
@@ -48,5 +48,5 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 }));
 
 export function isAdmin(user: User | null | undefined): boolean {
-  return user?.role === "admin";
+  return user?.role === "admin" || user?.role === "maintainer";
 }

@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
+  IdCard,
   ImageOff,
   Loader2,
   Megaphone,
@@ -11,6 +12,7 @@ import {
   Trophy,
   Users,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -26,6 +28,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, FieldError, Input, Label, Textarea } from "@/components/ui/form";
 import { Separator } from "@/components/ui/misc";
+import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
+import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import {
   MemberAvatar,
   POSITION_VALUES,
@@ -72,6 +76,118 @@ function toFormValues(user: User): ProfileFormValues {
     avatarUrl: user.avatarUrl ?? "",
     bio: user.bio ?? "",
   };
+}
+
+const MAX_LEGENDS = 8;
+/** 与后端 maxLegendNameRunes 一致：超长会被 400 拒绝，前端先拦一道。 */
+const MAX_LEGEND_LENGTH = 24;
+
+/** 逗号 / 顿号 / 分号都当分隔符：中文输入法下用户很难记住该用哪个。 */
+function parseLegends(raw: string): string[] {
+  const unique: string[] = [];
+  for (const part of raw.split(/[,，、;；\n]/)) {
+    const legend = part.trim();
+    if (!legend || unique.includes(legend)) continue;
+    unique.push(legend);
+  }
+  return unique;
+}
+
+/**
+ * 本命传奇编辑：独立一张卡 + 独立 mutation。
+ * 不并进上方的资料表单——那张表单是整体提交，混进来会让「保存档案」顺带覆盖传奇列表。
+ */
+function FavoriteLegendsCard({ user }: { user: User }) {
+  const updateUser = useAuthStore((state) => state.setUser);
+  const queryClient = useQueryClient();
+
+  // 输入框是「未保存草稿」：只有保存成功后才与 store 对齐。
+  const savedKey = (user.favoriteLegends ?? []).join("、");
+  const [text, setText] = useState(savedKey);
+
+  useEffect(() => {
+    setText(savedKey);
+  }, [savedKey]);
+
+  const parsed = parseLegends(text);
+  const overflow = parsed.length > MAX_LEGENDS;
+  const tooLong = parsed.some((legend) => legend.length > MAX_LEGEND_LENGTH);
+
+  const mutation = useMutation({
+    mutationFn: (legends: string[]) => api.patch<User>("/me", { favoriteLegends: legends }),
+    onSuccess: (updated: User | null | undefined, legends: string[]) => {
+      if (updated && typeof updated === "object") {
+        // 老版本后端可能不回 favoriteLegends：以本次提交的值为准，别把刚保存的内容清空。
+        const next = Array.isArray(updated.favoriteLegends) ? updated.favoriteLegends : legends;
+        updateUser({ ...updated, favoriteLegends: next });
+        setText(next.join("、"));
+      } else {
+        // 后端没回包时用本地值兜底，至少让本页立即反映用户的选择。
+        updateUser({ ...user, favoriteLegends: legends });
+        setText(legends.join("、"));
+      }
+      void queryClient.invalidateQueries({ queryKey: qk.me() });
+      // 选手卡片读的是 /players/:id，保存后让它重新拉取，避免卡片里还是旧传奇。
+      void queryClient.invalidateQueries({ queryKey: qk.player(user.id) });
+      toast.success("本命传奇已更新");
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
+  const save = () => {
+    if (tooLong) {
+      toast.error(`单个传奇名称最多 ${MAX_LEGEND_LENGTH} 个字符`);
+      return;
+    }
+    mutation.mutate(parsed.slice(0, MAX_LEGENDS));
+  };
+
+  return (
+    <Card className="p-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-ember">本命传奇</span>
+        <Badge tone={overflow || tooLong ? "warning" : "muted"}>
+          {Math.min(parsed.length, MAX_LEGENDS)}/{MAX_LEGENDS}
+        </Badge>
+      </div>
+      <p className="mt-2 text-[12px] leading-relaxed text-muted">
+        用逗号或顿号分隔，最多 {MAX_LEGENDS} 个。这些传奇会展示在你的选手卡片上。
+      </p>
+      <Input
+        id="profile-legends"
+        className="mt-3"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        placeholder="例如 恶灵、动力小子、命脉"
+        aria-label="本命传奇"
+      />
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {parsed.length > 0 ? (
+          parsed.slice(0, MAX_LEGENDS).map((legend) => (
+            <Badge key={legend} tone="ember" className="normal-case tracking-[0.06em]">
+              {legend}
+            </Badge>
+          ))
+        ) : (
+          <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">
+            还没有选择本命传奇
+          </span>
+        )}
+      </div>
+      {overflow || tooLong ? (
+        <p className="mt-2 text-[12px] text-warning">
+          {tooLong ? `单个传奇名称最多 ${MAX_LEGEND_LENGTH} 个字符；` : ""}
+          {overflow ? `最多保存 ${MAX_LEGENDS} 个，多余项会被忽略。` : ""}
+        </p>
+      ) : null}
+      <Button type="button" size="sm" className="mt-3 w-full" onClick={save} disabled={mutation.isPending}>
+        {mutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+        保存本命传奇
+      </Button>
+    </Card>
+  );
 }
 
 function ProfileForm({ user }: { user: User }) {
@@ -229,6 +345,8 @@ function ProfileForm({ user }: { user: User }) {
 
 export default function Profile() {
   const user = useAuthStore((state) => state.user);
+  // 「我的选手卡片」：和自己看别人的卡片走同一个弹窗，只是数据源 = 自己的 userId。
+  const playerCard = usePlayerCardDialog();
 
   const teamsQuery = useQuery({
     queryKey: qk.myTeams(),
@@ -396,6 +514,25 @@ export default function Profile() {
                   <div className="mt-1 font-mono text-xs text-ink">{isAdmin(user) ? "赛事裁判" : "注册玩家"}</div>
                 </div>
               </div>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="mt-3 w-full"
+                onClick={() =>
+                  playerCard.openPlayer(user.id, {
+                    username: user.username,
+                    avatarUrl: user.avatarUrl,
+                    rankTier: user.rankTier,
+                    rankRp: user.rankRp,
+                    teamName: teams[0]?.name,
+                  })
+                }
+              >
+                <IdCard className="h-3.5 w-3.5" />
+                我的选手卡片
+              </Button>
             </div>
           </SpotlightCard>
 
@@ -420,6 +557,8 @@ export default function Profile() {
               </div>
             )}
           </Card>
+
+          <FavoriteLegendsCard user={user} />
         </div>
 
         <div className="lg:col-span-8">
@@ -512,6 +651,8 @@ export default function Profile() {
           </div>
         </section>
       </div>
+
+      <PlayerCardDialog {...playerCard.dialogProps} />
     </div>
   );
 }
