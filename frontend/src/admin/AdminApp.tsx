@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -65,58 +65,84 @@ interface NavGroup {
   items: NavItem[];
 }
 
-/** 四个分组：运营 / 内容 / 社区 / 系统。用户管理与设置按角色收回。 */
+/**
+ * 四个分组：运营 / 内容 / 社区 / 系统。
+ *
+ * 权限键口径（v33 · C1）：每项挂「该页接口实际使用的那把细分键」，
+ * 菜单显隐与接口闸门同一把锁——历史挂法把 tournaments.manage 这类粗键
+ * 挂在 nav 上，矩阵里撤掉 applications.review 后「办赛申请」页照样显示
+ * （入口还在、点进去审核才 403）。
+ *
+ * - perm：单键命中即显示；
+ * - perms：任一命中即显示（一页共用读写两把键、或粗键兜底的场景）；
+ * - allow：**仅兜底**——只在 /api/me/permissions 还没回来的窗口生效，
+ *   防止刷新瞬间整排菜单闪没；perms 到位后一律按权限键判定，
+ *   自建 staff 角色（base=admin/maintainer）不再被 normalizeRole 落回 player 误伤。
+ */
 const NAV_GROUPS: NavGroup[] = [
   {
     label: "运营",
     items: [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
-      { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perm: "tournaments.manage"  },
-      { to: "/admin/registrations", label: "报名", hint: "reg", icon: ClipboardCheck, perm: "tournaments.manage"  },
-      { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList, perm: "tournaments.manage"  },
-      { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read"  },
+      { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage"] },
+      { to: "/admin/registrations", label: "报名", hint: "reg", icon: ClipboardCheck, perms: ["registrations.manage", "tournaments.manage"] },
+      { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList, perms: ["applications.review"] },
+      { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read" },
     ],
   },
   {
     label: "内容",
-    items: [{ to: "/admin/news", label: "资讯", hint: "news", icon: FileText, perm: "news.manage"  }],
+    items: [
+      { to: "/admin/news", label: "资讯", hint: "news", icon: FileText, perms: ["news.publish", "news.manage"] },
+    ],
   },
   {
     label: "社区",
     items: [
-      { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound, perm: "teams.manage"  },
-      { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare, perm: "chat.manage"  },
-      { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES, perm: "users.manage"  },
-      { to: "/admin/feedback", label: "反馈队列", hint: "inbox", icon: Inbox, perm: "feedback.manage"  },
-      { to: "/admin/appeals", label: "申诉队列", hint: "appeal", icon: Gavel, perm: "appeals.manage"  },
+      { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound, perms: ["teams.members", "teams.manage"] },
+      { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare, perms: ["chat.delete", "chat.manage"] },
+      { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES, perms: ["users.manage", "users.password"] },
+      { to: "/admin/feedback", label: "反馈队列", hint: "inbox", icon: Inbox, perms: ["feedback.read", "feedback.manage"] },
+      { to: "/admin/appeals", label: "申诉队列", hint: "appeal", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage"] },
     ],
   },
   {
     label: "系统",
     items: [
-      { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText, perm: "audit.read"  },
-      // 判罚记录是「谁被怎么处理过」的时间线，跟审计同属系统组：都是留痕类页面
-      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perm: "appeals.manage"  },
-      { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read"  },
-      { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage"  },
-      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"], perm: "settings.manage"  },
+      { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText, perm: "audit.read" },
+      // 判罚记录是「谁被怎么处理过」的时间线，跟审计同属系统组：都是留痕类页面。
+      // 判罚列表接口只挂 adminOnly，页面入口对齐「能读申诉 / 能禁言」这两类实际闸门。
+      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage", "chat.delete"] },
+      { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read" },
+      { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage" },
+      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"], perm: "settings.manage" },
     ],
   },
 ];
 
+/**
+ * path → 导航项：路由级守卫（gate）按同一张表弹回手输 URL 的越权访问。
+ * 与侧栏共用 NAV_GROUPS 这一份事实源，两处不会再漂移出两套判定。
+ */
+const NAV_BY_PATH = new Map<string, NavItem>();
+for (const group of NAV_GROUPS) {
+  for (const item of group.items) NAV_BY_PATH.set(item.to, item);
+}
+
 /** 当前角色可见的分组：空分组直接丢掉，不留光标题。 */
-// 权限还没加载（null）时只按角色收口：避免刷新瞬间整排菜单消失。
 function visibleGroups(role: AdminRole, perms: Set<string> | null): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter(
-      (item) =>
-        (!item.allow || item.allow.includes(role)) &&
-        (!perms ||
-          (item.perms
-            ? item.perms.some((key) => perms.has(key))
-            : !item.perm || perms.has(item.perm))),
-    ),
+    items: group.items.filter((item) => {
+      // 权限还没回来的窗口（perms === null）：只按 allow + 角色收口，
+      // 避免刷新瞬间整排菜单消失；窗口一过，allow 让位给权限键。
+      if (perms === null) {
+        return !item.allow || item.allow.includes(role);
+      }
+      return item.perms
+        ? item.perms.some((key) => perms.has(key))
+        : !item.perm || perms.has(item.perm);
+    }),
   })).filter((group) => group.items.length > 0);
 }
 
@@ -363,6 +389,21 @@ export function AdminApp() {
   const allowedItems = visibleItems(role, permissions);
   const lastAllowed = allowedItems[allowedItems.length - 1] ?? allowedItems[0];
 
+  /**
+   * PermGate（v33 · C1）：路由级守卫，与侧栏同一把锁、同一张表。
+   * 菜单隐藏只是体面，这里才是闸门——手输 URL 直接进页面时弹回最近可见页。
+   * perms 还没回来（null）时放行：接口 403 兜底，避免首屏同帧弹跳。
+   */
+  const gate = (path: string, element: ReactNode): ReactNode => {
+    const item = NAV_BY_PATH.get(path);
+    if (!item || permissions === null) return element;
+    const ok = item.perms
+      ? item.perms.some((key) => permissions.has(key))
+      : !item.perm || permissions.has(item.perm);
+    if (ok) return element;
+    return <Navigate to={lastAllowed?.to ?? "/admin"} replace />;
+  };
+
   const activeItem =
     allowedItems.find((item) =>
       item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
@@ -435,34 +476,25 @@ export function AdminApp() {
 
         <main className="mx-auto w-full max-w-[1680px] px-4 py-5 sm:px-5 lg:px-7 lg:py-7">
           <Routes>
-            <Route index element={<Dashboard />} />
-            <Route path="news" element={<News />} />
-            <Route path="tournaments" element={<Tournaments />} />
-            <Route path="registrations" element={<Registrations />} />
-            <Route path="applications" element={<Applications />} />
-            <Route path="teams" element={<Teams />} />
+            <Route index element={gate("/admin", <Dashboard />)} />
+            <Route path="news" element={gate("/admin/news", <News />)} />
+            <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
+            <Route path="registrations" element={gate("/admin/registrations", <Registrations />)} />
+            <Route path="applications" element={gate("/admin/applications", <Applications />)} />
+            <Route path="teams" element={gate("/admin/teams", <Teams />)} />
             {/* 聊天治理：消息检索 / 禁言 / 屏蔽词拦截记录 */}
-            <Route path="chat" element={<Chat />} />
+            <Route path="chat" element={gate("/admin/chat", <Chat />)} />
             {/* 维护员能看用户表，但页面内角色列 / 删除按钮按权限只读 */}
-            <Route path="users" element={<UsersPage />} />
-            <Route path="analytics" element={<Analytics />} />
-            <Route path="audit" element={<Audit />} />
-            <Route path="feedback" element={<FeedbackQueue />} />
-            <Route path="appeals" element={<Appeals />} />
-            <Route path="backup" element={<Backup />} />
-            <Route path="permissions" element={<PermissionsPage />} />
+            <Route path="users" element={gate("/admin/users", <UsersPage />)} />
+            <Route path="analytics" element={gate("/admin/analytics", <Analytics />)} />
+            <Route path="audit" element={gate("/admin/audit", <Audit />)} />
+            <Route path="feedback" element={gate("/admin/feedback", <FeedbackQueue />)} />
+            <Route path="appeals" element={gate("/admin/appeals", <Appeals />)} />
+            <Route path="backup" element={gate("/admin/backup", <Backup />)} />
+            <Route path="permissions" element={gate("/admin/permissions", <PermissionsPage />)} />
             {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 聊天禁言的统一时间线，可撤销 */}
-            <Route path="penalties" element={<Penalties />} />
-            <Route
-              path="settings"
-              element={
-                isStaffRole(role) ? (
-                  <SettingsPage />
-                ) : (
-                  <Navigate to={lastAllowed?.to ?? "/admin"} replace />
-                )
-              }
-            />
+            <Route path="penalties" element={gate("/admin/penalties", <Penalties />)} />
+            <Route path="settings" element={gate("/admin/settings", <SettingsPage />)} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
           </Routes>
         </main>
