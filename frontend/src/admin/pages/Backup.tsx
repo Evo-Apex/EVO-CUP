@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArchiveRestore,
+  Calculator,
   CheckCircle2,
   ChevronDown,
   Database,
@@ -212,6 +213,61 @@ function backupQuery(tables?: string[]): string {
   if (!tables || tables.length === 0) return "";
   // 逗号分隔而不逐个同名参数：后端按 c.Query("tables") 一次拆开，URL 也更好读。
   return `?tables=${tables.map((table) => encodeURIComponent(table)).join(",")}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 部分备份预估                                                                */
+/*   GET /api/admin/backup/estimate?tables= → {items:[{table,label,rows}],totalRows} */
+/*                                                                             */
+/* 预估只回答「这一把要导多大」：勾选变化 300ms 后才发一次请求，                  */
+/* 运营连点十几张表不会打出一串并发查询；行数取当前库，导出时仍按真实文件为准。       */
+/* -------------------------------------------------------------------------- */
+
+/** 预估里的一行：表名 + 展示名 + 条数。 */
+interface BackupEstimateRow {
+  table: string;
+  label: string;
+  rows: number;
+}
+
+interface BackupEstimate {
+  items: BackupEstimateRow[];
+  totalRows: number;
+}
+
+/** 读一个非负整数：数字或数字字符串都认，别的按 0（预估不该因为格式把整块弄空）。 */
+function countOf(raw: unknown): number {
+  const value = typeof raw === "string" ? Number(raw.trim()) : raw;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+/**
+ * estimate 回包归一。
+ *
+ * 后端可能把 label 省略、把 rows 写成数字字符串；这里统一成渲染用的形状，
+ * totalRows 缺失时按逐表求和兜底 —— 总数总能算出来，不该显示成 0。
+ */
+function normalizeEstimate(raw: unknown): BackupEstimate {
+  const record = isRecord(raw) ? raw : {};
+  const items: BackupEstimateRow[] = [];
+  for (const entry of Array.isArray(record.items) ? record.items : []) {
+    if (!isRecord(entry)) continue;
+    const table = String(entry.table ?? "").trim();
+    if (!table) continue;
+    items.push({
+      table,
+      label:
+        typeof entry.label === "string" && entry.label.trim()
+          ? entry.label.trim()
+          : tableLabel(table),
+      rows: countOf(entry.rows),
+    });
+  }
+  const total = countOf(record.totalRows);
+  return {
+    items,
+    totalRows: total > 0 ? total : items.reduce((sum, row) => sum + row.rows, 0),
+  };
 }
 
 /** dry-run 预览里的一行：这张表会新增多少、跳过多少、样例 id 是哪些。 */
@@ -552,6 +608,41 @@ export default function Backup() {
   const canRestore = permissions.has(RESTORE_PERMISSION);
   const canDownload = permissions.has(BACKUP_READ_PERMISSION);
 
+  /*
+   * 部分备份的行数预估：勾选变化 300ms 后才发请求。
+   * 为什么防抖：运营常常连着勾七八张表，每勾一次查一次会把估算接口打满；
+   * 300ms 足够把一串点击合并成一次查询，页面上的数字也不会一直跳。
+   */
+  const [estimateTables, setEstimateTables] = useState<string[]>(ALL_TABLE_KEYS);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setEstimateTables(visibleTables), 300);
+    return () => window.clearTimeout(timer);
+  }, [visibleTables]);
+
+  /** 只有「部分勾选」才预估：全选 = 全站备份，估算数字没有意义，还白打一次接口。 */
+  const estimatePartial =
+    estimateTables.length > 0 && estimateTables.length < BACKUP_TABLES.length;
+  /** 勾选已经变了、防抖还没落地：只用来提示「更新中」，避免看到旧数字以为是新的。 */
+  const estimateStale = estimateTables.join(",") !== visibleTables.join(",");
+
+  /*
+   * 预估和下载同一个权限（backup.read）：接口本身就按它回复，
+   * 前端先挡住，别让没有权限的人看到一句「读取失败」再点一个灰掉的按钮。
+   */
+  const estimateQuery = useQuery({
+    queryKey: qk.admin("backup", `estimate:${estimateTables.join(",")}`),
+    queryFn: async () =>
+      normalizeEstimate(
+        await api.get<unknown>(`/admin/backup/estimate${backupQuery(estimateTables)}`),
+      ),
+    enabled: estimatePartial && canDownload,
+    // 估算接口还没上线时不要重试三次：下面的错误提示已经说明了「以文件为准」。
+    retry: false,
+    staleTime: 30_000,
+    // 换勾选时保留上一把的估算：表格闪成骨架比旧数字更让人不敢点导出。
+    placeholderData: keepPreviousData,
+  });
+
   /** dry-run 结果：上传后先算一遍「会新增什么」，再让运营决定要不要写。 */
   const [preview, setPreview] = useState<DryRunPreview | null>(null);
   const [dryRunError, setDryRunError] = useState<string | null>(null);
@@ -831,6 +922,82 @@ export default function Backup() {
                     );
                   })}
                 </div>
+
+                {/*
+                  部分备份预估：勾选变化 300ms 后才查一次，显示每张表与合计行数。
+                  为什么放在勾选区下面：运营是先决定「导哪几张」，再看「大概多大」，
+                  预估放在下载按钮上方，点导出前最后一眼就能核对量级。
+                */}
+                {estimatePartial && canDownload ? (
+                  <div className="border border-line bg-void/30">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 px-3 py-2">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-ember">
+                        <Calculator className="h-3 w-3" />
+                        预计导出
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-muted">
+                        {estimateQuery.data
+                          ? `${estimateQuery.data.totalRows.toLocaleString("en-US")} 行 · ${estimateQuery.data.items.length} 张表`
+                          : "统计中"}
+                        {estimateStale ? " · 更新中" : ""}
+                      </span>
+                    </div>
+
+                    {estimateQuery.isError ? (
+                      <p className="flex items-start gap-2 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+                        <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-flare" />
+                        <span className="break-words">
+                          预估接口读不到（{(estimateQuery.error as Error)?.message ?? "未知错误"}）：
+                          勾选的表照常能导出，实际行数以下载下来的文件为准。
+                        </span>
+                      </p>
+                    ) : estimateQuery.isLoading ? (
+                      <SkeletonRows rows={3} className="p-2" />
+                    ) : estimateQuery.data && estimateQuery.data.items.length > 0 ? (
+                      <TableWrap minWidth="min-w-[300px]">
+                        <THead>
+                          <TH>表</TH>
+                          <TH className="w-24 text-right">行数</TH>
+                        </THead>
+                        <tbody>
+                          {estimateQuery.data.items.map((row) => (
+                            <TR key={`estimate-${row.table}`}>
+                              <TD className="max-w-[16rem]">
+                                <span
+                                  className="block truncate text-[13px] text-ink"
+                                  title={row.table}
+                                >
+                                  {row.label}
+                                </span>
+                                <span className="block truncate font-mono text-[11px] text-muted">
+                                  {row.table}
+                                </span>
+                              </TD>
+                              <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-ink">
+                                {row.rows.toLocaleString("en-US")}
+                              </TD>
+                            </TR>
+                          ))}
+                          <TR className="border-t border-line bg-panel-2/40">
+                            <TD className="text-[12px] text-muted">合计</TD>
+                            <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-ink">
+                              {estimateQuery.data.totalRows.toLocaleString("en-US")}
+                            </TD>
+                          </TR>
+                        </tbody>
+                      </TableWrap>
+                    ) : (
+                      <p className="px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+                        勾选的表在库里都是 0 行：导出的文件只会有表结构。
+                      </p>
+                    )}
+
+                    <p className="break-all border-t border-line/70 px-3 py-2 text-[11px] leading-relaxed text-muted">
+                      GET /api/admin/backup/estimate?tables=
+                      {estimateTables.join(",")} · 行数取当前库 · 勾选变化 300ms 后刷新
+                    </p>
+                  </div>
+                ) : null}
 
                 <div className="flex flex-wrap items-center gap-2">
                   <Button

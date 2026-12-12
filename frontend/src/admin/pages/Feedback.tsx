@@ -3,9 +3,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import {
   Inbox,
   Loader2,
+  MessageSquare,
   MessageSquareWarning,
   RefreshCw,
   Save,
+  Send,
   StickyNote,
   UserRound,
 } from "lucide-react";
@@ -55,6 +57,23 @@ import {
 type FeedbackStatus = FeedbackItem["status"];
 
 /**
+ * 详情接口里的一条回复（service.FeedbackReplyView）。
+ *
+ * 线上回的是 {id, feedbackId, authorType, body, userId?, username?, createdAt}；
+ * 昵称拿不到（用户注销）时前端按「运营 / 提交人」兜底，不显示空名字 ——
+ * 时间线至少要让运营分清哪一句是自己回的。
+ */
+interface FeedbackReplyItem {
+  id: string;
+  body: string;
+  /** user = 提交人补充；staff / admin / operator 等一律按运营回复渲染。 */
+  authorType: string;
+  createdAt: string;
+  /** 回复人昵称（后端 username）；拿不到时为空串。 */
+  authorName: string;
+}
+
+/**
  * 后端 feedback.type 已经多出 cheat（举报开挂 / 炸鱼），lib/types.ts 还没同步。
  * 这里在本地补一层，不改公共类型文件（那是 lead 的接线区），
  * 同时 target 只有举报类会带值，所以也一并补成可选字段。
@@ -73,7 +92,15 @@ type AdminFeedbackItem = Omit<FeedbackItem, "type"> & {
    * 列表与详情都会回；老后端没有这个字段时按空串处理。
    */
   adminNote?: string;
+  /**
+   * 回复时间线（v31）：详情接口按时间正序带回这条反馈的全部回复；
+   * 列表接口不回这个字段，所以是可选 —— 弹窗里统一按空数组渲染。
+   */
+  replies?: FeedbackReplyItem[];
 };
+
+/** 详情接口的原始回包：replies 在线上可能是任意形状，归一之后才进 UI。 */
+type RawAdminFeedbackItem = Omit<AdminFeedbackItem, "replies"> & { replies?: unknown };
 
 type FeedbackStatusFilter = "all" | FeedbackStatus;
 type FeedbackTypeFilter = "all" | AdminFeedbackType;
@@ -83,6 +110,15 @@ const FEEDBACK_LIMIT = 200;
 
 /** 运营备注上限与 model.Feedback.AdminNote（size:500）对齐，超了后端会 400。 */
 const ADMIN_NOTE_MAX = 500;
+
+/**
+ * 回复正文上限：与 model.FeedbackReply.Body（size:1000）对齐。
+ * 超了后端会以 400 顶回来，输入框这里就按同一把尺子拦。
+ */
+const REPLY_MAX = 1000;
+
+/** 空时间线常量：避免每次渲染都新建数组，useMemo / 依赖比较不会被无谓触发。 */
+const EMPTY_REPLIES: FeedbackReplyItem[] = [];
 
 /** 状态字典：列表徽章、详情弹窗、下拉选项共用一份，避免三处说法不一致。 */
 const STATUS_META: Record<
@@ -149,6 +185,157 @@ function isMissingEndpoint(error: unknown): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 回复时间线                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 回复人昵称：后端 FeedbackReplyView 回的是平坦 username，
+ * 别的接口形状可能给 authorName 或嵌套 user 对象；三种都认，只挑展示名。
+ *
+ * 不认识 passwordHash / email 这些字段 —— 时间线需要的是「谁说的」，
+ * 前端没有理由把整份用户对象留在内存里。
+ */
+function replyAuthorName(record: Record<string, unknown>): string {
+  const direct = record.authorName;
+  if (typeof direct === "string" && direct.trim()) return direct.trim();
+  // 后端 FeedbackReplyView 的昵称字段是 username（平坦字段），
+  // authorName 留给别的接口形状；两种都要认，时间线才不会只剩「运营」两个字。
+  for (const key of ["username", "name", "displayName"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  const user = record.user;
+  if (isRecord(user)) {
+    for (const key of ["username", "name", "displayName"]) {
+      const value = user[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  }
+  return "";
+}
+
+/**
+ * 时间线归一：只留「有 id、有正文」的条目，按时间正序排。
+ *
+ * 为什么在 queryFn 里归一：后端可能把 replies 写成 null / 省略（老版本），
+ * 也可能把 user 对象整个塞进来；渲染层只认这一份形状，弹窗里不用再判 unknown。
+ * 空正文不占一行：一条空白气泡只会让运营以为加载失败。
+ */
+function normalizeReplies(raw: unknown): FeedbackReplyItem[] {
+  if (!Array.isArray(raw)) return EMPTY_REPLIES;
+  const out: FeedbackReplyItem[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === "string" ? entry.id.trim() : "";
+    const body = typeof entry.body === "string" ? entry.body : "";
+    if (!id || !body.trim() || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      body,
+      authorType:
+        typeof entry.authorType === "string" ? entry.authorType.trim().toLowerCase() : "user",
+      createdAt: typeof entry.createdAt === "string" ? entry.createdAt : "",
+      authorName: replyAuthorName(entry),
+    });
+  }
+  return out.sort((a, b) => {
+    // 时间线读的是交锋顺序：用户补充 → 运营回复，时间正序才讲得通。
+    const left = new Date(a.createdAt).getTime();
+    const right = new Date(b.createdAt).getTime();
+    if (Number.isNaN(left) || Number.isNaN(right)) return 0;
+    return left - right;
+  });
+}
+
+/**
+ * POST /admin/feedback/:id/replies 的回包归一。
+ *
+ * api.post 已经拆掉 data 信封，这里再认一层 reply / item：后端回整条回复、
+ * 或者回 {reply:{...}} 都能挂进时间线；认不出来就返回 null，让页面走重取。
+ */
+function normalizeReply(raw: unknown): FeedbackReplyItem | null {
+  if (!isRecord(raw)) return null;
+  const record = isRecord(raw.reply)
+    ? raw.reply
+    : isRecord(raw.item)
+      ? raw.item
+      : raw;
+  const parsed = normalizeReplies([record]);
+  return parsed.length > 0 ? parsed[0] : null;
+}
+
+/**
+ * 把本地刚发出的回复合进服务端回包：按 id 去重，服务端有就只留一份。
+ *
+ * 为什么要合：POST 成功后立刻重取详情，如果 GET 的 replies 还没上线
+ * （两个接口分开上线），只认服务端会把刚发出的话从时间线上抹掉；
+ * 合并后本地这条会留下来，服务端一旦带回同 id 也只显示一份。
+ */
+function mergeReplies(
+  server: FeedbackReplyItem[],
+  local: FeedbackReplyItem[],
+): FeedbackReplyItem[] {
+  if (local.length === 0) return server;
+  const merged = [...server];
+  const seen = new Set(server.map((reply) => reply.id));
+  for (const reply of local) if (!seen.has(reply.id)) merged.push(reply);
+  return normalizeReplies(merged);
+}
+
+/** 运营回复（authorType 非 user）靠右显示；其余（user）是提交人补充。 */
+function replyIsStaff(reply: FeedbackReplyItem): boolean {
+  return reply.authorType !== "user";
+}
+
+function replyAuthorLabel(reply: FeedbackReplyItem): string {
+  const staff = replyIsStaff(reply);
+  const name = reply.authorName;
+  if (name) return staff ? `${name} · 运营` : name;
+  return staff ? "运营" : "提交人";
+}
+
+/** 一条回复气泡：运营靠右、提交人靠左，扫一眼就能分清谁在说。 */
+function ReplyBubble({ reply }: { reply: FeedbackReplyItem }) {
+  const staff = replyIsStaff(reply);
+  return (
+    <div className={cn("flex", staff ? "justify-end" : "justify-start")}>
+      <div
+        className={cn(
+          "max-w-[86%] border px-3 py-2",
+          staff ? "border-ember/40 bg-ember/[0.07]" : "border-line bg-void/50",
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span
+            className={cn(
+              "font-mono text-[11px] uppercase tracking-[0.14em]",
+              staff ? "text-ember" : "text-ion",
+            )}
+          >
+            {replyAuthorLabel(reply)}
+          </span>
+          <span
+            className="font-mono text-[10px] tabular-nums text-muted/70"
+            title={formatFullDateTime(reply.createdAt)}
+          >
+            {formatDateTime(reply.createdAt)}
+          </span>
+        </div>
+        <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">
+          {reply.body}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* 详情弹窗                                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -165,13 +352,25 @@ function FeedbackDetailDialog({
   const [draftStatus, setDraftStatus] = useState<FeedbackStatus | null>(null);
   // null = 还没动过备注，直接显示服务端值；输入后才变成草稿。
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  // 回复草稿：每次打开弹窗 / 换一条反馈都清空，别把上一条的半句话带过去。
+  const [draftReply, setDraftReply] = useState("");
 
   const detailQuery = useQuery({
     queryKey: qk.admin("feedback", `detail:${item?.id ?? ""}`),
     queryFn: async (): Promise<AdminFeedbackItem> => {
       if (!item) throw new Error("没有选中的反馈");
       try {
-        return await api.get<AdminFeedbackItem>(`/admin/feedback/${item.id}`);
+        const raw = await api.get<RawAdminFeedbackItem>(`/admin/feedback/${item.id}`);
+        // 在 queryFn 里归一 replies：缓存里只放渲染用的形状，弹窗里不用再判 unknown。
+        // 再合进本地已缓存的那几条（见 mergeReplies）：GET 的 replies 还没上线时，
+        // 刚 POST 出去的那条不该被重取结果抹掉。
+        const cached = queryClient.getQueryData<AdminFeedbackItem>(
+          qk.admin("feedback", `detail:${item.id}`),
+        );
+        return {
+          ...raw,
+          replies: mergeReplies(normalizeReplies(raw.replies), cached?.replies ?? EMPTY_REPLIES),
+        };
       } catch (error) {
         // 详情接口未上线时不要弹错误块：列表行本身就有标题、正文、联系方式，
         // 只缺 username / updatedAt 这类装饰字段，用列表行兜着体验最好。
@@ -202,6 +401,7 @@ function FeedbackDetailDialog({
   useEffect(() => {
     if (!open) return;
     setDraftNote(null);
+    setDraftReply("");
   }, [open, item?.id]);
 
   const statusMutation = useMutation({
@@ -267,15 +467,63 @@ function FeedbackDetailDialog({
     },
   });
 
+  /**
+   * 回复时间线：POST /admin/feedback/:id/replies {body} → 201。
+   *
+   * 为什么成功后要重取详情：后端会在回复里补昵称 / 签发时间，本地拼的那条
+   * 只用于「立刻看见自己刚发的话」，最终以详情为准（见下方 invalidate）。
+   * 为什么还先把回包挂进缓存：详情重取要一个来回，时间线空着会让人以为没发出去。
+   */
+  const replyMutation = useMutation({
+    mutationFn: (vars: { id: string; body: string }) =>
+      api.post<unknown>(`/admin/feedback/${vars.id}/replies`, { body: vars.body }),
+    onSuccess: (raw, vars) => {
+      const created = normalizeReply(raw);
+      if (created) {
+        queryClient.setQueryData<AdminFeedbackItem>(
+          qk.admin("feedback", `detail:${vars.id}`),
+          (prev) => {
+            if (!prev) return prev;
+            const existing = prev.replies ?? EMPTY_REPLIES;
+            // 后端已经把这条写进详情时，不要出现两条一样的气泡。
+            if (existing.some((reply) => reply.id === created.id)) return prev;
+            return { ...prev, replies: [...existing, created] };
+          },
+        );
+      }
+      setDraftReply("");
+      toast.success("回复已发出", {
+        description: "时间线会立刻显示这条回复；提交人会收到站内通知（匿名反馈不发）。",
+      });
+      // 列表里这条反馈的「更新时间」也变了，队列与详情一起重取。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "feedback"] });
+    },
+    onError: (error) => {
+      const status = (error as { status?: number } | null)?.status;
+      if (status === 404 || status === 405 || status === 501) {
+        toast.error("回复接口还没上线（404）：后端挂上 POST /admin/feedback/:id/replies 后即可发送", {
+          duration: 8_000,
+        });
+        return;
+      }
+      toast.error((error as Error)?.message || "回复发送失败");
+    },
+  });
+
   const handleClose = (next: boolean) => {
     if (!next) {
       setDraftStatus(null);
       setDraftNote(null);
+      setDraftReply("");
     }
     onOpenChange(next);
   };
 
   const meta = statusMeta(currentStatus);
+
+  /** 时间线：详情里没有 replies 字段（老后端 / 列表行兜底）时按空数组渲染。 */
+  const replies = detail?.replies ?? EMPTY_REPLIES;
+  const replyBody = draftReply.trim();
 
   return (
     <Dialog
@@ -455,6 +703,77 @@ function FeedbackDetailDialog({
             </label>
           </div>
 
+          {/*
+            回复时间线：用户补充与运营回复排在同一条线上，输入框放在最下面。
+            为什么输入框在底部：运营的动线是「读完线索再回一句」，
+            放上面会让每次回复都先往上滚一屏，还容易没看到最后一条就抢答。
+          */}
+          <div className="border border-line bg-void/30">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 px-3 py-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
+                <MessageSquare className="h-3 w-3" />
+                回复时间线
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-muted">
+                {replies.length > 0 ? `${replies.length} 条` : "还没有回复"}
+              </span>
+            </div>
+
+            <div className="space-y-2 px-3 py-2.5">
+              {replies.length === 0 ? (
+                <p className="text-[12px] leading-relaxed text-muted">
+                  还没有回复。运营回复会排在这里并通知提交人（匿名反馈不发通知）；
+                  用户后续补充的信息也接在同一条时间线上。
+                </p>
+              ) : (
+                replies.map((reply) => <ReplyBubble key={reply.id} reply={reply} />)
+              )}
+            </div>
+
+            <div className="border-t border-line/70 px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
+                  <Send className="h-3 w-3" />
+                  写回复（≤{REPLY_MAX}）
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-muted">
+                  {replyBody.length}/{REPLY_MAX}
+                </span>
+              </div>
+              <Textarea
+                id="feedback-reply"
+                value={draftReply}
+                maxLength={REPLY_MAX}
+                onChange={(event) => setDraftReply(event.target.value)}
+                placeholder="例如：已收到你的复现步骤，今天排查；补一张截图会更快定位。"
+                disabled={replyMutation.isPending}
+                aria-label="写一条回复"
+                className="mt-1.5 min-h-16 text-[13px]"
+              />
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] leading-relaxed text-muted">
+                  发送后写进这条反馈的回复表，不改变状态与运营备注。
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={replyMutation.isPending || replyBody.length === 0 || !detail}
+                  onClick={() => {
+                    if (!detail || replyBody.length === 0) return;
+                    replyMutation.mutate({ id: detail.id, body: replyBody });
+                  }}
+                >
+                  {replyMutation.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  {replyMutation.isPending ? "发送中" : "发送回复"}
+                </Button>
+              </div>
+            </div>
+          </div>
+
           {detailQuery.isError ? (
             <p className="break-words font-mono text-[11px] leading-relaxed text-ember">
               详情接口取不到完整资料，以下内容来自列表：{(detailQuery.error as Error)?.message}
@@ -463,6 +782,9 @@ function FeedbackDetailDialog({
 
           <p className="break-all font-mono text-[11px] leading-relaxed text-muted">
             PATCH /api/admin/feedback/{detail.id} · body {"{ status }"} / {"{ adminNote }"}
+            <br />
+            GET /api/admin/feedback/{detail.id} → replies[] · POST /api/admin/feedback/
+            {detail.id}/replies · body {"{ body }"}
           </p>
         </div>
       )}
@@ -514,7 +836,7 @@ export default function Feedback() {
       <PageHeader
         eyebrow="admin / feedback"
         title="反馈队列"
-        description="前台提交的缺陷、需求与举报。按状态分诊，点「查看」读正文、写运营备注并推进状态。"
+        description="前台提交的缺陷、需求与举报。按状态分诊，点「查看」读正文与回复时间线、写运营备注并推进状态。"
         actions={
           <>
             <Meta>

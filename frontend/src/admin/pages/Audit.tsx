@@ -154,6 +154,21 @@ function matchesQuery(log: AuditLog, q: string): boolean {
   return haystack.includes(needle);
 }
 
+/**
+ * 「敏感操作」的本地球筛口径：动作里带 role / permission / backup / password 即命中。
+ *
+ * 为什么不用 q 交给后端：q 是自由文本（动作 / 对象 / 详情任意位置包含即可），
+ * 而「敏感」要的是固定的四类动作 —— 改角色、改权限矩阵、跑备份恢复、改密码。
+ * 写成本地过滤后，后端换 q 的匹配规则不会让这个 chip 悄悄多捞或少捞记录；
+ * 它只作用于当前这一页（与服务端分页并存），所以下面的计数也按「本页命中」标注。
+ */
+const SENSITIVE_ACTION_HINTS = ["role", "permission", "backup", "password"] as const;
+
+function isSensitiveAction(action: string): boolean {
+  const value = String(action ?? "").toLowerCase();
+  return SENSITIVE_ACTION_HINTS.some((hint) => value.includes(hint));
+}
+
 function actionTone(action: string): "ion" | "flare" | "ember" {
   // 配置类写入（资讯 / 主办方 / 角色权限 / 站点设置 / 自动备份）统一走青色；
   // 只有用户与账号相关的动作走橙色，危险动作才落到默认的 ember。
@@ -448,6 +463,12 @@ export default function Audit() {
   const [targetType, setTargetType] = useState("");
   /** 自由文本筛选：目前只由「权限变更」快捷 chip 写入（q=permission.）。 */
   const [q, setQ] = useState("");
+  /**
+   * 「敏感操作」chip：本地过滤本页，不走 q。
+   * 为什么单独一个开关：q 是服务端的自由文本匹配，而「敏感」是固定的四类动作；
+   * 写成本地开关后，后端换 q 的口径也不会让这个 chip 悄悄多捞或少捞记录。
+   */
+  const [sensitiveOnly, setSensitiveOnly] = useState(false);
   const [rangeKey, setRangeKey] = useState<RangeKey>("all");
   const [offset, setOffset] = useState(0);
   /** true = /admin/audit/filtered 还没上线，退到旧接口 + 本地过滤。 */
@@ -563,7 +584,19 @@ export default function Audit() {
     return page.items.filter((log) => matchesQuery(log, q));
   }, [q, page.items]);
 
-  const logs = retroFiltered ?? queryFiltered ?? page.items;
+  /**
+   * 「敏感操作」只在本页过滤：和 q / 其余筛选叠加，但不去改服务端分页。
+   * 为什么不去改 total：敏感是本地口径，拿过滤后的条数当总数会让页码算飞；
+   * 所以 chip 与底部一律写「本页命中」，翻页仍按后端的总数走。
+   */
+  const sensitiveFiltered = useMemo<AuditLog[] | null>(() => {
+    if (!sensitiveOnly) return null;
+    return (retroFiltered ?? queryFiltered ?? page.items).filter((log) =>
+      isSensitiveAction(log.action),
+    );
+  }, [sensitiveOnly, retroFiltered, queryFiltered, page.items]);
+
+  const logs = sensitiveFiltered ?? retroFiltered ?? queryFiltered ?? page.items;
   const total = retroFiltered ? retroFiltered.length : page.total;
 
   const pageIndex = Math.floor(offset / AUDIT_LIMIT) + 1;
@@ -673,7 +706,8 @@ export default function Audit() {
     selectedActions.length > 0 ||
     targetType !== "" ||
     rangeKey !== "all" ||
-    q !== "";
+    q !== "" ||
+    sensitiveOnly;
 
   const toggleAction = (option: string) => {
     setSelectedActions((prev) =>
@@ -687,6 +721,7 @@ export default function Audit() {
     setSelectedActions([]);
     setTargetType("");
     setQ("");
+    setSensitiveOnly(false);
     setRangeKey("all");
     setOffset(0);
   };
@@ -827,20 +862,40 @@ export default function Audit() {
           </ToolbarField>
 
           <ToolbarField label="快捷筛选" className="w-auto">
-            <button
-              type="button"
-              aria-pressed={q === PERMISSION_QUERY}
-              title={`全文筛选 q=${PERMISSION_QUERY}，只留角色权限变更`}
-              onClick={togglePermissionQuery}
-              className={cn(
-                "h-9 border px-2.5 font-mono text-[12px] tracking-[0.04em] transition-colors",
-                q === PERMISSION_QUERY
-                  ? "border-ember/50 bg-ember/10 text-ember"
-                  : "border-line bg-void/40 text-muted hover:border-ember/30 hover:text-ink",
-              )}
-            >
-              权限变更
-            </button>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="快捷筛选">
+              <button
+                type="button"
+                aria-pressed={q === PERMISSION_QUERY}
+                title={`全文筛选 q=${PERMISSION_QUERY}，只留角色权限变更`}
+                onClick={togglePermissionQuery}
+                className={cn(
+                  "h-9 border px-2.5 font-mono text-[12px] tracking-[0.04em] transition-colors",
+                  q === PERMISSION_QUERY
+                    ? "border-ember/50 bg-ember/10 text-ember"
+                    : "border-line bg-void/40 text-muted hover:border-ember/30 hover:text-ink",
+                )}
+              >
+                权限变更
+              </button>
+              {/* 敏感操作：本地过滤动作含 role / permission / backup / password 的条目 */}
+              <button
+                type="button"
+                aria-pressed={sensitiveOnly}
+                title="本地过滤本页：动作含 role / permission / backup / password 的条目（不走后端 q）"
+                onClick={() => setSensitiveOnly((prev) => !prev)}
+                className={cn(
+                  "h-9 border px-2.5 font-mono text-[12px] tracking-[0.04em] transition-colors",
+                  sensitiveOnly
+                    ? "border-flare/50 bg-flare/10 text-flare"
+                    : "border-line bg-void/40 text-muted hover:border-flare/30 hover:text-ink",
+                )}
+              >
+                敏感操作
+                {sensitiveOnly ? (
+                  <span className="ml-1 tabular-nums">{sensitiveFiltered?.length ?? 0}</span>
+                ) : null}
+              </button>
+            </div>
           </ToolbarField>
 
           <ToolbarField label="对象类型" htmlFor="audit-target" className="w-[11rem]">
@@ -892,6 +947,7 @@ export default function Audit() {
 
           <Meta className="ml-auto">
             窗口 <span className="text-ink">{logs.length}</span> 条 · limit {AUDIT_LIMIT}
+            {sensitiveOnly ? " · 敏感操作本页过滤" : ""}
           </Meta>
         </Toolbar>
 
@@ -925,7 +981,9 @@ export default function Audit() {
               title={filterActive ? "没有匹配的审计记录" : "还没有审计记录"}
               hint={
                 filterActive
-                  ? "换个操作人 / 动作，或把时间范围放宽到「全部」；「权限变更」只筛角色权限的改动。"
+                  ? sensitiveOnly
+                    ? "本页没有动作含 role / permission / backup / password 的条目：关掉「敏感操作」或翻到有改角色 / 权限 / 备份 / 密码的那一页。"
+                    : "换个操作人 / 动作，或把时间范围放宽到「全部」；「权限变更」只筛角色权限的改动。"
                   : "管理员创建资讯、改赛事或调角色后，这里会出现对应流水。"
               }
               action={
@@ -995,6 +1053,9 @@ export default function Audit() {
             {retroMode
               ? `GET /api/admin/audit?limit=${AUDIT_LIMIT} · 本地过滤`
               : `GET /api/admin/audit/filtered?limit=${AUDIT_LIMIT}${q ? `&q=${q}` : ""}`}
+            {sensitiveOnly
+              ? ` · 敏感操作本页命中 ${sensitiveFiltered?.length ?? 0} 条（本地过滤，不改服务端分页）`
+              : ""}
           </Meta>
           <div className="flex flex-wrap items-center gap-2">
             <Button

@@ -4,6 +4,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import {
   KeyRound,
+  LayoutTemplate,
+  ListChecks,
   Loader2,
   Lock,
   Pencil,
@@ -198,6 +200,121 @@ function isLockedRole(value: string): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 角色模板                                                                    */
+/*   GET /api/admin/role-templates → { items:[{key,label,description,permissions}] } */
+/*                                                                             */
+/* 模板只负责「新建角色时默认勾哪几格」：勾选在弹窗里本地完成，               */
+/* 保存时仍然逐格 PATCH /admin/permissions —— 与在矩阵里手点同一条路径，       */
+/* 后端的权限覆盖存法与审计文案只有这一种写法。                                 */
+/* -------------------------------------------------------------------------- */
+
+interface RoleTemplate {
+  key: string;
+  label: string;
+  description: string;
+  /** 模板默认开启的权限键；不在权限目录里的键渲染时直接丢（见 applyTemplate）。 */
+  permissions: string[];
+}
+
+/** 保存结果：新建时带上「模板逐格写了几格 / 失败几格」，用来决定提示语。 */
+interface RoleSaveResult {
+  patched: number;
+  failed: number;
+  firstError: string;
+}
+
+const TEMPLATES_KEY = qk.admin("role-templates");
+
+/**
+ * 模板接口没上线时的本地兜底：合作方 / 主播 / 裁判。
+ *
+ * 为什么要兜底：/admin/role-templates 是新挂的接口，旧后端（或还没发版的环境）
+ * 会 404；没有兜底时新建角色就少掉模板这一栏，运营只能从零手勾十几格。
+ * 三套预设与后端 service.RoleTemplates 一一对齐（连描述里的分工也一致）：
+ * 兜底与线上模板给出同一组勾选，运营不该因为接口挂了就套出另一个角色。
+ * 勾选后仍按目录过滤一次，模板里写错 / 已下线的键不会发出一条注定 400 的 PATCH。
+ */
+const FALLBACK_ROLE_TEMPLATES: RoleTemplate[] = [
+  {
+    key: "partner",
+    label: "合作方",
+    description: "外部合作方：可改站点域名与主题、审核社区办赛申请，并查看站点分析。",
+    permissions: ["theme.manage", "applications.review", "analytics.read"],
+  },
+  {
+    key: "caster",
+    label: "主播",
+    description: "赛事主播：可创建与编辑自己提交的赛事，并查看站点分析。",
+    permissions: ["tournaments.create", "tournaments.update", "analytics.read"],
+  },
+  {
+    key: "referee",
+    label: "裁判",
+    description: "赛事裁判：可创建与编辑赛事，并处置反馈（举报与建议的分诊）。",
+    permissions: [
+      "tournaments.create",
+      "tournaments.update",
+      "feedback.manage",
+      // manage 天然包含 read（后端 permissionAliases 会展开）：兜底也带上，
+      // 与 /admin/role-templates 回的整张矩阵保持一致。
+      "feedback.read",
+    ],
+  },
+];
+
+/**
+ * 模板权限归一：两种回包形状都认。
+ *
+ *   - 数组 ["tournaments.create", ...]：接口契约里写的形状；
+ *   - 对象 {"tournaments.create": true, ...}：后端 RoleTemplates 现在回的是一整张
+ *     「key → 是否开启」矩阵（默认关闭的键也在），只收 true 的。
+ *
+ * 只认数组会让「选中模板」后一格都勾不上，运营会以为模板坏了。
+ */
+function templatePermissionKeys(raw: unknown): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (key: string) => {
+    const value = key.trim();
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    out.push(value);
+  };
+  if (Array.isArray(raw)) {
+    for (const item of raw) if (typeof item === "string") push(item);
+    return out;
+  }
+  if (isRecord(raw)) {
+    for (const [key, allowed] of Object.entries(raw)) if (allowed === true) push(key);
+  }
+  return out;
+}
+
+/** 模板归一：只收 key / label 齐全的条目，权限键去空白去重，坏条目一律丢。 */
+function normalizeRoleTemplates(raw: unknown): RoleTemplate[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.items)
+      ? raw.items
+      : [];
+  const out: RoleTemplate[] = [];
+  const seen = new Set<string>();
+  for (const entry of list) {
+    if (!isRecord(entry)) continue;
+    const key = String(entry.key ?? "").trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      label: String(entry.label ?? "").trim() || key,
+      description: String(entry.description ?? "").trim(),
+      permissions: templatePermissionKeys(entry.permissions),
+    });
+  }
+  return out;
+}
+
+/* -------------------------------------------------------------------------- */
 /* 单格权限                                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -355,6 +472,8 @@ function RoleDialog({
   open,
   role,
   bases,
+  permissions,
+  matrix,
   onOpenChange,
 }: {
   open: boolean;
@@ -362,6 +481,10 @@ function RoleDialog({
   role: RoleDefinition | null;
   /** 可选的基础角色（内置角色）：自建角色继承它们的默认能力。 */
   bases: RoleDefinition[];
+  /** 权限目录：给模板勾选用的那张清单（与矩阵同一份，按目录过滤掉旧键）。 */
+  permissions: PermissionItem[];
+  /** 当前矩阵：按「基础角色」这一列判断哪些格子是默认值，决定保存时要 PATCH 哪几格。 */
+  matrix: Record<string, Record<string, boolean>>;
   onOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
@@ -378,6 +501,14 @@ function RoleDialog({
     mode: "onSubmit",
   });
 
+  /*
+   * 模板只在本地勾格：templateKey 记选中的模板，
+   * checkedPermissions 记「这一格要不要开」。保存时按这张表逐格 PATCH，
+   * 与在矩阵里手点走同一个接口 —— 权限覆盖的存法与审计文案只有一条路径。
+   */
+  const [templateKey, setTemplateKey] = useState("");
+  const [checkedPermissions, setCheckedPermissions] = useState<Record<string, boolean>>({});
+
   // 依赖只取原始值：角色接口每次重取都会换掉 role 对象引用，
   // 直接依赖 role 会在后台刷新时把正在输入的 key / 中文名冲掉。
   const defaults = useMemo(
@@ -390,8 +521,64 @@ function RoleDialog({
     // 只在打开 / 换角色时重置：后台刷新不该冲掉正在输入的 key / 中文名
   }, [open, defaults, reset]);
 
+  /**
+   * 模板清单：只在新建时拉（编辑角色不套模板）。
+   * retry:false —— 接口没上线（旧后端 404）时不该让弹窗卡三圈，本地兜底已经能用。
+   */
+  const templatesQuery = useQuery({
+    queryKey: TEMPLATES_KEY,
+    queryFn: async () => normalizeRoleTemplates(await api.get<unknown>("/admin/role-templates")),
+    retry: false,
+    staleTime: 5 * 60_000,
+    enabled: open && !editing,
+  });
+
+  // 后端把模板删空 / 接口没上线时都退到本地兜底：模板栏不能凭空消失。
+  const templates = templatesQuery.data?.length ? templatesQuery.data : FALLBACK_ROLE_TEMPLATES;
+
+  // 换一条角色 / 关掉再打开：模板与本地勾选都清掉，别把上一个角色的勾带过去。
+  useEffect(() => {
+    if (!open) return;
+    setTemplateKey("");
+    setCheckedPermissions({});
+  }, [open, role?.key]);
+
+  /** 选模板：按模板给出的权限键整表重置本地勾选；选「不使用模板」清空（= 全部继承默认）。 */
+  const applyTemplate = (nextKey: string) => {
+    setTemplateKey(nextKey);
+    const template = templates.find((item) => item.key === nextKey);
+    if (!template) {
+      setCheckedPermissions({});
+      return;
+    }
+    const granted = new Set(template.permissions);
+    const next: Record<string, boolean> = {};
+    // 只给目录里真实存在的键落勾：模板里写错的旧键在矩阵里没有格子，
+    // 留着只会让保存时发出一堆注定 400 的 PATCH。
+    for (const item of permissions) next[item.key] = granted.has(item.key);
+    setCheckedPermissions(next);
+  };
+
+  const togglePermission = (key: string) => {
+    setCheckedPermissions((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const checkedCount = permissions.filter((item) => checkedPermissions[item.key] === true).length;
+
+  /** 按后端给的分组归组（与矩阵同一个口径），模板清单不另排顺序。 */
+  const templateGroups = useMemo(() => {
+    const map = new Map<string, PermissionItem[]>();
+    for (const item of permissions) {
+      const group = (item.group ?? "").trim() || "其它";
+      const items = map.get(group);
+      if (items) items.push(item);
+      else map.set(group, [item]);
+    }
+    return Array.from(map, ([name, items]) => ({ name, items }));
+  }, [permissions]);
+
   const mutation = useMutation({
-    mutationFn: (values: RoleValues) => {
+    mutationFn: async (values: RoleValues): Promise<RoleSaveResult> => {
       const label = values.label.trim();
       const description = values.description.trim();
       // 内置角色的基础选择框是 disabled，RHF 会把它从提交值里摘掉：退回角色自身的 base。
@@ -400,25 +587,66 @@ function RoleDialog({
         const body: Record<string, unknown> = { label, description };
         // 内置角色的 base 是身份本身，不提交；自建角色换了基础才提交新值。
         if (!role.builtin && base !== role.base) body.base = base;
-        return api.patch<unknown>(`/admin/roles/${encodeURIComponent(role.key)}`, body);
+        await api.patch<unknown>(`/admin/roles/${encodeURIComponent(role.key)}`, body);
+        return { patched: 0, failed: 0, firstError: "" };
       }
-      return api.post<unknown>("/admin/roles", {
-        key: (values.key ?? "").trim().toLowerCase(),
-        label,
-        base,
-        description,
+
+      const key = (values.key ?? "").trim().toLowerCase();
+      await api.post<unknown>("/admin/roles", { key, label, base, description });
+
+      /*
+       * 模板只决定「一开始勾哪几格」：真正落库仍然逐格 PATCH /admin/permissions，
+       * 与在矩阵里手点同一接口 —— 后端只认这种覆盖写法，审计里也是一格一条。
+       * 只发「与基础角色当前默认值不同」的格子：相同的格子发过去也是白写一遍，
+       * 还会在审计里多出一条「改了但没变化」。
+       */
+      const baseColumn = matrix[base] ?? {};
+      const cells = permissions.filter((item) => {
+        const desired = checkedPermissions[item.key] === true;
+        const current = baseColumn[item.key] === true;
+        return desired !== current;
       });
+      let patched = 0;
+      let failed = 0;
+      let firstError = "";
+      for (const item of cells) {
+        try {
+          await api.patch<unknown>("/admin/permissions", {
+            role: key,
+            permission: item.key,
+            allowed: checkedPermissions[item.key] === true,
+          });
+          patched += 1;
+        } catch (error) {
+          // 单格失败不打断其余格子：整批放弃会把新角色停在「半套模板」上，
+          // 已经写进去的覆盖更难收拾；逐格报出失败数，运营回矩阵里补勾即可。
+          failed += 1;
+          if (!firstError) firstError = (error as Error)?.message || "保存失败";
+        }
+      }
+      return { patched, failed, firstError };
     },
-    onSuccess: (_data, values) => {
-      toast.success(
-        role
-          ? `角色「${values.label.trim()}」已更新`
-          : `角色「${values.label.trim()}」已创建`,
-        {
-          description: role ? "矩阵列会按新配置重新渲染。" : "新角色会出现在权限矩阵最右列。",
-        },
-      );
-      // 角色表与矩阵分属两把键：角色改名 / 新建都会改变列，两个都要失效。
+    onSuccess: (result, values) => {
+      const label = values.label.trim();
+      if (role) {
+        toast.success(`角色「${label}」已更新`, {
+          description: "矩阵列会按新配置重新渲染。",
+        });
+      } else if (result.failed > 0) {
+        toast.warning(`角色「${label}」已创建，但有 ${result.failed} 格权限没写进去`, {
+          description: `${result.firstError}；可在矩阵里逐格补勾，已写入的 ${result.patched} 格不受影响。`,
+          duration: 12_000,
+        });
+      } else if (result.patched > 0) {
+        toast.success(`角色「${label}」已创建`, {
+          description: `模板的 ${result.patched} 格权限已逐格写入矩阵。`,
+        });
+      } else {
+        toast.success(`角色「${label}」已创建`, {
+          description: "新角色会出现在权限矩阵最右列。",
+        });
+      }
+      // 角色表与矩阵分属两把键：角色改名 / 新建 / 逐格写入都会改变列，两个都要失效。
       void queryClient.invalidateQueries({ queryKey: ROLES_KEY });
       void queryClient.invalidateQueries({ queryKey: PERMISSIONS_KEY });
       onOpenChange(false);
@@ -442,7 +670,7 @@ function RoleDialog({
       description={
         role
           ? "自建角色可以改中文名、换继承的基础角色与说明；内置角色由代码定义，不能在这里改。"
-          : "自建角色会继承一个基础角色的默认能力，之后在矩阵里逐格调。"
+          : "自建角色会继承一个基础角色的默认能力；选「合作方 / 主播 / 裁判」模板可先套一组权限，保存时逐格写入。"
       }
       className="max-w-xl"
       footer={
@@ -509,6 +737,104 @@ function RoleDialog({
           </p>
           <FieldError>{errors.base?.message}</FieldError>
         </Field>
+
+        {/* 模板只在新建时给：编辑角色已经有一整套覆盖，套模板会把它整列冲掉 */}
+        {!editing ? (
+          <Field>
+            <Label htmlFor="role-template" className="inline-flex items-center gap-1.5">
+              <LayoutTemplate className="h-3 w-3" />
+              模板
+            </Label>
+            <Select
+              id="role-template"
+              value={templateKey}
+              onChange={(event) => applyTemplate(event.target.value)}
+              disabled={pending}
+            >
+              <option value="">不使用模板（继承基础角色）</option>
+              {templates.map((template) => (
+                <option key={template.key} value={template.key}>
+                  {template.label}
+                  {template.description ? ` · ${template.description}` : ""}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 font-mono text-[11px] leading-relaxed tracking-[0.14em] text-muted/70">
+              {templateKey
+                ? "选中模板会自动勾选下面的格子；保存时逐格 PATCH，之后仍可在矩阵里改"
+                : "合作方 / 主播 / 裁判：选中后自动勾选对应权限，可再单独调"}
+            </p>
+            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted/50">
+              {templatesQuery.isError
+                ? "模板接口没上线：使用本地兜底（合作方 / 主播 / 裁判）"
+                : templatesQuery.isLoading
+                  ? "模板读取中 · 先按本地兜底渲染"
+                  : `GET /api/admin/role-templates · ${templates.length} 个模板`}
+            </p>
+          </Field>
+        ) : null}
+
+        {/* 选中模板后把整张权限清单摊开：默认已按模板勾好，运营可以逐格取消 */}
+        {!editing && templateKey ? (
+          <div className="border border-line bg-void/30">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 px-3 py-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
+                <ListChecks className="h-3 w-3" />
+                模板权限（可再调整）
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-muted">
+                已勾 {checkedCount} 项
+              </span>
+            </div>
+
+            <div className="max-h-56 space-y-2 overflow-y-auto px-3 py-2.5">
+              {templateGroups.map((group) => (
+                <div key={group.name}>
+                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-ember/80">
+                    {group.name}
+                  </div>
+                  <div className="mt-1 grid gap-1 sm:grid-cols-2">
+                    {group.items.map((item) => {
+                      const checked = checkedPermissions[item.key] === true;
+                      return (
+                        <label
+                          key={item.key}
+                          className={cn(
+                            "flex cursor-pointer items-start gap-1.5 border px-2 py-1 transition-colors",
+                            checked
+                              ? "border-ember/40 bg-ember/[0.06]"
+                              : "border-line bg-panel-2/30",
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => togglePermission(item.key)}
+                            disabled={pending}
+                            className="mt-0.5 h-3.5 w-3.5 accent-[color:var(--accent)]"
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate text-[12px] text-ink">
+                              {item.label || item.key}
+                            </span>
+                            <span className="block truncate font-mono text-[10px] tracking-[0.08em] text-muted/80">
+                              {item.key}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <p className="border-t border-line/70 px-3 py-2 text-[11px] leading-relaxed text-muted">
+              只 PATCH「与基础角色默认值不同」的格子：勾上 = 打开，取消 = 关掉；
+              保存后仍可在矩阵里逐格改。
+            </p>
+          </div>
+        ) : null}
 
         <Field>
           <Label htmlFor="role-description">说明</Label>
@@ -1136,6 +1462,8 @@ export default function Permissions() {
         open={roleDialog !== null}
         role={roleDialog?.mode === "edit" ? roleDialog.role : null}
         bases={roleBases}
+        permissions={permissions}
+        matrix={matrix}
         onOpenChange={(open) => {
           if (!open) setRoleDialog(null);
         }}
