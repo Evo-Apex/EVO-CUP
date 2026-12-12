@@ -152,6 +152,12 @@ async function main() {
   const adminToken = await login("referee");
   const queue = await call("GET", "/admin/player-verifications?status=pending&limit=50", undefined, adminToken);
   check("选手审核队列", queue.status, 200);
+  const requestInfo = await call("PATCH", `/admin/player-verifications/${userAId}`, {
+    action: "request_info",
+    note: "请补历史段位图",
+  }, adminToken);
+  check("要求补充资料", requestInfo.status, 200);
+  check("审核备注可见", requestInfo.data?.data?.verifyNote, "请补历史段位图");
   for (const id of [userAId, userBId]) {
     const res = await call("PATCH", `/admin/player-verifications/${id}`, { status: "approved" }, adminToken);
     check(`审核通过 ${id.slice(0, 6)}`, res.status, 200);
@@ -516,8 +522,13 @@ async function main() {
   const fbId = fb.data?.data?.id ?? "";
   const fbList = await call("GET", "/admin/feedback?limit=20", undefined, adminToken);
   check("后台反馈列表", fbList.status, 200);
+  const noteSaved = await call("PATCH", `/admin/feedback/${fbId}`, {
+    adminNote: "请补充截图",
+  }, adminToken);
+  check("保存反馈备注", noteSaved.status, 200);
   const detail = await call("GET", `/admin/feedback/${fbId}`, undefined, adminToken);
   check("反馈详情", detail.status, 200);
+  check("反馈详情含备注", detail.data?.data?.adminNote, "请补充截图");
   check("详情含正文", detail.data?.data?.body, "E2E 正文");
 
   const auditSummary = await call("GET", "/admin/audit/summary?days=7", undefined, adminToken);

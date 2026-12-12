@@ -518,7 +518,33 @@ function SidebarNav({
 }) {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.user);
-  const admin = isAdmin(user);
+  const token = useAuthStore((state) => state.token);
+  // 自建角色（base=admin/maintainer）在 isAdmin 里不算后台；
+  // 这里用 /me/permissions 兜底，否则给了权限主页也没有「后台」入口。
+  const [staffAccess, setStaffAccess] = useState(false);
+  useEffect(() => {
+    if (!token || !user) {
+      setStaffAccess(false);
+      return;
+    }
+    let alive = true;
+    void fetch("/api/me/permissions", {
+      headers: { Authorization: "Bearer " + token },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (!alive || !body) return;
+        const list = body?.data?.permissions ?? [];
+        setStaffAccess(Array.isArray(list) && list.length > 0);
+      })
+      .catch(() => {
+        if (alive) setStaffAccess(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [token, user]);
+  const admin = isAdmin(user) || staffAccess;
   // 「我的赛事」只对能办赛的人显示：organizer（主播/爱好者）与后台人员。
   const organizer = admin || user?.role === "organizer";
 
