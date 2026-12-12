@@ -687,6 +687,46 @@ async function main() {
   const firstPlayer = (pointsPlayers.data?.data?.items ?? [])[0];
   check("选手数据含 ELO", firstPlayer ? typeof firstPlayer.eloRating === "number" : true, true);
 
+  section("9.80 v30 合作方角色演练 / ELO 走势");
+
+  const partnerRole = await call("POST", "/admin/roles", {
+    key: "partner_e2e2",
+    label: "合作方演练",
+    base: "maintainer",
+    description: "E2E 合作方角色",
+  }, adminToken);
+  check("建合作方角色", partnerRole.status, 201);
+  const partnerUser = await call("POST", "/admin/users", {
+    username: `partner_e2e_${stamp}`,
+    email: `partner_e2e_${stamp}@apexnexus.gg`,
+    password: "ApexNexus2026!",
+    role: "partner_e2e2",
+  }, adminToken);
+  check("建合作方账号", partnerUser.status, 201);
+  const partnerId = partnerUser.data?.data?.id ?? "";
+  const partnerToken = await login(`partner_e2e_${stamp}`, "ApexNexus2026!");
+  check("合作方登录", partnerToken.length > 0, true);
+  check("合作方无备份权限", (await call("GET", "/admin/backup", undefined, partnerToken)).status, 403);
+  check("合作方可读角色列表", (await call("GET", "/admin/roles", undefined, partnerToken)).status, 200);
+  check("合作方不能建角色", (await call("POST", "/admin/roles", {
+    key: "partner_denied",
+    label: "不允许",
+    base: "player",
+  }, partnerToken)).status, 403);
+  const grantTheme = await call("PATCH", "/admin/permissions", {
+    role: "partner_e2e2",
+    permission: "theme.manage",
+    allowed: true,
+  }, adminToken);
+  check("给合作方授主题权限", grantTheme.status, 200);
+  check("合作方可改站点设置", (await call("GET", "/site/settings", undefined, partnerToken)).status, 200);
+  await call("DELETE", `/admin/users/${partnerId}`, undefined, adminToken);
+  await call("DELETE", "/admin/roles/partner_e2e2", undefined, adminToken);
+
+  const eloHistory = await call("GET", `/players/${userBId}/elo-history?limit=10`);
+  check("ELO 走势接口", eloHistory.status, 200);
+  check("ELO 走势是数组", Array.isArray(eloHistory.data?.data?.items), true);
+
   section("9.8 回归巡检：公开 + 登录 + 后台只读接口");
   const publicPaths = [
     "/tournaments",

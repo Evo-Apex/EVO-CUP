@@ -105,6 +105,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/tournaments/:id/mercenaries", tournaments.mercenaries)
 	api.GET("/tournaments/:id/elo-standings", tournaments.eloStandings)
 	api.GET("/players/:id", players.profile)
+	api.GET("/players/:id/elo-history", players.eloHistory)
 
 	// 转会：大厅公开只读，池子与报价需要登录
 	api.GET("/transfers", transfers.hall)
