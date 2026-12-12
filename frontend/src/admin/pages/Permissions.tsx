@@ -189,7 +189,10 @@ function normalizeRoleDefinitions(raw: unknown): RoleDefinition[] {
  */
 function normalizeRoleDetail(raw: unknown): RoleDetailView | null {
   if (!isRecord(raw) || !isRecord(raw.role)) return null;
-  const [role] = normalizeRoleDefinitions(raw.role);
+  // detail 回的 role 是「单个对象」，而 normalizeRoleDefinitions 只认数组 / {items}：
+  // 直接塞进去会折成空列表 → role 取不到 → 整份详情被判「回包形状不对」。
+  // 包一层数组再归一，两种回包形状（单对象 / 数组）就都走同一条路。
+  const [role] = normalizeRoleDefinitions([raw.role]);
   if (!role) return null;
   const toMap = (value: unknown): Record<string, boolean> => {
     const out: Record<string, boolean> = {};
