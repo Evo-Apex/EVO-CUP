@@ -459,3 +459,17 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - 权限键：backup.read/restore、audit.read/export、feedback.manage、appeals.manage、users/teams/tournaments/news/chat.manage、analytics.read、settings.manage、permissions.manage。
 - 后端闸门：备份导出/恢复、审计查看/导出、反馈详情、批量操作按权限 403「没有该操作权限」。
 - EVO 域名：后台可配（不再只能靠 evo.* 前缀），lock=false 时用户可切回其它皮肤；lock=true 时 EVO 域名下不可切。
+
+## v28 新增（主题权限 / 玩家判罚 / 自动备份）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/me/penalties` | 登录 | 本人（或本人任队长的战队）判罚 + 最新申诉状态（none/pending/approved/rejected） |
+| GET | `/api/admin/settings` | `theme.manage` | `{evoDomains,evoLock,backupDaily,backupKeep}` |
+| PATCH | `/api/admin/settings` | 按字段 | EVO 字段要 `theme.manage`；备份字段要 `settings.manage`；`backupKeep` 1-30 |
+| GET/POST | `/api/public/settings` | 公开 | 只回 `{evoDomains,evoLock}`，不暴露备份设置 |
+
+- 权限新增 `theme.manage`（默认仅超管）：域名/主题与皮肤锁定由它控制，可单独授予合作伙伴/主播，不必给整站管理员；
+- 后台菜单按 `/api/me/permissions` 显隐：没有对应权限的入口不出现；设置页 staff 可进，缺权限时只读并给出原因；
+- 自动备份：开启后每小时检查，今天未备份才写 `uploads/backup/YYYY-MM-DD.json`（原子 rename），保留 N 天，写系统审计 `backup.auto`；
+- 「我的判罚」在个人中心展示，可对未撤销、未申诉的判罚提交申诉。

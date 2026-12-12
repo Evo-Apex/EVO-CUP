@@ -92,6 +92,12 @@ docker run --rm -v apexnexus_apexnexus-uploads:/data -v "%cd%":/backup alpine ta
 - EVO 皮肤下隐藏「组队大厅 / 聊天 / 工具箱」，hero 为「EVO CUP 玩家社区」，favicon 为 `/assets/evo/evo.svg`；
 - 已有用户皮肤选择不会被域名覆盖；EVO 域下不能切回其它皮肤。
 
+## 4.6 权限分发（超管 → 合作伙伴/主播）
+
+- 超管在「系统 → 权限」把权限逐格授予其它角色；`theme.manage` 只给域名/主题，`settings.manage` 给设置与备份开关。
+- 后台菜单按权限显隐；设置页在无权限时只读，不会把 403 抛成红屏。
+- 自动备份：设置页开启，每天写一份到 uploads/backup，保留 1-30 天；备份不含密码哈希。
+
 ## 5. 常见排查
 
 | 现象 | 检查 |
