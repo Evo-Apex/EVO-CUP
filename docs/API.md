@@ -443,3 +443,19 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - 审计 summary/CSV 用现查用户名（actorUsername），用户已删才回落 ID 前 8 位。
 - ELO 本轮是「名次分」零和结算（P=0.5 中性，λ=0）；选手级八列数据接入后按 λ=0.42 启用表现分。
 - 备份不含审计/判罚/通知/聊天/大厅/埋点与 elo 历史；恢复 merge 只补缺失、恢复用户生成随机密码。
+
+## v27 新增（权限 / 站点设置）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/me/permissions` | 登录 | 当前角色生效权限键（player 返回空数组） |
+| GET | `/api/admin/permissions` | staff | `{roles, permissions:[{key,label,group}], matrix}` |
+| PATCH | `/api/admin/permissions` | permissions.manage | `{role, permission, allowed}`，改一格立即生效（30s 内缓存失效） |
+| GET | `/api/public/settings` | 公开 | `{evoDomains, evoLock}`（无任何密钥，no-store） |
+| GET | `/api/admin/settings` | staff | 同上 |
+| PATCH | `/api/admin/settings` | settings.manage | `{evoDomains?:[], evoLock?:bool}`；域名支持 `*.suffix`，最多 50 |
+
+- 默认矩阵：admin 全开；maintainer 无 backup.* / audit.export / settings / permissions；organizer 仅赛事+分析；captain/player 无。
+- 权限键：backup.read/restore、audit.read/export、feedback.manage、appeals.manage、users/teams/tournaments/news/chat.manage、analytics.read、settings.manage、permissions.manage。
+- 后端闸门：备份导出/恢复、审计查看/导出、反馈详情、批量操作按权限 403「没有该操作权限」。
+- EVO 域名：后台可配（不再只能靠 evo.* 前缀），lock=false 时用户可切回其它皮肤；lock=true 时 EVO 域名下不可切。

@@ -546,6 +546,39 @@ async function main() {
   }
 
   section("9.78 v26 申诉队列 / 备份 dry-run / ELO 榜");
+
+  const publicSettings = await call("GET", "/public/settings");
+  check("公开站点设置", publicSettings.status, 200);
+  const myPerms = await call("GET", "/me/permissions", undefined, tokenB);
+  check("我的权限", myPerms.status, 200);
+  check("选手权限为空", (myPerms.data?.data?.permissions ?? []).length, 0);
+  const permMatrix = await call("GET", "/admin/permissions", undefined, adminToken);
+  check("权限矩阵", permMatrix.status, 200);
+  check("矩阵含角色", Array.isArray(permMatrix.data?.data?.roles), true);
+  const grant = await call("PATCH", "/admin/permissions", {
+    role: "organizer",
+    permission: "backup.read",
+    allowed: true,
+  }, adminToken);
+  check("授予权限", grant.status, 200);
+  const casterToken = await login("caster");
+  const casterPerms = await call("GET", "/me/permissions", undefined, casterToken);
+  check("权限即时生效", (casterPerms.data?.data?.permissions ?? []).includes("backup.read"), true);
+  const revoke = await call("PATCH", "/admin/permissions", {
+    role: "organizer",
+    permission: "backup.read",
+    allowed: false,
+  }, adminToken);
+  check("撤销权限", revoke.status, 200);
+  check("维护员备份下载被拒", (await call("GET", "/admin/backup", undefined, maintToken)).status, 403);
+
+  const saveSettings = await call("PATCH", "/admin/settings", {
+    evoDomains: ["*.evo-e2e.test"],
+    evoLock: false,
+  }, adminToken);
+  check("保存站点设置", saveSettings.status, 200);
+  const publicAfter = await call("GET", "/public/settings");
+  check("公开设置已更新", (publicAfter.data?.data?.evoDomains ?? []).includes("*.evo-e2e.test"), true);
   const appeals = await call("GET", "/admin/appeals?status=pending&limit=20", undefined, adminToken);
   check("后台申诉队列", appeals.status, 200);
   check("申诉队列是数组", Array.isArray(appeals.data?.data?.items), true);
