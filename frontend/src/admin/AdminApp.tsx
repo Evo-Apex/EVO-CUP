@@ -10,6 +10,7 @@ import {
   DatabaseBackup,
   Gavel,
   Inbox,
+  ShieldCheck,
   LayoutDashboard,
   Menu,
   MessagesSquare,
@@ -35,6 +36,7 @@ import Audit from "./pages/Audit";
 import FeedbackQueue from "./pages/Feedback";
 import Appeals from "./pages/Appeals";
 import Backup from "./pages/Backup";
+import PermissionsPage from "./pages/Permissions";
 import Chat from "./pages/Chat";
 import Penalties from "./pages/Penalties";
 import SettingsPage from "./pages/Settings";
@@ -81,6 +83,8 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound },
       { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare },
       { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES },
+      { to: "/admin/feedback", label: "反馈队列", hint: "inbox", icon: Inbox },
+      { to: "/admin/appeals", label: "申诉队列", hint: "appeal", icon: Gavel },
     ],
   },
   {
@@ -89,6 +93,8 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText },
       // 判罚记录是「谁被怎么处理过」的时间线，跟审计同属系统组：都是留痕类页面
       { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel },
+      { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"] },
+      { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"] },
       { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"] },
     ],
   },
@@ -396,6 +402,7 @@ export function AdminApp() {
             <Route path="feedback" element={<FeedbackQueue />} />
             <Route path="appeals" element={<Appeals />} />
             <Route path="backup" element={<Backup />} />
+            <Route path="permissions" element={<PermissionsPage />} />
             {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 聊天禁言的统一时间线，可撤销 */}
             <Route path="penalties" element={<Penalties />} />
             <Route

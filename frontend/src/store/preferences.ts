@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import { getSiteSettings, matchHostTheme } from "@/lib/siteSettings";
+
 export type Skin = "apex" | "ember" | "evo";
 export type ThemeMode = "system" | "dark" | "light";
 export type ResolvedMode = "dark" | "light";
@@ -37,49 +39,34 @@ const ALL_SKINS: SkinOption[] = [
 ];
 
 /**
- * 判断当前站点是不是 EVO 品牌分站（evo.apexcup.xyz / evo-apexcup.xyz / apexcup-evo.xyz）。
+ * 皮肤切换器里可见的皮肤。
  *
- * 只看 hostname 的标签，不看路径：
- *  - 首段精确等于 `evo` → evo.apexcup.xyz
- *  - 首段以 `evo-` 开头 → evo-apexcup.xyz（DNS 标签里不能带点，子品牌只能用连字符）
- *  - 任意一段以 `-evo` 结尾 → apexcup-evo.xyz
+ * 默认全量；站点设置拉到之后由 applySiteSettings() 收窄：
+ * 只有「命中 EVO 域名 + 后台 lock=true」才剩单个 evo —— 域名和主题必须是同一套品牌，
+ * 否则用户切回 apex 后，地址栏是分站域名、界面却是主站皮肤，截图和分享出去全是错位的。
+ * lock=false 时域名只当「首开默认」，切换器保持全量，用户可以自己切回去。
  *
- * 本地开发一律不算：127.0.0.1 / localhost / *.localhost 天天在跑，自动切皮会把开发者
- * 自己选好的皮肤顶掉，调试时看到的永远是 EVO。裸 IP 也直接排除，避免误判。
+ * 用 let 导出：设置是启动时才拿到的（main.tsx await 完再 apply），
+ * 而 PreferencesMenu 每次渲染都重新读这个绑定，不需要额外订阅。
  */
+export let SKINS: SkinOption[] = ALL_SKINS;
+
+/** 当前站点是否 EVO 品牌分站：只看后台配置的域名清单，前端不再写死正则。 */
 export function isEvoHost(): boolean {
   if (typeof window === "undefined") return false;
-  const host = window.location.hostname.toLowerCase();
-  if (host.length === 0) return false;
-  // IPv6 字面量（含 ::1）：带冒号，不可能是分站域名
-  if (host.includes(":")) return false;
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false;
-
-  const labels = host.split(".");
-  // 显式标上 undefined：host 可能只剩一个标签，首段也不一定存在
-  const first: string | undefined = labels[0];
-  // 纯数字首段 = IPv4（127.0.0.1 / 192.168.x.x），不参与任何规则
-  if (first === undefined || /^\d+$/.test(first)) return false;
-
-  if (first === "evo" || first.startsWith("evo-")) return true;
-  return labels.some((label) => label.endsWith("-evo"));
+  return matchHostTheme(window.location.hostname) !== null;
 }
 
 /**
- * 当前域名是否 EVO 分站。hostname 在 SPA 生命周期里不会变，模块加载时算一次就够，
- * 别放进 render 里反复读 location。
- */
-export const EVO_HOST = isEvoHost();
-
-/**
- * 皮肤切换器里可见的皮肤。
+ * 皮肤是否被站点设置锁死。
  *
- * EVO 分站只留 EVO：域名和主题必须是同一套。否则用户切回 apex 之后，
- * 地址栏是 evo.* 而界面还是 ALGS，截图和分享出去全是错位的品牌。
+ * 两个条件必须同时成立：命中后台配置的 EVO 域名，且后台把 evoLock 打开。
+ * lock=false 时域名只决定首开默认，用户随时可以切回主皮肤。
  */
-export const SKINS: SkinOption[] = EVO_HOST
-  ? ALL_SKINS.filter((item) => item.value === "evo")
-  : ALL_SKINS;
+export function isSkinLocked(): boolean {
+  if (typeof window === "undefined") return false;
+  return getSiteSettings().evoLock && matchHostTheme(window.location.hostname) !== null;
+}
 
 function prefersLight(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: light)").matches;
@@ -110,8 +97,9 @@ interface StoredPreferences {
 
 function readStored(): StoredPreferences {
   const fallback: StoredPreferences = {
-    // 全新浏览器 + EVO 分站 = 直接进 EVO；普通域名还是主皮肤 ALGS
-    skin: EVO_HOST ? "evo" : "apex",
+    // 站点设置还没拉到 / 拉失败时一律按主站起步；命中 EVO 域名由 applySiteSettings()
+    // 在首屏渲染前改掉，见下面的调用顺序说明。
+    skin: "apex",
     mode: "system",
     language: "zh-CN",
     hasSkin: false,
@@ -160,9 +148,10 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => {
     ...initial,
     resolvedMode: resolveMode(initial.mode),
     setSkin: (skin) => {
-      // EVO 分站锁死皮肤：切换器里只列了 EVO，这里再挡一层 /apex/* 之类的直达链接，
-      // 免得「域名是 EVO、主题却是 ALGS」这种半吊子状态。
-      if (EVO_HOST && skin !== "evo") return;
+      // 后台锁定（EVO 域名 + evoLock=true）时不允许切走：这里挡的是 /apex/* 这类直达链接
+      // 和旧书签，免得出现「域名是 EVO、主题却是 ALGS」的半吊子状态。
+      // 锁定期的强制 evo 不走 setSkin，见 applySiteSettings() —— 它不写本地存储。
+      if (isSkinLocked() && skin !== "evo") return;
       set({ skin });
       persist();
     },
@@ -178,17 +167,32 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => {
 });
 
 /**
- * EVO 分站首次访问（本地还没有皮肤偏好）：当场按 EVO 落盘。
+ * 把站点设置落到偏好里：main.tsx 在首屏渲染前调用一次（在 loadSiteSettings() 之后）。
  *
- * 走 setSkin 而不是直接写 localStorage，是为了顺便把 data-skin 应用到 <html>——
- * 否则首屏会先闪一下默认皮肤，再跳到 EVO。
- * 已经选过皮肤的人（哪怕选的是 apex）一律不覆盖：域名只给默认值，不是强制值。
+ * 顺序有意义：
+ *  1) 先算可见皮肤 SKINS —— 锁定状态下切换器只剩 evo；
+ *  2) 锁定：直接把皮肤钉成 evo，且刻意不写 localStorage。后台以后解锁时，
+ *     用户浏览器里存的还是他自己选过的皮肤，而不是被强制期偷偷改过的 evo；
+ *  3) 未锁定：域名只决定首开默认 —— 本地已经存过皮肤的人一律不动，
+ *     只有首次访问且命中 EVO 域名才落 evo（走 setSkin，同时写本地存储与应用 data-skin）。
  */
-if (EVO_HOST && !initial.hasSkin) {
-  try {
-    usePreferencesStore.getState().setSkin("evo");
-  } catch {
-    // 隐私模式 / 禁用存储：写不进去也不影响首屏，initial.skin 本来就已经是 evo
+export function applySiteSettings(): void {
+  if (typeof window === "undefined") return;
+
+  const locked = isSkinLocked();
+  SKINS = locked ? ALL_SKINS.filter((item) => item.value === "evo") : ALL_SKINS;
+
+  const state = usePreferencesStore.getState();
+  if (locked) {
+    if (state.skin === "evo") return;
+    // 不走 setSkin：它会把强制值写进本地存储，解锁后就再也回不到用户原来的选择。
+    applyPreferences("evo", state.mode, state.language);
+    usePreferencesStore.setState({ skin: "evo", resolvedMode: resolveMode(state.mode) });
+    return;
+  }
+
+  if (!initial.hasSkin && isEvoHost()) {
+    state.setSkin("evo");
   }
 }
 
