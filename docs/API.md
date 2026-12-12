@@ -473,3 +473,18 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - 后台菜单按 `/api/me/permissions` 显隐：没有对应权限的入口不出现；设置页 staff 可进，缺权限时只读并给出原因；
 - 自动备份：开启后每小时检查，今天未备份才写 `uploads/backup/YYYY-MM-DD.json`（原子 rename），保留 N 天，写系统审计 `backup.auto`；
 - 「我的判罚」在个人中心展示，可对未撤销、未申诉的判罚提交申诉。
+
+## v29 新增（改密 / 自定义角色 / 全站备份 / ELO 归位）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| PATCH | `/api/me/password` | 登录 | `{currentPassword,newPassword}`；校验当前密码、≥8 位、不能与旧密码相同 |
+| PATCH | `/api/admin/users/:id/password` | users.password | 后台重置任意用户密码，写审计与通知 |
+| GET/POST | `/api/admin/roles` | staff / roles.manage | 角色列表（内置 + 自建）/ 新建 `{key,label,base,description}` |
+| PATCH/DELETE | `/api/admin/roles/:key` | roles.manage | 改/删自建角色（内置不可删；仍有用户 409） |
+| GET | `/api/admin/roles` | staff | 权限页角色列为动态角色对象 |
+
+- 权限细分：applications.review、registrations.manage、users.password、tournaments.create/update/delete、teams.members、news.publish、chat.delete、feedback.read、appeals.read/review、roles.manage 等；旧键作别名整族展开（旧覆盖不失效）。
+- 全站备份：14 张表、users 含 passwordHash（version 2）；恢复原样写回密码，恢复后可直接登录；旧 v1 备份回落随机密码。
+- ELO 归位：录分即结算，不再作为赛事计分模式；选手卡片与积分选手榜显示 ELO；积分中心忽略 division 合并统计。
+- 自建角色：base ∈ 五级内置，key 2-32 小写字母数字下划线；backend admin 准入走 AdminAccess（base=admin/maintainer 可进后台）。

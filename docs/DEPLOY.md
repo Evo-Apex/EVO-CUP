@@ -98,6 +98,12 @@ docker run --rm -v apexnexus_apexnexus-uploads:/data -v "%cd%":/backup alpine ta
 - 后台菜单按权限显隐；设置页在无权限时只读，不会把 403 抛成红屏。
 - 自动备份：设置页开启，每天写一份到 uploads/backup，保留 1-30 天；备份不含密码哈希。
 
+## 4.7 角色与权限（v29）
+
+- 「系统 → 权限」可建自定义角色（基础角色 + 勾权限）；合作方/主播给 base=maintainer 或 organizer 即可进后台。
+- 用户改角色支持自建角色；后台菜单按权限显隐。
+- 备份为全站数据（含用户密码哈希，恢复后可直接登录），仅 backup.restore 可恢复；请按敏感文件保管。
+
 ## 5. 常见排查
 
 | 现象 | 检查 |
