@@ -126,3 +126,69 @@ func (h *roleHandler) remove(c *gin.Context) {
 	}
 	noContent(c)
 }
+
+// detail 返回单个角色的抽屉数据：GET /api/admin/roles/:key
+//
+// v33 · C5：回 {role, basePermissions, permissions} ——
+// role 带 rank / overrideCount / userCount，两份矩阵让抽屉同时画得出
+// 「默认基准」与「当前生效」。adminAccess 即可读（与矩阵接口同级），
+// 写路径才要 permissions.manage。
+func (h *roleHandler) detail(c *gin.Context) {
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	view, err := h.svc.RoleDetail(currentUser(c), key)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// rolePermissionsInput 是 PUT /api/admin/roles/:key/permissions 的入参。
+//
+// permissions 是完整目标矩阵 {key: bool}：抽屉里勾完一次全量提交，
+// 差集语义（见 service.rolePermissionDiff）—— 与默认相同的格清成无覆盖。
+type rolePermissionsInput struct {
+	Permissions map[string]bool `json:"permissions"`
+}
+
+// setPermissions 整矩阵保存某角色覆盖：PUT /api/admin/roles/:key/permissions
+//
+// 回包与 detail 同形状：抽屉保存完直接重绘，不用再拉一次。
+func (h *roleHandler) setPermissions(c *gin.Context) {
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	var in rolePermissionsInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	if in.Permissions == nil {
+		respondError(c, service.BadRequest("permissions 必填"))
+		return
+	}
+	view, err := h.svc.BulkSetRolePermissions(currentUser(c), key, in.Permissions)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// resetPermissions 清掉某角色全部覆盖、回到默认矩阵：
+// DELETE /api/admin/roles/:key/permissions
+func (h *roleHandler) resetPermissions(c *gin.Context) {
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	view, err := h.svc.ResetRolePermissions(currentUser(c), key)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}

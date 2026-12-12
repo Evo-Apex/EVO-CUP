@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
@@ -256,22 +257,24 @@ func TestUpdateAndDeleteRoleGuards(t *testing.T) {
 		t.Fatal("不存在的角色不该通过")
 	}
 
-	// 内置角色不可改名 / 改继承：400。
+	// v33 · C6：内置角色也能改 / 删了（定义行落库，删内置写墓碑）。
+	// 没接数据库时它们不再走「内置 400」分支，而是撞到 databaseUnavailable ——
+	// 这里钉的是新契约：五个内置 key 都不再被代码层拒绝，
+	// 拒绝只剩「没库」这一种（接了库就是正常更新 / 墓碑化）。
 	for _, key := range []string{"admin", "maintainer", "organizer", "captain", "player"} {
 		if _, err := svc.UpdateRole(admin, key, &label, nil, nil); err != nil {
-			if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
-				t.Fatalf("内置角色 %s 应回 400，got %d", key, appErr.Status)
+			if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
+				t.Fatalf("内置角色 %s 无库更新应回 503，got %d", key, appErr.Status)
 			}
 		} else {
-			t.Fatalf("内置角色 %s 不该被修改", key)
+			t.Fatalf("内置角色 %s 无库更新不该成功", key)
 		}
-		// 内置角色不可删：400。
 		if err := svc.DeleteRole(admin, key); err != nil {
-			if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
-				t.Fatalf("内置角色 %s 删除应回 400，got %d", key, appErr.Status)
+			if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
+				t.Fatalf("内置角色 %s 无库删除应回 503，got %d", key, appErr.Status)
 			}
 		} else {
-			t.Fatalf("内置角色 %s 不该被删除", key)
+			t.Fatalf("内置角色 %s 无库删除不该成功", key)
 		}
 	}
 
@@ -337,7 +340,7 @@ func TestRoleViewJSONContract(t *testing.T) {
 		Base:        "organizer",
 		Description: "外部合作方",
 		Builtin:     false,
-	}, 3)
+	}, 3, 2)
 	raw, err := json.Marshal(view)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -346,6 +349,8 @@ func TestRoleViewJSONContract(t *testing.T) {
 		`"key":"partner"`, `"value":"partner"`, `"label":"合作方"`,
 		`"base":"organizer"`, `"baseLabel":"主播/爱好者"`,
 		`"builtin":false`, `"userCount":3`,
+		// v33 · C5：等级分与覆盖行数进 JSON 契约 —— 角色抽屉按它们标徽章。
+		`"rank":30`, `"overrideCount":2`,
 	} {
 		if !strings.Contains(string(raw), field) {
 			t.Fatalf("角色 JSON 缺少 %s：%s", field, raw)
@@ -457,6 +462,80 @@ func TestRoleTemplateJSONContract(t *testing.T) {
 	} {
 		if !strings.Contains(string(raw), field) {
 			t.Fatalf("预设 JSON 缺少 %s：%s", field, raw)
+		}
+	}
+}
+
+// TestRolePermissionDiff 钉死批量保存的差集语义（v33 · C5）：
+// 与默认相同的格进「回收」组（DELETE 覆盖行），不同的格进「写入」组（UPSERT）。
+// 这条规则同时保证 BulkSet 幂等 —— 同一份矩阵提交多少次，覆盖表都收敛到同一状态。
+func TestRolePermissionDiff(t *testing.T) {
+	defaults := map[string]bool{
+		PermTournamentsCreate: true,
+		PermTournamentsDelete: false,
+		PermFeedbackRead:     false,
+	}
+	now := time.Now().UTC()
+	upserts, resetKeys := rolePermissionDiff("partner", defaults, map[string]bool{
+		PermTournamentsCreate: true,  // 与默认同 → 回收组
+		PermTournamentsDelete: true,  // 与默认异 → 写入 true
+		PermFeedbackRead:     true,   // 与默认异 → 写入 true
+		"bogus.key":          true,   // 不在目录 → 忽略
+	}, "actor-1", now)
+
+	gotUpserts := map[string]bool{}
+	for _, row := range upserts {
+		if row.Role != "partner" || row.UpdatedBy != "actor-1" || !row.UpdatedAt.Equal(now) {
+			t.Fatalf("写入行字段不对：%+v", row)
+		}
+		gotUpserts[row.Permission] = row.Allowed
+	}
+	if len(upserts) != 2 || !gotUpserts[PermTournamentsDelete] || !gotUpserts[PermFeedbackRead] {
+		t.Fatalf("写入组应为 delete=true + feedback.read=true，got %v", gotUpserts)
+	}
+	if _, ok := gotUpserts[PermTournamentsCreate]; ok {
+		t.Fatal("与默认相同的格不该进写入组")
+	}
+	if len(resetKeys) != 1 || resetKeys[0] != PermTournamentsCreate {
+		t.Fatalf("回收组应为 [tournaments.create]，got %v", resetKeys)
+	}
+
+	// 反向：目标全回默认 → 全部回收、零写入。
+	upserts2, resetKeys2 := rolePermissionDiff("partner", defaults, map[string]bool{
+		PermTournamentsCreate: true,
+		PermTournamentsDelete: false,
+		PermFeedbackRead:     false,
+	}, "actor-1", now)
+	if len(upserts2) != 0 || len(resetKeys2) != 3 {
+		t.Fatalf("默认矩阵提交应为 0 写 3 回收，got %d/%d", len(upserts2), len(resetKeys2))
+	}
+
+	// 稀疏矩阵：没传的键既不进写入组也不进回收组（抽屉只提交改动键的场景）。
+	upserts3, resetKeys3 := rolePermissionDiff("partner", defaults, map[string]bool{
+		PermFeedbackRead: true,
+	}, "actor-1", now)
+	if len(upserts3) != 1 || len(resetKeys3) != 0 {
+		t.Fatalf("稀疏提交应为 1 写 0 回收，got %d/%d", len(upserts3), len(resetKeys3))
+	}
+}
+
+// TestRoleRankForDefinition 钉死等级分的定义版：内置直查、自建按 base 折算、
+// 垃圾 base 落最低档。与 RoleRank 用同一张表，页显与闸门不许分叉。
+func TestRoleRankForDefinition(t *testing.T) {
+	cases := []struct {
+		definition *model.RoleDefinition
+		want       int
+	}{
+		{&model.RoleDefinition{Key: "admin", Base: "admin", Builtin: true}, 50},
+		{&model.RoleDefinition{Key: "maintainer", Base: "maintainer", Builtin: true}, 40},
+		{&model.RoleDefinition{Key: "partner", Base: "organizer"}, 30},
+		{&model.RoleDefinition{Key: "partner", Base: "player"}, 10},
+		{&model.RoleDefinition{Key: "junk", Base: "no_such_role"}, 10},
+		{nil, 10},
+	}
+	for _, tc := range cases {
+		if got := roleRankForDefinition(tc.definition); got != tc.want {
+			t.Fatalf("roleRankForDefinition(%+v) = %d，want %d", tc.definition, got, tc.want)
 		}
 	}
 }

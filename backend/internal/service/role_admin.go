@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
@@ -61,6 +62,12 @@ type RoleView struct {
 	// UserCount 是当前使用该角色的用户数：删除角色被 409 挡住时，
 	// 前端要能直接告诉运营「还有几个账号在用」。
 	UserCount int64 `json:"userCount"`
+	// Rank 是身份等级分（v33 · C5）：内置五档直查、自建按 base 折算，
+	// 与 AuthorizeTargetRank 用的是同一张 builtinRoleRanks 表。
+	Rank int `json:"rank"`
+	// OverrideCount 是 role_permissions 里该角色的覆盖行数（v33 · C5）：
+	// 角色抽屉用它标「这个角色的默认矩阵被改过几格」。
+	OverrideCount int64 `json:"overrideCount"`
 }
 
 // RoleTemplate 是「新建角色」的只读预设：只给「勾哪几格」，不写库。
@@ -302,54 +309,97 @@ func (c *roleDefinitionCacheStore) drop(roles ...string) {
 	}
 }
 
-// roleDefinition 解析一个角色 key：内置角色直接返回合成定义，自建角色查 roles 表。
+// roleDefinition 解析一个角色 key（v33 · C6 起内置角色也有 DB 行）。
 //
-// 只做正向缓存（查到才缓存）：角色刚被创建时，另一个实例的「未找到」缓存
-// 会让新角色在 30s 内被当成「不存在」—— 那段时间里所有请求都会被拒。
+// 解析规则：
+//   - 先查 roles 表（含墓碑判断）：有活行 → 行说了算，内置 key 的行叠上
+//     代码合成值兜底空字段（Builtin 恒为 true）；有墓碑行 → 该角色已删，
+//     返回「不存在」—— 墓碑必须在这里拦，否则合成兜底会让删掉的内置角色复活；
+//   - 没有行（种子前的老库）：内置 key 落回代码合成定义，其余未知角色回 false。
+//
+// 缓存照旧 30s TTL、写路径精确失效：内置角色的解析从「纯内存」变成
+// 「一次带索引的主键查询」，热路径必须继续吃缓存。
 func (s *Service) roleDefinition(role string) (*model.RoleDefinition, bool) {
 	role = normalizeRoleKey(role)
-	if definition, ok := builtinRoleDefinition(role); ok {
-		return definition, true
-	}
+	synth, isBuiltin := builtinRoleDefinition(role)
 	if role == "" || s == nil || s.DB == nil {
-		return nil, false
+		return synth, isBuiltin
 	}
 	if cached, ok := roleDefinitionCache.get(role, time.Now()); ok {
 		return &cached, true
 	}
-	var definition model.RoleDefinition
-	err := s.DB.Where("key = ? AND builtin = ?", role, false).First(&definition).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, false
-	}
-	if err != nil {
+	var row model.RoleDefinition
+	err := s.DB.Where("key = ?", role).First(&row).Error
+	var merged *model.RoleDefinition
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		merged = synth
+	case err != nil:
 		log.Printf("roles: 读取角色 %s 失败: %v", role, err)
-		return nil, false
+		merged = synth
+	case row.DeletedAt != nil:
+		// 墓碑：后台删掉的内置角色。物理行还在（唯一键占位），
+		// 但对所有解析方表现为「不存在」。
+		merged = nil
+	default:
+		merged = &row
+		if isBuiltin {
+			merged.Builtin = true
+			if merged.Label == "" {
+				merged.Label = synth.Label
+			}
+			if merged.Base == "" {
+				merged.Base = synth.Base
+			}
+		}
 	}
-	roleDefinitionCache.put(&definition, time.Now())
-	return &definition, true
+	if merged != nil {
+		roleDefinitionCache.put(merged, time.Now())
+		return merged, true
+	}
+	return nil, false
 }
 
 // roleDefinitions 返回「内置 + 自建」的全部角色定义（内置在前，自建按创建顺序）。
+//
+// v33 · C6：内置五个角色的中文名 / 继承 / 说明可能被后台改过（DB 行说了算），
+// 所以这里把 DB 行逐 key 叠到合成定义上；墓碑行（deleted_at 非空）不进列表。
 func (s *Service) roleDefinitions() ([]*model.RoleDefinition, error) {
 	definitions := builtinRoleDefinitions()
+	index := make(map[string]*model.RoleDefinition, len(definitions))
+	for _, definition := range definitions {
+		index[definition.Key] = definition
+	}
 	if s == nil || s.DB == nil {
 		return definitions, nil
 	}
-	var custom []model.RoleDefinition
-	if err := s.DB.Where("builtin = ?", false).
+	var rows []model.RoleDefinition
+	if err := s.DB.Where("deleted_at IS NULL").
 		Order("created_at ASC, key ASC").
-		Find(&custom).Error; err != nil {
+		Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	for i := range custom {
-		definitions = append(definitions, &custom[i])
+	for i := range rows {
+		row := &rows[i]
+		if existing, ok := index[row.Key]; ok && existing.Builtin {
+			// 内置角色的 DB 行：行内容覆盖合成值（空字段保留代码口径）。
+			if row.Label != "" {
+				existing.Label = row.Label
+			}
+			if row.Base != "" {
+				existing.Base = row.Base
+			}
+			existing.Description = row.Description
+			continue
+		}
+		row.Builtin = false
+		definitions = append(definitions, row)
 	}
 	return definitions, nil
 }
 
 // roleViewFromDefinition 把角色定义转成后台展示形状。
-func roleViewFromDefinition(definition *model.RoleDefinition, userCount int64) *RoleView {
+func roleViewFromDefinition(definition *model.RoleDefinition, userCount, overrideCount int64) *RoleView {
 	base := definition.Base
 	baseLabel := base
 	if role := model.Role(base); role.Valid() {
@@ -364,7 +414,51 @@ func roleViewFromDefinition(definition *model.RoleDefinition, userCount int64) *
 		Description: definition.Description,
 		Builtin:     definition.Builtin,
 		UserCount:   userCount,
+		Rank:        roleRankForDefinition(definition),
+		OverrideCount: overrideCount,
 	}
+}
+
+// roleRankForDefinition 是 RoleRank 的定义版：内置角色按自身档位，
+// 自建角色按 base 折算。与 AuthorizeTargetRank 用同一张表，
+// 保证「页面上看到的等级」与「闸门判的等级」永远一致。
+func roleRankForDefinition(definition *model.RoleDefinition) int {
+	if definition == nil {
+		return builtinRoleRanks[string(model.RolePlayer)]
+	}
+	if definition.Builtin {
+		if rank, ok := builtinRoleRanks[definition.Key]; ok {
+			return rank
+		}
+	}
+	if rank, ok := builtinRoleRanks[definition.Base]; ok {
+		return rank
+	}
+	return builtinRoleRanks[string(model.RolePlayer)]
+}
+
+// roleOverrideCounts 统计每个角色在 role_permissions 里的覆盖行数
+// （一次 GROUP BY，与 roleUserCounts 同构）。
+func (s *Service) roleOverrideCounts() (map[string]int64, error) {
+	counts := map[string]int64{}
+	if s == nil || s.DB == nil {
+		return counts, nil
+	}
+	type roleCountRow struct {
+		Role  string
+		Total int64
+	}
+	var rows []roleCountRow
+	if err := s.DB.Model(&model.RolePermission{}).
+		Select("role, COUNT(*) AS total").
+		Group("role").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		counts[row.Role] = row.Total
+	}
+	return counts, nil
 }
 
 // roleUserCounts 统计每个角色当前的用户数（一次 GROUP BY，不逐角色查）。
@@ -474,7 +568,7 @@ func (s *Service) OrganizerAccess(role string) bool {
 	return organizerAccessForDefinition(definition)
 }
 
-// ListRoles 返回全部角色（内置在前、自建按创建顺序），并带上用户数。
+// ListRoles 返回全部角色（内置在前、自建按创建顺序），并带上用户数与覆盖行数。
 //
 // 内置角色也在这里返回：后台角色页是一张完整的表，前端不该再维护一份
 // 「内置五角色」的本地字典 —— 两边各存一份中文名，迟早会漂移。
@@ -487,9 +581,13 @@ func (s *Service) ListRoles() ([]*RoleView, error) {
 	if err != nil {
 		return nil, ErrFromDB(err, "统计角色用户数失败")
 	}
+	overrides, err := s.roleOverrideCounts()
+	if err != nil {
+		return nil, ErrFromDB(err, "统计角色覆盖失败")
+	}
 	views := make([]*RoleView, 0, len(definitions))
 	for _, definition := range definitions {
-		views = append(views, roleViewFromDefinition(definition, counts[definition.Key]))
+		views = append(views, roleViewFromDefinition(definition, counts[definition.Key], overrides[definition.Key]))
 	}
 	return views, nil
 }
@@ -576,13 +674,15 @@ func (s *Service) CreateRole(actor *model.User, key, label, base, description st
 	rolePermissionCache.drop(key)
 	s.RecordAudit(actor, "role.create", "role", key,
 		fmt.Sprintf("创建角色「%s」（%s），继承%s", labelText, key, model.Role(baseKey).Label()))
-	return roleViewFromDefinition(definition, 0), nil
+	return roleViewFromDefinition(definition, 0, 0), nil
 }
 
-// UpdateRole 修改自建角色的名称 / 继承 / 说明（roles.manage）。
+// UpdateRole 修改角色的名称 / 继承 / 说明（roles.manage）。
 //
-// 内置角色不能改：它们的名称与能力边界是代码里的产品口径，
-// 允许改名会出现「后台显示管理维护员、代码按 admin 判定」的分裂。
+// v33 · C6：内置角色也能改了 —— 五个内置角色的定义行由启动种子补进 roles 表，
+// 改的是 DB 行，代码合成值退位成「没行时的兜底」。改内置角色的继承同样合法：
+// 默认矩阵跟着 base 走，逐格覆盖继续生效；「代码产品口径」的口径由种子保证
+// （行被删掉墓碑挡着，不会自己回来一个旧版本）。
 func (s *Service) UpdateRole(actor *model.User, key string, label, base, description *string) (*RoleView, error) {
 	if err := s.RequirePermission(roleString(actor), PermRolesManage); err != nil {
 		return nil, err
@@ -591,9 +691,6 @@ func (s *Service) UpdateRole(actor *model.User, key string, label, base, descrip
 	definition, ok := s.roleDefinition(key)
 	if !ok {
 		return nil, NotFound("角色不存在")
-	}
-	if definition.Builtin {
-		return nil, BadRequest("内置角色固定由代码维护，不能改名或改继承")
 	}
 	if s.DB == nil {
 		return nil, databaseUnavailable()
@@ -634,8 +731,35 @@ func (s *Service) UpdateRole(actor *model.User, key string, label, base, descrip
 	if len(updates) == 0 {
 		return nil, BadRequest("没有需要修改的角色字段")
 	}
+
+	// v33 · C6：DB 行可能还不存在（补种之前的老库改内置角色）—— 先物化再更新。
+	// 物化行带上代码合成值，「没改过的字段」保持代码口径而不是空串。
+	var row model.RoleDefinition
+	err := s.DB.Where("key = ?", key).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		row = model.RoleDefinition{
+			Key:         key,
+			Label:       definition.Label,
+			Base:        definition.Base,
+			Description: definition.Description,
+			Builtin:     definition.Builtin,
+			CreatedAt:   time.Now().UTC(),
+		}
+		if actor != nil {
+			row.CreatedBy = actor.ID
+		}
+		if err := s.DB.Create(&row).Error; err != nil {
+			if isUniqueViolationError(err) {
+				return nil, Conflict("角色 %s 已存在", key)
+			}
+			return nil, ErrFromDB(err, "创建角色定义失败")
+		}
+	} else if err != nil {
+		return nil, ErrFromDB(err, "读取角色行失败")
+	}
+
 	if err := s.DB.Model(&model.RoleDefinition{}).
-		Where("key = ? AND builtin = ?", key, false).
+		Where("key = ?", key).
 		Updates(updates).Error; err != nil {
 		return nil, ErrFromDB(err, "更新角色失败")
 	}
@@ -648,21 +772,30 @@ func (s *Service) UpdateRole(actor *model.User, key string, label, base, descrip
 	if err != nil {
 		return nil, ErrFromDB(err, "统计角色用户数失败")
 	}
+	overrides, err := s.roleOverrideCounts()
+	if err != nil {
+		return nil, ErrFromDB(err, "统计角色覆盖失败")
+	}
 	updated, ok := s.roleDefinition(key)
 	if !ok {
 		return nil, NotFound("角色不存在")
 	}
-	return roleViewFromDefinition(updated, count), nil
+	return roleViewFromDefinition(updated, count, overrides[key]), nil
 }
 
-// DeleteRole 删除一个自建角色（roles.manage）。
+// DeleteRole 删除一个角色（roles.manage）。
 //
-// 三条拒绝：
-//  1. 内置角色不可删 —— 代码永远按这五个 key 判定，删掉只会让持有者的能力归零；
-//  2. 仍有用户使用该角色时 409 —— 删掉后这些账号的 role 指向不存在的 key，
+// 三条拒绝（内置 / 自建通用）：
+//  1. 仍有用户使用该角色时 409 —— 删掉后这些账号的 role 指向不存在的 key，
 //     所有权限判定都会落到「全部 false」，等于一次性把一批人锁在站外；
-//  3. 角色的权限覆盖随角色一起删（同一事务）—— 留着孤儿行只会在下次
+//  2. 角色的权限覆盖随角色一起删（同一事务）—— 留着孤儿行只会在下次
 //     建同名角色时把旧能力悄悄带回来。
+//
+// v33 · C6 的两种删法：
+//   - 自建角色物理删：key 可以再用，语义不变；
+//   - 内置角色写墓碑（deleted_at）：物理行保留占住唯一键 ——
+//     EnsureBuiltinRoleRows 与 roleDefinition 都认墓碑，
+//     否则下一次重启补种就把删掉的内置角色填回来了。
 func (s *Service) DeleteRole(actor *model.User, key string) error {
 	if err := s.RequirePermission(roleString(actor), PermRolesManage); err != nil {
 		return err
@@ -671,9 +804,6 @@ func (s *Service) DeleteRole(actor *model.User, key string) error {
 	definition, ok := s.roleDefinition(key)
 	if !ok {
 		return NotFound("角色不存在")
-	}
-	if definition.Builtin {
-		return BadRequest("内置角色不可删除")
 	}
 	if s.DB == nil {
 		return databaseUnavailable()
@@ -690,7 +820,35 @@ func (s *Service) DeleteRole(actor *model.User, key string) error {
 		if err := tx.Where("role = ?", key).Delete(&model.RolePermission{}).Error; err != nil {
 			return err
 		}
-		result := tx.Where("key = ? AND builtin = ?", key, false).Delete(&model.RoleDefinition{})
+		if definition.Builtin {
+			// 内置角色的墓碑化：行可能不存在（补种之前就删）—— 直接落一条
+			// 带 deleted_at 的行，语义与「更新已有行为墓碑」完全一致。
+			now := time.Now().UTC()
+			var existing model.RoleDefinition
+			findErr := tx.Where("key = ?", key).First(&existing).Error
+			if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
+				return findErr
+			}
+			if errors.Is(findErr, gorm.ErrRecordNotFound) {
+				tombstone := &model.RoleDefinition{
+					Key:         key,
+					Label:       definition.Label,
+					Base:        definition.Base,
+					Description: definition.Description,
+					Builtin:     true,
+					CreatedAt:   now,
+					DeletedAt:   &now,
+				}
+				if actor != nil {
+					tombstone.CreatedBy = actor.ID
+				}
+				return tx.Create(tombstone).Error
+			}
+			return tx.Model(&model.RoleDefinition{}).
+				Where("key = ?", key).
+				Update("deleted_at", now).Error
+		}
+		result := tx.Where("key = ?", key).Delete(&model.RoleDefinition{})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -707,7 +865,244 @@ func (s *Service) DeleteRole(actor *model.User, key string) error {
 	}
 	roleDefinitionCache.drop(key)
 	rolePermissionCache.drop(key)
+	verb := "删除角色"
+	if definition.Builtin {
+		verb = "归档内置角色"
+	}
 	s.RecordAudit(actor, "role.delete", "role", key,
-		fmt.Sprintf("删除角色「%s」（%s）", definition.Label, key))
+		fmt.Sprintf("%s「%s」（%s）", verb, definition.Label, key))
 	return nil
+}
+
+// EnsureBuiltinRoleRows 把五个内置角色补种进 roles 表（v33 · C6，启动时调用）。
+//
+// 只补「整表查无此 key」的行：
+//   - 活行已存在 → 跳过（后台可能改过名称 / 继承 / 说明，种子不许覆盖编辑）；
+//   - 墓碑行存在 → 也跳过（那是运营刻意归档的，重启不该复活）。
+//
+// 失败只打日志不阻断启动：补种失败时 roleDefinition 会落回代码合成定义，
+// 站点行为不变，只是内置角色暂时不可编辑 —— 与 C6 之前的世界等价。
+func (s *Service) EnsureBuiltinRoleRows() {
+	if s == nil || s.DB == nil {
+		return
+	}
+	seeded := 0
+	for _, definition := range builtinRoleDefinitions() {
+		var count int64
+		if err := s.DB.Model(&model.RoleDefinition{}).
+			Where("key = ?", definition.Key).
+			Count(&count).Error; err != nil {
+			log.Printf("roles: 补种内置角色 %s 失败: %v", definition.Key, err)
+			continue
+		}
+		if count > 0 {
+			continue
+		}
+		row := &model.RoleDefinition{
+			Key:         definition.Key,
+			Label:       definition.Label,
+			Base:        definition.Base,
+			Description: definition.Description,
+			Builtin:     true,
+			CreatedAt:   time.Now().UTC(),
+		}
+		if err := s.DB.Create(row).Error; err != nil {
+			log.Printf("roles: 补种内置角色 %s 失败: %v", definition.Key, err)
+			continue
+		}
+		seeded++
+	}
+	if seeded > 0 {
+		log.Printf("roles: 补种 %d 个内置角色定义行", seeded)
+		roleDefinitionCache.drop()
+	}
+}
+
+// ---------------------------------------------------------------------------
+// v33 · C5：角色抽屉的三件套 —— 详情 / 整矩阵批量保存 / 一键重置
+// ---------------------------------------------------------------------------
+
+// RoleDetailView 是角色抽屉（GET /api/admin/roles/:key）的完整回包。
+//
+// 三个矩阵口径必须分清：
+//   - Role：展示形状（含 rank / overrideCount / userCount）；
+//   - BasePermissions：该角色 base 的「默认矩阵」—— 抽屉里画勾选的基准线；
+//   - Permissions：默认 + 覆盖之后的「最终矩阵」—— 抽屉里当前生效的值。
+//
+// 抽屉要同时拿到两份：只给最终矩阵，运营看不出哪几格是改过的；
+// 只给覆盖行，运营看不出「没勾的格是默认没有还是被我关了」。
+type RoleDetailView struct {
+	Role            *RoleView         `json:"role"`
+	BasePermissions map[string]bool   `json:"basePermissions"`
+	Permissions     map[string]bool   `json:"permissions"`
+}
+
+// RoleDetail 返回一个角色的抽屉数据（adminAccess 即可，不改写）。
+//
+// 与 matrix 接口同级的只读闸门：能看到后台就能看单个角色的完整口径；
+// 写路径（BulkSet / Reset）才要 permissions.manage。
+func (s *Service) RoleDetail(actor *model.User, key string) (*RoleDetailView, error) {
+	if !s.AdminAccess(roleString(actor)) {
+		return nil, Forbidden("仅管理员可执行此操作")
+	}
+	key = normalizeRoleKey(key)
+	definition, ok := s.roleDefinition(key)
+	if !ok {
+		return nil, NotFound("角色不存在")
+	}
+	if s.DB == nil {
+		return nil, databaseUnavailable()
+	}
+	count, err := s.roleUserCount(definition.Key)
+	if err != nil {
+		return nil, ErrFromDB(err, "统计角色用户数失败")
+	}
+	overrides, err := s.roleOverrideCounts()
+	if err != nil {
+		return nil, ErrFromDB(err, "统计角色覆盖失败")
+	}
+	base := definition.Base
+	if !model.Role(base).Valid() {
+		base = string(model.RolePlayer)
+	}
+	return &RoleDetailView{
+		Role:            roleViewFromDefinition(definition, count, overrides[definition.Key]),
+		BasePermissions: defaultPermissionsForRole(base),
+		Permissions:     s.PermissionsForRole(definition.Key),
+	}, nil
+}
+
+// rolePermissionDiff 把「目标矩阵」与「默认矩阵」折成覆盖表的写删两组。
+//
+// 规则只有一条：**与默认值相同的格不留覆盖行**。
+//   - 目标 true、默认 false → UPSERT allowed=true；
+//   - 目标 false、默认 true → UPSERT allowed=false（显式关）；
+//   - 目标与默认相同（无论 true/false）→ DELETE 覆盖行。
+//
+// 为什么不是「只写传了 true 的格」：抽屉提交的是完整矩阵，
+// 一格都没传的语义是「回到默认」—— 若只写 true，取消勾选就永远删不掉
+// 那条 false 覆盖，重置只能整表清空。差集写法让「批量保存」天然幂等：
+// 同一份矩阵提交 N 次，覆盖表收敛到同一状态。
+//
+// 只处理 catalog 里存在的键；矩阵里多出来的未知键直接忽略（与
+// applyRoleOverrides 的脏键口径一致）。返回 (要写的行, 要删的键列表, 变更格数)。
+func rolePermissionDiff(role string, defaults map[string]bool, target map[string]bool, updatedBy string, now time.Time) (rows []model.RolePermission, resetKeys []string) {
+	rows = make([]model.RolePermission, 0, len(permissionCatalog))
+	resetKeys = make([]string, 0, 8)
+	for _, info := range permissionCatalog {
+		if _, known := target[info.Key]; !known {
+			continue
+		}
+		want := target[info.Key]
+		if want == defaults[info.Key] {
+			resetKeys = append(resetKeys, info.Key)
+			continue
+		}
+		rows = append(rows, model.RolePermission{
+			Role:       role,
+			Permission: info.Key,
+			Allowed:    want,
+			UpdatedBy:  updatedBy,
+			UpdatedAt:  now,
+		})
+	}
+	return rows, resetKeys
+}
+
+// BulkSetRolePermissions 用一份完整矩阵整体保存某角色的覆盖（permissions.manage）。
+//
+// 与 SetRolePermission（一次一格）的关系：抽屉里勾完 28 格再逐格 PATCH 是
+// 28 次往返、28 条审计；这里一次事务落盘，审计一条汇总。单格接口保留给
+// 老矩阵页。
+//
+// 差集语义见 rolePermissionDiff：与默认相同的格清成无覆盖，
+// 所以「整份默认矩阵」提交上去等价于 ResetRolePermissions。
+func (s *Service) BulkSetRolePermissions(actor *model.User, role string, matrix map[string]bool) (*RoleDetailView, error) {
+	if err := s.RequirePermission(roleString(actor), PermPermissionsManage); err != nil {
+		return nil, err
+	}
+	role = normalizeRoleKey(role)
+	definition, ok := s.roleDefinition(role)
+	if !ok {
+		return nil, BadRequest("未知角色：%s（内置或后台自建的角色才能配置权限）", role)
+	}
+	if s.DB == nil {
+		return nil, databaseUnavailable()
+	}
+	base := definition.Base
+	if !model.Role(base).Valid() {
+		base = string(model.RolePlayer)
+	}
+	defaults := defaultPermissionsForRole(base)
+	updatedBy := ""
+	if actor != nil {
+		updatedBy = actor.ID
+	}
+	now := time.Now().UTC()
+	upserts, resetKeys := rolePermissionDiff(role, defaults, matrix, updatedBy, now)
+
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		for i := range upserts {
+			row := upserts[i]
+			if err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "role"}, {Name: "permission"}},
+				DoUpdates: clause.AssignmentColumns([]string{"allowed", "updated_by", "updated_at"}),
+			}).Create(&row).Error; err != nil {
+				return err
+			}
+		}
+		if len(resetKeys) > 0 {
+			if err := tx.Where("role = ? AND permission IN ?", role, resetKeys).
+				Delete(&model.RolePermission{}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, ErrFromDB(err, "保存角色权限失败")
+	}
+
+	rolePermissionCache.drop(role)
+	changed := len(upserts)
+	s.RecordAudit(actor, "permission.bulk", "role", role,
+		fmt.Sprintf("批量保存角色「%s」权限：写入 %d 格、回收 %d 格覆盖（共 %d 格改动）",
+			definition.Label, changed, len(resetKeys), changed+len(resetKeys)))
+
+	view, err := s.RoleDetail(actor, role)
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
+// ResetRolePermissions 清掉某角色的全部覆盖行，回到 base 默认矩阵（permissions.manage）。
+//
+// 与「提交一份默认矩阵」的 BulkSet 等价，但审计语义更直白：
+// 一条「重置」记录，而不是「写入 0 格、回收 N 格」。
+func (s *Service) ResetRolePermissions(actor *model.User, role string) (*RoleDetailView, error) {
+	if err := s.RequirePermission(roleString(actor), PermPermissionsManage); err != nil {
+		return nil, err
+	}
+	role = normalizeRoleKey(role)
+	definition, ok := s.roleDefinition(role)
+	if !ok {
+		return nil, BadRequest("未知角色：%s（内置或后台自建的角色才能配置权限）", role)
+	}
+	if s.DB == nil {
+		return nil, databaseUnavailable()
+	}
+	result := s.DB.Where("role = ?", role).Delete(&model.RolePermission{})
+	if result.Error != nil {
+		return nil, ErrFromDB(result.Error, "重置角色权限失败")
+	}
+	rolePermissionCache.drop(role)
+	s.RecordAudit(actor, "permission.reset", "role", role,
+		fmt.Sprintf("重置角色「%s」的权限覆盖：回收 %d 行，回到 %s 默认矩阵",
+			definition.Label, result.RowsAffected, model.Role(definition.Base).Label()))
+	view, err := s.RoleDetail(actor, role)
+	if err != nil {
+		return nil, err
+	}
+	return view, nil
 }

@@ -1180,14 +1180,20 @@ type Setting struct {
 //
 // Base 决定「进不进后台、能不能用 organizer 路由」：custom 角色继承一个内置
 // 基础角色，具体能做什么仍由 role_permissions 逐格决定。
+//
+// v33 · C6：内置五个角色也从本表起一行（启动时 EnsureBuiltinRoleRows 补种），
+// 名称 / 继承 / 说明可以在后台改 —— 代码定义退位成「首次种子 + 兜底」。
+// DeletedAt 是内置角色的墓碑：内置行被删时写这里而不是物理删，
+// 否则下次启动补种会把行填回来；补种与解析都以「有行就算数（墓碑除外）」为准。
 type RoleDefinition struct {
-	Key         string    `gorm:"size:32;primaryKey" json:"key"`
-	Label       string    `gorm:"size:32;not null" json:"label"`
-	Base        string    `gorm:"size:16;not null;default:player" json:"base"`
-	Description string    `gorm:"size:160" json:"description"`
-	Builtin     bool      `gorm:"not null;default:false" json:"builtin"`
-	CreatedBy   string    `gorm:"type:uuid;default:null" json:"createdBy,omitempty"`
-	CreatedAt   time.Time `json:"createdAt"`
+	Key         string     `gorm:"size:32;primaryKey" json:"key"`
+	Label       string     `gorm:"size:32;not null" json:"label"`
+	Base        string     `gorm:"size:16;not null;default:player" json:"base"`
+	Description string     `gorm:"size:160" json:"description"`
+	Builtin     bool       `gorm:"not null;default:false" json:"builtin"`
+	CreatedBy   string     `gorm:"type:uuid;default:null" json:"createdBy,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	DeletedAt   *time.Time `gorm:"index" json:"deletedAt,omitempty"`
 }
 
 // TableName 把 RoleDefinition 固定到 roles（默认会复数成 role_definitions）。

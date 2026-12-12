@@ -50,6 +50,10 @@ func main() {
 	hub := events.NewHub()
 	svc := service.New(db, alloc, hub, cfg.JWTSecret)
 
+	// v33 · C6：内置角色定义行补种。只补「查无此 key」的行（活行与墓碑都算有），
+	// 不覆盖后台的编辑；失败只日志，roleDefinition 会落回代码合成定义。
+	svc.EnsureBuiltinRoleRows()
+
 	// 用户上传（头像 / 队徽 / 资讯封面）的落盘存储。这里只负责构造并做一次目录探活：
 	// 容器里 compose 会把命名卷挂到 /app/uploads，卷权限配错时在启动日志里就能看到，
 	// 而不是等用户第一次上传才 500。上传不可用不影响其它接口，所以只告警、不退出。

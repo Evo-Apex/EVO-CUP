@@ -273,11 +273,15 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/settings", siteSettings.admin)
 	admin.PATCH("/settings", siteSettings.update)
 
-	// 角色定义：内置五级 + 运营自建
+	// 角色定义：内置五级 + 运营自建（v33 · C6 起内置角色也落库可编辑）
 	admin.GET("/roles", roles.list)
 	admin.POST("/roles", roles.create)
+	admin.GET("/roles/:key", roles.detail)
 	admin.PATCH("/roles/:key", roles.update)
 	admin.DELETE("/roles/:key", roles.remove)
+	// 角色抽屉三件套（v33 · C5）：整矩阵保存与一键重置
+	admin.PUT("/roles/:key/permissions", roles.setPermissions)
+	admin.DELETE("/roles/:key/permissions", roles.resetPermissions)
 
 	// 合作方/主播只拿到 theme.manage 时也要能改域名与主题：
 	// /api/admin 组仍是 staff 门禁，这里单独开一条「登录即可进、权限在 handler 里判」的别名。
