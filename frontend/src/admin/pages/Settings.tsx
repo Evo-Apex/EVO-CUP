@@ -702,7 +702,7 @@ function DomainCard({ gate }: { gate: PermissionGate }) {
 /* -------------------------------------------------------------------------- */
 /* 自动备份卡                                                                  */
 /*   GET/PATCH /api/admin/settings { backupDaily, backupKeep }                 */
-/*   备份写入 uploads/backup，不含密码哈希 —— 恢复时新用户拿随机密码。          */
+/*   备份写入 uploads/backup，含用户密码哈希 —— 恢复后用户直接用原密码登录。      */
 /* -------------------------------------------------------------------------- */
 
 function BackupCard({ gate }: { gate: PermissionGate }) {
@@ -865,7 +865,7 @@ function BackupCard({ gate }: { gate: PermissionGate }) {
                       每日自动备份
                     </span>
                     <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
-                      每天自动导出一份整库快照，写入 uploads/backup；文件里不含密码哈希。
+                      每天自动导出一份整库快照，写入 uploads/backup；文件里含用户密码哈希。
                     </span>
                   </span>
                   <Badge tone={daily ? "ember" : "muted"}>
@@ -876,7 +876,7 @@ function BackupCard({ gate }: { gate: PermissionGate }) {
 
               <p className="mt-2 text-[12px] leading-relaxed text-muted">
                 备份写入 <span className="font-mono text-ink">uploads/backup</span>，
-                不包含密码哈希；恢复出来的新用户会拿到随机密码，必须走一次「忘记密码」重置。
+                包含用户密码哈希：恢复后用户可直接用原密码登录，不再重置，请按敏感文件保管。
                 排障时先看「数据备份」页的手动导出是否正常，再看这里的每日快照。
               </p>
             </div>

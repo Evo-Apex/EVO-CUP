@@ -1,17 +1,27 @@
-import { Fragment, useMemo } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
 import {
+  KeyRound,
   Loader2,
   Lock,
+  Pencil,
+  Plus,
   RefreshCw,
+  Search,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { ApiError, api, qk } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -28,27 +38,20 @@ import {
   THead,
   TR,
   TableWrap,
+  Toolbar,
+  ToolbarField,
 } from "../components/AdminKit";
-import { roleLabel } from "../components/roles";
+import { ADMIN_ROLES, roleLabel } from "../components/roles";
 
 /* -------------------------------------------------------------------------- */
 /* 接口形状                                                                    */
-/*   GET  /api/admin/permissions → { roles, permissions, matrix }              */
-/*   PATCH /api/admin/permissions { role, permission, allowed }                */
+/*   GET   /api/admin/roles        → { items:[{key,label,base,builtin,description}] } */
+/*   POST  /api/admin/roles        { key,label,base,description }               */
+/*   PATCH /api/admin/roles/:key   { label,base,description }                  */
+/*   DELETE/api/admin/roles/:key                                               */
+/*   GET   /api/admin/permissions  → { roles, permissions, matrix }            */
+/*   PATCH /api/admin/permissions  { role, permission, allowed }               */
 /* -------------------------------------------------------------------------- */
-
-interface PermissionRole {
-  value: string;
-  label: string;
-}
-
-/**
- * 角色列表同时接受两种形状：
- *   - 后端现在回的是 ["admin", ...] 纯字符串（见 httpapi/permission_handlers.go）；
- *   - 契约里写的是 [{ value, label }]。
- * 两种都收，接线换形状时这一页不会先白屏。
- */
-type RawPermissionRole = string | { value?: string; label?: string };
 
 interface PermissionItem {
   key: string;
@@ -56,14 +59,134 @@ interface PermissionItem {
   group: string;
 }
 
+/**
+ * 角色定义（与后端 service.RoleView 同形状）。
+ *
+ * base 是「默认能力从哪个内置角色继承」：自建角色按它生成默认列；
+ * builtin 决定能不能改名 / 删除（内置五个是权限系统的地基，删掉整条链路都会断）；
+ * userCount 是仍挂着这个角色的用户数（>0 时后端会拒绝删除，前端先禁用）。
+ */
+interface RoleDefinition {
+  key: string;
+  label: string;
+  base: string;
+  /** 后端给的基础角色中文名；缺省时用 roleLabelOf(base) 兜底。 */
+  baseLabel: string;
+  builtin: boolean;
+  description: string;
+  userCount: number;
+}
+
 interface PermissionsPayload {
-  roles: RawPermissionRole[];
+  /** 后端有时回纯字符串、有时回 {value,label}：这里保留原样，主组件再归一。 */
+  roles: unknown[];
   permissions: PermissionItem[];
   /** matrix[role][permission] = 是否开启；缺格子按「未开启」处理。 */
   matrix: Record<string, Record<string, boolean>>;
 }
 
 const PERMISSIONS_KEY = qk.admin("permissions");
+const ROLES_KEY = qk.admin("roles");
+
+/** 空表常量：避免每次渲染都新建对象 / 数组，useMemo 的依赖才不会一直变。 */
+const EMPTY_MATRIX: Record<string, Record<string, boolean>> = {};
+const EMPTY_PERMISSIONS: PermissionItem[] = [];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isBuiltinRoleKey(key: string): boolean {
+  return (ADMIN_ROLES as readonly string[]).includes(key);
+}
+
+/**
+ * 角色中文名。
+ *
+ * 自建角色没给 label 时退回 key 本身 —— 不能落到本地五角色字典的「玩家」，
+ * 否则运营会看到一个叫「玩家」的自建角色，勾权限时根本不知道在改谁。
+ */
+function roleLabelOf(key: string, label?: string): string {
+  const text = (label ?? "").trim();
+  if (text) return text;
+  return isBuiltinRoleKey(key) ? roleLabel(key) : key;
+}
+
+/**
+ * 角色表归一：兼容数组、{items}、纯字符串与 {value,label} 四种形状。
+ *
+ * 为什么在 queryFn 里做：缓存里只放归一后的形状，页面各处不用再判 unknown，
+ * 也避免「权限接口换了形状」时整页先白屏。
+ */
+function normalizeRoleDefinitions(raw: unknown): RoleDefinition[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.items)
+      ? raw.items
+      : [];
+  const out: RoleDefinition[] = [];
+  const seen = new Set<string>();
+  for (const entry of list) {
+    const record = isRecord(entry) ? entry : null;
+    const key = String(record?.key ?? record?.value ?? (typeof entry === "string" ? entry : ""))
+      .trim()
+      .toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const base = String(record?.base ?? "").trim().toLowerCase() || key;
+    const builtin = typeof record?.builtin === "boolean" ? record.builtin : isBuiltinRoleKey(key);
+    const userCount = typeof record?.userCount === "number" && Number.isFinite(record.userCount)
+      ? record.userCount
+      : 0;
+    out.push({
+      key,
+      label: roleLabelOf(key, typeof record?.label === "string" ? record.label : ""),
+      base,
+      baseLabel:
+        (typeof record?.baseLabel === "string" ? record.baseLabel.trim() : "") ||
+        roleLabelOf(base),
+      builtin,
+      description: typeof record?.description === "string" ? record.description.trim() : "",
+      userCount,
+    });
+  }
+  return out;
+}
+
+/** matrix 归一：只收 role → key → bool 的三层形状，坏条目一律丢。 */
+function normalizeMatrix(raw: unknown): Record<string, Record<string, boolean>> {
+  const matrix: Record<string, Record<string, boolean>> = {};
+  if (!isRecord(raw)) return matrix;
+  for (const [role, column] of Object.entries(raw)) {
+    if (!isRecord(column)) continue;
+    const normalizedRole = role.trim().toLowerCase();
+    if (!normalizedRole) continue;
+    const values: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(column)) values[key] = value === true;
+    matrix[normalizedRole] = values;
+  }
+  return matrix;
+}
+
+/** 权限矩阵回包归一：只收形状正确的条目，坏字段直接丢，避免把它渲染成一列空名字。 */
+function normalizePermissions(raw: unknown): PermissionsPayload {
+  const record = isRecord(raw) ? raw : {};
+  const roles = Array.isArray(record.roles) ? record.roles : [];
+
+  const permissions: PermissionItem[] = [];
+  for (const entry of Array.isArray(record.permissions) ? record.permissions : []) {
+    if (!isRecord(entry)) continue;
+    const key = String(entry.key ?? "").trim();
+    if (!key) continue;
+    permissions.push({
+      key,
+      label: String(entry.label ?? "").trim(),
+      group: String(entry.group ?? "").trim(),
+    });
+  }
+
+  return { roles, permissions, matrix: normalizeMatrix(record.matrix) };
+}
 
 /**
  * 超管列只读：它永远拥有一切能力。
@@ -74,12 +197,17 @@ function isLockedRole(value: string): boolean {
   return value.trim().toLowerCase() === "admin";
 }
 
+/* -------------------------------------------------------------------------- */
+/* 单格权限                                                                    */
+/* -------------------------------------------------------------------------- */
+
 /**
  * 单格 checkbox：乐观更新 + 失败只回滚这一格。
  *
- * 为什么不用一个整表的 mutation：同一屏里运营常常连着勾好几格，
- * 整表快照回滚会把「前一次已经保存成功」的改动一起抹掉；
- * 每个格子各持一份快照，谁的请求失败就退谁那一格。
+ * 为什么不刷整张矩阵：同一屏里运营常常连着勾好几格，整表回滚会把
+ * 「前一次已经保存成功」的改动一起抹掉；每格各持一份快照，谁的请求失败就退谁。
+ *
+ * 后端 /admin/permissions 对每个角色（含自建）都回整列，所以这里只改一格就够了。
  */
 function PermCell({
   role,
@@ -121,6 +249,17 @@ function PermCell({
 
       return { previous };
     },
+    onSuccess: (raw, allowed) => {
+      if (!isRecord(raw) || !isRecord(raw.matrix)) return;
+      const matrix = normalizeMatrix(raw.matrix);
+      // 旧键是「整族别名」：打开 tournaments.manage 会把细分键一起打开，
+      // 所以用服务端回的整张矩阵重绘，再按本次确认值把这一格落一次
+      // （避免并发勾格时较慢的旧响应盖掉刚点的新值）。
+      matrix[role] = { ...(matrix[role] ?? {}), [permission]: allowed };
+      queryClient.setQueryData<PermissionsPayload>(PERMISSIONS_KEY, (old) =>
+        old ? { ...old, matrix } : old,
+      );
+    },
     onError: (error, allowed, context) => {
       queryClient.setQueryData<PermissionsPayload>(PERMISSIONS_KEY, (old) =>
         old
@@ -139,7 +278,7 @@ function PermCell({
       );
 
       if (error instanceof ApiError && error.status === 403) {
-        toast.error("仅超级管理员可修改权限");
+        toast.error("没有 permissions.manage 权限，无法修改这一格");
         return;
       }
       toast.error(
@@ -173,77 +312,441 @@ function PermCell({
   );
 }
 
+/* -------------------------------------------------------------------------- */
+/* 角色新建 / 编辑                                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 角色键的格式在本地先挡一道。
+ *
+ * 必须与后端 roleKeyPattern（^[a-z0-9_]{2,32}$）完全一致：
+ * 它同时会出现在 URL（/admin/roles/:key）、矩阵缓存键与用户表里，
+ * 大写 / 空格 / 中划线 / 中文会让后端的按 key 查询永远查不到。
+ */
+const roleSchema = z.object({
+  // 编辑时 key 输入框是 disabled：RHF 会把 disabled 字段从提交值里摘掉，
+  // 所以这里必须是可选；新建时 key 由输入框兜底（空串过不了正则）。
+  key: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9_]{2,32}$/, "2-32 位小写字母 / 数字 / 下划线")
+    .optional(),
+  label: z.string().trim().min(2, "中文名至少 2 个字符").max(32, "中文名最多 32 个字符"),
+  // 内置角色的「基础角色」选择框是 disabled：RHF 会把 disabled 字段从提交值里摘掉，
+  // 所以这里必须是可选，否则改内置角色的说明时会先被「请选择基础角色」拦住。
+  base: z.string().trim().max(32, "基础角色标识过长").optional(),
+  description: z.string().trim().max(160, "说明最多 160 个字符"),
+});
+
+type RoleValues = z.infer<typeof roleSchema>;
+
+/** 新建默认从「玩家」继承：默认能力最小，越权风险也最小。 */
+function buildRoleDefaults(role: RoleDefinition | null): RoleValues {
+  return {
+    key: role?.key ?? "",
+    label: role?.label ?? "",
+    base: role?.base ?? "player",
+    description: role?.description ?? "",
+  };
+}
+
+function RoleDialog({
+  open,
+  role,
+  bases,
+  onOpenChange,
+}: {
+  open: boolean;
+  /** null = 新建；有值 = 编辑这个角色。 */
+  role: RoleDefinition | null;
+  /** 可选的基础角色（内置角色）：自建角色继承它们的默认能力。 */
+  bases: RoleDefinition[];
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const editing = role !== null;
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<RoleValues>({
+    resolver: zodResolver(roleSchema),
+    defaultValues: buildRoleDefaults(role),
+    mode: "onSubmit",
+  });
+
+  // 依赖只取原始值：角色接口每次重取都会换掉 role 对象引用，
+  // 直接依赖 role 会在后台刷新时把正在输入的 key / 中文名冲掉。
+  const defaults = useMemo(
+    () => buildRoleDefaults(role),
+    [role?.key, role?.label, role?.base, role?.description, role?.builtin],
+  );
+
+  useEffect(() => {
+    if (open) reset(defaults);
+    // 只在打开 / 换角色时重置：后台刷新不该冲掉正在输入的 key / 中文名
+  }, [open, defaults, reset]);
+
+  const mutation = useMutation({
+    mutationFn: (values: RoleValues) => {
+      const label = values.label.trim();
+      const description = values.description.trim();
+      // 内置角色的基础选择框是 disabled，RHF 会把它从提交值里摘掉：退回角色自身的 base。
+      const base = (values.base ?? "").trim() || role?.base || "player";
+      if (role) {
+        const body: Record<string, unknown> = { label, description };
+        // 内置角色的 base 是身份本身，不提交；自建角色换了基础才提交新值。
+        if (!role.builtin && base !== role.base) body.base = base;
+        return api.patch<unknown>(`/admin/roles/${encodeURIComponent(role.key)}`, body);
+      }
+      return api.post<unknown>("/admin/roles", {
+        key: (values.key ?? "").trim().toLowerCase(),
+        label,
+        base,
+        description,
+      });
+    },
+    onSuccess: (_data, values) => {
+      toast.success(
+        role
+          ? `角色「${values.label.trim()}」已更新`
+          : `角色「${values.label.trim()}」已创建`,
+        {
+          description: role ? "矩阵列会按新配置重新渲染。" : "新角色会出现在权限矩阵最右列。",
+        },
+      );
+      // 角色表与矩阵分属两把键：角色改名 / 新建都会改变列，两个都要失效。
+      void queryClient.invalidateQueries({ queryKey: ROLES_KEY });
+      void queryClient.invalidateQueries({ queryKey: PERMISSIONS_KEY });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || (role ? "保存角色失败" : "创建角色失败"));
+    },
+  });
+
+  const onSubmit = handleSubmit((values) => mutation.mutate(values));
+  const pending = mutation.isPending;
+  const baseOptions = role?.builtin
+    ? bases
+    : bases.filter((item) => item.key !== role?.key);
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={role ? "编辑角色" : "新建角色"}
+      description={
+        role
+          ? "自建角色可以改中文名、换继承的基础角色与说明；内置角色由代码定义，不能在这里改。"
+          : "自建角色会继承一个基础角色的默认能力，之后在矩阵里逐格调。"
+      }
+      className="max-w-xl"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            取消
+          </Button>
+          <Button type="submit" form="role-form" disabled={pending}>
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+            {pending ? "保存中" : role ? "保存角色" : "创建角色"}
+          </Button>
+        </>
+      }
+    >
+      <form id="role-form" className="space-y-4" onSubmit={onSubmit} noValidate>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor="role-key">
+              角色 key <span className="text-ember">*</span>
+            </Label>
+            <Input
+              id="role-key"
+              maxLength={32}
+              autoComplete="off"
+              placeholder="例：caster / partner"
+              disabled={editing}
+              className="font-mono lowercase"
+              {...register("key")}
+            />
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+              {editing ? "key 建好后不可改：URL 与用户表都按它索引" : "2-32 位小写字母 / 数字 / 下划线"}
+            </p>
+            <FieldError>{errors.key?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="role-label">
+              中文名 <span className="text-ember">*</span>
+            </Label>
+            <Input
+              id="role-label"
+              maxLength={32}
+              autoComplete="off"
+              placeholder="例：赛事解说"
+              {...register("label")}
+            />
+            <FieldError>{errors.label?.message}</FieldError>
+          </Field>
+        </div>
+
+        <Field>
+          <Label htmlFor="role-base">基础角色</Label>
+          <Select id="role-base" disabled={role?.builtin} {...register("base")}>
+            {baseOptions.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.label} · {item.key}
+              </option>
+            ))}
+          </Select>
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+            {role?.builtin
+              ? "内置角色的基础就是它自己，不可改"
+              : "继承基础角色的默认能力；勾过的那一格会覆盖默认值"}
+          </p>
+          <FieldError>{errors.base?.message}</FieldError>
+        </Field>
+
+        <Field>
+          <Label htmlFor="role-description">说明</Label>
+          <Textarea
+            id="role-description"
+            rows={2}
+            maxLength={160}
+            placeholder="这个角色在后台负责什么，可留空"
+            className="min-h-16"
+            {...register("description")}
+          />
+          <FieldError>{errors.description?.message}</FieldError>
+        </Field>
+
+        <div className="flex items-start gap-2 border border-line bg-void/40 px-3.5 py-2.5 text-[12px] leading-relaxed text-muted">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ion" />
+          <span>
+            新建与删除都会写入审计流水；角色的进出人群由「用户管理」页改，本页只管能力。
+          </span>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 删除角色                                                                    */
+/* -------------------------------------------------------------------------- */
+
+function DeleteRoleDialog({
+  role,
+  open,
+  onOpenChange,
+}: {
+  role: RoleDefinition | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+
+  const mutation = useMutation({
+    mutationFn: (key: string) => api.del<unknown>(`/admin/roles/${encodeURIComponent(key)}`),
+    onSuccess: () => {
+      toast.success(`角色「${role?.label ?? ""}」已删除`, {
+        description: "已是该角色的用户需要尽快调回内置角色。",
+      });
+      void queryClient.invalidateQueries({ queryKey: ROLES_KEY });
+      void queryClient.invalidateQueries({ queryKey: PERMISSIONS_KEY });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "删除角色失败");
+    },
+  });
+
+  const pending = mutation.isPending;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="删除角色"
+      description={role ? `${role.label} · ${role.key}` : undefined}
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            取消
+          </Button>
+          <Button
+            variant="danger"
+            type="button"
+            disabled={pending || !role}
+            onClick={() => {
+              if (role) mutation.mutate(role.key);
+            }}
+          >
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            {pending ? "删除中" : "删除角色"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-[13px] leading-relaxed text-muted">
+        <p className="flex items-start gap-2 border border-ember/40 bg-ember/5 px-3.5 py-2.5 text-ember">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            删除后这一列权限与它的覆盖记录一起消失，不可撤销；
+            仍有用户挂着这个角色时后端会直接拒绝（409），要先把他们调回内置角色。
+          </span>
+        </p>
+        <p>
+          只删角色，不删用户：账号本身、战队与报名记录都不受影响。变更会写入审计流水。
+        </p>
+      </div>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 页面                                                                        */
+/* -------------------------------------------------------------------------- */
+
 export default function Permissions() {
+  const [query, setQuery] = useState("");
+  const [roleDialog, setRoleDialog] = useState<
+    { mode: "create" } | { mode: "edit"; role: RoleDefinition } | null
+  >(null);
+  const [deletingRole, setDeletingRole] = useState<RoleDefinition | null>(null);
+
+  const rolesQuery = useQuery({
+    queryKey: ROLES_KEY,
+    queryFn: async () => normalizeRoleDefinitions(await api.get<unknown>("/admin/roles")),
+    // 旧后端没有 /admin/roles：404 / 403 重试也没用，直接退到矩阵里的角色列。
+    retry: false,
+    staleTime: 30_000,
+  });
+
   const permissionsQuery = useQuery({
     queryKey: PERMISSIONS_KEY,
-    queryFn: () => api.get<PermissionsPayload>("/admin/permissions"),
+    queryFn: async () => normalizePermissions(await api.get<unknown>("/admin/permissions")),
     // 403 重试也没用，只会让「仅超级管理员」的提示晚出现几秒。
     retry: false,
     staleTime: 30_000,
   });
 
   const payload = permissionsQuery.data;
-  const permissions = payload?.permissions ?? [];
-  const matrix = payload?.matrix ?? {};
+  const permissions = payload?.permissions ?? EMPTY_PERMISSIONS;
+  const matrix = payload?.matrix ?? EMPTY_MATRIX;
 
   /**
-   * 角色列：按后端顺序渲染，中文名优先后端给的 label，缺了用本地角色字典兜底。
-   * roles 为空时退而从 matrix 的键取 —— 只回矩阵不回表头的老形状也能用。
+   * 角色列：角色表（/admin/roles）优先，读不到才退到权限回包。
+   *
+   * 为什么还要看矩阵的键：后端可能「先给矩阵、后补角色表」，
+   * 只认角色表会让自建角色在矩阵里没有列，权限根本勾不到；
+   * 反过来只认矩阵也会丢掉「还没有任何权限覆盖」的新角色。
    */
-  const roles = useMemo<PermissionRole[]>(() => {
-    const raw: RawPermissionRole[] = payload?.roles?.length
-      ? payload.roles
-      : Object.keys(payload?.matrix ?? {});
+  const roles = useMemo<RoleDefinition[]>(() => {
+    const out: RoleDefinition[] = [];
     const seen = new Set<string>();
-    const out: PermissionRole[] = [];
-    for (const entry of raw) {
-      const value = (typeof entry === "string" ? entry : (entry?.value ?? "")).trim();
-      if (!value || seen.has(value)) continue;
-      seen.add(value);
-      const label =
-        typeof entry === "string"
-          ? roleLabel(value)
-          : entry?.label?.trim() || roleLabel(value);
-      out.push({ value, label });
+    const push = (role: RoleDefinition) => {
+      if (!role.key || seen.has(role.key)) return;
+      seen.add(role.key);
+      out.push(role);
+    };
+
+    for (const role of rolesQuery.data ?? []) push(role);
+
+    if (out.length === 0) {
+      // 角色表读不到时，权限回包的 roles 也是同一形状（RoleView）：
+      // 直接归一它，自建角色的 base / builtin 才不会丢。
+      for (const role of normalizeRoleDefinitions(payload?.roles)) push(role);
     }
+
+    for (const key of Object.keys(matrix)) {
+      push({
+        key,
+        label: roleLabelOf(key),
+        base: key,
+        baseLabel: roleLabelOf(key),
+        builtin: isBuiltinRoleKey(key),
+        description: "",
+        userCount: 0,
+      });
+    }
+
+    // 顺序按后端：内置在前、自建在后；矩阵兜底补进来的自建角色排在最后一段。
     return out;
-  }, [payload]);
+  }, [rolesQuery.data, payload, matrix]);
+
+  const columnOf = (roleKey: string) => matrix[roleKey] ?? {};
 
   /** 按后端给的分组顺序归组：顺序由后端定，前端不重排，避免和文档对不上。 */
   const groups = useMemo(() => {
+    const keyword = query.trim().toLowerCase();
+    const list = keyword
+      ? permissions.filter(
+          (item) =>
+            item.key.toLowerCase().includes(keyword) ||
+            item.label.toLowerCase().includes(keyword) ||
+            (item.group ?? "").toLowerCase().includes(keyword),
+        )
+      : permissions;
     const map = new Map<string, PermissionItem[]>();
-    for (const item of permissions) {
+    for (const item of list) {
       const group = (item.group ?? "").trim() || "其它";
-      const list = map.get(group);
-      if (list) list.push(item);
+      const items = map.get(group);
+      if (items) items.push(item);
       else map.set(group, [item]);
     }
     return Array.from(map, ([name, items]) => ({ name, items }));
-  }, [permissions]);
+  }, [permissions, query]);
 
-  const editableRoles = roles.filter((role) => !isLockedRole(role.value)).length;
+  const filteredCount = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const builtinCount = roles.filter((role) => role.builtin).length;
+  const customCount = roles.length - builtinCount;
+
+  const editableRoles = roles.filter((role) => !isLockedRole(role.key)).length;
 
   const enabledCount = useMemo(() => {
     let total = 0;
     for (const role of roles) {
+      const column = matrix[role.key] ?? {};
       for (const item of permissions) {
-        if (isLockedRole(role.value) || matrix[role.value]?.[item.key] === true) total += 1;
+        if (column[item.key] === true) total += 1;
       }
     }
     return total;
-  }, [roles, permissions, matrix]);
+  }, [roles, matrix, permissions]);
 
   const totalCells = roles.length * permissions.length;
 
   const forbidden =
     permissionsQuery.error instanceof ApiError && permissionsQuery.error.status === 403;
 
+  /** 基础角色候选：内置角色表；连角色表都读不到时用本地五角色兜底。 */
+  const roleBases = useMemo<RoleDefinition[]>(() => {
+    const builtin = roles.filter((role) => role.builtin);
+    if (builtin.length > 0) return builtin;
+    return ADMIN_ROLES.map((key) => ({
+      key,
+      label: roleLabel(key),
+      base: key,
+      baseLabel: roleLabel(key),
+      builtin: true,
+      description: "",
+      userCount: 0,
+    }));
+  }, [roles]);
+
+  /** 角色接口不可用（旧后端 / 权限不足）：角色管理按钮全部禁用，矩阵仍然可勾。 */
+  const roleApiMissing = rolesQuery.isError;
+
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="admin / permissions"
         title="权限矩阵"
-        description="按角色勾选后台能力，点一下即写入服务端。改错会把对应角色挡在后台外面。"
+        description="角色列从「角色」接口动态读取：内置五个之外，还可以自建主播 / 合作方等角色，再逐格勾选后台能力。"
         actions={
           <>
             <Badge tone="ember" title="改动会立刻影响所有后台角色">
@@ -251,13 +754,29 @@ export default function Permissions() {
               危险
             </Badge>
             <Button
+              variant="primary"
+              size="sm"
+              disabled={roleApiMissing}
+              title={roleApiMissing ? "角色接口读不到：请确认后端已挂载 /admin/roles" : undefined}
+              onClick={() => setRoleDialog({ mode: "create" })}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              新建角色
+            </Button>
+            <Button
               variant="outline"
               size="sm"
-              onClick={() => void permissionsQuery.refetch()}
+              onClick={() => {
+                void rolesQuery.refetch();
+                void permissionsQuery.refetch();
+              }}
               disabled={permissionsQuery.isFetching}
             >
               <RefreshCw
-                className={cn("h-3.5 w-3.5", permissionsQuery.isFetching && "animate-spin")}
+                className={cn(
+                  "h-3.5 w-3.5",
+                  (permissionsQuery.isFetching || rolesQuery.isFetching) && "animate-spin",
+                )}
               />
               刷新矩阵
             </Button>
@@ -283,10 +802,132 @@ export default function Permissions() {
             勾选决定某个角色能不能在后台看到并操作对应模块；前台报名、组队、跳点板等选手动作不受这里影响。
           </p>
           <p className="mt-1">
-            超级管理员列固定开启且只读，避免在这里把自己锁死；其余角色逐格即时生效，刷新后按服务端矩阵显示。
+            超级管理员列固定开启且只读，避免在这里把自己锁死；其余角色逐格即时生效。
+            自建角色先按「基础角色」的默认能力显示，第一次勾格会落成这个角色的显式值。
           </p>
         </div>
       </div>
+
+      {/* 角色管理独立成一块：矩阵只展示列，改名 / 删除 / 新建都在这里，别混进表头 */}
+      <Panel>
+        <PanelHead
+          title="角色"
+          hint={`${roles.length} 个 · 自建 ${customCount}`}
+          icon={KeyRound}
+          actions={
+            <Meta>
+              内置 {builtinCount} 个 · 内置角色不可删除
+            </Meta>
+          }
+        />
+
+        {roleApiMissing ? (
+          <p className="flex items-start gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2.5 text-[12px] leading-relaxed text-warning">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              角色接口读不到（/admin/roles 未挂载或当前账号无权读取）：新建 / 编辑 / 删除已禁用，
+              下面的矩阵列改用权限回包里的角色，格子仍然可以勾。
+            </span>
+          </p>
+        ) : null}
+
+        <TableWrap minWidth="min-w-[920px]">
+          <THead>
+            <TH className="w-[19%]">角色</TH>
+            <TH className="w-[15%]">基础角色</TH>
+            <TH className="w-[5.5rem]">用户</TH>
+            <TH className="w-[6.5rem]">类型</TH>
+            <TH>说明</TH>
+            <TH className="w-[6.5rem] text-right">操作</TH>
+          </THead>
+          <tbody>
+            {roles.map((role) => {
+              const baseText =
+                role.base && role.base !== role.key
+                  ? `${role.baseLabel || roleLabelOf(role.base)} · ${role.base}`
+                  : role.builtin
+                    ? "内置基础"
+                    : "未设置";
+              // 还有用户挂着这个角色时后端会 409：先禁用删除，省得点下去才看到报错。
+              const deleteBlocked = role.builtin || role.userCount > 0;
+              const deleteTitle = role.builtin
+                ? "内置角色不可删除"
+                : role.userCount > 0
+                  ? `还有 ${role.userCount} 个用户使用该角色：先把他们调回内置角色再删`
+                  : `删除 ${role.label}`;
+              return (
+                <TR key={role.key}>
+                  <TD>
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-[13px] font-medium text-ink">{role.label}</span>
+                      {isLockedRole(role.key) ? (
+                        <Lock className="h-3 w-3 shrink-0 text-muted/70" />
+                      ) : null}
+                    </div>
+                    <span className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted/80">
+                      {role.key}
+                    </span>
+                  </TD>
+                  <TD className="whitespace-nowrap font-mono text-[12px] text-muted">{baseText}</TD>
+                  <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
+                    {role.userCount > 0 ? role.userCount : "——"}
+                  </TD>
+                  <TD>
+                    {role.builtin ? (
+                      <Badge tone="muted">内置</Badge>
+                    ) : (
+                      <Badge tone="flare">自建</Badge>
+                    )}
+                  </TD>
+                  <TD className="max-w-[20rem] truncate text-[12px] text-muted">
+                    {role.description || "——"}
+                  </TD>
+                  <TD>
+                    <div className="flex items-center justify-end gap-0.5">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className={cn("h-8 w-8", role.builtin && "text-muted/40")}
+                        title={
+                          role.builtin
+                            ? "内置角色的名称与继承由代码定义，不能在这里改"
+                            : "编辑角色"
+                        }
+                        aria-label={`编辑角色 ${role.label}`}
+                        disabled={role.builtin || roleApiMissing}
+                        onClick={() => setRoleDialog({ mode: "edit", role })}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className={cn(
+                          "h-8 w-8",
+                          deleteBlocked ? "text-muted/40" : "text-ember hover:bg-ember/10",
+                        )}
+                        title={deleteTitle}
+                        aria-label={`删除角色 ${role.label}`}
+                        disabled={deleteBlocked || roleApiMissing}
+                        onClick={() => setDeletingRole(role)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </TD>
+                </TR>
+              );
+            })}
+          </tbody>
+        </TableWrap>
+
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-4 py-2">
+          <Meta>
+            自建角色按基础角色的默认能力起步 · 仍有用户使用（409）时不能删
+          </Meta>
+          <Meta>角色变更写入审计流水，可在「审计日志」复查</Meta>
+        </div>
+      </Panel>
 
       {permissionsQuery.isLoading ? (
         <Panel>
@@ -298,7 +939,7 @@ export default function Permissions() {
           <div className="p-3">
             <EmptyBlock
               icon={ShieldAlert}
-              title="仅超级管理员可修改权限"
+              title="需要有 permissions.manage 权限"
               hint="当前账号没有权限矩阵的读写权限。这条限制只作用于本页，其余后台页面仍按既有权限可用。"
               action={
                 <Button size="sm" variant="outline" onClick={() => void permissionsQuery.refetch()}>
@@ -343,76 +984,130 @@ export default function Permissions() {
             icon={ShieldCheck}
             actions={<Meta>勾选即保存</Meta>}
           />
-          <TableWrap minWidth="min-w-[900px]">
-            <THead>
-              <TH className="w-[38%]">权限</TH>
-              {roles.map((role) => {
-                const locked = isLockedRole(role.value);
-                return (
-                  <TH key={role.value} className="w-[10rem] text-center">
-                    <span className="inline-flex items-center gap-1">
-                      {locked ? <Lock className="h-3 w-3 text-muted/70" /> : null}
-                      <span className={locked ? "text-muted" : undefined}>
-                        {role.label || roleLabel(role.value)}
+
+          {/* 细分键越来越多（报名 / 赛事 / 应用审核各一组），给一个过滤框比让人滚表找 key 快 */}
+          <Toolbar>
+            <ToolbarField label="筛选权限" htmlFor="perm-search" className="min-w-[14rem] flex-1 sm:max-w-sm">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                <Input
+                  id="perm-search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="按权限名 / key 过滤，例：applications.review"
+                  aria-label="筛选权限"
+                  className="h-9 pl-8 text-[13px]"
+                />
+              </div>
+            </ToolbarField>
+
+            {query ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setQuery("")}>
+                清除筛选
+              </Button>
+            ) : null}
+
+            <Meta className="ml-auto">
+              显示 <span className="text-ink">{filteredCount}</span> / {permissions.length} 项
+            </Meta>
+          </Toolbar>
+
+          {filteredCount === 0 ? (
+            <div className="p-3">
+              <EmptyBlock
+                icon={Search}
+                title="没有匹配的权限键"
+                hint={`没有 key / 中文名命中「${query.trim()}」。换个关键词，或清掉筛选。`}
+                action={
+                  <Button size="sm" variant="outline" onClick={() => setQuery("")}>
+                    清除筛选
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <TableWrap minWidth="min-w-[900px]">
+              <THead>
+                <TH className="w-[38%]">权限</TH>
+                {roles.map((role) => {
+                  const locked = isLockedRole(role.key);
+                  return (
+                    <TH key={role.key} className="w-[10rem] text-center">
+                      <span className="inline-flex items-center gap-1">
+                        {locked ? <Lock className="h-3 w-3 text-muted/70" /> : null}
+                        <span className={locked ? "text-muted" : undefined}>{role.label}</span>
+                        {!role.builtin ? (
+                          <Badge tone="flare" className="px-1 py-0 text-[10px] tracking-[0.08em]">
+                            自建
+                          </Badge>
+                        ) : null}
                       </span>
-                    </span>
-                    <span className="mt-0.5 block font-mono text-[10px] tracking-[0.12em] text-muted/60">
-                      {role.value}
-                    </span>
-                  </TH>
-                );
-              })}
-            </THead>
-            <tbody>
-              {groups.map((group) => (
-                <Fragment key={group.name}>
-                  {/* 分组行横跨整表：不拆面板，一眼能数完一组还剩几格没开 */}
-                  <tr className="border-b border-line/60 bg-panel-2/40">
-                    <td colSpan={1 + roles.length} className="px-3 py-1.5">
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.2em] text-ember/80">
-                        <span className="h-2.5 w-[2px] bg-ember/70" />
-                        {group.name}
+                      <span className="mt-0.5 block font-mono text-[10px] tracking-[0.12em] text-muted/60">
+                        {role.key}
                       </span>
-                      <span className="ml-2 font-mono text-[11px] tracking-[0.12em] text-muted/70">
-                        {group.items.length} 项
-                      </span>
-                    </td>
-                  </tr>
-                  {group.items.map((item) => (
-                    <TR key={`${group.name}-${item.key}`}>
-                      <TD>
-                        <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium text-ink">
-                            {item.label || item.key}
+                      {!role.builtin ? (
+                        <span
+                          className="mt-0.5 block font-mono text-[10px] tracking-[0.08em] text-flare/70"
+                          title={`默认能力继承「${role.baseLabel || roleLabelOf(role.base)}」，勾过的格子会覆盖默认`}
+                        >
+                          继承 {role.baseLabel || roleLabelOf(role.base)}
+                        </span>
+                      ) : null}
+                    </TH>
+                  );
+                })}
+              </THead>
+              <tbody>
+                {groups.map((group) => (
+                  <Fragment key={group.name}>
+                    {/* 分组行横跨整表：不拆面板，一眼能数完一组还剩几格没开 */}
+                    <tr className="border-b border-line/60 bg-panel-2/40">
+                      <td colSpan={1 + roles.length} className="px-3 py-1.5">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.2em] text-ember/80">
+                          <span className="h-2.5 w-[2px] bg-ember/70" />
+                          {group.name}
+                        </span>
+                        <span className="ml-2 font-mono text-[11px] tracking-[0.12em] text-muted/70">
+                          {group.items.length} 项
+                        </span>
+                      </td>
+                    </tr>
+                    {group.items.map((item) => (
+                      <TR key={`${group.name}-${item.key}`}>
+                        <TD>
+                          <div className="min-w-0">
+                            <div className="truncate text-[13px] font-medium text-ink">
+                              {item.label || item.key}
+                            </div>
+                            <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted/80">
+                              {item.key}
+                            </div>
                           </div>
-                          <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted/80">
-                            {item.key}
-                          </div>
-                        </div>
-                      </TD>
-                      {roles.map((role) => {
-                        const locked = isLockedRole(role.value);
-                        return (
-                          <TD key={role.value} className="text-center">
-                            <PermCell
-                              role={role.value}
-                              roleName={role.label || roleLabel(role.value)}
-                              permission={item.key}
-                              permissionLabel={item.label || item.key}
-                              checked={
-                                locked || matrix[role.value]?.[item.key] === true
-                              }
-                              locked={locked}
-                            />
-                          </TD>
-                        );
-                      })}
-                    </TR>
-                  ))}
-                </Fragment>
-              ))}
-            </tbody>
-          </TableWrap>
+                        </TD>
+                        {roles.map((role) => {
+                          const locked = isLockedRole(role.key);
+                          const column = columnOf(role.key);
+                          return (
+                            <TD key={role.key} className="text-center">
+                              <PermCell
+                                role={role.key}
+                                roleName={role.label}
+                                permission={item.key}
+                                permissionLabel={item.label || item.key}
+                                checked={locked || column[item.key] === true}
+                                locked={locked}
+                              />
+                            </TD>
+                          );
+                        })}
+                      </TR>
+                    ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </TableWrap>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-4 py-2">
             <Meta>
               超管列只读 · 其余 <span className="text-ink">{editableRoles}</span> 个角色可改
@@ -421,6 +1116,23 @@ export default function Permissions() {
           </div>
         </Panel>
       )}
+
+      <RoleDialog
+        open={roleDialog !== null}
+        role={roleDialog?.mode === "edit" ? roleDialog.role : null}
+        bases={roleBases}
+        onOpenChange={(open) => {
+          if (!open) setRoleDialog(null);
+        }}
+      />
+
+      <DeleteRoleDialog
+        open={deletingRole !== null}
+        role={deletingRole}
+        onOpenChange={(open) => {
+          if (!open) setDeletingRole(null);
+        }}
+      />
     </div>
   );
 }

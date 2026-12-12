@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   ImageOff,
+  KeyRound,
   ListChecks,
   Loader2,
   Pencil,
@@ -36,7 +37,6 @@ import { formatDateTime } from "@/lib/format";
 import { RANK_TIERS, normalizeRank, rankLabel } from "@/lib/ranks";
 import { cn } from "@/lib/utils";
 import type {
-  AdminUserCreateInput,
   BulkDeleteResult,
   RankTier,
   TeamView,
@@ -66,7 +66,6 @@ import {
   ROLE_TONES,
   isSuperAdmin,
   normalizeRole,
-  roleLabel,
   type AdminRole,
 } from "../components/roles";
 import { VERIFY_FILTERS, VerifyBadge, verifyStatusOf } from "../components/verifyStatus";
@@ -95,13 +94,163 @@ interface AdminUserRow {
   teamTag?: string;
 }
 
+/**
+ * 角色选项：内置五个 + /admin/roles 里自建的（主播 / 合作方等）。
+ *
+ * 为什么用户页也要读角色表：权限页负责新建角色，但「把人放进这个角色」只能在这里；
+ * 下拉写死五级的话，自建角色永远没有人，权限页建出来的列也就永远空着。
+ */
+interface RoleOption {
+  key: string;
+  label: string;
+  builtin: boolean;
+}
+
+function isBuiltinRoleKey(key: string): boolean {
+  return (ADMIN_ROLES as readonly string[]).includes(key);
+}
+
+/** 角色中文名：内置走本地字典，自建没名字就退回 key（别把人家标成「玩家」）。 */
+function roleOptionLabel(key: string, label?: string): string {
+  const text = (label ?? "").trim();
+  if (text) return text;
+  return isBuiltinRoleKey(key) ? ROLE_LABELS[key as AdminRole] : key;
+}
+
+/** 角色说明：内置有固定职责，自建角色的职责写在权限矩阵里。 */
+function roleOptionHint(key: string): string {
+  const value = key.trim().toLowerCase();
+  return isBuiltinRoleKey(value)
+    ? ROLE_HINTS[value as AdminRole]
+    : "自建角色：能做什么由权限矩阵决定";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 角色表归一：兼容数组 / {items} / 纯字符串 / {value,label} 四种形状。 */
+function normalizeRoleOptions(raw: unknown): RoleOption[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.items)
+      ? raw.items
+      : [];
+  const out: RoleOption[] = [];
+  const seen = new Set<string>();
+  for (const entry of list) {
+    const record = isRecord(entry) ? entry : null;
+    const key = String(record?.key ?? record?.value ?? (typeof entry === "string" ? entry : ""))
+      .trim()
+      .toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      label: roleOptionLabel(key, typeof record?.label === "string" ? record.label : ""),
+      builtin: typeof record?.builtin === "boolean" ? record.builtin : isBuiltinRoleKey(key),
+    });
+  }
+  return out;
+}
+
+/** 角色下拉：角色表优先，读不到 / 缺内置值时用本地五角色补齐。 */
+function useRoleOptions(): RoleOption[] {
+  const rolesQuery = useQuery({
+    // 与「权限」页的角色表分开缓存：那一页要完整的 base / 说明 / 用户数，
+    // 这里只要 key / label；同一把键下两套形状会互相把对方的字段读没。
+    queryKey: qk.admin("roles", "options"),
+    queryFn: async () => normalizeRoleOptions(await api.get<unknown>("/admin/roles")),
+    // 旧后端没有这个接口：404 / 403 重试也没用，直接退到本地五角色。
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  return useMemo(() => {
+    const out = [...(rolesQuery.data ?? [])];
+    const seen = new Set(out.map((option) => option.key));
+    for (const key of ADMIN_ROLES) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ key, label: ROLE_LABELS[key], builtin: true });
+    }
+    return out;
+  }, [rolesQuery.data]);
+}
+
 function RoleBadge({ role }: { role: unknown }) {
-  const value = normalizeRole(role);
+  const raw = String(role ?? "").trim().toLowerCase();
+  if (isBuiltinRoleKey(raw)) {
+    const builtin = normalizeRole(raw);
+    return (
+      <Badge tone={ROLE_TONES[builtin]} title={ROLE_HINTS[builtin]}>
+        {ROLE_LABELS[builtin]}
+      </Badge>
+    );
+  }
+  // 自建角色显示 key 本身：落到「玩家」会让人误以为可以把人家改回内置角色
   return (
-    <Badge tone={ROLE_TONES[value]} title={ROLE_HINTS[value]}>
-      {ROLE_LABELS[value]}
+    <Badge tone="flare" title="自建角色：能做什么由权限矩阵决定">
+      {raw || "未知角色"}
     </Badge>
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 改密码的能力闸门                                                            */
+/*   · users.password —— 只有拿到这个键才能替别人重置密码                          */
+/*   前端只负责禁用，真正的拒绝仍在服务端（403）；先挡住是为了别让人填完两遍才失败。    */
+/* -------------------------------------------------------------------------- */
+
+const PASSWORD_PERMISSION = "users.password";
+
+interface MyPermissionsPayload {
+  permissions?: unknown;
+}
+
+interface PermissionCatalogPayload {
+  matrix?: Record<string, Record<string, boolean>>;
+}
+
+/**
+ * 当前账号的能力键：GET /api/me/permissions 为准，读不到才退到矩阵。
+ *
+ * 与「数据备份」页用同一把缓存键（qk.admin("me-permissions")）：同一份能力清单
+ * 在后台各页之间复用，不会因为多开一个后台页就多发一次请求。
+ */
+function usePermissionKeys(): { loading: boolean; failed: boolean; has: (key: string) => boolean } {
+  const user = useAuthStore((s) => s.user);
+  const role = String(user?.role ?? "").trim().toLowerCase();
+
+  const meQuery = useQuery({
+    queryKey: qk.admin("me-permissions"),
+    queryFn: async () => {
+      const payload = await api.get<MyPermissionsPayload>("/me/permissions");
+      return Array.isArray(payload?.permissions)
+        ? payload.permissions.filter((key): key is string => typeof key === "string")
+        : [];
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const catalogQuery = useQuery({
+    queryKey: qk.admin("permissions", "gate"),
+    queryFn: () => api.get<PermissionCatalogPayload>("/admin/permissions"),
+    enabled: meQuery.isError,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const me = meQuery.data ?? null;
+  const column = catalogQuery.data?.matrix?.[role] ?? {};
+
+  return {
+    loading: meQuery.isLoading || (meQuery.isError && catalogQuery.isLoading),
+    failed: meQuery.isError && catalogQuery.isError,
+    // 拿不到结论时一律 false：宁可先禁用，也不要让没权限的人白填两遍密码。
+    has: (key: string) => (me !== null ? me.includes(key) : column[key] === true),
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -121,7 +270,10 @@ const editUserSchema = z.object({
     .refine((value) => value.includes("@"), "请输入有效邮箱"),
   eaId: z.string().trim().max(64, "EA ID 最多 64 个字符"),
   rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
-  role: z.enum(["admin", "maintainer", "organizer", "captain", "player"]),
+  // 角色不再写死五级：权限页能自建角色，这里必须能保留 / 选中它们。
+  // 只读时（维护员 / 本人）Select 是 disabled，RHF 会把它从提交值里摘掉，
+  // 所以这里必须可选，另在提交时按原值兜底。
+  role: z.string().trim().max(32, "角色标识过长").optional(),
 });
 
 type EditUserValues = z.infer<typeof editUserSchema>;
@@ -133,7 +285,8 @@ function buildUserDefaults(user: AdminUserRow | null): EditUserValues {
     eaId: user?.eaId ?? "",
     // 老数据可能存着「钻石 II」这类自由文本，先收敛成枚举再进 Select。
     rankTier: normalizeRank(user?.rankTier),
-    role: normalizeRole(user?.role),
+    // 角色保留原值：自建角色不在本地字典里，落到 player 会在保存时把人悄悄降级。
+    role: String(user?.role ?? "").trim().toLowerCase() || "player",
   };
 }
 
@@ -143,12 +296,21 @@ function EditUserDialog({
   onOpenChange,
   canEditRole,
   isSelf,
+  roleOptions,
+  canChangePassword,
+  onChangePassword,
 }: {
   user: AdminUserRow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   canEditRole: boolean;
   isSelf: boolean;
+  /** 可选角色：内置五个 + 权限页自建的。 */
+  roleOptions: RoleOption[];
+  /** 是否有 users.password：没有时「改密码」只显示但不可点。 */
+  canChangePassword: boolean;
+  /** 打开「改密码」：由父组件负责关掉本弹窗再开另一个，避免两层遮罩抢 body 滚动锁。 */
+  onChangePassword: (user: AdminUserRow) => void;
 }) {
   const queryClient = useQueryClient();
   const lockRole = !canEditRole || isSelf;
@@ -192,13 +354,29 @@ function EditUserDialog({
       eaId: values.eaId.trim(),
       rankTier: values.rankTier,
     };
-    // maintainer 传 role 会 403，所以只有超级管理员才带这一项
-    if (canEditRole && !isSelf) payload.role = values.role;
+    // maintainer 传 role 会 403，所以只有超级管理员才带这一项；
+    // 只读时 value 可能被 RHF 摘掉，退回用户当前角色，别把空串发上去。
+    if (canEditRole && !isSelf) {
+      payload.role = (values.role ?? user.role ?? "").trim().toLowerCase() || "player";
+    }
     mutation.mutate({ id: user.id, payload });
   });
 
   const pending = mutation.isPending;
   const role = watch("role");
+
+  /**
+   * 下拉里的角色：角色表 + 当前值。
+   *
+   * 库里的角色可能已从角色表删掉（或只是角色接口读不到）：不把它列出来，
+   * Select 找不到对应 option 会落到第一项，一保存就把人改成了超管。
+   */
+  const roleChoices = useMemo(() => {
+    const current = (role ?? "").trim().toLowerCase();
+    if (!current) return roleOptions;
+    if (roleOptions.some((option) => option.key === current)) return roleOptions;
+    return [...roleOptions, { key: current, label: `${current}（已下线）`, builtin: false }];
+  }, [roleOptions, role]);
 
   return (
     <Dialog
@@ -209,6 +387,21 @@ function EditUserDialog({
       className="max-w-xl"
       footer={
         <>
+          {/* 改密码放在弹窗左下：它和「保存资料」是两条独立请求，
+              混进同一张表单会让运营以为必须点保存才会改密码。 */}
+          <Button
+            type="button"
+            variant="ghost"
+            className="mr-auto"
+            disabled={pending || !user || !canChangePassword}
+            title={canChangePassword ? undefined : "需要 users.password 权限才能改密码"}
+            onClick={() => {
+              if (user) onChangePassword(user);
+            }}
+          >
+            <KeyRound className="h-4 w-4" />
+            改密码
+          </Button>
           <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
             取消
           </Button>
@@ -266,9 +459,9 @@ function EditUserDialog({
         <Field>
           <Label htmlFor="eu-role">角色</Label>
           <Select id="eu-role" disabled={lockRole} {...register("role")}>
-            {ADMIN_ROLES.map((value) => (
-              <option key={value} value={value}>
-                {ROLE_LABELS[value]} · {value}
+            {roleChoices.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label} · {option.key}
               </option>
             ))}
           </Select>
@@ -276,7 +469,7 @@ function EditUserDialog({
             {isSelf
               ? "不能修改自己的角色"
               : canEditRole
-                ? ROLE_HINTS[role as AdminRole]
+                ? roleOptionHint(role ?? "player")
                 : "仅超级管理员可修改角色，此处只读"}
           </p>
           <FieldError>{errors.role?.message}</FieldError>
@@ -285,6 +478,155 @@ function EditUserDialog({
         <div className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <p>创建于 {user ? formatDateTime(user.createdAt) : "——"}</p>
           <p>角色变更、资料修改都会写入审计流水，可在「审计日志」复查。</p>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 改密码                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 改密码只要两个字段：新密码 + 二次确认。
+ *
+ * 为什么不要求输入旧密码：后台这个入口是给运营「帮人重置」用的，
+ * 管理员本来就不该知道对方的密码；服务端会记录操作人与目标用户，事后可追溯。
+ * 二次确认放在前端拦：少打一位的密码写进库，对方就再也登不上，
+ * 而运营手上又没有旧密码可以改回来。
+ */
+const changePasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(8, "密码至少 8 位")
+      // bcrypt 只吃前 72 字节，超了服务端会报错；中文按 3 字节算，不能只看字符数。
+      .refine(
+        (value) => new TextEncoder().encode(value).length <= 72,
+        "密码过长：按字节算不能超过 72（一个汉字通常占 3 字节）",
+      ),
+    confirm: z.string(),
+  })
+  .refine((values) => values.password === values.confirm, {
+    message: "两次输入的密码不一致",
+    path: ["confirm"],
+  });
+
+type ChangePasswordValues = z.infer<typeof changePasswordSchema>;
+
+/** 每次打开都从空值开始：上一轮输入的密码不该留在表单里被下一个人看到。 */
+const EMPTY_PASSWORD_FORM: ChangePasswordValues = { password: "", confirm: "" };
+
+function ChangePasswordDialog({
+  user,
+  open,
+  onOpenChange,
+}: {
+  user: AdminUserRow | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<ChangePasswordValues>({
+    resolver: zodResolver(changePasswordSchema),
+    defaultValues: EMPTY_PASSWORD_FORM,
+    mode: "onSubmit",
+  });
+
+  useEffect(() => {
+    if (open) reset(EMPTY_PASSWORD_FORM);
+    // 只在打开 / 换人时重置，后台刷新不该冲掉正在输入的新密码
+  }, [open, user?.id, reset]);
+
+  const mutation = useMutation({
+    mutationFn: (vars: { id: string; password: string }) =>
+      api.patch<unknown>(`/admin/users/${vars.id}/password`, { password: vars.password }),
+    onSuccess: () => {
+      toast.success(`已重置 ${user?.username ?? "该用户"} 的密码`, {
+        description: "新密码立即生效：请线下交给本人，后台不会再次显示。",
+      });
+      // 列表里的「更新时间 / 审计」可能跟着变，前缀失效一次刷全部分页
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "改密码失败");
+    },
+  });
+
+  const onSubmit = handleSubmit((values) => {
+    if (!user) return;
+    // 密码原样提交：服务端按用户输入哈希，前端 trim 会把「有意的空格」吃掉。
+    mutation.mutate({ id: user.id, password: values.password });
+  });
+
+  const pending = mutation.isPending;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="修改密码"
+      description={user ? `${user.username} · ${user.email || "无邮箱"}` : undefined}
+      className="max-w-md"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            取消
+          </Button>
+          <Button type="submit" form="change-password-form" disabled={pending || !user}>
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+            {pending ? "保存中" : "保存新密码"}
+          </Button>
+        </>
+      }
+    >
+      <form id="change-password-form" className="space-y-4" onSubmit={onSubmit} noValidate>
+        <Field>
+          <Label htmlFor="cp-password">
+            新密码 <span className="text-ember">*</span>
+          </Label>
+          <Input
+            id="cp-password"
+            type="password"
+            maxLength={72}
+            autoComplete="new-password"
+            placeholder="至少 8 位"
+            {...register("password")}
+          />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+            立即生效 · 旧密码作废
+          </p>
+          <FieldError>{errors.password?.message}</FieldError>
+        </Field>
+
+        <Field>
+          <Label htmlFor="cp-confirm">
+            再次输入 <span className="text-ember">*</span>
+          </Label>
+          <Input
+            id="cp-confirm"
+            type="password"
+            maxLength={72}
+            autoComplete="new-password"
+            placeholder="再输一遍，防止打错"
+            {...register("confirm")}
+          />
+          <FieldError>{errors.confirm?.message}</FieldError>
+        </Field>
+
+        <div className="flex items-start gap-2 border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-[12px] leading-relaxed text-warning">
+          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            后台无法查看密码，改完只能由你把新密码线下交给本人；
+            这次操作会写入审计流水（谁改了谁的密码）。
+          </span>
         </div>
       </form>
     </Dialog>
@@ -321,7 +663,8 @@ const createUserSchema = z.object({
       "密码过长：按字节算不能超过 72（一个汉字通常占 3 字节）",
     ),
   // 角色由后端二次校验：维护员可建非超管账号，但建 admin 仍只留给超管。
-  role: z.enum(ADMIN_ROLES).optional(),
+  // 这里用宽松字符串：权限页能自建角色，前端写死五级会让新角色永远建不出来。
+  role: z.string().trim().min(1, "请选择角色").max(32, "角色标识过长").optional(),
   eaId: z.string().trim().max(64, "EA ID 最多 64 个字符"),
   nickname: z
     .string()
@@ -331,6 +674,21 @@ const createUserSchema = z.object({
 });
 
 type CreateUserValues = z.infer<typeof createUserSchema>;
+
+/**
+ * 建号请求体。
+ *
+ * 为什么不用 lib/types 的 AdminUserCreateInput：它的 role 是内置五级的联合类型，
+ * 权限页新建的自建角色塞不进去；这里放宽成 string，真正的校验交给后端。
+ */
+interface CreateUserPayload {
+  username: string;
+  email: string;
+  password: string;
+  role: string;
+  eaId?: string;
+  nickname?: string;
+}
 
 /** 建号默认值：角色给「玩家」，超管再按需往上调。 */
 const EMPTY_CREATE_USER: CreateUserValues = {
@@ -346,11 +704,14 @@ function CreateUserDialog({
   open,
   onOpenChange,
   canAssignAdmin,
+  roleOptions,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 仅超级管理员可建超管账号；维护员能建其它四种角色。 */
+  /** 仅超级管理员可建超管账号；维护员能建其它角色。 */
   canAssignAdmin: boolean;
+  /** 可选角色：内置五个 + 权限页自建的。 */
+  roleOptions: RoleOption[];
 }) {
   const queryClient = useQueryClient();
 
@@ -372,7 +733,7 @@ function CreateUserDialog({
   }, [open, reset]);
 
   const mutation = useMutation({
-    mutationFn: (payload: AdminUserCreateInput) =>
+    mutationFn: (payload: CreateUserPayload) =>
       api.post<{ id: string; username: string }>("/admin/users", payload),
     onSuccess: (created) => {
       toast.success(`用户 ${created.username || "新账号"} 已创建，可以用这组账号密码登录`);
@@ -408,7 +769,7 @@ function CreateUserDialog({
   });
 
   const pending = mutation.isPending;
-  const role = (watch("role") ?? "player") as AdminRole;
+  const role = (watch("role") ?? "player").trim() || "player";
 
   return (
     <Dialog
@@ -495,18 +856,22 @@ function CreateUserDialog({
         <Field>
           <Label htmlFor="cu-role">角色</Label>
           <Select id="cu-role" {...register("role")}>
-            {ADMIN_ROLES.map((value) => (
-              // 超管账号等于权限升级：维护员能建其它四种角色，但这一项只能由超管建。
-              <option key={value} value={value} disabled={value === "admin" && !canAssignAdmin}>
-                {ROLE_LABELS[value]} · {value}
-                {value === "admin" && !canAssignAdmin ? "（仅超管）" : ""}
+            {roleOptions.map((option) => (
+              // 超管账号等于权限升级：维护员能建其它角色，但这一项只能由超管建。
+              <option
+                key={option.key}
+                value={option.key}
+                disabled={option.key === "admin" && !canAssignAdmin}
+              >
+                {option.label} · {option.key}
+                {option.key === "admin" && !canAssignAdmin ? "（仅超管）" : ""}
               </option>
             ))}
           </Select>
           <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
             {canAssignAdmin
-              ? ROLE_HINTS[role]
-              : `${ROLE_HINTS[role]}；维护员可建非超管账号，超管账号只能由超管创建`}
+              ? roleOptionHint(role)
+              : `${roleOptionHint(role)}；维护员可建非超管账号，超管账号只能由超管创建`}
           </p>
           <FieldError>{errors.role?.message}</FieldError>
         </Field>
@@ -601,7 +966,7 @@ function DeleteUserDialog({
               {user?.username ?? "——"}
             </div>
             <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-              {user?.email || "无邮箱"} · {user ? roleLabel(user.role) : "——"}
+              {user?.email || "无邮箱"} · {user ? roleOptionLabel(user.role) : "——"}
             </div>
           </div>
         </div>
@@ -1553,6 +1918,11 @@ function AdminTab({
 export default function Users() {
   const me = useAuthStore((s) => s.user);
   const myRole = normalizeRole(me?.role);
+  // 角色下拉与筛选项：内置五个 + 权限页自建的角色（/admin/roles 读不到时只有内置）。
+  const roleOptions = useRoleOptions();
+  // 改密码的闸门：users.password 不在时按钮禁用（服务端也会 403）。
+  const permissions = usePermissionKeys();
+  const canSetPassword = permissions.has(PASSWORD_PERMISSION);
   const superAdmin = isSuperAdmin(myRole);
 
   const [tab, setTab] = useState<"users" | "verify">("users");
@@ -1563,6 +1933,8 @@ export default function Users() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminUserRow | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [passwordUser, setPasswordUser] = useState<AdminUserRow | null>(null);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   // 多选集合只存 id：列表刷新会换掉行对象，id 才是稳定标识。
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -1613,12 +1985,20 @@ export default function Users() {
 
   const users = usersQuery.data?.items ?? [];
   const filtered = useMemo(
-    () => (roleFilter === "all" ? users : users.filter((user) => normalizeRole(user.role) === roleFilter)),
+    () =>
+      roleFilter === "all"
+        ? users
+        : users.filter(
+            (user) => String(user.role ?? "").trim().toLowerCase() === roleFilter,
+          ),
     [users, roleFilter],
   );
 
-  const admins = users.filter((user) => normalizeRole(user.role) === "admin").length;
-  const staff = users.filter((user) => normalizeRole(user.role) === "maintainer").length;
+  // 只数内置角色：自建角色的人数不混进「超管 / 维护」两个数字里，免得越看越对不上。
+  const admins = users.filter((user) => String(user.role ?? "").trim().toLowerCase() === "admin").length;
+  const staff = users.filter(
+    (user) => String(user.role ?? "").trim().toLowerCase() === "maintainer",
+  ).length;
   const filtersActive = keyword !== "" || roleFilter !== "all";
 
   /**
@@ -1689,12 +2069,30 @@ export default function Users() {
     setEditOpen(true);
   };
 
+  /**
+   * 改密码：先关掉编辑弹窗，再开自己的。
+   *
+   * 两层 Dialog 各自锁 body 滚动、各自监听 ESC —— 关掉上层时会把滚动锁一起解掉，
+   * 下层还开着页却能滚。串行开关最省事，也避免两个表单同时写同一个用户。
+   */
+  const openPassword = (user: AdminUserRow) => {
+    if (!canSetPassword) {
+      // 与按钮的禁用提示一致：能力清单还没回来 / 真没这个键时，直接说清缺什么。
+      toast.error("需要 users.password 权限才能改密码");
+      return;
+    }
+    setEditOpen(false);
+    setEditing(null);
+    setPasswordUser(user);
+    setPasswordOpen(true);
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="admin / users"
         title="用户管理"
-        description="用户表检索与角色维护；「选手审核」页签处理资料队列（待审核优先）。"
+        description="用户表检索、角色维护与重置密码；「选手审核」页签处理资料队列（待审核优先）。"
         actions={
           <>
             <Meta>
@@ -1776,7 +2174,7 @@ export default function Users() {
                 </div>
               </ToolbarField>
 
-              <ToolbarField label="角色" htmlFor="user-role" className="w-32">
+              <ToolbarField label="角色" htmlFor="user-role" className="w-36">
                 <Select
                   id="user-role"
                   value={roleFilter}
@@ -1784,9 +2182,9 @@ export default function Users() {
                   className="h-9 text-[13px]"
                 >
                   <option value="all">全部</option>
-                  {ADMIN_ROLES.map((value) => (
-                    <option key={value} value={value}>
-                      {ROLE_LABELS[value]}
+                  {roleOptions.map((option) => (
+                    <option key={option.key} value={option.key}>
+                      {option.label}
                     </option>
                   ))}
                 </Select>
@@ -1863,7 +2261,8 @@ export default function Users() {
                 <tbody>
                   {filtered.map((user) => {
                     const isSelf = me?.id === user.id;
-                    const role = normalizeRole(user.role);
+                    // 角色保留原值：自建角色交给 RoleBadge 显示 key，不在这里归一到「玩家」。
+                    const role = user.role;
                     const team = teamByUser.get(user.id);
                     const teamName = user.teamName || team?.name || "";
                     const teamTag = user.teamTag || team?.tag || "";
@@ -1924,6 +2323,17 @@ export default function Users() {
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8"
+                              title={canSetPassword ? "改密码" : "需要 users.password 权限"}
+                              aria-label={`修改 ${user.username} 的密码`}
+                              disabled={!canSetPassword}
+                              onClick={() => openPassword(user)}
+                            >
+                              <KeyRound className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
                               title="编辑资料"
                               aria-label={`编辑 ${user.username}`}
                               onClick={() => openEdit(user)}
@@ -1957,7 +2367,7 @@ export default function Users() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
               <Meta>
-                PATCH /api/admin/users/:id · 超级管理员 {admins} 人
+                PATCH /api/admin/users/:id · 改密码 /:id/password · 超级管理员 {admins} 人
                 {superAdmin ? " · 删除与批量走 /admin/bulk-delete" : " · 维护员只读角色"}
               </Meta>
               <Meta className="tabular-nums">
@@ -1971,9 +2381,21 @@ export default function Users() {
             user={editing}
             canEditRole={superAdmin}
             isSelf={editing?.id === me?.id}
+            roleOptions={roleOptions}
+            canChangePassword={canSetPassword}
+            onChangePassword={openPassword}
             onOpenChange={(open) => {
               setEditOpen(open);
               if (!open) setEditing(null);
+            }}
+          />
+
+          <ChangePasswordDialog
+            open={passwordOpen}
+            user={passwordUser}
+            onOpenChange={(open) => {
+              setPasswordOpen(open);
+              if (!open) setPasswordUser(null);
             }}
           />
 
@@ -2000,6 +2422,7 @@ export default function Users() {
         open={createOpen}
         onOpenChange={setCreateOpen}
         canAssignAdmin={superAdmin}
+        roleOptions={roleOptions}
       />
 
       <BulkDeleteUsersDialog

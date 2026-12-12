@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
@@ -77,9 +78,75 @@ function tableLabel(key: string): string {
   return TABLE_LABELS[key] ?? key;
 }
 
+/* -------------------------------------------------------------------------- */
+/* 能力闸门                                                                    */
+/*   · backup.read    —— 下载备份（文件里含用户邮箱与密码哈希）                     */
+/*   · backup.restore —— 执行恢复（只有拿到这个键才能写库）                          */
+/*   前端只负责禁用与提示，真正的拒绝仍在服务端（403）；                          */
+/*   先挡住是为了别让人填完 RESTORE、点了按钮才收到一句「没有该操作权限」。            */
+/* -------------------------------------------------------------------------- */
+
+const BACKUP_READ_PERMISSION = "backup.read";
+const RESTORE_PERMISSION = "backup.restore";
+
+interface MyPermissionsPayload {
+  permissions?: unknown;
+}
+
+interface PermissionCatalogPayload {
+  matrix?: Record<string, Record<string, boolean>>;
+}
+
+/**
+ * 当前账号的备份能力：GET /api/me/permissions 为准，读不到才退到矩阵。
+ *
+ * 为什么以「我的权限」为准：它回的是这个账号实际拥有的键（数据库里的角色覆盖也算进去了）；
+ * 矩阵只是「我这个角色的默认列」，拿它当日常口径会在「同一角色、只给个别人开恢复」时判错。
+ * 矩阵只在 /me/permissions 没挂载 / 被网关拦掉时兜底，避免整页永远只读。
+ */
+function useBackupPermissions(): {
+  loading: boolean;
+  failed: boolean;
+  has: (key: string) => boolean;
+} {
+  const user = useAuthStore((s) => s.user);
+  const role = String(user?.role ?? "").trim().toLowerCase();
+
+  const meQuery = useQuery({
+    queryKey: qk.admin("me-permissions"),
+    queryFn: async () => {
+      const payload = await api.get<MyPermissionsPayload>("/me/permissions");
+      return Array.isArray(payload?.permissions)
+        ? payload.permissions.filter((key): key is string => typeof key === "string")
+        : [];
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const catalogQuery = useQuery({
+    // 与「权限」页的矩阵分开缓存：这一把只在「我的权限」读不到时兜底
+    queryKey: qk.admin("permissions", "gate"),
+    queryFn: () => api.get<PermissionCatalogPayload>("/admin/permissions"),
+    enabled: meQuery.isError,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const me = meQuery.data ?? null;
+  const column = catalogQuery.data?.matrix?.[role] ?? {};
+
+  return {
+    loading: meQuery.isLoading || (meQuery.isError && catalogQuery.isLoading),
+    failed: meQuery.isError && catalogQuery.isError,
+    // 拿不到结论时一律 false：宁可先禁用，也不要让没权限的人白填一遍 RESTORE。
+    has: (key: string) => (me !== null ? me.includes(key) : column[key] === true),
+  };
+}
+
 /** 备份覆盖范围：给运营一眼看清「这份文件里大概有什么」。 */
 const BACKUP_SCOPE: { label: string; hint: string }[] = [
-  { label: "账号", hint: "users · 角色、昵称 / EA ID（不含密码）" },
+  { label: "账号", hint: "users · 角色、昵称 / EA ID、密码哈希" },
   { label: "战队", hint: "teams / teamMembers · 成员关系与队长" },
   { label: "赛事", hint: "tournaments / registrations" },
   { label: "对局", hint: "matches / matchResults · 单局成绩" },
@@ -115,7 +182,7 @@ interface RestoreResult {
   tables: RestoreTableStat[];
   /** 服务端回逐表计数时为 true；只回两个总数时 false。 */
   detailed: boolean;
-  /** 服务端提示（目前是「新用户拿到随机密码，需重置密码」）。 */
+  /** 服务端提示（恢复完成后会说明用户可直接用原密码登录）。 */
   note: string;
 }
 
@@ -470,6 +537,11 @@ export default function Backup() {
   const [filters, setFilters] = useState<BackupFilters>({ tournamentId: "", from: "", to: "" });
   const filterActive = Boolean(filters.tournamentId || filters.from || filters.to);
 
+  /** 能力闸门：下载要 backup.read，恢复要 backup.restore；拿不到结论先按无权限处理。 */
+  const permissions = useBackupPermissions();
+  const canRestore = permissions.has(RESTORE_PERMISSION);
+  const canDownload = permissions.has(BACKUP_READ_PERMISSION);
+
   // 赛事下拉：独立缓存键（别复用赛事页的 qk.admin("tournaments")），
   // 这里只需要 id / title，共用键会把赛事页的整份列表挤成半份。
   const tournamentsQuery = useQuery({
@@ -596,6 +668,13 @@ export default function Backup() {
         toast.error(`文件 ${formatBytes(picked.size)} 超过单次恢复上限 ${formatBytes(MAX_RESTORE_BYTES)}`);
         return;
       }
+      // 没有 backup.restore 时预演也过不了闸门（同一个接口）：
+      // 直接给一句人话，别让一次注定 403 的请求把红字挂在文件下面。
+      // 能力清单还在读时照常试一次：真有权限的人不该被「还没读到」挡住预演。
+      if (!permissions.loading && !canRestore) {
+        setDryRunError("没有 backup.restore 权限，无法预演；只能按文件里的条数核对");
+        return;
+      }
       // 上传后立刻预演：运营先看到「会新增 / 会跳过哪些」，再决定要不要输 RESTORE
       dryRunMutation.mutate({ token: dryRunTokenRef.current, payload: extracted.payload });
     } catch (error) {
@@ -626,11 +705,26 @@ export default function Backup() {
       <PageHeader
         eyebrow="admin / backup"
         title="数据备份"
-        description="按赛事与时间导出 JSON、上传后先预演再合并恢复。恢复固定 merge：已存在跳过、不覆盖、不删除，执行前必须输入 RESTORE。"
+        description="全站备份（含用户与密码哈希，恢复后可直接登录）；仅 backup.restore 权限可恢复。导出可按赛事与时间收窄，恢复固定 merge：已存在跳过、不覆盖、不删除，执行前必须输入 RESTORE。"
         actions={
-          <Meta>
-            恢复模式固定 <span className="text-ink">merge</span> · 预演 dryRun
-          </Meta>
+          <>
+            {/* 权限结论放在抬头：运营一眼就能看出「这个账号点不点得动恢复」 */}
+            <Badge
+              tone={permissions.loading ? "muted" : canRestore ? "success" : "warning"}
+              title={
+                permissions.loading
+                  ? "正在读取当前账号的能力清单"
+                  : canRestore
+                    ? "当前账号有 backup.restore，可以执行恢复"
+                    : "仅 backup.restore 权限可恢复：当前账号没有该权限"
+              }
+            >
+              {permissions.loading ? "权限读取中" : canRestore ? "可执行恢复" : "仅 backup.restore 可恢复"}
+            </Badge>
+            <Meta>
+              恢复模式固定 <span className="text-ink">merge</span> · 预演 dryRun
+            </Meta>
+          </>
         }
         meta={
           <>
@@ -642,7 +736,7 @@ export default function Backup() {
 
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Panel>
-          <PanelHead title="备份说明" hint="导出范围 / 不含内容" icon={Database} />
+          <PanelHead title="备份说明" hint="导出范围 / 含密码哈希" icon={Database} />
 
           {/* 筛选只收窄导出：恢复永远按文件整份合并，页面不会「只恢复筛出来的那部分」 */}
           <Toolbar>
@@ -713,8 +807,11 @@ export default function Backup() {
             <p className="text-[13px] leading-relaxed text-muted">
               备份是一个 JSON 文件：整库导出时 <span className="font-mono text-ink">tables</span>{" "}
               里按表名分数组、共九张表；按赛事 / 时间收窄时只含相关的几张表。
+              全站备份里的用户带密码哈希，恢复后可以直接用原密码登录。
               恢复按 <span className="font-mono text-ink">id</span> 判重 —— 已存在的记录跳过，
-              不覆盖、不删除；未知表名会被后端直接拒绝。导出对 staff 开放，恢复只有超级管理员能执行。
+              不覆盖、不删除；未知表名会被后端直接拒绝。导出需要{" "}
+              <span className="font-mono text-ink">backup.read</span>，恢复仅{" "}
+              <span className="font-mono text-ink">backup.restore</span> 权限可执行。
             </p>
 
             {filterActive ? (
@@ -742,8 +839,9 @@ export default function Backup() {
             <p className="flex items-start gap-2 border border-line bg-void/40 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ion" />
               <span>
-                不含密码、登录令牌与上传文件本体。恢复出来的<span className="text-ink">新用户</span>
-                会拿到随机密码，必须走一次「忘记密码」重置后才能登录；同 ID 被跳过的那批账号密码不变。
+                全站备份包含用户与<span className="text-ink">密码哈希</span>：恢复后用户可直接用原密码登录，
+                这份 JSON 等同于一份登录凭据，请只放在内部可信位置、按敏感文件保管。
+                它不含登录令牌与上传文件本体。
               </span>
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -751,7 +849,14 @@ export default function Backup() {
                 variant="outline"
                 size="sm"
                 onClick={() => void handleDownload()}
-                disabled={downloading}
+                disabled={downloading || permissions.loading || !canDownload}
+                title={
+                  permissions.loading
+                    ? "正在读取当前账号的能力清单"
+                    : canDownload
+                      ? undefined
+                      : "需要 backup.read 权限才能下载备份"
+                }
               >
                 {downloading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -762,7 +867,8 @@ export default function Backup() {
               </Button>
               <Meta>
                 GET /api/admin/backup?tournamentId=&amp;from=&amp;to=
-                {filterActive ? " · 已收窄" : " · 全量"} · 下载走 Bearer 鉴权
+                {filterActive ? " · 已收窄" : " · 全量"} · 下载需{" "}
+                <span className="text-ink">backup.read</span>
               </Meta>
             </div>
           </div>
@@ -952,6 +1058,17 @@ export default function Backup() {
                     </span>
                   </p>
 
+                  {!permissions.loading && !canRestore ? (
+                    <p className="mt-2 flex items-start gap-2 border border-warning/40 bg-warning/10 px-3 py-2.5 text-[12px] leading-relaxed text-warning">
+                      <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        仅 <span className="font-mono text-ink">backup.restore</span> 权限可恢复：
+                        当前账号没有该权限，恢复按钮保持禁用；下载备份不受影响。
+                        {permissions.failed ? " 能力清单也读不到，请刷新后重试。" : ""}
+                      </span>
+                    </p>
+                  ) : null}
+
                   {tooLarge ? (
                     <p className="mt-2 flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
                       <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -979,7 +1096,21 @@ export default function Backup() {
                     <Button
                       variant="danger"
                       size="sm"
-                      disabled={!confirmed || pending || dryRunning || tooLarge}
+                      disabled={
+                        !confirmed ||
+                        pending ||
+                        dryRunning ||
+                        tooLarge ||
+                        permissions.loading ||
+                        !canRestore
+                      }
+                      title={
+                        permissions.loading
+                          ? "正在读取当前账号的能力清单"
+                          : canRestore
+                            ? undefined
+                            : "仅 backup.restore 权限可恢复"
+                      }
                       onClick={() => {
                         if (!file || !confirmed) return;
                         setResult(null);
@@ -995,7 +1126,8 @@ export default function Backup() {
                     </Button>
                   </div>
                   <Meta className="mt-1.5 block">
-                    输入 <span className="text-ink">{RESTORE_PHRASE}</span> 后才能点按钮 · mode=merge 固定
+                    输入 <span className="text-ink">{RESTORE_PHRASE}</span> 后才能点按钮 · mode=merge 固定 · 仅{" "}
+                    <span className="text-ink">backup.restore</span> 权限可恢复
                   </Meta>
                 </div>
               </>
