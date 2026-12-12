@@ -326,7 +326,10 @@ export function AdminApp() {
     };
   }, [token]);
 
-  if (!token || !user || !isStaffRole(role)) {
+  // 自建角色（base=admin/maintainer）在 normalizeRole 里会回落成 player；
+  // 这时用「权限非空」判定后台准入，否则建得出来、进不去。
+  const staffGate = isStaffRole(role) || (permissions !== null && permissions.size > 0);
+  if (!token || !user || !staffGate) {
     const signedIn = Boolean(token && user);
     return (
       <div className="flex min-h-screen items-center justify-center bg-void px-6" data-skin="apex" data-mode="dark">

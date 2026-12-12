@@ -320,7 +320,7 @@ func bodyLimit(maxBytes int64) gin.HandlerFunc {
 		}
 		if limit > 0 && c.Request.ContentLength > limit {
 			respondError(c, service.E(http.StatusRequestEntityTooLarge, "payload_too_large",
-				"请求体超过 %d 字节上限", maxBytes))
+				"请求体超过 %d 字节上限", limit))
 			return
 		}
 		if limit > 0 {

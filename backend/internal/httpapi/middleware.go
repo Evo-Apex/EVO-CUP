@@ -42,9 +42,9 @@ func authOptional(svc *service.Service) gin.HandlerFunc {
 //
 // 判定逻辑抽到 service.IsAdmin，测试里可以不查库直接把 ctxUser 设成 player 验证 403，
 // 不用伪造 JWT。
-func adminOnly() gin.HandlerFunc {
+func adminOnly(svc *service.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if err := authorizeAdmin(currentUser(c)); err != nil {
+		if err := authorizeAdmin(svc, currentUser(c)); err != nil {
 			respondError(c, err)
 			return
 		}
@@ -53,11 +53,17 @@ func adminOnly() gin.HandlerFunc {
 }
 
 // authorizeAdmin 是 adminOnly 的纯判定部分。
-func authorizeAdmin(user *model.User) error {
+func authorizeAdmin(svc *service.Service, user *model.User) error {
 	if user == nil {
 		return service.Unauthorized("请先登录")
 	}
-	if !service.IsAdmin(user) {
+	// 自建角色（base=admin/maintainer）也要能进后台：管理员能力的判定
+	// 从「角色枚举」改成「角色定义 + 权限矩阵」，否则自建角色建得出来、进不去。
+	allowed := service.IsAdmin(user)
+	if svc != nil && !allowed {
+		allowed = svc.AdminAccess(string(user.Role))
+	}
+	if !allowed {
 		return service.E(http.StatusForbidden, "forbidden", "仅管理员可执行此操作")
 	}
 	return nil

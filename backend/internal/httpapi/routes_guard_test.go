@@ -84,7 +84,7 @@ func TestAdminOnlyRejectsPlayer(t *testing.T) {
 			}
 			c.Next()
 		})
-		engine.GET("/api/admin/probe", adminOnly(), func(c *gin.Context) {
+		engine.GET("/api/admin/probe", adminOnly(nil), func(c *gin.Context) {
 			c.Status(http.StatusOK)
 		})
 		return engine

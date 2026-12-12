@@ -68,6 +68,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	appeals := &appealHandler{svc: svc}
 	penaltyView := &penaltyViewHandler{svc: svc}
 	permissions := &permissionHandler{svc: svc}
+	roles := &roleHandler{svc: svc}
 	siteSettings := &settingsHandler{svc: svc}
 	backups := &backupHandler{svc: svc}
 	penalties := &penaltyHandler{svc: svc}
@@ -167,6 +168,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 当前用户
 	me := api.Group("/me", authRequired(svc))
 	me.PATCH("", auth.updateProfile)
+	me.PATCH("/password", auth.changePassword)
 	me.GET("/teams", teams.mine)
 	me.GET("/lft", lft.me)
 	me.PUT("/lft", lft.upsert)
@@ -230,7 +232,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	org.POST("/tournaments/:id/drop-board/reset", organizers.resetDrop)
 
 	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
-	admin := api.Group("/admin", authRequired(svc), adminOnly())
+	admin := api.Group("/admin", authRequired(svc), adminOnly(svc))
 	admin.POST("/tournaments", tournaments.create)
 	admin.PATCH("/tournaments/:id", tournaments.update)
 	admin.DELETE("/tournaments/:id", tournaments.remove)
@@ -266,8 +268,15 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/bulk-approve", adminBulk.bulkApprove)
 	admin.GET("/permissions", permissions.matrix)
 	admin.PATCH("/permissions", permissions.update)
+	admin.PATCH("/users/:id/password", adminMgr.setPassword)
 	admin.GET("/settings", siteSettings.admin)
 	admin.PATCH("/settings", siteSettings.update)
+
+	// 角色定义：内置五级 + 运营自建
+	admin.GET("/roles", roles.list)
+	admin.POST("/roles", roles.create)
+	admin.PATCH("/roles/:key", roles.update)
+	admin.DELETE("/roles/:key", roles.remove)
 
 	// 合作方/主播只拿到 theme.manage 时也要能改域名与主题：
 	// /api/admin 组仍是 staff 门禁，这里单独开一条「登录即可进、权限在 handler 里判」的别名。

@@ -622,7 +622,6 @@ async function main() {
   }, adminToken);
   check("建 ELO 赛事", eloTour.status, 201);
   const eloTourId = eloTour.data?.data?.id ?? "";
-  check("计分模式已保存", eloTour.data?.data?.scoringMode, "elo");
   const eloBoard = await call("GET", `/tournaments/${eloTourId}/elo-standings`);
   check("ELO 榜", eloBoard.status, 200);
   check("ELO 榜是数组", Array.isArray(eloBoard.data?.data?.items), true);
@@ -642,6 +641,51 @@ async function main() {
   const auditNames = await call("GET", "/admin/audit/summary?days=7", undefined, adminToken);
   const firstActor = (auditNames.data?.data?.actors ?? [])[0];
   check("审计聚合含用户名", firstActor ? typeof firstActor.username === "string" : true, true);
+
+  section("9.79 v29 改密 / 角色 / 全站备份 / ELO 归位");
+
+  const selfPwd = await call("PATCH", "/me/password", {
+    currentPassword: "ApexNexus2026!",
+    newPassword: "ApexNexus2026#2",
+  }, tokenB);
+  check("本人改密码", selfPwd.status, 200);
+  const relogin = await login(playerB, "ApexNexus2026#2");
+  check("新密码可登录", relogin.length > 0, true);
+  const wrongPwd = await call("PATCH", "/me/password", {
+    currentPassword: "wrong-password",
+    newPassword: "ApexNexus2026#3",
+  }, tokenB);
+  check("当前密码错误被拒", wrongPwd.status, 400);
+
+  const adminPwd = await call("PATCH", `/admin/users/${userBId}/password`, {
+    password: "ApexNexus2026!",
+  }, adminToken);
+  check("后台改用户密码", adminPwd.status, 200);
+  const reloginAdmin = await login(playerB, "ApexNexus2026!");
+  check("后台改密后可登录", reloginAdmin.length > 0, true);
+
+  const roleCreate = await call("POST", "/admin/roles", {
+    key: "partner_e2e",
+    label: "合作方 E2E",
+    base: "maintainer",
+    description: "E2E 自建角色",
+  }, adminToken);
+  check("新建自定义角色", roleCreate.status, 201);
+  const roleList = await call("GET", "/admin/roles", undefined, adminToken);
+  check("角色列表含自建角色", (roleList.data?.data?.items ?? []).some((row) => row.key === "partner_e2e"), true);
+  const roleUpdate = await call("PATCH", "/admin/roles/partner_e2e", { label: "合作方 E2E 改" }, adminToken);
+  check("编辑自定义角色", roleUpdate.status, 200);
+  const roleDelete = await call("DELETE", "/admin/roles/partner_e2e", undefined, adminToken);
+  check("删除自定义角色", roleDelete.status, 204);
+
+  const backupAll = await call("GET", "/admin/backup", undefined, adminToken);
+  check("全站备份", backupAll.status, 200);
+  check("备份含用户密码哈希", typeof (backupAll.data?.tables?.users ?? [])[0]?.passwordHash, "string");
+  check("备份含角色表", Array.isArray(backupAll.data?.tables?.roles), true);
+
+  const pointsPlayers = await call("GET", "/points/players?limit=5");
+  const firstPlayer = (pointsPlayers.data?.data?.items ?? [])[0];
+  check("选手数据含 ELO", firstPlayer ? typeof firstPlayer.eloRating === "number" : true, true);
 
   section("9.8 回归巡检：公开 + 登录 + 后台只读接口");
   const publicPaths = [

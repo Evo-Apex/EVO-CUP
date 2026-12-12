@@ -525,7 +525,7 @@ type User struct {
 	Username       string     `gorm:"size:32;uniqueIndex;not null" json:"username"`
 	Email          string     `gorm:"size:160;uniqueIndex;not null" json:"email"`
 	PasswordHash   string     `gorm:"size:120;not null" json:"-"`
-	Role           Role       `gorm:"size:16;not null;default:player" json:"role"`
+	Role           Role       `gorm:"size:32;not null;default:player" json:"role"`
 	EAID           string     `gorm:"size:64" json:"eaId"`
 	SteamID        string     `gorm:"size:64" json:"steamId"`
 	PreferredRoles StringList `gorm:"type:jsonb" json:"preferredRoles"`
@@ -1155,7 +1155,7 @@ type EloHistory struct {
 // 默认矩阵写在代码里（见 service/permission.go），数据库只存被改过的格子：
 // 不存全矩阵，升级新增权限时不会出现「旧库缺一行 → 权限忽然消失」。
 type RolePermission struct {
-	Role       string    `gorm:"size:16;primaryKey" json:"role"`
+	Role       string    `gorm:"size:32;primaryKey" json:"role"`
 	Permission string    `gorm:"size:32;primaryKey" json:"permission"`
 	Allowed    bool      `gorm:"not null;default:false" json:"allowed"`
 	UpdatedBy  string    `gorm:"type:uuid;default:null" json:"updatedBy,omitempty"`
