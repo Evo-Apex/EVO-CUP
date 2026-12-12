@@ -114,6 +114,20 @@ func main() {
 
 	svc.StartJobs(ctx, 30*time.Second)
 
+	// 每小时检查一次自动备份：启用且今天还没备份时才写，失败只日志，不阻断 API。
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				svc.AutoBackupTick()
+			}
+		}
+	}()
+
 	// 上传路由（POST /api/uploads）与 /uploads 静态目录在同一处挂载。
 	router := httpapi.NewRouter(svc, cfg, uploadStore)
 	log.Printf("security: 限流=%v 可信代理=%v CORS=%v",

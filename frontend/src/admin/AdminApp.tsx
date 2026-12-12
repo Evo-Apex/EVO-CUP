@@ -56,6 +56,8 @@ interface NavItem {
   allow?: readonly AdminRole[];
   /** 需要的权限键；权限矩阵里没给这个角色，就不显示入口。 */
   perm?: string;
+  /** 任一权限命中即可（用于「设置」这种多权限共用的页面）。 */
+  perms?: string[];
 }
 
 interface NavGroup {
@@ -110,7 +112,10 @@ function visibleGroups(role: AdminRole, perms: Set<string> | null): NavGroup[] {
     items: group.items.filter(
       (item) =>
         (!item.allow || item.allow.includes(role)) &&
-        (!perms || !item.perm || perms.has(item.perm)),
+        (!perms ||
+          (item.perms
+            ? item.perms.some((key) => perms.has(key))
+            : !item.perm || perms.has(item.perm))),
     ),
   })).filter((group) => group.items.length > 0);
 }
@@ -448,7 +453,7 @@ export function AdminApp() {
             <Route
               path="settings"
               element={
-                isSuperAdmin(role) ? (
+                isStaffRole(role) ? (
                   <SettingsPage />
                 ) : (
                   <Navigate to={lastAllowed?.to ?? "/admin"} replace />

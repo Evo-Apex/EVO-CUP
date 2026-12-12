@@ -572,6 +572,25 @@ async function main() {
   check("撤销权限", revoke.status, 200);
   check("维护员备份下载被拒", (await call("GET", "/admin/backup", undefined, maintToken)).status, 403);
 
+  const myPenalties = await call("GET", "/me/penalties", undefined, tokenB);
+  check("我的判罚", myPenalties.status, 200);
+  check("判罚是数组", Array.isArray(myPenalties.data?.data?.items), true);
+
+  const themeGrant = await call("PATCH", "/admin/permissions", {
+    role: "maintainer",
+    permission: "theme.manage",
+    allowed: true,
+  }, adminToken);
+  check("授予主题权限", themeGrant.status, 200);
+  const opsToken = await login("ops");
+  const opsPerms = await call("GET", "/me/permissions", undefined, opsToken);
+  check("维护员拿到主题权限", (opsPerms.data?.data?.permissions ?? []).includes("theme.manage"), true);
+  await call("PATCH", "/admin/permissions", {
+    role: "maintainer",
+    permission: "theme.manage",
+    allowed: false,
+  }, adminToken);
+
   const saveSettings = await call("PATCH", "/admin/settings", {
     evoDomains: ["*.evo-e2e.test"],
     evoLock: false,
@@ -579,6 +598,13 @@ async function main() {
   check("保存站点设置", saveSettings.status, 200);
   const publicAfter = await call("GET", "/public/settings");
   check("公开设置已更新", (publicAfter.data?.data?.evoDomains ?? []).includes("*.evo-e2e.test"), true);
+
+  const backupSetting = await call("PATCH", "/admin/settings", {
+    backupDaily: true,
+    backupKeep: 7,
+  }, adminToken);
+  check("保存自动备份", backupSetting.status, 200);
+  check("自动备份已开启", backupSetting.data?.data?.backupDaily, true);
   const appeals = await call("GET", "/admin/appeals?status=pending&limit=20", undefined, adminToken);
   check("后台申诉队列", appeals.status, 200);
   check("申诉队列是数组", Array.isArray(appeals.data?.data?.items), true);

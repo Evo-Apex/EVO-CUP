@@ -66,6 +66,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	merc := &mercenaryHandler{svc: svc}
 	adminBulk := &adminBulkHandler{svc: svc}
 	appeals := &appealHandler{svc: svc}
+	penaltyView := &penaltyViewHandler{svc: svc}
 	permissions := &permissionHandler{svc: svc}
 	siteSettings := &settingsHandler{svc: svc}
 	backups := &backupHandler{svc: svc}
@@ -178,6 +179,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.GET("/mercenary-loans", merc.mine)
 	me.GET("/appeals", appeals.mine)
 	me.GET("/permissions", permissions.me)
+	me.GET("/penalties", penaltyView.mine)
 
 	// 战队
 	api.GET("/teams", teams.list)

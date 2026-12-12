@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
   Check,
+  DatabaseBackup,
   ExternalLink,
   Gauge,
   Globe,
@@ -14,7 +15,6 @@ import {
   Lock,
   RefreshCw,
   Save,
-  ShieldAlert,
   ShieldHalf,
   X,
 } from "lucide-react";
@@ -22,14 +22,13 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, Label, Textarea } from "@/components/ui/form";
+import { Field, FieldError, Input, Label, Textarea } from "@/components/ui/form";
 import { Separator, Spinner } from "@/components/ui/misc";
 import { ApiError, api, qk } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 
 import {
-  EmptyBlock,
   ErrorBlock,
   Meta,
   PageHeader,
@@ -136,15 +135,44 @@ function LinkRow({
 
 /* -------------------------------------------------------------------------- */
 /* 域名与主题卡                                                                */
-/*   GET/PATCH /api/admin/settings { evoDomains, evoLock }                     */
+/*   GET/PATCH /api/admin/settings 里的 evoDomains / evoLock                     */
+/*   GET 也要 theme.manage（读不到就整卡只读）；PATCH 同样由 theme.manage 管写。    */
 /* -------------------------------------------------------------------------- */
 
 interface SiteSettings {
   evoDomains: string[];
   evoLock: boolean;
+  /** 每日自动备份开关：旧后端不下发这个键时按「关闭」展示。 */
+  backupDaily?: boolean;
+  /** 备份保留天数（1-30）：旧后端不下发这个键时按默认 7 天展示。 */
+  backupKeep?: number;
 }
 
 const SETTINGS_KEY = qk.admin("settings");
+
+/* 自动备份：保留天数范围与默认值（后端还没下发 backupKeep 时按 7 天展示）。 */
+const BACKUP_KEEP_MIN = 1;
+const BACKUP_KEEP_MAX = 30;
+const BACKUP_KEEP_DEFAULT = 7;
+
+function readBackupDaily(value: unknown): boolean {
+  return value === true;
+}
+
+function readBackupKeep(value: unknown): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isInteger(parsed) && parsed >= BACKUP_KEEP_MIN && parsed <= BACKUP_KEEP_MAX
+    ? parsed
+    : BACKUP_KEEP_DEFAULT;
+}
+
+/** 1-30 的整数；空串 / 小数 / 越界都不提交，避免后端一圈 400 才知道填错。 */
+function parseBackupKeep(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d{1,2}$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return value >= BACKUP_KEEP_MIN && value <= BACKUP_KEEP_MAX ? value : null;
+}
 
 /** 单个域名 1-120 个字符；最多 50 个。与后端校验保持同一口径。 */
 const DOMAIN_MAX_LENGTH = 120;
@@ -205,18 +233,181 @@ function parseDomains(raw: string): { domains: string[]; errors: string[] } {
   return { domains, errors };
 }
 
-function DomainCard() {
-  const queryClient = useQueryClient();
+/* -------------------------------------------------------------------------- */
+/* 能力闸门与域名匹配                                                          */
+/*   · theme.manage    —— 改域名白名单与 EVO 皮肤锁                              */
+/*   · settings.manage —— 改自动备份开关与保留天数                                */
+/*   前端只做禁用与只读提示，真正的拒绝仍在服务端。                               */
+/* -------------------------------------------------------------------------- */
 
-  const settingsQuery = useQuery({
+const THEME_PERMISSION = "theme.manage";
+const SETTINGS_PERMISSION = "settings.manage";
+
+interface MyPermissionsPayload {
+  permissions?: unknown;
+}
+
+interface PermissionCatalogPayload {
+  matrix?: Record<string, Record<string, boolean>>;
+}
+
+interface PermissionGate {
+  /** 权限结论还没拿到：按钮先禁用一帧，避免有权限的人先看到灰按钮。 */
+  loading: boolean;
+  /** 两个权限来源都读不到：按只读处理，并提示可以刷新重试。 */
+  failed: boolean;
+  /** 某个能力键是否可用；拿不到结论时一律 false。 */
+  has: (key: string) => boolean;
+}
+
+/**
+ * 当前账号的能力键：GET /api/me/permissions 为准，读不到时才退到权限矩阵。
+ *
+ * 为什么以「我的权限」为准：它回的是这个账号实际拥有的键（数据库里的
+ * 角色覆盖也算进去了）；矩阵只是「我这个角色的默认列」，拿它当日常口径
+ * 会在「同一角色、只给个别人开 theme.manage」的配置下判错。
+ * 矩阵只在 /me/permissions 没挂载 / 被网关拦掉时兜底，避免整页永远只读。
+ */
+function usePermissionGate(): PermissionGate {
+  const user = useAuthStore((s) => s.user);
+  const role = String(user?.role ?? "").trim().toLowerCase();
+
+  const meQuery = useQuery({
+    queryKey: qk.admin("me-permissions"),
+    queryFn: async () => {
+      const payload = await api.get<MyPermissionsPayload>("/me/permissions");
+      return Array.isArray(payload?.permissions)
+        ? payload.permissions.filter((key): key is string => typeof key === "string")
+        : [];
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const me = meQuery.data ?? null;
+
+  const catalogQuery = useQuery({
+    // 与「权限」页的矩阵分开缓存：这一把只用来兜「我的权限」读不到的场。
+    queryKey: qk.admin("permissions", "gate"),
+    queryFn: () => api.get<PermissionCatalogPayload>("/admin/permissions"),
+    enabled: meQuery.isError,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const column = catalogQuery.data?.matrix?.[role] ?? {};
+
+  const has = (key: string): boolean => {
+    if (me !== null) return me.includes(key);
+    return column[key] === true;
+  };
+
+  return {
+    loading: meQuery.isLoading || (meQuery.isError && catalogQuery.isLoading),
+    failed: meQuery.isError && catalogQuery.isError,
+    has,
+  };
+}
+
+/** hostname 归一化：小写、去端口、去末尾点（与前台 lib/siteSettings 同一口径）。 */
+function normalizeHost(raw: string): string {
+  return raw.trim().toLowerCase().replace(/:\d+$/, "").replace(/\.+$/, "");
+}
+
+/**
+ * 与前台 lib/siteSettings 同一套匹配规则：精确 / `*.` 前缀通配 / `后缀.*` 通配。
+ *
+ * 两边各写一份是因为后台要拿「还没保存的草稿」比对；
+ * 前台那份读的是启动时缓存的公开设置，拿它判草稿只会得出上一次保存的答案。
+ */
+function matchDomain(host: string, pattern: string): boolean {
+  if (!host || !pattern) return false;
+  if (pattern.startsWith("*.")) {
+    const suffix = pattern.slice(1);
+    return host.length > suffix.length && host.endsWith(suffix);
+  }
+  if (pattern.endsWith(".*")) {
+    const prefix = pattern.slice(0, -1);
+    return host.length > prefix.length && host.startsWith(prefix);
+  }
+  return host === pattern;
+}
+
+function findMatchedDomain(host: string, domains: string[]): string | null {
+  for (const pattern of domains) {
+    if (matchDomain(host, pattern)) return pattern;
+  }
+  return null;
+}
+
+/** 站点设置：域名卡与备份卡共用一把缓存键，两张卡只会发一次请求。 */
+function useSiteSettings() {
+  return useQuery({
     queryKey: SETTINGS_KEY,
     queryFn: () => api.get<SiteSettings>("/admin/settings"),
     // 403 / 404 重试也没用，只会让「读不到设置」的提示晚出现。
     retry: false,
     staleTime: 60_000,
   });
+}
 
-  const saved = settingsQuery.data;
+/** 开关小方钮：两处开关共用，避免一处像按钮、一处像装饰。 */
+function SwitchKnob({ on }: { on: boolean }) {
+  return (
+    <span
+      className={cn(
+        "flex h-4 w-8 shrink-0 items-center border px-0.5 transition-colors",
+        on ? "justify-end border-ember/60 bg-ember/20" : "justify-start border-line bg-void",
+      )}
+    >
+      <span className={cn("h-2.5 w-2.5", on ? "bg-ember" : "bg-muted/70")} />
+    </span>
+  );
+}
+
+/**
+ * 只读提示条：必须写明「缺哪个权限、去哪授予」。
+ * 只说「没有权限」等于让运营来问我们，而不是自己去要权限。
+ */
+function ReadOnlyNotice({
+  label,
+  permission,
+  hint,
+}: {
+  label: string;
+  permission: string;
+  hint?: string;
+}) {
+  return (
+    <div className="flex items-start gap-2.5 border-b border-ember/30 bg-ember/[0.06] px-4 py-2.5">
+      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
+      <p className="min-w-0 text-[13px] leading-relaxed text-muted">
+        <span className="text-ink">需要「{label}」权限，请联系超管授予。</span>
+        {`当前账号缺 ${permission}，这一卡只能查看；${
+          hint ?? "超管可在「权限」页给角色勾上这一项。"
+        }`}
+      </p>
+    </div>
+  );
+}
+
+function DomainCard({ gate }: { gate: PermissionGate }) {
+  const queryClient = useQueryClient();
+  const settingsQuery = useSiteSettings();
+  const forbidden =
+    settingsQuery.error instanceof ApiError && settingsQuery.error.status === 403;
+
+  // 读口 403（缺 theme.manage）时退到公开设置：域名白名单本来就是公开信息，
+  // 这一卡要能显示「当前值 + 只读」，而不是给一块空板。
+  const publicQuery = useQuery({
+    queryKey: qk.admin("settings", "public-readonly"),
+    queryFn: () => api.get<SiteSettings>("/public/settings"),
+    enabled: forbidden,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const saved = settingsQuery.data ?? publicQuery.data;
   const savedDomains = readDomains(saved?.evoDomains);
   const savedCount = savedDomains.length;
 
@@ -233,35 +424,48 @@ function DomainCard() {
 
   const parsed = parseDomains(text);
 
+  // 权限结论没回来之前先禁用：有权限的人不该先看到一个灰按钮、过一秒再变亮。
+  const checking = gate.loading;
+  const canEdit = gate.has(THEME_PERMISSION);
+
+  // 当前域名按「草稿」匹配：运营刚粘进来的域名还没保存，也要能立刻看到会不会命中。
+  const hostname = typeof window === "undefined" ? "" : normalizeHost(window.location.hostname);
+  const matchedDomain = hostname ? findMatchedDomain(hostname, parsed.domains) : null;
+
   const saveMutation = useMutation({
-    mutationFn: (body: SiteSettings) =>
+    mutationFn: (body: Pick<SiteSettings, "evoDomains" | "evoLock">) =>
       api.patch<Partial<SiteSettings>>("/admin/settings", body),
     onSuccess: (result) => {
-      const next: SiteSettings = {
-        // 回包为空（或只回一部分）时用本地这次提交的值兜底，别把刚保存的显示丢掉。
-        evoDomains: readDomains(result?.evoDomains ?? parsed.domains),
-        evoLock: result?.evoLock ?? lock,
-      };
-      queryClient.setQueryData(SETTINGS_KEY, next);
-      setText(next.evoDomains.join("\n"));
-      setLock(next.evoLock);
+      // 回包为空（或只回一部分）时用本地这次提交的值兜底，别把刚保存的显示丢掉。
+      const nextDomains = readDomains(result?.evoDomains ?? parsed.domains);
+      const nextLock = result?.evoLock ?? lock;
+      // 函数式合并：同一把缓存键上还有备份卡的两个字段，整对象覆盖会把它们抹掉。
+      queryClient.setQueryData<SiteSettings>(SETTINGS_KEY, (old) => ({
+        ...(old ?? { evoDomains: [], evoLock: false }),
+        evoDomains: nextDomains,
+        evoLock: nextLock,
+      }));
+      setText(nextDomains.join("\n"));
+      setLock(nextLock);
       setDirty(false);
       toast.success(
-        `已保存：${next.evoDomains.length} 个域名 · EVO 皮肤${next.evoLock ? "已锁定" : "未锁定"}`,
+        `已保存：${nextDomains.length} 个域名 · EVO 皮肤${nextLock ? "已锁定" : "未锁定"}`,
       );
     },
     onError: (error) => {
       toast.error(
         error instanceof ApiError && error.status === 403
-          ? "仅超级管理员可修改设置"
+          ? "需要「域名与主题」权限，请联系超管授予"
           : (error as Error).message || "保存失败",
       );
     },
   });
 
   const pending = saveMutation.isPending;
-  const forbidden =
-    settingsQuery.error instanceof ApiError && settingsQuery.error.status === 403;
+  const missingThemePermission = !checking && !canEdit;
+  // 读口（GET /admin/settings）也要 theme.manage：403 时既读不到、也改不了，
+  // 这一卡按「公开值只读」处理，而不是弹一个无从下手的加载失败。
+  const denied = missingThemePermission || forbidden;
   const errors = parsed.errors;
   // FieldError 只收单段字符串：先拼好，别把数组塞进去只显示成「,」。
   const errorText =
@@ -270,8 +474,9 @@ function DomainCard() {
       : `${errors.slice(0, 3).join("；")}${
           errors.length > 3 ? `；…等 ${errors.length} 处` : ""
         }`;
-  // 没改动也允许点保存（幂等 PATCH）：比一个灰掉的按钮更容易解释。
-  const canSave = errors.length === 0 && !pending;
+  // 没改动也允许点保存（幂等 PATCH）：比一个灰掉的按钮更容易解释；
+  // 但没 theme.manage（或读口已经 403）时连这个按钮也要锁住，不能让人点出一个 403。
+  const canSave = errors.length === 0 && !pending && canEdit && !checking && !forbidden;
 
   const resetDraft = () => {
     setText(savedDomains.join("\n"));
@@ -287,12 +492,22 @@ function DomainCard() {
         icon={Globe}
         actions={
           <>
+            {denied ? (
+              <Badge tone="muted">
+                <Lock className="h-3 w-3" />
+                只读
+              </Badge>
+            ) : null}
             <Meta>
               当前生效 <span className="text-ink tabular-nums">{savedCount}</span> 个
             </Meta>
             <button
               type="button"
-              onClick={() => void settingsQuery.refetch()}
+              onClick={() => {
+                void settingsQuery.refetch();
+                // 403 时显示的是公开值：重试也要把它一起刷新，否则只读视图会停在旧域名上。
+                if (forbidden) void publicQuery.refetch();
+              }}
               className="text-muted transition-colors hover:text-ember"
               aria-label="重新读取站点设置"
             >
@@ -304,27 +519,9 @@ function DomainCard() {
         }
       />
 
-      {settingsQuery.isLoading ? (
+      {settingsQuery.isLoading || (forbidden && publicQuery.isLoading) ? (
         <SkeletonRows rows={5} />
-      ) : forbidden ? (
-        <div className="p-3">
-          <EmptyBlock
-            icon={ShieldAlert}
-            title="仅超级管理员可修改设置"
-            hint="当前账号没有站点设置的读写权限；域名白名单与 EVO 皮肤锁只对超级管理员开放。"
-            action={
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void settingsQuery.refetch()}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                重试
-              </Button>
-            }
-          />
-        </div>
-      ) : settingsQuery.isError ? (
+      ) : settingsQuery.isError && !forbidden ? (
         <div className="p-2">
           <ErrorBlock
             title="站点设置加载失败"
@@ -334,6 +531,20 @@ function DomainCard() {
         </div>
       ) : (
         <>
+          {denied ? (
+            <ReadOnlyNotice
+              label="域名与主题"
+              permission={THEME_PERMISSION}
+              hint={
+                forbidden
+                  ? "后台读口（GET /api/admin/settings）也要 theme.manage：这里显示的是公开接口 /api/public/settings 的当前值，保存与锁定 EVO 皮肤需要该权限。"
+                  : gate.failed
+                    ? "权限清单读取失败，暂按只读处理；可点右上角刷新或稍后再试。"
+                    : "超管可在「权限」页给对应角色勾上这一项，勾上后刷新本页即可编辑。"
+              }
+            />
+          ) : null}
+
           <div className="grid gap-3 px-4 py-3 lg:grid-cols-12">
             <div className="lg:col-span-7">
               <Field>
@@ -341,6 +552,7 @@ function DomainCard() {
                 <Textarea
                   id="evo-domains"
                   value={text}
+                  readOnly={denied || checking}
                   onChange={(event) => {
                     setText(event.target.value);
                     setDirty(true);
@@ -349,8 +561,37 @@ function DomainCard() {
                   autoCapitalize="none"
                   autoCorrect="off"
                   placeholder={"evo.apexnexus.gg\n*.evo.apexnexus.gg"}
+                  title={denied ? "需要「域名与主题」权限" : undefined}
                   className="min-h-36 font-mono text-[13px] leading-relaxed"
                 />
+                {/* 当前访问域名：按草稿实时匹配，保存前就能确认「这个域名到底进不进 EVO」 */}
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 border border-line/70 bg-void/40 px-2 py-1.5">
+                  <Meta>当前访问域名：</Meta>
+                  <span
+                    className="min-w-0 max-w-full truncate font-mono text-[12px] text-ink"
+                    title={hostname || "无法读取 location.hostname"}
+                  >
+                    {hostname || "未知"}
+                  </span>
+                  <span className="text-muted">·</span>
+                  {matchedDomain ? (
+                    <Badge tone="success">
+                      <Check className="h-3 w-3" />
+                      命中
+                    </Badge>
+                  ) : (
+                    <Badge tone="muted">未命中</Badge>
+                  )}
+                  {matchedDomain ? (
+                    <span
+                      className="min-w-0 truncate font-mono text-[11px] uppercase tracking-[0.08em] text-muted"
+                      title={`命中规则 ${matchedDomain}`}
+                    >
+                      {matchedDomain}
+                    </span>
+                  ) : null}
+                  <Meta className="ml-auto">{dirty ? "按草稿匹配" : "按已保存匹配"}</Meta>
+                </div>
                 <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                   <span>每行一个域名，支持 *. 前缀通配</span>
                   <span className="tabular-nums">
@@ -360,7 +601,7 @@ function DomainCard() {
                 {errorText ? <FieldError>{errorText}</FieldError> : null}
                 <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
                   1-120 个字符，只收小写字母、数字、点与中划线；重复行会自动去重。
-                  清空表示没有 EVO 域名；*. 只匹配一层子域。
+                  清空表示没有 EVO 域名；*. 匹配其下所有子域（不含裸域名本身）。
                 </p>
               </Field>
             </div>
@@ -370,6 +611,7 @@ function DomainCard() {
                 type="button"
                 role="switch"
                 aria-checked={lock}
+                disabled={denied || checking}
                 onClick={() => {
                   setLock((prev) => !prev);
                   setDirty(true);
@@ -379,19 +621,12 @@ function DomainCard() {
                   lock
                     ? "border-ember/50 bg-ember/10"
                     : "border-line bg-void/40 hover:border-ember/30",
+                  (denied || checking) && "cursor-not-allowed opacity-60 hover:border-line",
                 )}
+                title={denied ? "需要「域名与主题」权限" : undefined}
               >
                 <span className="flex items-center gap-2.5">
-                  <span
-                    className={cn(
-                      "flex h-4 w-8 shrink-0 items-center border px-0.5 transition-colors",
-                      lock
-                        ? "justify-end border-ember/60 bg-ember/20"
-                        : "justify-start border-line bg-void",
-                    )}
-                  >
-                    <span className={cn("h-2.5 w-2.5", lock ? "bg-ember" : "bg-muted/70")} />
-                  </span>
+                  <SwitchKnob on={lock} />
                   <span className="min-w-0 flex-1">
                     <span className="block font-display text-[13px] font-semibold tracking-[0.06em] text-ink">
                       锁定 EVO 皮肤
@@ -447,6 +682,270 @@ function DomainCard() {
                   saveMutation.mutate({ evoDomains: parsed.domains, evoLock: lock })
                 }
                 disabled={!canSave}
+                title={denied ? "需要「域名与主题」权限" : undefined}
+              >
+                {pending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                {pending ? "保存中" : "保存"}
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 自动备份卡                                                                  */
+/*   GET/PATCH /api/admin/settings { backupDaily, backupKeep }                 */
+/*   备份写入 uploads/backup，不含密码哈希 —— 恢复时新用户拿随机密码。          */
+/* -------------------------------------------------------------------------- */
+
+function BackupCard({ gate }: { gate: PermissionGate }) {
+  const queryClient = useQueryClient();
+  const settingsQuery = useSiteSettings();
+
+  const saved = settingsQuery.data;
+  const savedDaily = readBackupDaily(saved?.backupDaily);
+  const savedKeep = readBackupKeep(saved?.backupKeep);
+
+  const [daily, setDaily] = useState(false);
+  const [keepText, setKeepText] = useState(String(BACKUP_KEEP_DEFAULT));
+  // 与域名卡同一套脏标记：后台刷新时不要把手上的改动冲掉。
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!saved || dirty) return;
+    setDaily(readBackupDaily(saved.backupDaily));
+    setKeepText(String(readBackupKeep(saved.backupKeep)));
+  }, [saved, dirty]);
+
+  const keep = parseBackupKeep(keepText);
+
+  // 与域名卡不同的闸门：自动备份只认 settings.manage，不拿 theme.manage 放行。
+  const checking = gate.loading;
+  const canEdit = gate.has(SETTINGS_PERMISSION);
+  const forbidden =
+    settingsQuery.error instanceof ApiError && settingsQuery.error.status === 403;
+  // 读口与域名卡共用 GET /admin/settings（要 theme.manage）：403 时连开关状态都看不到，
+  // 不能拿「设置加载失败」糊过去，要写清缺的是哪个键、改的又是哪个键。
+  const denied = (!checking && !canEdit) || forbidden;
+
+  const saveMutation = useMutation({
+    mutationFn: (body: { backupDaily: boolean; backupKeep: number }) =>
+      api.patch<Partial<SiteSettings>>("/admin/settings", body),
+    onSuccess: (result) => {
+      const nextDaily = typeof result?.backupDaily === "boolean" ? result.backupDaily : daily;
+      const nextKeep = readBackupKeep(result?.backupKeep ?? keep);
+      // 函数式合并：域名卡刚保存的 evoDomains / evoLock 不能被这一卡抹掉。
+      queryClient.setQueryData<SiteSettings>(SETTINGS_KEY, (old) => ({
+        ...(old ?? { evoDomains: [], evoLock: false }),
+        backupDaily: nextDaily,
+        backupKeep: nextKeep,
+      }));
+      setDaily(nextDaily);
+      setKeepText(String(nextKeep));
+      setDirty(false);
+      toast.success(
+        nextDaily
+          ? `已保存：每天自动备份，保留 ${nextKeep} 天`
+          : `已保存：自动备份已关闭（保留 ${nextKeep} 天）`,
+      );
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof ApiError && error.status === 403
+          ? "需要「站点设置」权限，请联系超管授予"
+          : (error as Error).message || "保存失败",
+      );
+    },
+  });
+
+  const pending = saveMutation.isPending;
+  const canSave = keep !== null && !pending && canEdit && !checking;
+
+  const resetDraft = () => {
+    setDaily(savedDaily);
+    setKeepText(String(savedKeep));
+    setDirty(false);
+  };
+
+  return (
+    <Panel className="lg:col-span-12">
+      <PanelHead
+        title="自动备份"
+        hint="daily snapshot / retention"
+        icon={DatabaseBackup}
+        actions={
+          <>
+            {denied ? (
+              <Badge tone="muted">
+                <Lock className="h-3 w-3" />
+                只读
+              </Badge>
+            ) : null}
+            <Meta>写入 uploads/backup</Meta>
+            <button
+              type="button"
+              onClick={() => void settingsQuery.refetch()}
+              className="text-muted transition-colors hover:text-ember"
+              aria-label="重新读取自动备份设置"
+            >
+              <RefreshCw
+                className={cn("h-3 w-3", settingsQuery.isFetching && "animate-spin")}
+              />
+            </button>
+          </>
+        }
+      />
+
+      {settingsQuery.isLoading ? (
+        <SkeletonRows rows={3} />
+      ) : forbidden ? (
+        <>
+          <ReadOnlyNotice
+            label="域名与主题"
+            permission={THEME_PERMISSION}
+            hint="自动备份与域名共用 GET /api/admin/settings，读不到就显示不了当前开关；改自动备份另需 settings.manage。"
+          />
+          <div className="px-4 py-3">
+            <Meta>读不到自动备份状态 · 授予 theme.manage 后刷新本页</Meta>
+          </div>
+        </>
+      ) : settingsQuery.isError ? (
+        <div className="p-2">
+          <ErrorBlock
+            title="自动备份设置加载失败"
+            message={(settingsQuery.error as Error)?.message ?? "未知错误"}
+            onRetry={() => void settingsQuery.refetch()}
+          />
+        </div>
+      ) : (
+        <>
+          {denied ? (
+            <ReadOnlyNotice
+              label="站点设置"
+              permission={SETTINGS_PERMISSION}
+              hint={
+                gate.failed
+                  ? "权限清单读取失败，暂按只读处理；可点右上角刷新或稍后再试。"
+                  : "超管可在「权限」页给对应角色勾上「站点设置」，勾上后刷新本页即可编辑。"
+              }
+            />
+          ) : null}
+
+          <div className="grid gap-3 px-4 py-3 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={daily}
+                disabled={denied || checking}
+                onClick={() => {
+                  setDaily((prev) => !prev);
+                  setDirty(true);
+                }}
+                className={cn(
+                  "w-full border px-3 py-2.5 text-left transition-colors",
+                  daily
+                    ? "border-ember/50 bg-ember/10"
+                    : "border-line bg-void/40 hover:border-ember/30",
+                  (denied || checking) && "cursor-not-allowed opacity-60 hover:border-line",
+                )}
+                title={denied ? "需要「站点设置」权限" : undefined}
+              >
+                <span className="flex items-center gap-2.5">
+                  <SwitchKnob on={daily} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-display text-[13px] font-semibold tracking-[0.06em] text-ink">
+                      每日自动备份
+                    </span>
+                    <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+                      每天自动导出一份整库快照，写入 uploads/backup；文件里不含密码哈希。
+                    </span>
+                  </span>
+                  <Badge tone={daily ? "ember" : "muted"}>
+                    {daily ? "开启" : "关闭"}
+                  </Badge>
+                </span>
+              </button>
+
+              <p className="mt-2 text-[12px] leading-relaxed text-muted">
+                备份写入 <span className="font-mono text-ink">uploads/backup</span>，
+                不包含密码哈希；恢复出来的新用户会拿到随机密码，必须走一次「忘记密码」重置。
+                排障时先看「数据备份」页的手动导出是否正常，再看这里的每日快照。
+              </p>
+            </div>
+
+            <div className="lg:col-span-5">
+              <Field>
+                <Label htmlFor="backup-keep">保留天数</Label>
+                <Input
+                  id="backup-keep"
+                  type="number"
+                  inputMode="numeric"
+                  min={BACKUP_KEEP_MIN}
+                  max={BACKUP_KEEP_MAX}
+                  step={1}
+                  value={keepText}
+                  readOnly={denied || checking}
+                  onChange={(event) => {
+                    setKeepText(event.target.value);
+                    setDirty(true);
+                  }}
+                  className="h-9 text-[13px] tabular-nums"
+                  aria-describedby="backup-keep-hint"
+                />
+                {keep === null ? (
+                  <FieldError>
+                    {`保留天数要填 ${BACKUP_KEEP_MIN}-${BACKUP_KEEP_MAX} 的整数`}
+                  </FieldError>
+                ) : null}
+                <p
+                  id="backup-keep-hint"
+                  className="mt-1.5 text-[12px] leading-relaxed text-muted"
+                >
+                  只保留最近 {BACKUP_KEEP_MIN}-{BACKUP_KEEP_MAX} 天的快照，更早的自动清理；
+                  关闭自动备份后这个数字仍会保存，方便下次打开时沿用。
+                </p>
+              </Field>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line px-4 py-2.5">
+            <Meta>
+              {dirty ? (
+                <span className="text-ember">有未保存改动</span>
+              ) : (
+                <span>与服务端一致</span>
+              )}
+              {" · "}
+              已保存 每日{savedDaily ? "开启" : "关闭"} · 保留{" "}
+              <span className="text-ink tabular-nums">{savedKeep}</span> 天
+            </Meta>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={resetDraft}
+                disabled={!dirty || pending}
+              >
+                撤销改动
+              </Button>
+              <Button
+                size="sm"
+                onClick={() =>
+                  saveMutation.mutate({
+                    backupDaily: daily,
+                    backupKeep: keep ?? BACKUP_KEEP_DEFAULT,
+                  })
+                }
+                disabled={!canSave}
+                title={denied ? "需要「站点设置」权限" : undefined}
               >
                 {pending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -465,6 +964,8 @@ function DomainCard() {
 
 export default function Settings() {
   const user = useAuthStore((s) => s.user);
+  // 能力闸门在页面级取一次：域名卡与自动备份卡各用各的键，只发一轮权限请求。
+  const gate = usePermissionGate();
 
   const healthQuery = useQuery({
     queryKey: qk.admin("health"),
@@ -484,7 +985,7 @@ export default function Settings() {
       <PageHeader
         eyebrow="admin / settings"
         title="系统设置"
-        description="域名白名单与 EVO 皮肤锁可改并即时保存；运行环境只读，后台固定深色。"
+        description="域名白名单、EVO 皮肤锁与每日自动备份可改并即时保存；运行环境只读，后台固定深色。"
         actions={
           <>
             <Badge tone="ember">{user?.role === "admin" ? "ADMIN" : (user?.role ?? "GUEST")}</Badge>
@@ -495,7 +996,8 @@ export default function Settings() {
 
       <div className="grid gap-2.5 lg:grid-cols-12">
         {/* 能改的东西放最上面：这一页其余卡片基本是只读环境信息 */}
-        <DomainCard />
+        <DomainCard gate={gate} />
+        <BackupCard gate={gate} />
 
         <Panel className="lg:col-span-5">
           <PanelHead title="运行环境" hint="build / api" icon={Info} />

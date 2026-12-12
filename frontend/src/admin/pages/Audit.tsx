@@ -78,7 +78,20 @@ const ACTION_OPTIONS = [
   "organizer.*",
   "application.review",
   "news.*",
+  // 站点级写入：改谁有什么能力、改站点设置、跑一次自动备份
+  "permission.update",
+  "settings.update",
+  "backup.auto",
 ] as const;
+
+/**
+ * 「权限变更」快捷筛选的 q 值。
+ *
+ * 后端 q 是自由文本前缀/包含匹配，置成 permission. 就能一次捞出
+ * permission.update（以及以后 permission.* 的任何新动作）；
+ * 角色权限只有少数几个人会动，单独给一个 chip 比在动作下拉里逐条勾更快。
+ */
+const PERMISSION_QUERY = "permission.";
 
 /** 审计动作的中文名；未登记的 action 原样展示，方便发现新写入点。 */
 const ACTION_LABELS: Record<string, string> = {
@@ -102,6 +115,9 @@ const ACTION_LABELS: Record<string, string> = {
   "application.review": "审核办赛申请",
   "feedback.status": "反馈状态流转",
   "hall.delete": "删除大厅帖",
+  "permission.update": "修改角色权限",
+  "settings.update": "更新站点设置",
+  "backup.auto": "自动备份",
 };
 
 function actionLabel(action: string): string {
@@ -122,8 +138,34 @@ function actorNameOf(log: AuditLog): string {
   return (raw.actorUsername ?? raw.username ?? raw.actorName ?? "").trim();
 }
 
+/**
+ * 自由文本 q 的本地匹配：动作、对象、详情、操作人，任一处包含即命中。
+ *
+ * 为什么本地也要匹配一次：q 是契约里「快捷筛选」要发的参数，
+ * 但 /admin/audit/filtered 的实现可能还没认它；只发不筛会让 chip
+ * 点亮了却一条也没少。服务端已经筛过时，这段只是把同一批再筛一遍，
+ * 不会多删任何一行。
+ */
+function matchesQuery(log: AuditLog, q: string): boolean {
+  if (!q) return true;
+  const needle = q.toLowerCase();
+  const haystack =
+    `${log.action} ${log.targetType} ${log.targetId ?? ""} ${log.detail ?? ""} ${actorNameOf(log)}`.toLowerCase();
+  return haystack.includes(needle);
+}
+
 function actionTone(action: string): "ion" | "flare" | "ember" {
-  if (action.startsWith("news") || action.startsWith("organizer")) return "ion";
+  // 配置类写入（资讯 / 主办方 / 角色权限 / 站点设置 / 自动备份）统一走青色；
+  // 只有用户与账号相关的动作走橙色，危险动作才落到默认的 ember。
+  if (
+    action.startsWith("news") ||
+    action.startsWith("organizer") ||
+    action.startsWith("permission") ||
+    action.startsWith("settings") ||
+    action.startsWith("backup")
+  ) {
+    return "ion";
+  }
   if (action.startsWith("user")) return "flare";
   return "ember";
 }
@@ -143,6 +185,11 @@ const TARGET_TYPE_OPTIONS = [
   "tournament_application",
   "feedback",
   "hall_post",
+  // 站点级写入的对象：role_permission 是「角色:权限键」，setting 是整份站点设置，
+  // backup 是自动备份写下的文件（targetId 是文件名）
+  "role_permission",
+  "setting",
+  "backup",
 ] as const;
 
 const RANGE_OPTIONS = [
@@ -184,6 +231,9 @@ const TARGET_TYPE_LABELS: Record<string, string> = {
   hall_post: "大厅帖",
   chat: "聊天",
   team: "战队",
+  role_permission: "角色权限",
+  setting: "站点设置",
+  backup: "备份文件",
 };
 
 function targetTypeLabel(value: string): string {
@@ -396,6 +446,8 @@ export default function Audit() {
   const [actor, setActor] = useState("");
   const [selectedActions, setSelectedActions] = useState<string[]>([]);
   const [targetType, setTargetType] = useState("");
+  /** 自由文本筛选：目前只由「权限变更」快捷 chip 写入（q=permission.）。 */
+  const [q, setQ] = useState("");
   const [rangeKey, setRangeKey] = useState<RangeKey>("all");
   const [offset, setOffset] = useState(0);
   /** true = /admin/audit/filtered 还没上线，退到旧接口 + 本地过滤。 */
@@ -415,7 +467,7 @@ export default function Audit() {
   // 任何筛选变化都回到第一页：否则第 5 页的 offset 施加上新条件多半是空结果。
   useEffect(() => {
     setOffset(0);
-  }, [actor, actionsKey, targetType, rangeKey]);
+  }, [actor, actionsKey, targetType, rangeKey, q]);
 
   // 时间窗口在查询时才转成 RFC3339：'今天' 取本地零点，'全部' 直接不带参数。
   const timeWindow = useMemo<{ from: string; to: string }>(() => {
@@ -434,7 +486,7 @@ export default function Audit() {
   const auditQuery = useQuery({
     queryKey: retroMode
       ? qk.adminAudit(AUDIT_LIMIT)
-      : ([...qk.admin("audit", "filtered"), offset, actor, actionsKey, targetType, rangeKey] as const),
+      : ([...qk.admin("audit", "filtered"), offset, actor, actionsKey, targetType, rangeKey, q] as const),
     queryFn: async (): Promise<AuditPage> => {
       // 降级分支：旧接口只有「最近 N 条」，分页与筛选都在本页兜着。
       if (retroMode) {
@@ -450,6 +502,7 @@ export default function Audit() {
       if (actor) params.set("actor", actor);
       if (selectedActions.length > 0) params.set("action", selectedActions.join(","));
       if (targetType) params.set("targetType", targetType);
+      if (q) params.set("q", q);
       if (timeWindow.from) params.set("from", timeWindow.from);
       if (timeWindow.to) params.set("to", timeWindow.to);
 
@@ -485,6 +538,7 @@ export default function Audit() {
     const fromTs = timeWindow.from ? new Date(timeWindow.from).getTime() : null;
     const toTs = timeWindow.to ? new Date(timeWindow.to).getTime() : null;
     return page.items.filter((log) => {
+      if (!matchesQuery(log, q)) return false;
       if (needle) {
         const haystack = `${actorNameOf(log)} ${log.actorId ?? ""}`.toLowerCase();
         if (!haystack.includes(needle)) return false;
@@ -498,9 +552,18 @@ export default function Audit() {
       if (toTs !== null && !Number.isNaN(createdAt) && createdAt > toTs) return false;
       return true;
     });
-  }, [retroMode, page.items, actor, selectedActions, targetType, timeWindow]);
+  }, [retroMode, page.items, actor, selectedActions, targetType, timeWindow, q]);
 
-  const logs = retroFiltered ?? page.items;
+  /**
+   * 非降级模式下 q 的本页兜底（见 matchesQuery 的注释）：
+   * 服务端已经按 q 筛过时这里是恒等变换，旧实现忽略 q 时至少本页能筛出来。
+   */
+  const queryFiltered = useMemo<AuditLog[] | null>(() => {
+    if (!q) return null;
+    return page.items.filter((log) => matchesQuery(log, q));
+  }, [q, page.items]);
+
+  const logs = retroFiltered ?? queryFiltered ?? page.items;
   const total = retroFiltered ? retroFiltered.length : page.total;
 
   const pageIndex = Math.floor(offset / AUDIT_LIMIT) + 1;
@@ -605,7 +668,12 @@ export default function Audit() {
   };
 
   const filterActive =
-    actorInput !== "" || actor !== "" || selectedActions.length > 0 || targetType !== "" || rangeKey !== "all";
+    actorInput !== "" ||
+    actor !== "" ||
+    selectedActions.length > 0 ||
+    targetType !== "" ||
+    rangeKey !== "all" ||
+    q !== "";
 
   const toggleAction = (option: string) => {
     setSelectedActions((prev) =>
@@ -618,8 +686,14 @@ export default function Audit() {
     setActor("");
     setSelectedActions([]);
     setTargetType("");
+    setQ("");
     setRangeKey("all");
     setOffset(0);
+  };
+
+  /** 「权限变更」是一个开关 chip：点亮时 q=permission.，再点一下恢复全部。 */
+  const togglePermissionQuery = () => {
+    setQ((prev) => (prev === PERMISSION_QUERY ? "" : PERMISSION_QUERY));
   };
 
   return (
@@ -627,7 +701,7 @@ export default function Audit() {
       <PageHeader
         eyebrow="admin / audit"
         title="审计日志"
-        description="记录资讯、赛事、报名与用户角色的管理操作，只读。"
+        description="记录资讯、赛事、报名、用户角色与站点设置的管理操作，只读。"
         actions={
           <>
             <Meta>
@@ -752,6 +826,23 @@ export default function Audit() {
             </div>
           </ToolbarField>
 
+          <ToolbarField label="快捷筛选" className="w-auto">
+            <button
+              type="button"
+              aria-pressed={q === PERMISSION_QUERY}
+              title={`全文筛选 q=${PERMISSION_QUERY}，只留角色权限变更`}
+              onClick={togglePermissionQuery}
+              className={cn(
+                "h-9 border px-2.5 font-mono text-[12px] tracking-[0.04em] transition-colors",
+                q === PERMISSION_QUERY
+                  ? "border-ember/50 bg-ember/10 text-ember"
+                  : "border-line bg-void/40 text-muted hover:border-ember/30 hover:text-ink",
+              )}
+            >
+              权限变更
+            </button>
+          </ToolbarField>
+
           <ToolbarField label="对象类型" htmlFor="audit-target" className="w-[11rem]">
             <Select
               id="audit-target"
@@ -834,7 +925,7 @@ export default function Audit() {
               title={filterActive ? "没有匹配的审计记录" : "还没有审计记录"}
               hint={
                 filterActive
-                  ? "换个操作人 / 动作，或把时间范围放宽到「全部」。"
+                  ? "换个操作人 / 动作，或把时间范围放宽到「全部」；「权限变更」只筛角色权限的改动。"
                   : "管理员创建资讯、改赛事或调角色后，这里会出现对应流水。"
               }
               action={
@@ -903,7 +994,7 @@ export default function Audit() {
           <Meta>
             {retroMode
               ? `GET /api/admin/audit?limit=${AUDIT_LIMIT} · 本地过滤`
-              : `GET /api/admin/audit/filtered?limit=${AUDIT_LIMIT}`}
+              : `GET /api/admin/audit/filtered?limit=${AUDIT_LIMIT}${q ? `&q=${q}` : ""}`}
           </Meta>
           <div className="flex flex-wrap items-center gap-2">
             <Button

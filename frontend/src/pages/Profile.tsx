@@ -42,6 +42,8 @@ import {
   toFormValues,
   type ProfileFormValues,
 } from "@/features/profile/schema";
+// 判罚与申诉：挂在「赛事组审核」下方，独立成卡（见本文件 ProfileForm 内的顺序说明）
+import { MyPenaltiesCard } from "@/features/profile/penalties";
 import { useFreshMe } from "@/features/profile/useFreshMe";
 import {
   MemberAvatar,
@@ -467,6 +469,9 @@ function ProfileForm({ user }: { user: User }) {
   return (
     <div className="space-y-4">
       <VerifyCard user={user} missing={missing} submitting={verifyMutation.isPending} onSubmit={submitVerify} />
+      {/* 判罚卡紧跟审核卡：两者都是「赛事组给的结果」，放在一起比散在页脚更好找；
+          卡片自己判登录与空数据，未登录或一条判罚都没有时整块不渲染 */}
+      <MyPenaltiesCard />
       <Card className="relative overflow-hidden p-5 sm:p-6">
       <div className="pointer-events-none absolute inset-0 hud-grid opacity-[0.12]" />
       <div className="relative flex flex-wrap items-center justify-between gap-3">
