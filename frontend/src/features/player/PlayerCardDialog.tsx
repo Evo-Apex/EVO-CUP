@@ -21,6 +21,7 @@ import { MemberAvatar, PositionBadge, RankTag, RoleBadge } from "@/features/team
 import { ApiError } from "@/lib/api";
 import { formatFullDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { buildEloTrend, formatEloDelta, type EloHistoryPoint } from "./elo";
 import { usePlayerCard, type PlayerCardFallback, type PlayerCardView } from "./usePlayerCard";
 
 /** 分区标题：和站点其它 HUD 区块保持同一套「编号 + 小标签」节奏。 */
@@ -51,6 +52,66 @@ function StatCell({ label, value, tone }: { label: string; value: string; tone?:
 
 function Hint({ children }: { children: string }) {
   return <p className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted/60">{children}</p>;
+}
+
+/**
+ * ELO 极简走势：最近 20 次结算的折线，40px 高、没有坐标轴。
+ *
+ * 为什么做得这么小：上面的徽章已经回答「现在多少分」，这条线只回答「最近在涨还是在跌」，
+ * 所以不标刻度、不写数值；精确读数留给徽章，单次明细留给悬停（+12 / 2026-12-12）。
+ * 点数不足 2 个（或走势接口没上线 / 请求失败）时返回 null —— 不占位、不出空白块。
+ */
+function EloTrend({ history }: { history: EloHistoryPoint[] }) {
+  const trend = buildEloTrend(history);
+  if (!trend) return null;
+
+  // 每个点一个透明热区，宽度平均分：viewBox 是 0-100，所以一格刚好 100 / 点数。
+  const slot = 100 / trend.points.length;
+  const last = trend.points[trend.points.length - 1];
+  const direction = trend.change > 0 ? "上升" : trend.change < 0 ? "下降" : "持平";
+
+  return (
+    <div
+      // 上涨取 ember、下跌取 muted：颜色本身就是结论，所以线上不再写数字。
+      className={cn("h-10 w-[132px]", trend.rising ? "text-ember" : "text-muted")}
+    >
+      <svg
+        viewBox="0 0 100 40"
+        // 横向撑满容器：折线的 stroke 用 non-scaling，才不会跟着被横向拉粗。
+        preserveAspectRatio="none"
+        className="block h-full w-full"
+        role="img"
+        aria-label={`ELO 走势：最近 ${trend.points.length} 次结算，${direction} ${Math.abs(trend.change)} 分`}
+      >
+        {/* 面积填充：一眼看出起伏，又不会盖住卡片底纹 */}
+        <path d={trend.area} className="fill-current opacity-10" />
+        <polyline
+          points={trend.line}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+        {/* 最新一点画个小圆点；viewBox 横向被拉伸约 1.3 倍，误差不到半像素 */}
+        <circle cx={last.x} cy={last.y} r={1.6} fill="currentColor" />
+        {/* 每点一个透明竖条：hover 走原生 title，直接看「+12 / 2026-12-12」 */}
+        {trend.points.map((point) => (
+          <rect
+            key={`${point.date}-${point.x}`}
+            x={point.x - slot / 2}
+            y={0}
+            width={slot}
+            height={40}
+            className="fill-current opacity-0 hover:opacity-20"
+          >
+            <title>{`${formatEloDelta(point.delta)} / ${point.date || "日期未知"}`}</title>
+          </rect>
+        ))}
+      </svg>
+    </div>
+  );
 }
 
 /** 404 说明这名选手不存在（或已被删除）：给用户一句人话，而不是「请求失败（HTTP 404）」。 */
@@ -225,12 +286,16 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
             </h3>
             {stats && stats.rank > 0 ? <Badge tone="ember">榜单 #{stats.rank}</Badge> : null}
             {/* ELO 归选手个人（EVO 计分模式）；没结算过任何一局时明确写「暂无」，不留空格 */}
-            <Badge
-              tone={data.elo.hasData ? "flare" : "muted"}
-              title="个人 ELO：按 EVO 计分模式逐局结算，归选手个人，不归赛事"
-            >
-              ELO {data.elo.text}
-            </Badge>
+            <div className="flex flex-col items-start gap-1">
+              <Badge
+                tone={data.elo.hasData ? "flare" : "muted"}
+                title="个人 ELO：按 EVO 计分模式逐局结算，归选手个人，不归赛事"
+              >
+                ELO {data.elo.text}
+              </Badge>
+              {/* 走势挂在徽章正下方：徽章答「现在多少分」，折线答「最近在涨还是在跌」 */}
+              <EloTrend history={data.eloHistory} />
+            </div>
             {data.degraded ? <Badge tone="warning">公开资料摘要</Badge> : null}
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] tracking-wide text-muted">
