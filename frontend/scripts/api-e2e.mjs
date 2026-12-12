@@ -529,6 +529,14 @@ async function main() {
   const detail = await call("GET", `/admin/feedback/${fbId}`, undefined, adminToken);
   check("反馈详情", detail.status, 200);
   check("反馈详情含备注", detail.data?.data?.adminNote, "请补充截图");
+  const reply = await call("POST", `/admin/feedback/${fbId}/replies`, { body: "请补图后回复本贴" }, adminToken);
+  check("后台回复反馈", reply.status, 201);
+  const templates = await call("GET", "/admin/role-templates", undefined, adminToken);
+  check("角色模板", templates.status, 200);
+  check("模板三套", (templates.data?.data?.items ?? []).length >= 3, true);
+  const estimate = await call("GET", "/admin/backup/estimate?tables=teams,users", undefined, adminToken);
+  check("备份预估", estimate.status, 200);
+  check("预估总行数", typeof estimate.data?.data?.totalRows, "number");
   check("详情含正文", detail.data?.data?.body, "E2E 正文");
 
   const auditSummary = await call("GET", "/admin/audit/summary?days=7", undefined, adminToken);

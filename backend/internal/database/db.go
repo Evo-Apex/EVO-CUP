@@ -70,6 +70,7 @@ func Migrate(db *gorm.DB) error {
 		&model.RolePermission{},
 		&model.Setting{},
 		&model.RoleDefinition{},
+		&model.FeedbackReply{},
 	); err != nil {
 		return err
 	}

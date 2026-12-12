@@ -1189,6 +1189,17 @@ type RoleDefinition struct {
 // TableName 把 RoleDefinition 固定到 roles（默认会复数成 role_definitions）。
 func (RoleDefinition) TableName() string { return "roles" }
 
+// FeedbackReply 是反馈的二次回复：用户补充、运营追问，构成一条时间线。
+type FeedbackReply struct {
+	ID         string    `gorm:"type:uuid;primaryKey" json:"id"`
+	FeedbackID string    `gorm:"type:uuid;index;not null" json:"feedbackId"`
+	UserID     string    `gorm:"type:uuid;default:null" json:"userId,omitempty"`
+	AuthorType string    `gorm:"size:16;not null;default:user" json:"authorType"`
+	Body       string    `gorm:"size:1000;not null" json:"body"`
+	CreatedAt  time.Time `json:"createdAt"`
+	User       *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。
 func (User) TableName() string         { return "users" }
 func (Team) TableName() string         { return "teams" }
