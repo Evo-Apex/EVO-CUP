@@ -41,6 +41,13 @@ type backupHandler struct {
 // 而不是把它渲染成一屏 JSON 让人「另存为」。
 func (h *backupHandler) export(c *gin.Context) {
 	actor := currentUser(c)
+	// 备份里含全部用户邮箱与战队关系：下载本身也要 backup.read，
+	// 不能只靠「staff」放行 —— maintainer 默认没有下载权（见 service/permission.go
+	// 的默认矩阵）。闸门放在任何查询之前：没权限的请求不该让服务器先读九张表。
+	if err := h.svc.RequirePermission(currentRole(c), service.PermBackupRead); err != nil {
+		respondError(c, err)
+		return
+	}
 	filter := service.BackupFilter{
 		TournamentID: c.Query("tournamentId"),
 		From:         c.Query("from"),
@@ -106,11 +113,18 @@ type restoreInput struct {
 // 全局 bodyLimit 目前对所有 JSON 统一 1 MB，接线时需要在那一层对
 // /api/admin/restore 单独放行到 20 MB，否则这条接口在 1 MB 就会被 413 挡掉。
 func (h *backupHandler) restore(c *gin.Context) {
+	actor := currentUser(c)
+	// 恢复是唯一能写穿整库的后台动作（还会给用户发通知 / 写审计）：
+	// 先过 backup.restore 闸门，再解析最多 20 MB 的 body ——
+	// 没权限的人不该先让服务器把 20 MB 缓冲进内存再来拒绝。
+	if err := h.svc.RequirePermission(currentRole(c), service.PermBackupRestore); err != nil {
+		respondError(c, err)
+		return
+	}
 	var in restoreInput
 	if !bindJSON(c, &in) {
 		return
 	}
-	actor := currentUser(c)
 
 	if in.DryRun {
 		preview, err := h.svc.PreviewRestoreBackup(actor, in.Mode, in.Data)

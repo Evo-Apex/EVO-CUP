@@ -69,6 +69,13 @@ func (h *feedbackHandler) adminUpdateStatus(c *gin.Context) {
 // 反馈不存在（含 id 不是 uuid）→ 404；提交人已注销 → 仍回 200、只是没有 username，
 // 因为反馈本身还在，「当时有人举报过这个人」这件事不该随着账号注销一起消失。
 func (h *feedbackHandler) adminDetail(c *gin.Context) {
+	// 详情里有提交人昵称 / 邮箱与联系方式：要 feedback.manage，
+	// 而不是「任何 staff 都能翻」—— 反馈处置是社区治理能力，
+	// 与「维护赛事 / 资讯」是两套职责（默认 maintainer 有、organizer 没有）。
+	if err := h.svc.RequirePermission(currentRole(c), service.PermFeedbackManage); err != nil {
+		respondError(c, err)
+		return
+	}
 	id, ok := pathID(c, "id")
 	if !ok {
 		return
