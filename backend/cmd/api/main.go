@@ -118,6 +118,22 @@ func main() {
 
 	svc.StartJobs(ctx, 30*time.Second)
 
+	// 埋点 90 天保留任务（v33 · C12）：每 6 小时收缩一次过期行的 ip_raw
+	// 并分批删除过期事件；失败只日志，不阻断 API。
+	go func() {
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		svc.AnalyticsRetentionPurgeTick(ctx)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				svc.AnalyticsRetentionPurgeTick(ctx)
+			}
+		}
+	}()
+
 	// 每小时检查一次自动备份：启用且今天还没备份时才写，失败只日志，不阻断 API。
 	go func() {
 		ticker := time.NewTicker(time.Hour)

@@ -821,13 +821,20 @@ type AnalyticsEvent struct {
 	UserID    *string `gorm:"type:uuid;index" json:"userId"`
 	// IP 只存脱敏值（1.2.\*.\*），够看地区分布又不至于把完整地址落库。
 	IP string `gorm:"size:48;index" json:"ip"`
+	// IPRaw 是原始客户端 IP（v33 · C10）：XFF 第一跳、去端口、net.ParseIP 校验后原样存。
+	// 45 字符够 IPv6 全写。只有超管的看板能看它；90 天保留任务把过期行的
+	// ip_raw 置空（PII 收缩），脱敏列与聚合数永久保留。
+	IPRaw string `gorm:"size:45;index" json:"ipRaw"`
 	// Region 来自 CDN 的 CF-IPCountry / X-Vercel-IP-Country，没有就走语言推断。
 	Region       string    `gorm:"size:16;index" json:"region"`
 	ReferrerHost string    `gorm:"size:120" json:"referrerHost"`
 	// SourceType 是来源五分类（direct/search/social/referral/internal），
 	// 写入时由 classifySource 按 referrer host 判定；
 	// 空串表示「历史事件、还没跑 0009 回填」。来源看板按它聚合，不再数 referrer 字面量。
-	SourceType string    `gorm:"size:16;index" json:"sourceType"`
+	SourceType string `gorm:"size:16;index" json:"sourceType"`
+	// Bot 是爬虫/脚本标记（v33 · C10）：TrackAnalytics 按 UA 特征判定。
+	// 报表默认 WHERE bot = false 挤水分，被滤掉的量走 botCount 角标。
+	Bot          bool      `gorm:"not null;default:false;index" json:"bot"`
 	UserAgent    string    `gorm:"size:280" json:"userAgent"`
 	Device       string    `gorm:"size:16;index" json:"device"`
 	CreatedAt    time.Time `gorm:"index" json:"createdAt"`

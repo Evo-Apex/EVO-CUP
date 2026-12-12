@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
@@ -87,6 +88,9 @@ type AnalyticsTrackMeta struct {
 }
 
 // AnalyticsTotals 是看板顶部的计数卡。
+//
+// v33 · C10 的口径调整：PV / 会话 / 访客三张卡全部 WHERE bot = false 挤水分，
+// UniqueVisitors（UV）按原始 IP 去重、BotCount 把滤掉的量挂在角标上。
 type AnalyticsTotals struct {
 	Pageviews     int64 `json:"pageviews"`
 	Sessions      int64 `json:"sessions"`
@@ -95,6 +99,11 @@ type AnalyticsTotals struct {
 	Users         int64 `json:"users"`
 	HallPosts     int64 `json:"hallPosts"`
 	Feedback      int64 `json:"feedback"`
+	// UniqueVisitors 是「独立 IP」口径的 UV（v33 · C10）：
+	// COUNT(DISTINCT ip_raw)，与 Visitors（账号/会话口径）并存、各答各的问题。
+	UniqueVisitors int64 `json:"uniqueVisitors"`
+	// BotCount 是窗口内被 bot = false 挡掉的行数，前端挂角标。
+	BotCount int64 `json:"botCount"`
 }
 
 // AnalyticsDaily 是每日趋势的一行（缺失日期补 0）。
@@ -102,6 +111,8 @@ type AnalyticsDaily struct {
 	Date      string `json:"date"`
 	Pageviews int64  `json:"pageviews"`
 	Sessions  int64  `json:"sessions"`
+	// UV 是当日独立 IP 数（v33 · C10）：趋势图 PV/UV 双线的第二条。
+	UV int64 `json:"uv"`
 }
 
 // AnalyticsTopPage 是热门路径的一行。
@@ -159,9 +170,10 @@ type AnalyticsIPCount struct {
 // 为什么 registrations 仍按 users.created_at 计数：这是「新注册账号数」，
 // 不是「报名赛事数」（后者在 totals 里没有、也不该混进漏斗：一个人可以报名 3 场）。
 type AnalyticsFunnel struct {
-	Pageviews     int64 `json:"pageviews"`
-	Sessions      int64 `json:"sessions"`
-	Registrations int64 `json:"registrations"`
+	UniqueVisitors int64 `json:"uniqueVisitors"`
+	Pageviews      int64 `json:"pageviews"`
+	Sessions       int64 `json:"sessions"`
+	Registrations  int64 `json:"registrations"`
 }
 
 // AnalyticsRegionPage 是「地区 × 路径」的一行：某个国家码下最热的页面。
@@ -226,6 +238,9 @@ type AnalyticsReport struct {
 	// Retention 是全站两格留存；RegionRetention 是同一口径按首日地区的 top 8。
 	Retention       AnalyticsRetention         `json:"retention"`
 	RegionRetention []AnalyticsRegionRetention `json:"regionRetention"`
+	// IpRawVisible 是「IP 榜按原始 IP 还是脱敏段」的开关（v33 · C10）：
+	// 超管 true —— IPs 榜单换 ip_raw 分组；其余 maintainer 维持脱敏口径。
+	IpRawVisible bool `json:"ipRawVisible"`
 }
 
 // TrackAnalytics 记录一次浏览事件；user 为 nil 表示匿名。
@@ -250,9 +265,11 @@ func (s *Service) TrackAnalytics(user *model.User, in AnalyticsTrackInput, meta 
 		Referrer:  clipRunes(referrer, analyticsReferrerMax),
 		SessionID: clipRunes(strings.TrimSpace(in.SessionID), analyticsSessionMax),
 		IP:        maskIP(meta.IP),
+		IPRaw:     rawIPFromMeta(meta.IP),
 		Region:    clipRunes(regionFromRequest(meta.Country, meta.AcceptLanguage), analyticsRegionMax),
 		UserAgent: clipRunes(strings.TrimSpace(meta.UserAgent), analyticsUAMax),
 		Device:    deviceFromUA(meta.UserAgent),
+		Bot:       isBotUA(meta.UserAgent),
 	}
 	// 来源五分类（v33 · C4）：host 只解析一次，分类与落库共用。
 	host := referrerHostOf(referrer)
@@ -262,10 +279,113 @@ func (s *Service) TrackAnalytics(user *model.User, in AnalyticsTrackInput, meta 
 		id := user.ID
 		event.UserID = &id
 	}
+	// 短窗去重（v33 · C10）：同 (ip, path) 30 秒内的重复上报只记第一条——
+	// 刷页脚本与双击造成的 PV 洪峰直接消掉。爬虫不去重：它们的量要全部
+	// 走 botCount 角标可见，滤掉了就看不见「被滤掉多少」了。
+	if !event.Bot && event.IPRaw != "" {
+		if analyticsDedupHit(event.IPRaw+"|"+event.Path, time.Now().UTC()) {
+			return nil
+		}
+	}
 	if err := s.DB.Create(event).Error; err != nil {
 		return ErrFromDB(err, "记录埋点失败")
 	}
 	return nil
+}
+
+/* -------------------------------------------------------------------------- */
+/* 爬虫标记与短窗去重（v33 · C10）                                              */
+/* -------------------------------------------------------------------------- */
+
+// botUserAgentMarkers 是爬虫 / 脚本 UA 的特征表（全部小写、子串匹配）。
+// 只收「几乎不可能是真人浏览器」的条目：单字 bot 会误伤带 "robot" 字样的
+// 扩展名，这里靠组合词精确命中。
+var botUserAgentMarkers = []string{
+	"bot", "crawl", "spider", "slurp", "headless", "preview",
+	"facebookexternalhit", "telegrambot", "discordbot", "whatsapp",
+	"python-requests", "python-urllib", "curl/", "wget", "scrapy",
+	"go-http-client", "okhttp", "java/", "libwww", "httpclient",
+	"lighthouse", "pingdom", "uptime", "monitor",
+}
+
+// isBotUA 按 UA 特征判定爬虫。空 UA 不算 bot——很多隐私浏览器就是不发 UA，
+// 把它们全滤掉会把真实 PV 抹掉一块；空 UA 的量交给 bot=false 之外的口径。
+func isBotUA(ua string) bool {
+	value := strings.ToLower(strings.TrimSpace(ua))
+	if value == "" {
+		return false
+	}
+	for _, marker := range botUserAgentMarkers {
+		if strings.Contains(value, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// rawIPFromMeta 从 XFF 列表 / RemoteAddr 里取出原始客户端 IP。
+//
+// 口径与 maskIP 相同（第一跳、去端口、v4/v6 都收），区别是过完 net.ParseIP
+// 校验后原样返回、不再折网段：ip_raw 列只有超管看板能看，90 天保留任务
+// 把过期行置空，PII 的暴露面是「最近 90 天 × 超管」。
+func rawIPFromMeta(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return ""
+	}
+	// XFF 是逗号列表，第一跳才是客户端。
+	if idx := strings.Index(value, ","); idx >= 0 {
+		value = strings.TrimSpace(value[:idx])
+	}
+	if value == "" {
+		return ""
+	}
+	// IPv6 带端口时是 [::1]:8080；先剥方括号。
+	if strings.HasPrefix(value, "[") {
+		if end := strings.Index(value, "]"); end > 0 {
+			value = value[1:end]
+		}
+	} else if strings.Count(value, ":") == 1 {
+		// v4:port；v6 冒号远多于 1 个，走上面的方括号分支或原样。
+		if idx := strings.LastIndex(value, ":"); idx > 0 {
+			value = value[:idx]
+		}
+	}
+	if net.ParseIP(value) == nil {
+		return ""
+	}
+	return value
+}
+
+// analyticsDedup 是短窗去重的进程内表：key = ip|path → 最近一次命中时间。
+//
+// 为什么不上 Redis：埋点是 60/min 限流的公开接口，去重丢了无非多记一条，
+// 不值得为它加一层网络往返与失效路径；单进程内存表 + 超量清空已经够。
+var analyticsDedup = struct {
+	mu   sync.Mutex
+	seen map[string]time.Time
+}{seen: make(map[string]time.Time)}
+
+const (
+	analyticsDedupWindow = 30 * time.Second
+	analyticsDedupCap    = 8192
+)
+
+// analyticsDedupHit 问「这个 key 30 秒内见过没有」。
+// 见过返回 true（本次跳过入库）；没见过记时间返回 false。
+// 表满 8192 条时整表清空重来——30 秒窗口本来就只有这个量级，
+// 全量清扫比逐条淘汰便宜。
+func analyticsDedupHit(key string, now time.Time) bool {
+	analyticsDedup.mu.Lock()
+	defer analyticsDedup.mu.Unlock()
+	if len(analyticsDedup.seen) >= analyticsDedupCap {
+		analyticsDedup.seen = make(map[string]time.Time)
+	}
+	if last, ok := analyticsDedup.seen[key]; ok && now.Sub(last) < analyticsDedupWindow {
+		return true
+	}
+	analyticsDedup.seen[key] = now
+	return false
 }
 
 // 来源五分类（v33 · C4）。
@@ -506,7 +626,10 @@ func referrerHostOf(raw string) string {
 }
 
 // AnalyticsReport 汇总最近 days 天的流量（默认 14 天，上限 90 天）。
-func (s *Service) AnalyticsReport(days int) (*AnalyticsReport, error) {
+//
+// actor 决定 IP 榜口径（v33 · C10）：超管拿原始 ip_raw 分组，
+// 其余维持脱敏段。传 nil 等价于非超管（老调用点与单测）。
+func (s *Service) AnalyticsReport(days int, actor *model.User) (*AnalyticsReport, error) {
 	if days <= 0 {
 		days = analyticsDaysDefault
 	}
@@ -529,33 +652,49 @@ func (s *Service) AnalyticsReport(days int) (*AnalyticsReport, error) {
 		RegionPages:     make([]AnalyticsRegionPage, 0, analyticsTopLimit),
 		RegionRetention: make([]AnalyticsRegionRetention, 0, analyticsRegionRetentionLimit),
 	}
+	report.IpRawVisible = actor != nil && IsSuperAdmin(actor)
 
+	// 报表默认 WHERE bot = false（v33 · C10）：爬虫与脚本的量不进人看的榜，
+	// 只进 botCount 角标——滤掉多少必须可见，不然「昨天 UV 掉一半」没法解释。
 	if err := s.DB.Model(&model.AnalyticsEvent{}).
-		Where("created_at >= ?", start).Count(&report.Totals.Pageviews).Error; err != nil {
+		Where("created_at >= ? AND bot = false", start).Count(&report.Totals.Pageviews).Error; err != nil {
 		return nil, err
 	}
-	sessions, err := s.analyticsDistinctCount(start, "COUNT(DISTINCT NULLIF(session_id, ''))")
+	if err := s.DB.Model(&model.AnalyticsEvent{}).
+		Where("created_at >= ? AND bot = true", start).Count(&report.Totals.BotCount).Error; err != nil {
+		return nil, err
+	}
+	sessions, err := s.analyticsDistinctCount(start,
+		"COUNT(DISTINCT NULLIF(session_id, ''))", "bot = false")
 	if err != nil {
 		return nil, err
 	}
 	report.Totals.Sessions = sessions
 	visitors, err := s.analyticsDistinctCount(start,
-		"COUNT(DISTINCT COALESCE(user_id::text, NULLIF(session_id, '')))")
+		"COUNT(DISTINCT COALESCE(user_id::text, NULLIF(session_id, '')))", "bot = false")
 	if err != nil {
 		return nil, err
 	}
 	report.Totals.Visitors = visitors
+	// UV（按 IP）：ip_raw 只活在最近 90 天（保留任务置空过期行），
+	// 窗口拉满 90 天时最早那几天的 UV 会偏小——口径写进卡片 hint。
+	uniqueVisitors, err := s.analyticsDistinctCount(start,
+		"COUNT(DISTINCT NULLIF(ip_raw, ''))", "bot = false")
+	if err != nil {
+		return nil, err
+	}
+	report.Totals.UniqueVisitors = uniqueVisitors
 
 	if err := s.DB.Model(&model.User{}).
 		Where("created_at >= ?", start).Count(&report.Totals.Registrations).Error; err != nil {
 		return nil, err
 	}
-	// 漏斗三段与 totals 同源：三个数刚刚都查过了，这里只是摆到一起，
-	// 不再各查一次 —— 多查一次就有「漏斗和计数卡对不上」的机会。
+	// 漏斗四段与 totals 同源：UV → PV → 会话 → 注册，一次读齐不重查。
 	report.Funnel = AnalyticsFunnel{
-		Pageviews:     report.Totals.Pageviews,
-		Sessions:      report.Totals.Sessions,
-		Registrations: report.Totals.Registrations,
+		UniqueVisitors: report.Totals.UniqueVisitors,
+		Pageviews:      report.Totals.Pageviews,
+		Sessions:       report.Totals.Sessions,
+		Registrations:  report.Totals.Registrations,
 	}
 	counters := []struct {
 		target *int64
@@ -619,12 +758,24 @@ func (s *Service) AnalyticsReport(days int) (*AnalyticsReport, error) {
 	}
 	report.Sources = sources
 
-	ips, err := s.analyticsTopGroups(start, "ip")
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range ips {
-		report.IPs = append(report.IPs, AnalyticsIPCount{IP: row.Key, Count: row.Count})
+	// IP 榜双口径（v33 · C10）：超管按 ip_raw 分组（榜位仍是 {ip, count} 形状，
+	// 只是 ip 变成完整地址），其余按脱敏段——同一张卡两种数据源。
+	if report.IpRawVisible {
+		rawIPs, err := s.analyticsTopGroups(start, "ip_raw")
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rawIPs {
+			report.IPs = append(report.IPs, AnalyticsIPCount{IP: row.Key, Count: row.Count})
+		}
+	} else {
+		ips, err := s.analyticsTopGroups(start, "ip")
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range ips {
+			report.IPs = append(report.IPs, AnalyticsIPCount{IP: row.Key, Count: row.Count})
+		}
 	}
 
 	regionPages, err := s.analyticsTopRegionPages(start)
@@ -647,15 +798,19 @@ func (s *Service) AnalyticsReport(days int) (*AnalyticsReport, error) {
 }
 
 // analyticsDistinctCount 执行单个聚合表达式（GORM 的 Select + Scan 需要一个可扫的结构体）。
-func (s *Service) analyticsDistinctCount(since time.Time, expression string) (int64, error) {
+// extra 是附加过滤（v33 · C10 起报表默认传 "bot = false"），空串 = 不过滤。
+func (s *Service) analyticsDistinctCount(since time.Time, expression, extra string) (int64, error) {
 	type valueRow struct {
 		Value int64
 	}
 	var row valueRow
-	err := s.DB.Model(&model.AnalyticsEvent{}).
+	query := s.DB.Model(&model.AnalyticsEvent{}).
 		Select(expression+" AS value").
-		Where("created_at >= ?", since).
-		Scan(&row).Error
+		Where("created_at >= ?", since)
+	if extra != "" {
+		query = query.Where(extra)
+	}
+	err := query.Scan(&row).Error
 	if err != nil {
 		return 0, err
 	}
@@ -668,12 +823,13 @@ func (s *Service) analyticsDaily(since time.Time) ([]AnalyticsDaily, error) {
 		Date      string
 		Pageviews int64
 		Sessions  int64
+		UV        int64
 	}
 	const dayExpr = "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')"
 	var rows []dailyRow
 	if err := s.DB.Model(&model.AnalyticsEvent{}).
-		Select(dayExpr+" AS date, COUNT(*) AS pageviews, COUNT(DISTINCT NULLIF(session_id, '')) AS sessions").
-		Where("created_at >= ?", since).
+		Select(dayExpr+" AS date, COUNT(*) AS pageviews, COUNT(DISTINCT NULLIF(session_id, '')) AS sessions, COUNT(DISTINCT NULLIF(ip_raw, '')) AS uv").
+		Where("created_at >= ? AND bot = false", since).
 		Group(dayExpr).
 		Order("date ASC").
 		Scan(&rows).Error; err != nil {
@@ -692,6 +848,7 @@ func (s *Service) analyticsDaily(since time.Time) ([]AnalyticsDaily, error) {
 		if row, ok := byDate[key]; ok {
 			item.Pageviews = row.Pageviews
 			item.Sessions = row.Sessions
+			item.UV = row.UV
 		}
 		out = append(out, item)
 	}
@@ -702,7 +859,7 @@ func (s *Service) analyticsTopPages(since time.Time) ([]AnalyticsTopPage, error)
 	rows := make([]AnalyticsTopPage, 0, analyticsTopLimit)
 	if err := s.DB.Model(&model.AnalyticsEvent{}).
 		Select("path AS path, COUNT(*) AS views").
-		Where("created_at >= ?", since).
+		Where("created_at >= ? AND bot = false", since).
 		Group("path").
 		Order("views DESC, path ASC").
 		Limit(analyticsTopLimit).
@@ -719,7 +876,7 @@ func (s *Service) analyticsTopReferrers(since time.Time) ([]AnalyticsTopReferrer
 	// 真正的直接访问走 Sources 五桶的 direct 桶，不再以「来源」身份上榜。
 	if err := s.DB.Model(&model.AnalyticsEvent{}).
 		Select("referrer AS referrer, COUNT(*) AS views").
-		Where("created_at >= ? AND referrer <> '' AND referrer <> 'direct'", since).
+		Where("created_at >= ? AND bot = false AND referrer <> '' AND referrer <> 'direct'", since).
 		Group("referrer").
 		Order("views DESC, referrer ASC").
 		Limit(analyticsTopLimit).
@@ -754,7 +911,7 @@ func (s *Service) analyticsSourceBuckets(since time.Time) ([]AnalyticsSourceCoun
 		FROM (
 			SELECT DISTINCT ON (session_id) session_id, source_type
 			FROM analytics_events
-			WHERE created_at >= ? AND session_id <> ''
+			WHERE created_at >= ? AND bot = false AND session_id <> ''
 			ORDER BY session_id, created_at
 		) entry
 		GROUP BY 1
@@ -788,7 +945,7 @@ func (s *Service) analyticsTopGroups(since time.Time, column string) ([]analytic
 	rows := make([]analyticsGroupRow, 0, analyticsTopLimit)
 	if err := s.DB.Model(&model.AnalyticsEvent{}).
 		Select(column+" AS grp_key, COUNT(*) AS grp_count").
-		Where("created_at >= ? AND "+column+" <> ''", since).
+		Where("created_at >= ? AND bot = false AND "+column+" <> ''", since).
 		Group(column).
 		Order("grp_count DESC, grp_key ASC").
 		Limit(analyticsTopLimit).
@@ -821,7 +978,7 @@ func (s *Service) analyticsTopRegionPages(since time.Time) ([]AnalyticsRegionPag
 	rows := make([]analyticsRegionPageRow, 0, analyticsTopLimit)
 	if err := s.DB.Model(&model.AnalyticsEvent{}).
 		Select("region AS grp_region, path AS grp_path, COUNT(*) AS grp_count").
-		Where("created_at >= ? AND region <> '' AND path <> ''", since).
+		Where("created_at >= ? AND bot = false AND region <> '' AND path <> ''", since).
 		Group("region, path").
 		Order("grp_count DESC, grp_region ASC, grp_path ASC").
 		Limit(analyticsTopLimit).

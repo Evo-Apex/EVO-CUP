@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"testing"
+	"time"
 )
 
 // 埋点的采集规则全部是纯函数：脱敏 IP、推断地区、识别设备、抽 referrer host。
@@ -397,5 +398,123 @@ func TestClassifySource(t *testing.T) {
 		if got := classifySource(tc.host, tc.self); got != tc.want {
 			t.Fatalf("classifySource(%q, %q) = %q，want %q", tc.host, tc.self, got, tc.want)
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// v33 · C10：爬虫判定、原始 IP、短窗去重
+// ---------------------------------------------------------------------------
+
+func TestBotUA(t *testing.T) {
+	bots := []string{
+		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+		"curl/8.4.0",
+		"python-requests/2.31.0",
+		"facebookexternalhit/1.1",
+		"HeadlessChrome/120.0",
+		"Discordbot/2.0",
+	}
+	for _, ua := range bots {
+		if !isBotUA(ua) {
+			t.Fatalf("应判 bot：%q", ua)
+		}
+	}
+	humans := []string{
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+		"", // 空 UA 不算 bot：隐私浏览器不发 UA，滤掉会抹掉真实 PV
+	}
+	for _, ua := range humans {
+		if isBotUA(ua) {
+			t.Fatalf("不应判 bot：%q", ua)
+		}
+	}
+}
+
+func TestRawIPFromMeta(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"203.0.113.9", "203.0.113.9"},
+		{"  203.0.113.9  ", "203.0.113.9"},
+		{"203.0.113.9, 10.0.0.1, 172.16.0.2", "203.0.113.9"}, // XFF 只取第一跳
+		{"198.51.100.7:54321", "198.51.100.7"},               // v4:port
+		{"[2001:db8::1]:8080", "2001:db8::1"},                 // [v6]:port
+		{"2001:db8::1", "2001:db8::1"},
+		{"not-an-ip", ""},
+		{"", ""},
+		{", 10.0.0.1", ""}, // 第一跳为空
+	}
+	for _, tc := range cases {
+		if got := rawIPFromMeta(tc.in); got != tc.want {
+			t.Fatalf("rawIPFromMeta(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestAnalyticsDedupHit(t *testing.T) {
+	analyticsDedup.mu.Lock()
+	analyticsDedup.seen = make(map[string]time.Time)
+	analyticsDedup.mu.Unlock()
+
+	base := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	key := "1.2.3.4|/tournaments"
+	if analyticsDedupHit(key, base) {
+		t.Fatal("首见应放行")
+	}
+	if !analyticsDedupHit(key, base.Add(10*time.Second)) {
+		t.Fatal("30 秒内同 key 应去重")
+	}
+	if analyticsDedupHit(key, base.Add(31*time.Second)) {
+		t.Fatal("超窗应放行")
+	}
+	if analyticsDedupHit("1.2.3.4|/news", base.Add(11*time.Second)) {
+		t.Fatal("不同 path 不应互吞")
+	}
+}
+
+func TestAnalyticsReportV33JSONContract(t *testing.T) {
+	// C10 新键钉死：uniqueVisitors / botCount / daily.uv / funnel.uniqueVisitors / ipRawVisible。
+	report := &AnalyticsReport{
+		Days: 7,
+		Totals: AnalyticsTotals{
+			Pageviews: 100, Sessions: 20, Visitors: 18,
+			UniqueVisitors: 15, BotCount: 7,
+		},
+		Funnel: AnalyticsFunnel{UniqueVisitors: 15, Pageviews: 100, Sessions: 20, Registrations: 3},
+		Daily: []AnalyticsDaily{
+			{Date: "2026-12-13", Pageviews: 5, Sessions: 2, UV: 3},
+		},
+		IpRawVisible: true,
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for _, key := range []string{"totals", "daily", "funnel", "ips", "ipRawVisible"} {
+		if _, ok := body[key]; !ok {
+			t.Fatalf("回包缺少字段 %q：%s", key, raw)
+		}
+	}
+	var totals struct {
+		UniqueVisitors int64 `json:"uniqueVisitors"`
+		BotCount       int64 `json:"botCount"`
+	}
+	if err := json.Unmarshal(body["totals"], &totals); err != nil {
+		t.Fatalf("unmarshal totals: %v", err)
+	}
+	if totals.UniqueVisitors != 15 || totals.BotCount != 7 {
+		t.Fatalf("totals 内容不对：%+v", totals)
+	}
+	var daily []struct {
+		UV int64 `json:"uv"`
+	}
+	if err := json.Unmarshal(body["daily"], &daily); err != nil {
+		t.Fatalf("unmarshal daily: %v", err)
+	}
+	if len(daily) != 1 || daily[0].UV != 3 {
+		t.Fatalf("daily.uv 内容不对：%+v", daily)
 	}
 }
