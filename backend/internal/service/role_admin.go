@@ -78,6 +78,9 @@ type RoleTemplate struct {
 	Key         string          `json:"key"`
 	Label       string          `json:"label"`
 	Description string          `json:"description"`
+	// Base 是模板建议继承的内置角色（v33 · E-3）：partner→maintainer、
+	// caster/referee→organizer。前端选中模板时填进新建表单的 base 下拉，可改。
+	Base        string          `json:"base"`
 	Permissions map[string]bool `json:"permissions"`
 }
 
@@ -87,7 +90,9 @@ type roleTemplateSpec struct {
 	Key         string
 	Label       string
 	Description string
-	Grants      []string
+	// Base 是建议继承的内置角色（v33 · E-3），见 RoleTemplate.Base。
+	Base   string
+	Grants []string
 }
 
 // roleTemplateSpecs 是三套预设（合作方 / 主播 / 裁判），顺序即后台下拉顺序。
@@ -101,18 +106,21 @@ var roleTemplateSpecs = []roleTemplateSpec{
 		Key:         "partner",
 		Label:       "合作方",
 		Description: "外部合作方：可改站点域名与主题、审核社区办赛申请，并查看站点分析。",
+		Base:        "maintainer",
 		Grants:      []string{PermThemeManage, PermApplicationsReview, PermAnalyticsRead},
 	},
 	{
 		Key:         "caster",
 		Label:       "主播",
 		Description: "赛事主播：可创建与编辑自己提交的赛事，并查看站点分析。",
+		Base:        "organizer",
 		Grants:      []string{PermTournamentsCreate, PermTournamentsUpdate, PermAnalyticsRead},
 	},
 	{
 		Key:         "referee",
 		Label:       "裁判",
 		Description: "赛事裁判：可创建与编辑赛事，并处置反馈（举报与建议的分诊）。",
+		Base:        "organizer",
 		Grants:      []string{PermTournamentsCreate, PermTournamentsUpdate, PermFeedbackManage},
 	},
 }
@@ -143,6 +151,7 @@ func RoleTemplates() []RoleTemplate {
 			Key:         spec.Key,
 			Label:       spec.Label,
 			Description: spec.Description,
+			Base:        spec.Base,
 			Permissions: permissions,
 		})
 	}

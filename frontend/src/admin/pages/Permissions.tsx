@@ -262,6 +262,8 @@ interface RoleTemplate {
   key: string;
   label: string;
   description: string;
+  /** 模板建议继承的内置角色（v33 · E-3）：选中时填进 base 下拉，可改。 */
+  base: string;
   /** 模板默认开启的权限键；不在权限目录里的键渲染时直接丢（见 applyTemplate）。 */
   permissions: string[];
 }
@@ -289,18 +291,21 @@ const FALLBACK_ROLE_TEMPLATES: RoleTemplate[] = [
     key: "partner",
     label: "合作方",
     description: "外部合作方：可改站点域名与主题、审核社区办赛申请，并查看站点分析。",
+    base: "maintainer",
     permissions: ["theme.manage", "applications.review", "analytics.read"],
   },
   {
     key: "caster",
     label: "主播",
     description: "赛事主播：可创建与编辑自己提交的赛事，并查看站点分析。",
+    base: "organizer",
     permissions: ["tournaments.create", "tournaments.update", "analytics.read"],
   },
   {
     key: "referee",
     label: "裁判",
     description: "赛事裁判：可创建与编辑赛事，并处置反馈（举报与建议的分诊）。",
+    base: "organizer",
     permissions: [
       "tournaments.create",
       "tournaments.update",
@@ -358,6 +363,7 @@ function normalizeRoleTemplates(raw: unknown): RoleTemplate[] {
       key,
       label: String(entry.label ?? "").trim() || key,
       description: String(entry.description ?? "").trim(),
+      base: String(entry.base ?? "").trim().toLowerCase(),
       permissions: templatePermissionKeys(entry.permissions),
     });
   }
@@ -544,6 +550,7 @@ function RoleDialog({
     register,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors },
   } = useForm<RoleValues>({
     resolver: zodResolver(roleSchema),
@@ -601,6 +608,10 @@ function RoleDialog({
       setCheckedPermissions({});
       return;
     }
+    // v33 · E-3：模板自带建议继承的内置角色——填进 base 下拉（可改），
+    // 省掉「套完模板再去想选谁当基础」这一步；base 为空（旧回包）不动表单。
+    const suggested = template.base.trim().toLowerCase();
+    if (suggested) setValue("base", suggested);
     const granted = new Set(template.permissions);
     const next: Record<string, boolean> = {};
     // 只给目录里真实存在的键落勾：模板里写错的旧键在矩阵里没有格子，
