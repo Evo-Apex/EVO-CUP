@@ -54,8 +54,8 @@ func (h *permissionHandler) me(c *gin.Context) {
 // role 顺序由服务层固定（admin → player），前端按它渲染表头就不再排序；
 // permissions 是 catalog（key / label / group），matrix 是 role → key → bool。
 type permissionMatrixResponse struct {
-	Roles       []string                 `json:"roles"`
-	Permissions []service.PermissionInfo `json:"permissions"`
+	Roles       []string                   `json:"roles"`
+	Permissions []service.PermissionInfo   `json:"permissions"`
 	Matrix      map[string]map[string]bool `json:"matrix"`
 }
 

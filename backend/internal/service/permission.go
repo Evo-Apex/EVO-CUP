@@ -61,11 +61,11 @@ const (
 //
 // 分组只影响展示：判定一律按 key，所以分组写错最多是界面难看，不会越权。
 const (
-	permissionGroupBackup   = "备份"
-	permissionGroupAudit    = "审计"
+	permissionGroupBackup    = "备份"
+	permissionGroupAudit     = "审计"
 	permissionGroupCommunity = "社区治理"
-	permissionGroupOps      = "运营"
-	permissionGroupSite     = "站点"
+	permissionGroupOps       = "运营"
+	permissionGroupSite      = "站点"
 )
 
 // PermissionInfo 是一条权限的元数据：前端权限页按 group 分组、按 label 显示。
