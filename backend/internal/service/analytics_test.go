@@ -361,3 +361,41 @@ func TestRegionRetentionRows(t *testing.T) {
 		t.Fatalf("没有数据应回空切片，实际 %#v", got)
 	}
 }
+
+// TestClassifySource 钉死来源五分类（v33 · C4）：
+// 空 host → direct；同站 → internal；两张域表按整域/子域命中；其余 referral。
+// 边界重点：域表用「整域或 .域 后缀」匹配，子串冒充（fox.com 撞 x.com、
+// notgoogle.com 撞 google.com）与后缀伪站（apex.example.evil.com）都必须漏不进去。
+func TestClassifySource(t *testing.T) {
+	cases := []struct {
+		host string
+		self string
+		want string
+	}{
+		{"", "apexnexus.example", SourceDirect},
+		{"   ", "apexnexus.example", SourceDirect},
+		{"baidu.com", "apexnexus.example", SourceSearch},
+		{"www.google.com", "apexnexus.example", SourceSearch}, // classify 对 www 幂等
+		{"news.sogou.com", "apexnexus.example", SourceSearch},
+		{"tieba.baidu.com", "apexnexus.example", SourceSearch},
+		{"search.yahoo.com", "apexnexus.example", SourceSearch},
+		{"bilibili.com", "apexnexus.example", SourceSocial},
+		{"t.co", "apexnexus.example", SourceSocial},
+		{"x.com", "apexnexus.example", SourceSocial},
+		{"m.x.com", "apexnexus.example", SourceSocial},
+		{"fox.com", "apexnexus.example", SourceReferral},         // fox ≠ x：域边界
+		{"notgoogle.com", "apexnexus.example", SourceReferral},   // 子串冒充不命中
+		{"news.qq.com", "apexnexus.example", SourceSocial},       // 子域命中
+		{"apexnexus.example", "apexnexus.example", SourceInternal},
+		{"www.apexnexus.example", "apexnexus.example", SourceInternal},
+		{"sub.apexnexus.example", "apexnexus.example", SourceInternal},
+		{"apexnexus.example.evil.com", "apexnexus.example", SourceReferral}, // 后缀伪站
+		{"someblog.com", "apexnexus.example", SourceReferral},
+		{"", "", SourceDirect}, // 无 self 时同站判定不炸
+	}
+	for _, tc := range cases {
+		if got := classifySource(tc.host, tc.self); got != tc.want {
+			t.Fatalf("classifySource(%q, %q) = %q，want %q", tc.host, tc.self, got, tc.want)
+		}
+	}
+}

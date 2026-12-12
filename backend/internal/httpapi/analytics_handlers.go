@@ -42,6 +42,9 @@ func analyticsMetaFromRequest(c *gin.Context) service.AnalyticsTrackMeta {
 		AcceptLanguage: c.GetHeader("Accept-Language"),
 		UserAgent:      c.GetHeader("User-Agent"),
 		Referrer:       c.GetHeader("Referer"),
+		// Host 用于来源五分类的 internal 判定（v33 · C4）：
+		// referrer 与请求 Host 同站即站内互链，不冒充外链来源。
+		Host: c.Request.Host,
 	}
 }
 

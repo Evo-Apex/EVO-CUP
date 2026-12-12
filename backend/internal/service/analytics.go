@@ -81,6 +81,9 @@ type AnalyticsTrackMeta struct {
 	UserAgent      string
 	// Referrer 是 Referer 头；前端 body 里的 referrer 优先（SPA 跳转时更准）。
 	Referrer string
+	// Host 是本次请求的 Host 头（v33 · C4）：referrer 与它同站即判 internal，
+	// 站内互链不再冒充外链来源。
+	Host string
 }
 
 // AnalyticsTotals 是看板顶部的计数卡。
@@ -129,6 +132,15 @@ type AnalyticsDeviceCount struct {
 type AnalyticsReferrerHostCount struct {
 	Host  string `json:"host"`
 	Count int64  `json:"count"`
+}
+
+// AnalyticsSourceCount 是来源五桶的一行（v33 · C4）：
+// direct / search / social / referral / internal。
+// 口径是「会话入口」：每个 session 取窗口内第一条事件的分类计数，
+// 同一会话的后续浏览不会把入口来源重复灌进桶里。
+type AnalyticsSourceCount struct {
+	Source string `json:"source"`
+	Count  int64  `json:"count"`
 }
 
 // AnalyticsIPCount 是来访 IP 段的一行：ip 已脱敏（1.2.*.* / 前 4 组::），不是原地址。
@@ -206,6 +218,8 @@ type AnalyticsReport struct {
 	Regions      []AnalyticsRegionCount       `json:"regions"`
 	Devices      []AnalyticsDeviceCount       `json:"devices"`
 	Referrers    []AnalyticsReferrerHostCount `json:"referrers"`
+	// Sources 是来源五桶（会话入口口径，v33 · C4）；新增字段，老前端不读它。
+	Sources []AnalyticsSourceCount `json:"sources"`
 	IPs          []AnalyticsIPCount           `json:"ips"`
 	Funnel       AnalyticsFunnel              `json:"funnel"`
 	RegionPages  []AnalyticsRegionPage        `json:"regionPages"`
@@ -231,16 +245,19 @@ func (s *Service) TrackAnalytics(user *model.User, in AnalyticsTrackInput, meta 
 		referrer = strings.TrimSpace(meta.Referrer)
 	}
 	event := &model.AnalyticsEvent{
-		ID:           uuid.NewString(),
-		Path:         clipRunes(path, analyticsPathMax),
-		Referrer:     clipRunes(referrer, analyticsReferrerMax),
-		ReferrerHost: clipRunes(referrerHostOf(referrer), analyticsReferrerHostMax),
-		SessionID:    clipRunes(strings.TrimSpace(in.SessionID), analyticsSessionMax),
-		IP:           maskIP(meta.IP),
-		Region:       clipRunes(regionFromRequest(meta.Country, meta.AcceptLanguage), analyticsRegionMax),
-		UserAgent:    clipRunes(strings.TrimSpace(meta.UserAgent), analyticsUAMax),
-		Device:       deviceFromUA(meta.UserAgent),
+		ID:        uuid.NewString(),
+		Path:      clipRunes(path, analyticsPathMax),
+		Referrer:  clipRunes(referrer, analyticsReferrerMax),
+		SessionID: clipRunes(strings.TrimSpace(in.SessionID), analyticsSessionMax),
+		IP:        maskIP(meta.IP),
+		Region:    clipRunes(regionFromRequest(meta.Country, meta.AcceptLanguage), analyticsRegionMax),
+		UserAgent: clipRunes(strings.TrimSpace(meta.UserAgent), analyticsUAMax),
+		Device:    deviceFromUA(meta.UserAgent),
 	}
+	// 来源五分类（v33 · C4）：host 只解析一次，分类与落库共用。
+	host := referrerHostOf(referrer)
+	event.ReferrerHost = clipRunes(host, analyticsReferrerHostMax)
+	event.SourceType = classifySource(host, meta.Host)
 	if user != nil && user.ID != "" {
 		id := user.ID
 		event.UserID = &id
@@ -249,6 +266,71 @@ func (s *Service) TrackAnalytics(user *model.User, in AnalyticsTrackInput, meta 
 		return ErrFromDB(err, "记录埋点失败")
 	}
 	return nil
+}
+
+// 来源五分类（v33 · C4）。
+//
+// 为什么需要它：Top 来源榜过去按原始 referrer 列分组、只滤空串，
+// 而前端在无 referrer 时把字面量 "direct" 塞进了 referrer —— 于是
+// "direct" 以来源身份霸榜，站内互链也各自冒充外链。分类在写入时落库，
+// 看板按桶聚合，referrer 原文退回「外链明细」的本来位置。
+const (
+	SourceDirect   = "direct"   // 没有 referrer：书签、直接输入、App 内打开
+	SourceSearch   = "search"   // 搜索引擎
+	SourceSocial   = "social"   // 社媒 / 视频 / 社区
+	SourceReferral = "referral" // 其余外链
+	SourceInternal = "internal" // 本站互链
+)
+
+// searchSourceDomains / socialSourceDomains 是分类表。
+// 只收「域名即类别、没有争议」的条目；匹配规则是整域或子域
+// （host == 域 或 以 .域 结尾），所以 "fox.com" 不会撞上 "x.com"。
+var searchSourceDomains = []string{
+	"google.com", "google.com.hk", "google.com.tw", "bing.com", "cn.bing.com",
+	"baidu.com", "so.com", "sogou.com", "sm.cn", "duckduckgo.com",
+	"search.yahoo.com", "yandex.ru", "yandex.com", "so.com",
+}
+
+var socialSourceDomains = []string{
+	"bilibili.com", "douyin.com", "iesdouyin.com", "weibo.com", "weibo.cn",
+	"zhihu.com", "xiaohongshu.com", "t.co", "twitter.com", "x.com",
+	"facebook.com", "instagram.com", "reddit.com", "youtube.com",
+	"discord.com", "t.me", "linkedin.com", "qq.com", "v2ex.com",
+}
+
+// classifySource 把一个已归一的 referrer host 判进五桶之一。
+// host 为空 → direct；与请求 Host 同站 → internal；查两张表；其余 referral。
+func classifySource(host, selfHost string) string {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return SourceDirect
+	}
+	if hostInDomains(host, selfHost) {
+		return SourceInternal
+	}
+	if hostInDomains(host, searchSourceDomains...) {
+		return SourceSearch
+	}
+	if hostInDomains(host, socialSourceDomains...) {
+		return SourceSocial
+	}
+	return SourceReferral
+}
+
+// hostInDomains 判定 host 是否命中给定域名之一（整域或子域）。
+// candidates 里的每一项都已是不带 www. 的小写域名。
+func hostInDomains(host string, candidates ...string) bool {
+	host = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(host)), "www.")
+	for _, domain := range candidates {
+		domain = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(domain)), "www.")
+		if domain == "" {
+			continue
+		}
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
 }
 
 // maskIP 把客户端 IP 脱敏成「够看地区、看不出是谁」的形态：
@@ -531,6 +613,12 @@ func (s *Service) AnalyticsReport(days int) (*AnalyticsReport, error) {
 		report.Referrers = append(report.Referrers, AnalyticsReferrerHostCount{Host: row.Key, Count: row.Count})
 	}
 
+	sources, err := s.analyticsSourceBuckets(start)
+	if err != nil {
+		return nil, err
+	}
+	report.Sources = sources
+
 	ips, err := s.analyticsTopGroups(start, "ip")
 	if err != nil {
 		return nil, err
@@ -626,9 +714,12 @@ func (s *Service) analyticsTopPages(since time.Time) ([]AnalyticsTopPage, error)
 
 func (s *Service) analyticsTopReferrers(since time.Time) ([]AnalyticsTopReferrer, error) {
 	rows := make([]AnalyticsTopReferrer, 0, analyticsTopLimit)
+	// referrer <> 'direct'（v33 · C4）：历史数据里前端把字面量 "direct"
+	// 当来源塞进 referrer 列，这里把它挡在外链明细榜外——
+	// 真正的直接访问走 Sources 五桶的 direct 桶，不再以「来源」身份上榜。
 	if err := s.DB.Model(&model.AnalyticsEvent{}).
 		Select("referrer AS referrer, COUNT(*) AS views").
-		Where("created_at >= ? AND referrer <> ''", since).
+		Where("created_at >= ? AND referrer <> '' AND referrer <> 'direct'", since).
 		Group("referrer").
 		Order("views DESC, referrer ASC").
 		Limit(analyticsTopLimit).
@@ -636,6 +727,46 @@ func (s *Service) analyticsTopReferrers(since time.Time) ([]AnalyticsTopReferrer
 		return nil, err
 	}
 	return rows, nil
+}
+
+// analyticsSourceRow 是来源五桶聚合的原始行（别名沿用 grp_ 前缀约定）。
+type analyticsSourceRow struct {
+	Source string `gorm:"column:grp_source"`
+	Count  int64  `gorm:"column:grp_count"`
+}
+
+// analyticsSourceBuckets 按「会话入口」聚合来源五桶（v33 · C4）。
+//
+// 口径：每个 session_id 取窗口内第一条事件的 source_type 计数。
+// 为什么按会话入口而不是按事件：SPA 路由变化不刷新 document.referrer，
+// 一次会话里第 2..N 条事件的 referrer 与入口完全相同——按事件数会把
+// 同一个来源重复计 N 次，浏览越深的会话权重越大，桶形被长会话扭曲。
+//
+// DISTINCT ON 要求 ORDER BY 以 session_id 开头；空 session 的事件不参与
+// （它们本来就没有「会话入口」可言，量级上可以忽略）。
+// 历史行 source_type 为空（0009 回填前）按 direct 归桶——回填脚本跑完后
+// 这个兜底就只是防御性的了。
+func (s *Service) analyticsSourceBuckets(since time.Time) ([]AnalyticsSourceCount, error) {
+	rows := make([]analyticsSourceRow, 0, 5)
+	if err := s.DB.Raw(`
+		SELECT COALESCE(NULLIF(entry.source_type, ''), 'direct') AS grp_source,
+		       COUNT(*) AS grp_count
+		FROM (
+			SELECT DISTINCT ON (session_id) session_id, source_type
+			FROM analytics_events
+			WHERE created_at >= ? AND session_id <> ''
+			ORDER BY session_id, created_at
+		) entry
+		GROUP BY 1
+		ORDER BY grp_count DESC, grp_source ASC
+	`, since).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]AnalyticsSourceCount, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, AnalyticsSourceCount{Source: row.Source, Count: row.Count})
+	}
+	return out, nil
 }
 
 // analyticsGroupRow 是「按某一列分组计数」的通用行。

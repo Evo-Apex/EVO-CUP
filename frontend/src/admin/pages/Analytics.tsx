@@ -499,6 +499,22 @@ function deviceLabel(value: string): string {
   return DEVICE_LABELS[raw.toLowerCase()] ?? raw;
 }
 
+/**
+ * 来源五桶的展示顺序与中文名（v33 · C4）。
+ * 顺序按「离用户越近越靠前」排：直接访问 → 搜索 → 社交 → 外链 → 站内；
+ * 与后端 service/analytics.go 的 classifySource 五常量一一对应，
+ * 表里没列到的桶（后端新增分类）按原名兜底展示，不至于静默丢行。
+ */
+const SOURCE_ORDER = ["direct", "search", "social", "referral", "internal"] as const;
+
+const SOURCE_LABELS: Record<string, string> = {
+  direct: "直接访问",
+  search: "搜索引擎",
+  social: "社交媒体",
+  referral: "外部链接",
+  internal: "站内互链",
+};
+
 /** 分布面板的通用一行：id 只作 React key，label 是展示名。 */
 interface DistributionRow {
   id: string;
@@ -625,6 +641,10 @@ export default function Analytics() {
   const daily = summary?.daily ?? [];
   const topPages = summary?.topPages ?? [];
   const topReferrers = summary?.topReferrers ?? [];
+  // 来源五桶（v33 · C4）：按会话入口归桶的 direct/search/social/referral/internal。
+  // 老后端没有 sources 字段时按空数组兜底，「来源构成」卡显示空态。
+  const sources = summary?.sources ?? [];
+  const sourcesTotal = sources.reduce((sum, row) => sum + (row.count ?? 0), 0);
 
   /**
    * 四块分布都从同一个 /admin/analytics 回包里取：
@@ -1112,7 +1132,48 @@ export default function Analytics() {
         </Panel>
 
         <Panel>
-          <PanelHead title="Top 来源" hint="外链 referrer" icon={Activity} />
+          <PanelHead title="来源构成" hint="会话入口 · 五分类" icon={Activity} />
+          {loading ? (
+            <SkeletonRows rows={5} />
+          ) : sources.length === 0 ? (
+            <div className="p-3">
+              <EmptyState
+                title="暂无来源构成"
+                hint="每个会话按入口 referrer 归进五个桶：直接 / 搜索 / 社交 / 外链 / 站内。"
+                icon={Activity}
+              />
+            </div>
+          ) : (
+            <div className="space-y-2.5 p-3">
+              {SOURCE_ORDER.filter((key) => sources.some((row) => row.source === key)).map(
+                (key) => {
+                  const row = sources.find((item) => item.source === key)!;
+                  const pct = sourcesTotal > 0 ? (row.count / sourcesTotal) * 100 : 0;
+                  return (
+                    <div key={key} className="flex items-center gap-3">
+                      <span className="w-16 shrink-0 text-[12px] text-muted">
+                        {SOURCE_LABELS[key] ?? key}
+                      </span>
+                      <div className="h-2 min-w-0 flex-1 bg-panel-2">
+                        <div
+                          className="h-full bg-ember/70"
+                          style={{ width: `${row.count > 0 ? Math.max(pct, 2) : 0}%` }}
+                        />
+                      </div>
+                      <span className="w-28 shrink-0 text-right font-mono text-[12px] tabular-nums text-ink">
+                        {row.count.toLocaleString("en-US")}
+                        <span className="ml-1.5 text-muted">{pct.toFixed(1)}%</span>
+                      </span>
+                    </div>
+                  );
+                },
+              )}
+            </div>
+          )}
+        </Panel>
+
+        <Panel>
+          <PanelHead title="Top 来源" hint="外链 referrer 原文" icon={Activity} />
           {loading ? (
             <SkeletonRows rows={6} />
           ) : topReferrers.length === 0 ? (

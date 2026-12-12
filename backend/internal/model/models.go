@@ -815,6 +815,10 @@ type AnalyticsEvent struct {
 	// Region 来自 CDN 的 CF-IPCountry / X-Vercel-IP-Country，没有就走语言推断。
 	Region       string    `gorm:"size:16;index" json:"region"`
 	ReferrerHost string    `gorm:"size:120" json:"referrerHost"`
+	// SourceType 是来源五分类（direct/search/social/referral/internal），
+	// 写入时由 classifySource 按 referrer host 判定；
+	// 空串表示「历史事件、还没跑 0009 回填」。来源看板按它聚合，不再数 referrer 字面量。
+	SourceType string    `gorm:"size:16;index" json:"sourceType"`
 	UserAgent    string    `gorm:"size:280" json:"userAgent"`
 	Device       string    `gorm:"size:16;index" json:"device"`
 	CreatedAt    time.Time `gorm:"index" json:"createdAt"`

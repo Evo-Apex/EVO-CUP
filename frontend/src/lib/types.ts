@@ -510,6 +510,8 @@ export interface AnalyticsSummary {
   funnel?: { pageviews: number; sessions: number; registrations: number; rate?: number };
   /** 地区 × 页面浏览量（v24）。 */
   regionPages?: { region: string; path: string; count: number }[];
+  /** 来源五桶（v33 · C4）：按会话入口归桶，direct/search/social/referral/internal。 */
+  sources?: { source: string; count: number }[];
 }
 
 /* -------------------------------------------------------------------------

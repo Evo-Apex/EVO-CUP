@@ -17,7 +17,10 @@ export function AnalyticsTracker() {
   useEffect(() => {
     const payload = JSON.stringify({
       path: location.pathname + location.search,
-      referrer: document.referrer || "direct",
+      // v33 · C4：无 referrer 就发空串，不再塞字面量 "direct"。
+      // "direct" 进的是 referrer 列，来源榜按原文分组时它就冒充来源霸榜；
+      // 真正的「直接访问」由后端 classifySource 按空 host 判进 direct 桶。
+      referrer: document.referrer || "",
       sessionId: sessionId(),
     });
     const url = "/api/analytics/track";
