@@ -533,6 +533,306 @@ func (s *Service) RemoveTeamMember(actorID, teamID, targetUserID string) error {
 	})
 }
 
+// ---------------------------------------------------------------------------
+// 退出 / 注销战队：一人一队的两个出口
+// ---------------------------------------------------------------------------
+//
+// 退出与注销方向不同，别混成同一件事：
+//
+//   - 退出（leave）：普通队员自己走。队长必须先转让 —— 队长走了，这支队的
+//     报名、通知、名额就都没有归属了；而队员走只是少一个人。
+//   - 注销（dissolve）：队长把整支队解散。确认队名 + 先退赛两道闸门，
+//     因为它是不可撤销的：成员、申请、转会、邀请、跳点、租借一起清掉。
+//
+// 资格判定同样抽成纯函数（authorizeTeamLeave / authorizeTeamDissolve），
+// 这样「非成员 / 队长 / 队名不符 / 有报名」这张矩阵能在几毫秒内断言完，
+// 不必为一次权限回归起一套 Postgres（见 team_edit_test.go）。
+
+// registrationStatusOpen 判断一条报名是否「还没结束」。
+//
+// pending / confirmed / waitlist 是「还在这场比赛里」的三种状态
+// （与 chat.go 里「是不是参赛成员」的口径一致）；withdrawn / disqualified
+// 已经出局，只剩一条历史记录，不再挡注销。
+func registrationStatusOpen(status model.RegistrationStatus) bool {
+	switch status {
+	case model.RegPending, model.RegConfirmed, model.RegWaitlist:
+		return true
+	default:
+		return false
+	}
+}
+
+// openRegistrationCount 数某支队「未结束的报名」。
+//
+// 为什么在事务里重查一次而不是用事务外读到的数：注销与报名可以同时到达，
+// 事务外读到 0 之后、真删之前，队长完全可能刚提交了一场赛事；
+// 判据必须和删库发生在同一个事务里，才谈得上「先退赛」这条闸门。
+func openRegistrationCount(tx *gorm.DB, teamID string) (int64, error) {
+	var count int64
+	err := tx.Model(&model.Registration{}).
+		Where("team_id = ? AND status IN ?", teamID, []model.RegistrationStatus{
+			model.RegPending, model.RegConfirmed, model.RegWaitlist,
+		}).
+		Count(&count).Error
+	return count, err
+}
+
+// teamLeaveFacts 是「能不能退出」需要的全部事实。
+type teamLeaveFacts struct {
+	Team    *model.Team // 含 Members
+	ActorID string
+}
+
+// authorizeTeamLeave 判定退出资格：队员可以退，队长必须先转让。
+//
+// 顺序是先判队长再判成员：队长一定是成员，先判队长才能给出
+// 「请先转让」这句能照做的提示，而不是泛泛的「你不在该战队中」。
+func authorizeTeamLeave(f teamLeaveFacts) error {
+	if f.Team == nil {
+		return NotFound("战队不存在")
+	}
+	if strings.TrimSpace(f.ActorID) == "" {
+		return Unauthorized("请先登录")
+	}
+	if isTeamCaptain(f.Team, f.ActorID) {
+		return Conflict("队长请先转让队长身份，或直接注销战队")
+	}
+	if !isTeamMember(f.Team, f.ActorID) {
+		return Forbidden("你不在该战队中")
+	}
+	return nil
+}
+
+// teamNameConfirmed 判定注销确认名是否与队名一致。
+//
+// 比较前只去首尾空白：队长是从页面上复制队名来粘贴的，多带一个空格
+// 不该被判成「输错了」；除此之外必须一字不差 —— 大小写不敏感或前缀匹配
+// 都会把「防误点」这道闸门重新放开，而注销是不可撤销的。
+func teamNameConfirmed(name, confirm string) bool {
+	return name != "" && strings.TrimSpace(confirm) == name
+}
+
+// teamDissolveFacts 是「能不能注销」需要的全部事实。
+type teamDissolveFacts struct {
+	Team              *model.Team
+	ActorID           string
+	ConfirmName       string
+	OpenRegistrations int64
+}
+
+// authorizeTeamDissolve 判定注销资格，顺序就是用户会依次撞上的顺序：
+//
+//  1. 战队存在 / 已登录 / 必须是队长 —— 注销会删掉整支队，不能放给队员；
+//  2. 仍有未结束的报名 → 409「请先退赛」：报名把队伍名额、赛程、对阵图
+//     都算进去了，先删队伍会让这三处同时悬空；
+//  3. confirmName 必须与队名完全一致 —— 防误点的最后一道。
+func authorizeTeamDissolve(f teamDissolveFacts) error {
+	if f.Team == nil {
+		return NotFound("战队不存在")
+	}
+	if strings.TrimSpace(f.ActorID) == "" {
+		return Unauthorized("请先登录")
+	}
+	if !isTeamCaptain(f.Team, f.ActorID) {
+		return Forbidden("仅队长可注销战队")
+	}
+	if f.OpenRegistrations > 0 {
+		return Conflict("队伍仍有未结束的报名，请先退赛再注销战队")
+	}
+	if !teamNameConfirmed(f.Team.Name, f.ConfirmName) {
+		return BadRequest("请输入完整队名「%s」确认注销", f.Team.Name)
+	}
+	return nil
+}
+
+// LeaveTeam 队员主动退出战队。
+//
+// 三步缺一不可：
+//  1. 事务外快失败（不存在 / 不是队员 / 是队长）—— 大部分请求在这里就回去；
+//  2. 事务内锁住 teams 行、重读成员再判一次：进事务前队长可能刚把身份转给了
+//     这个人（转队长与退出同时点，不重判就会有唯一队长走掉）；
+//  3. 删成员行 + 把这个人的待审申请一并作废。
+//
+// 第 3 步里「作废」而不是删除：申请是「谁申请过」的留痕，队长可能刚在
+// 审批队列里看到这一条，删掉会让他的队列凭空少一行；而且玩家自己
+// 在「我的申请」里也还能看到「因为退队而作废」的理由。
+func (s *Service) LeaveTeam(actor *model.User, teamID string) error {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return Unauthorized("请先登录")
+	}
+	id := strings.TrimSpace(teamID)
+	if id == "" {
+		return NotFound("战队不存在")
+	}
+	var team model.Team
+	if err := s.DB.Preload("Members").First(&team, "id = ?", id).Error; err != nil {
+		return NotFound("战队不存在")
+	}
+	if err := authorizeTeamLeave(teamLeaveFacts{Team: &team, ActorID: actor.ID}); err != nil {
+		return err
+	}
+
+	now := time.Now().UTC()
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		var locked model.Team
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			First(&locked, "id = ?", team.ID).Error; err != nil {
+			return NotFound("战队不存在")
+		}
+		var members []model.TeamMember
+		if err := tx.Where("team_id = ?", locked.ID).Find(&members).Error; err != nil {
+			return err
+		}
+		locked.Members = members
+		if err := authorizeTeamLeave(teamLeaveFacts{Team: &locked, ActorID: actor.ID}); err != nil {
+			return err
+		}
+		if err := tx.Where("team_id = ? AND user_id = ?", locked.ID, actor.ID).
+			Delete(&model.TeamMember{}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.TeamApplication{}).
+			Where("user_id = ? AND status = ?", actor.ID, teamApplicationPending).
+			Updates(map[string]any{
+				"status":     teamApplicationRejected,
+				"note":       "已退出战队，申请自动作废",
+				"handled_at": now,
+				"handled_by": nil,
+			}).Error
+	})
+	if err != nil {
+		if _, ok := err.(*AppError); ok {
+			return err
+		}
+		return ErrFromDB(err, "退出战队失败")
+	}
+	return nil
+}
+
+// DissolveTeam 队长注销（解散）自己的战队。
+//
+// 与 DeleteTeamByAdmin 的区别：后台是运营清理，这里是队长解散，
+// 所以多两道用户侧闸门（确认队名 / 先退赛），清的是「用户看得见的关系行」。
+//
+// 为什么要在事务里逐张删：这些外键在 model 里都没挂级联删除
+// （models.go 不归本文件所有），漏删任何一张都会让 DELETE teams 被数据库
+// 以外键冲突顶回来，队长看到的只是「服务器开小差」。顺序与
+// DeleteTeamByAdmin 一致：先子表，最后删队伍。
+func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) error {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return Unauthorized("请先登录")
+	}
+	id := strings.TrimSpace(teamID)
+	if id == "" {
+		return NotFound("战队不存在")
+	}
+	var team model.Team
+	if err := s.DB.Preload("Members").First(&team, "id = ?", id).Error; err != nil {
+		return NotFound("战队不存在")
+	}
+	open, err := openRegistrationCount(s.DB, team.ID)
+	if err != nil {
+		return ErrFromDB(err, "查询战队报名失败")
+	}
+	if err := authorizeTeamDissolve(teamDissolveFacts{
+		Team:              &team,
+		ActorID:           actor.ID,
+		ConfirmName:       confirmName,
+		OpenRegistrations: open,
+	}); err != nil {
+		return err
+	}
+
+	// 通知对象由事务内重读的结果填充（见下）：删完库就查不到该通知谁了，
+	// 而事务外这份 team.Members 可能已经过期（并发加入 / 申请的人不在里面）。
+	memberIDs := make([]string, 0, len(team.Members))
+	applicantIDs := make([]string, 0, 8)
+
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		var locked model.Team
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			First(&locked, "id = ?", team.ID).Error; err != nil {
+			return NotFound("战队不存在")
+		}
+		// 锁内重判：进事务前队长可能刚把身份转走，也可能刚报上一场赛事。
+		open, err := openRegistrationCount(tx, locked.ID)
+		if err != nil {
+			return err
+		}
+		if err := authorizeTeamDissolve(teamDissolveFacts{
+			Team:              &locked,
+			ActorID:           actor.ID,
+			ConfirmName:       confirmName,
+			OpenRegistrations: open,
+		}); err != nil {
+			return err
+		}
+
+		var members []model.TeamMember
+		if err := tx.Where("team_id = ?", locked.ID).Find(&members).Error; err != nil {
+			return err
+		}
+		memberIDs = memberIDs[:0]
+		for i := range members {
+			memberIDs = append(memberIDs, members[i].UserID)
+		}
+		if err := tx.Model(&model.TeamApplication{}).
+			Where("team_id = ? AND status = ?", locked.ID, teamApplicationPending).
+			Pluck("user_id", &applicantIDs).Error; err != nil {
+			return err
+		}
+
+		cleanups := []struct {
+			label string
+			model any
+			where string
+			args  []any
+		}{
+			// 成员 / 申请 / 邀请 / 跳点 / 租借都只以 team_id 关联。
+			{"战队成员", &model.TeamMember{}, "team_id = ?", []any{locked.ID}},
+			{"入队申请", &model.TeamApplication{}, "team_id = ?", []any{locked.ID}},
+			{"战队邀请", &model.TeamInvite{}, "team_id = ?", []any{locked.ID}},
+			{"跳点选择", &model.DropPick{}, "team_id = ?", []any{locked.ID}},
+			{"雇佣兵租借", &model.MercenaryLoan{}, "team_id = ?", []any{locked.ID}},
+			// 转会报价与转会记录同时挂「从哪来」和「到哪去」两列，两个方向都要清。
+			{"转会报价", &model.TransferOffer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
+			{"转会记录", &model.Transfer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
+			// 已结束的报名（退赛 / 判负）也必须删：registrations.team_id 是
+			// NOT NULL 外键，留着这张表就删不掉队伍。未结束的报名已经在上面
+			// 409 挡住，所以走到这里的每一行都是「已经出局」的历史记录。
+			{"赛事报名", &model.Registration{}, "team_id = ?", []any{locked.ID}},
+		}
+		for _, item := range cleanups {
+			if err := tx.Where(item.where, item.args...).Delete(item.model).Error; err != nil {
+				return E(500, "internal", "清理%s失败：%v", item.label, err)
+			}
+		}
+		// 判罚与审计留着：它们是「对这支队的处置记录」，队伍没了也要能查
+		// 「当时为什么罚它、谁批的」。
+		return tx.Where("id = ?", locked.ID).Delete(&model.Team{}).Error
+	})
+	if err != nil {
+		if _, ok := err.(*AppError); ok {
+			return err
+		}
+		return ErrFromDB(err, "注销战队失败")
+	}
+
+	// 通知放在事务之后：事务回滚时通知不能先发出去；而 notify 是静默的，
+	// 通知写失败也不会把「队伍已经删掉」这个事实回滚回去。
+	for _, userID := range memberIDs {
+		s.notify(userID, NotifyTeamVerify, "战队已注销",
+			"「"+team.Name+"」已被队长注销，战队页与队内频道已关闭。", "/teams")
+	}
+	// 待审申请人不在成员名单里，但他们的申请被一起清掉了：
+	// 不通知的话，他们只会看到「我的申请」里那条记录凭空消失。
+	for _, userID := range applicantIDs {
+		s.notify(userID, NotifyTeamVerify, "入队申请已作废",
+			"「"+team.Name+"」已被队长注销，你的入队申请自动作废。", "/teams")
+	}
+	return nil
+}
+
 // ListTeams 返回社区战队名册（公开信息，不含邀请码）。
 func (s *Service) ListTeams(limit int) ([]*TeamView, error) {
 	if limit <= 0 {

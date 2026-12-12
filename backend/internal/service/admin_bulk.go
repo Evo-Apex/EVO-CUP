@@ -13,22 +13,25 @@ import (
 	"gorm.io/gorm"
 )
 
-// 本文件是后台的两个「批量 / 代建」入口：
+// 本文件是后台的三个「批量 / 代建」入口：
 //
-//	BulkDelete        —— 一次删多条用户 / 战队 / 赛事 / 报名 / 资讯 / 反馈（逐条复用现有删除路径）
-//	CreateUserByAdmin —— 运营代建账号（线下报名表收上来的选手）
+//	BulkDelete          —— 一次删多条用户 / 战队 / 赛事 / 报名 / 资讯 / 反馈（逐条复用现有删除路径）
+//	BulkRevokePenalties —— 一次撤销多条判罚（逐条复用 AdminRevokePenalty）
+//	CreateUserByAdmin   —— 运营代建账号（线下报名表收上来的选手）
 //
-// 为什么逐条调用现有的删除函数，而不是拼 DELETE ... WHERE id IN (...)：
+// 为什么逐条调用现有的删除 / 撤销函数，而不是拼 DELETE ... WHERE id IN (...)：
 // 这几类资源的删除各有一堆副作用（用户要清外键、战队要清报名与成绩、赛事要清名额系统
 // 与 SSE 广播、报名要还名额并递补候补），批量 SQL 会把这些副作用全部跳过，
 // 留下「库里删了、Redis 还占着」的脏状态。100 条逐条删多花的几秒，
 // 比事后手工修数据便宜得多。
 
 const (
-	// bulkDeleteMax 是一次批量删除允许的最大条数。
+	// bulkDeleteMax 是「批量动作」一次允许的最大条数（批量删除与批量撤销共用）。
 	//
 	// 与报名批量动作（registrationBulkMax）取同一个数量级：运维一次自查的合理批量；
 	// 再大就会把一次 HTTP 请求拖成几十秒，前端超时重试又会对同一批数据重复施压。
+	// 撤销与删除共用一个上限，是因为它们走同一条「逐条串行 + 逐条出结果」的路径，
+	// 单条成本完全一样，分开两个常量只会在将来各自漂移。
 	bulkDeleteMax = 100
 
 	// 代建账号的校验口径与注册流程逐条对齐（见 RegisterUser）：
@@ -48,6 +51,14 @@ const (
 	BulkResourceNews          = "news"
 	BulkResourceFeedback      = "feedback"
 )
+
+// 批量撤销目前只支持「判罚」。
+//
+// 判罚是只增不改的总账（撤销 = 写 revoked_at / revoked_by，见 AdminRevokePenalty），
+// 所以它可以安全地成批做；用户 / 战队 / 赛事的批量动作是「删除」而不是撤销，
+// 把两者塞进同一个 resource 取值里，一次误传就会把「撤销 3 条判罚」变成「删 3 个账号」。
+// 因此这里单独一个常量 + 单独的归一函数，而不是复用 normalizeBulkResource。
+const BulkRevokeResourcePenalties = "penalties"
 
 // BulkResourceLabel 返回资源的中文名，审计与前端提示共用。
 //
@@ -86,10 +97,36 @@ func BulkResourceName(raw string) string {
 	return strings.TrimSpace(raw)
 }
 
-// BulkResult 是批量删除里一条记录的处理结果。
+// BulkRevokeResourceLabel 返回批量撤销资源的中文名（审计文案与前端提示共用）。
+//
+// 归一失败时回「记录」而不是空串：非法值反正到不了这里（BulkRevokePenalties
+// 先归一、非法就 400），但审计文案与前端提示是两条独立路径，
+// 回一个能读的名词总比在「批量撤销：成功 0 条」里留一段空白好。
+func BulkRevokeResourceLabel(raw string) string {
+	if _, err := normalizeBulkRevokeResource(raw); err == nil {
+		return "判罚"
+	}
+	return "记录"
+}
+
+// normalizeBulkRevokeResource 归一「批量撤销」的资源名：只接受判罚，其余一律 400。
+//
+// 为什么容错到中文「判罚 / 处罚」：后台判罚页的按钮文案是中文，前端拼参数时
+// 写成中文的情况和批量删除那边一样真实存在；在这里兜住比逐页改前端便宜。
+// 但不会把 users / teams 之类的删除资源放进来 —— 那是另一种动作，必须拒绝。
+func normalizeBulkRevokeResource(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "penalties", "penalty", "判罚", "处罚":
+		return BulkRevokeResourcePenalties, nil
+	default:
+		return "", BadRequest("resource 只能是 penalties（批量撤销目前只支持判罚）")
+	}
+}
+
+// BulkResult 是批量动作（删除 / 撤销）里一条记录的处理结果。
 //
 // 失败的条目必须带上中文原因（来自 bulkFailureMessage）：运营看到
-// 「7 条成功、3 条失败」时，下一步动作取决于失败原因（权限？外键？已不存在？），
+// 「7 条成功、3 条失败」时，下一步动作取决于失败原因（权限？外键？已不存在？已撤销？），
 // 只给 id 等于让运营自己去猜。
 type BulkResult struct {
 	ID    string `json:"id"`
@@ -130,6 +167,14 @@ func normalizeBulkResource(raw string) (string, error) {
 // 运营从列表里勾选时很难避免重复（翻页后重新勾、Ctrl+A 再补选），
 // 去重后的条数才是「真正要删几条」，用它判上限才不会误伤。
 func normalizeBulkIDs(ids []string) ([]string, error) {
+	return normalizeBulkIDsFor(ids, "删除")
+}
+
+// normalizeBulkIDsFor 是 normalizeBulkIDs 的可配置版本：批量撤销的报错文案要用「撤销」。
+//
+// 为什么带一个动作词：同一个上限被两种动作共用时，撤销的请求如果回一句
+// 「一次最多删除 100 条」，运营会以为按钮点错了、甚至去找「删除」按钮再试一次。
+func normalizeBulkIDsFor(ids []string, verb string) ([]string, error) {
 	unique := make([]string, 0, len(ids))
 	seen := make(map[string]bool, len(ids))
 	for _, raw := range ids {
@@ -144,26 +189,34 @@ func normalizeBulkIDs(ids []string) ([]string, error) {
 		return nil, BadRequest("请至少选择一条记录")
 	}
 	if len(unique) > bulkDeleteMax {
-		return nil, BadRequest("一次最多删除 %d 条，请分批处理", bulkDeleteMax)
+		return nil, BadRequest("一次最多%s %d 条，请分批处理", verb, bulkDeleteMax)
 	}
 	return unique, nil
 }
 
-// runBulkDelete 逐条调用 remove，把「成功 / 失败」折算成结果行，单条失败不中断整批。
+// runBulkAction 逐条调用 act，把「成功 / 失败」折算成结果行，单条失败不中断整批。
 //
-// 为什么单独抽成纯函数：批量删除的语义（失败不中断、每条都出结果、错误翻成人话）
+// 为什么单独抽成纯函数：批量动作的语义（失败不中断、每条都出结果、错误翻成人话）
 // 是这次改动里最容易被写错的部分，而它其实不需要数据库。
-// 用假的 remove 就能覆盖「成功 + 失败混在一起」，比为了测这段去起 Postgres 便宜得多。
-func runBulkDelete(ids []string, remove func(id string) error) []BulkResult {
+// 用假的 act 就能覆盖「成功 + 失败混在一起」，比为了测这段去起 Postgres 便宜得多。
+func runBulkAction(ids []string, act func(id string) error) []BulkResult {
 	results := make([]BulkResult, 0, len(ids))
 	for _, id := range ids {
-		if err := remove(id); err != nil {
+		if err := act(id); err != nil {
 			results = append(results, BulkResult{ID: id, OK: false, Error: bulkFailureMessage(err)})
 			continue
 		}
 		results = append(results, BulkResult{ID: id, OK: true})
 	}
 	return results
+}
+
+// runBulkDelete 保留旧名字，转发到 runBulkAction。
+//
+// 批量删除与批量撤销是同一套聚合语义（逐条、失败不中断、错误翻人话）；
+// 各写一份实现，将来只会在其中一边修 bug，另一边的行为慢慢漂移。
+func runBulkDelete(ids []string, remove func(id string) error) []BulkResult {
+	return runBulkAction(ids, remove)
 }
 
 // BulkDelete 批量删除 users / teams / tournaments / registrations / news / feedback，
@@ -219,6 +272,47 @@ func (s *Service) BulkDelete(actor *model.User, resource string, ids []string) (
 		}
 	}
 	return runBulkDelete(unique, remove), nil
+}
+
+// BulkRevokePenalties 批量撤销判罚：逐条复用 AdminRevokePenalty。
+//
+// 为什么不是一条 UPDATE ... WHERE id IN (...)：
+//  1. 撤销要逐条写 revoked_at / revoked_by，一条批量 UPDATE 无法把「谁撤的」
+//     落到每一行（写同一个值倒可以，但它会连「已撤销」的行一起改掉）；
+//  2. 真正的问题是「已经撤销」的那几条 —— 批量 UPDATE 的 RowsAffected 只告诉你
+//     改了几行，不告诉你是哪几行；逐条走 AdminRevokePenalty 才能让已撤销的条目
+//     各自拿到 409，并被折成 failed 里的中文原因（与批量删除同一套结果模型）。
+//
+// 权限：入口要求 staff，单条撤销本身也是 staff 权限（见 AdminRevokePenalty）；
+// 这里再兜一层，是因为这个方法也可能被内部脚本直接调用。
+//
+// 返回：results 与 ids 一一对应（顺序一致），单条失败（含「已经撤销」）不中断整批。
+// 只有「参数非法 / 没有权限」这类整批都无法执行的情况才回 error。
+func (s *Service) BulkRevokePenalties(actor *model.User, resource string, ids []string) ([]BulkResult, error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, err
+	}
+	normalized, err := normalizeBulkRevokeResource(resource)
+	if err != nil {
+		return nil, err
+	}
+	unique, err := normalizeBulkIDsFor(ids, "撤销")
+	if err != nil {
+		return nil, err
+	}
+
+	revoke := func(id string) error {
+		switch normalized {
+		case BulkRevokeResourcePenalties:
+			_, err := s.AdminRevokePenalty(actor, id)
+			return err
+		default:
+			// 归一之后理论上到不了这里：走到说明上面漏了一个 case。
+			// 回一条明确原因，比「悄悄撤销了别的资源」安全。
+			return BadRequest("不支持批量撤销该资源")
+		}
+	}
+	return runBulkAction(unique, revoke), nil
 }
 
 // ---------------------------------------------------------------------------

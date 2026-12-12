@@ -111,3 +111,114 @@ func (h *adminBulkHandler) createUser(c *gin.Context) {
 		"代建用户："+view.Username+"（"+view.RoleLabel+"）")
 	respondOK(c, http.StatusCreated, view)
 }
+
+// ---------------------------------------------------------------------------
+// 批量撤销判罚 + 审计汇总 / 导出
+// ---------------------------------------------------------------------------
+//
+// 为什么这三条挂在 adminBulkHandler 而不是新开一个类型：
+// 它们都是后台的「成批 / 汇总」整理动作 —— 一次处理一批判罚、一次汇总一批审计、
+// 一次导出一批流水，与批量删除共享同一个 Service 入口与同一套「逐条尽量处理」语义；
+// 审计检索（adminExtraHandler）反而是单条式的分页查询，职责不同。
+
+// bulkRevokeInput 是 POST /api/admin/bulk-revoke 的入参。
+//
+// resource 用字符串而不是枚举：非法值要回一句「只能是 penalties」，
+// 让前端能把这句原样提示给运营，而不是 "bind error"。
+type bulkRevokeInput struct {
+	Resource string   `json:"resource"`
+	IDs      []string `json:"ids"`
+}
+
+// bulkRevoke 批量撤销判罚：POST /api/admin/bulk-revoke → {results, revoked, failed}
+//
+// 回包固定 200 + {results, revoked, failed}，哪怕全部失败：
+// 与批量删除同一个取舍 —— 批量动作的语义是「逐条尽量处理」，
+// failed 里每条都带中文原因（「该判罚已经撤销」也在其中）。
+// 若整批失败还回 4xx，前端只能把整批当错误重试一次，而已经撤销成功的条目
+// 第二次会全部变成 409。
+func (h *adminBulkHandler) bulkRevoke(c *gin.Context) {
+	actor := currentUser(c)
+	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+		respondError(c, err)
+		return
+	}
+	var in bulkRevokeInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	results, err := h.svc.BulkRevokePenalties(actor, in.Resource, in.IDs)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	revoked, failed := countBulkResults(results)
+	// 整批只写一条审计：100 条逐条写会把审计表刷成噪声，
+	// 运营反而找不到「谁在什么时候批量撤销了 37 条判罚」这条线索。
+	// targetType 用 "penalty"（单数）：单条撤销写的就是单数（见 penaltyHandler.revoke），
+	// 两者落在同一个筛选维度下，才能在判罚详情里看到它的撤销史。
+	h.svc.RecordAudit(actor, "admin.bulk_revoke", "penalty", "",
+		describeBulkRevoke(in.Resource, revoked, failed))
+	respondOK(c, http.StatusOK, gin.H{
+		"results": results,
+		"revoked": revoked,
+		"failed":  failed,
+	})
+}
+
+// describeBulkRevoke 把一次批量撤销写成一句人话：资源中文名 + 成功/失败条数。
+//
+// 不把失败条目的 id 塞进 detail：detail 有长度上限，100 个 uuid 会把
+// 「撤了什么 + 几条失败」这条真正有用的信息挤掉；要查是哪些条失败，看响应体即可。
+func describeBulkRevoke(resource string, revoked, failed int) string {
+	return fmt.Sprintf("批量撤销%s：成功 %d 条，失败 %d 条",
+		service.BulkRevokeResourceLabel(resource), revoked, failed)
+}
+
+// auditSummary 返回审计汇总：GET /api/admin/audit/summary?days=7&limit=10
+//
+// 回包里的 days / limit 是「真正生效的值」（服务层归一后的结果），
+// 前端用它渲染「最近 7 天 / Top 10」的标题，才不会出现
+// 「按 500 请求、实际只回 50 条」这种对不上的错位。
+func (h *adminBulkHandler) auditSummary(c *gin.Context) {
+	actor := currentUser(c)
+	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+		respondError(c, err)
+		return
+	}
+	summary, err := h.svc.AdminAuditSummary(actor, queryInt(c, "days", 0), queryInt(c, "limit", 0))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, summary)
+}
+
+// auditExportCSV 导出审计流水：GET /api/admin/audit/export.csv?days=30
+//
+// 直接回 text/csv 而不是 JSON 包一层：运营要的是能双击打开的表格文件。
+// 被截断时额外写一个 X-Audit-Export-Truncated 头：悄悄只导前 20000 行
+// 会让「按这份文件对账」的人误以为数据就这么多，而实际上后面还有。
+func (h *adminBulkHandler) auditExportCSV(c *gin.Context) {
+	actor := currentUser(c)
+	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+		respondError(c, err)
+		return
+	}
+	export, err := h.svc.AdminAuditExportCSV(actor, queryInt(c, "days", 0))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	header := c.Writer.Header()
+	header.Set("Content-Type", "text/csv; charset=utf-8")
+	// filename 只由「窗口天数 + 日期」拼装（服务层 auditCSVFilename），
+	// 不含用户输入，因此这里直接拼接不会引入响应头注入。
+	header.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, export.Filename))
+	// 审计流水是「发生过的事实」，但仍可能补录/清理：导出结果不进任何缓存。
+	header.Set("Cache-Control", "no-store")
+	if export.Truncated {
+		header.Set("X-Audit-Export-Truncated", "1")
+	}
+	c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(export.CSV))
+}

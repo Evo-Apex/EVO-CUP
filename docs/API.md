@@ -407,3 +407,21 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/admin/analytics?days=` | staff | 新增 `funnel{pageviews,sessions,registrations,rate}` 与 `regionPages[{region,path,count}]` |
 
 - 快速冒烟：`cd frontend && API_BASE=http://127.0.0.1:48880/api npm run test:smoke`（只读 12 项，发布后先跑它）。
+
+## v25 新增
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/teams/:id/leave` | 登录 | 队员退出战队（204；队长需先转让 409） |
+| POST | `/api/teams/:id/dissolve` | 队长 | `{confirmName}` 注销战队（204；有任何未结束报名 409；会清成员/申请/邀请/跳点/租借/转会） |
+| POST | `/api/admin/bulk-revoke` | staff | `{resource:"penalties", ids[]}` → `{results,revoked,failed}`（≤100） |
+| GET | `/api/admin/audit/summary?days=&limit=` | staff | `{actors,actions,targets,total}` |
+| GET | `/api/admin/audit/export.csv?days=` | staff | CSV 附件（超 2 万行带 `X-Audit-Export-Truncated: 1`） |
+| GET | `/api/admin/feedback/:id` | staff | 反馈详情（含提交人 username/email） |
+| GET | `/api/admin/backup` | staff | 裸 JSON 备份（九表；users 不含密码哈希） |
+| POST | `/api/admin/restore` | 超管 | `{mode:"merge", data}` → `{inserted,skipped,note}`；单事务、只补缺失 |
+| GET | `/api/admin/analytics?days=` | staff | 新增 `retention:{d1,d7}` 与 `regionRetention[{region,d1,d7,visitors}]` |
+
+- 恢复请求体上限单独放宽到 20MB（其它 JSON 仍 1MB）。
+- 备份/恢复不包含审计日志、判罚、通知与聊天/大厅/埋点：这些是事实流水，重放会搞乱「谁撤了什么」。
+- 「我的办赛申请」入口已从赛事页移除（接口保留）。

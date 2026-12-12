@@ -1,11 +1,13 @@
 package service
 
 import (
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // 反馈类型：Bug / 功能建议 / 其它。
@@ -110,6 +112,81 @@ func (s *Service) AdminFeedback(status string, limit int) ([]model.Feedback, err
 		return nil, err
 	}
 	return items, nil
+}
+
+// AdminFeedbackView 是后台反馈详情：一条完整记录 + 提交人（若还能查到）。
+//
+// 为什么不直接用 model.Feedback：详情页要显示「谁提的」才能回复与回访 ——
+// 但 Feedback 只存了 user_id，列表接口也不做 join（列表不需要这个字段，
+// 每条都 join 一次是纯浪费）；详情一次只读一条，多查一次用户是值得的。
+//
+// UserID/Username/Email 都带 omitempty：匿名反馈（或用户已注销）时
+// 这三个字段整块不出现，前端按「匿名」渲染，不会显示成三个空串。
+type AdminFeedbackView struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Title   string `json:"title"`
+	Body    string `json:"body"`
+	Contact string `json:"contact"`
+	Page    string `json:"page"`
+	Target  string `json:"target"`
+	Status  string `json:"status"`
+	// UserID 是提交人；匿名反馈时为空。
+	UserID    string    `json:"userId,omitempty"`
+	Username  string    `json:"username,omitempty"`
+	Email     string    `json:"email,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// AdminFeedbackDetail 读一条反馈的完整记录（后台详情页）。
+//
+// 「用户不存在」不算 404：反馈本身还在，它只是变成了「匿名历史反馈」——
+// 用户注销后再把这条反馈一起藏掉，等于把「当时有人举报过这个人」这件事
+// 一起删了，而举报的处置结论恰恰要靠这条记录支撑。
+// 所以这里只在反馈行不存在时回 404（含 id 不是 uuid 的情况）。
+func (s *Service) AdminFeedbackDetail(actor *model.User, feedbackID string) (*AdminFeedbackView, error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, err
+	}
+	id := strings.TrimSpace(feedbackID)
+	if id == "" || !bulkIDIsUUID(id) {
+		return nil, NotFound("反馈不存在")
+	}
+	var entry model.Feedback
+	if err := s.DB.First(&entry, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NotFound("反馈不存在")
+		}
+		return nil, err
+	}
+
+	view := &AdminFeedbackView{
+		ID:        entry.ID,
+		Type:      entry.Type,
+		Title:     entry.Title,
+		Body:      entry.Body,
+		Contact:   entry.Contact,
+		Page:      entry.Page,
+		Target:    entry.Target,
+		Status:    entry.Status,
+		CreatedAt: entry.CreatedAt,
+		UpdatedAt: entry.UpdatedAt,
+	}
+	if entry.UserID != nil {
+		if userID := strings.TrimSpace(*entry.UserID); userID != "" {
+			view.UserID = userID
+			var user model.User
+			// 只 select 三个字段：详情不需要整份用户（里面还有哈希、偏好等），
+			// 而多读的列一旦被序列化出去就是一次不必要的泄露面。
+			if err := s.DB.Select("id, username, email").
+				First(&user, "id = ?", view.UserID).Error; err == nil {
+				view.Username = user.Username
+				view.Email = user.Email
+			}
+		}
+	}
+	return view, nil
 }
 
 // AdminUpdateFeedbackStatus 管理员推进反馈状态。

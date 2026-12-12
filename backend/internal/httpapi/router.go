@@ -65,6 +65,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	transfers := &transferHandler{svc: svc}
 	merc := &mercenaryHandler{svc: svc}
 	adminBulk := &adminBulkHandler{svc: svc}
+	backups := &backupHandler{svc: svc}
 	penalties := &penaltyHandler{svc: svc}
 	uploads := &uploadHandler{svc: svc, store: uploadStore}
 	chats := &chatHandler{svc: svc}
@@ -184,6 +185,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/teams/:id/applications", authRequired(svc), teams.applications)
 	api.PATCH("/teams/:id/applications/:appId", authRequired(svc), teams.reviewApplication)
 	api.GET("/teams/:id/mercenary-loans", authRequired(svc), merc.teamLoans)
+	api.POST("/teams/:id/leave", authRequired(svc), teams.leave)
+	api.POST("/teams/:id/dissolve", authRequired(svc), teams.dissolve)
 	api.POST("/teams/:id/invites", authRequired(svc), teams.invite)
 
 	// 求组队邀请
@@ -248,6 +251,12 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/mercenary-loans", merc.adminList)
 	// 后台批量删除与代建账号
 	admin.POST("/bulk-delete", adminBulk.bulkDelete)
+	admin.POST("/bulk-revoke", adminBulk.bulkRevoke)
+	admin.GET("/audit/summary", adminBulk.auditSummary)
+	admin.GET("/audit/export.csv", adminBulk.auditExportCSV)
+	admin.GET("/feedback/:id", feedback.adminDetail)
+	admin.GET("/backup", backups.export)
+	admin.POST("/restore", backups.restore)
 	admin.POST("/users", adminBulk.createUser)
 	admin.GET("/registrations", adminMgr.registrations)
 	// 批量判罚 / 审计检索 / 今日待办：后台运营三件套

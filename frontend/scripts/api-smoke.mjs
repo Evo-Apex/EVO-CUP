@@ -8,17 +8,17 @@
 
 const BASE = (process.env.API_BASE ?? "http://127.0.0.1:48880/api").replace(/\/$/, "");
 
+const JSON_OUT = process.argv.includes("--json");
 let passed = 0;
 const failures = [];
+const results = [];
 
 function check(name, ok, detail = "") {
-  if (ok) {
-    passed += 1;
-    console.log(`  PASS  ${name}`);
-  } else {
-    failures.push(`${name}${detail ? `：${detail}` : ""}`);
-    console.log(`  FAIL  ${name}${detail ? `：${detail}` : ""}`);
-  }
+  if (ok) passed += 1;
+  else failures.push(`${name}${detail ? `：${detail}` : ""}`);
+  results.push({ name, ok, detail });
+  // --json 只输出一行机器可读结果：CI 里直接当摘要，不掺杂 PASS/FAIL 行。
+  if (!JSON_OUT) console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}${detail && !ok ? `：${detail}` : ""}`);
 }
 
 async function call(path) {
@@ -59,8 +59,12 @@ check("组别汇总结构", Array.isArray(divisions.data?.data?.items));
 const tournaments = await call("/tournaments?limit=5");
 check("赛事列表结构", Array.isArray(tournaments.data?.data?.items));
 
-console.log(`\n===== 冒烟结果：${passed} 通过 / ${failures.length} 失败 =====`);
-if (failures.length) {
+if (JSON_OUT) {
+  process.stdout.write(
+    JSON.stringify({ base: BASE, passed, failed: failures.length, results }, null, 2) + "\n",
+  );
+} else {
+  console.log(`\n===== 冒烟结果：${passed} 通过 / ${failures.length} 失败 =====`);
   failures.forEach((item) => console.log(`  - ${item}`));
-  process.exit(1);
 }
+if (failures.length) process.exit(1);

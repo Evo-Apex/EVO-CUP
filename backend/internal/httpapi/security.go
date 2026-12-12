@@ -56,6 +56,9 @@ const (
 	// 上传走 /api/uploads，和 JSON 写接口共用 bodyLimit 中间件，所以按路径区分上限：
 	// 统一放大到 4MB 会让所有写接口都能收 4MB，没必要。
 	maxUploadBody = 4 << 20
+	// maxRestoreBody 是「数据恢复」的请求体上限：整份备份 JSON 会超过 1MB。
+	// 只对 /api/admin/restore 生效，其它写接口仍保持 1MB。
+	maxRestoreBody = 20 << 20
 	// maxLoggedQuery 是日志里保留的查询串长度，超长截断，避免日志被塞爆。
 	maxLoggedQuery = 200
 	// maxLoggedUA 是日志里保留的 User-Agent 长度。
@@ -307,8 +310,13 @@ func bodyLimit(maxBytes int64) gin.HandlerFunc {
 			return
 		}
 		limit := maxBytes
-		if c.Request != nil && c.Request.URL != nil && strings.HasPrefix(c.Request.URL.Path, "/api/uploads") {
-			limit = maxUploadBody
+		if c.Request != nil && c.Request.URL != nil {
+			switch {
+			case strings.HasPrefix(c.Request.URL.Path, "/api/uploads"):
+				limit = maxUploadBody
+			case c.Request.URL.Path == "/api/admin/restore":
+				limit = maxRestoreBody
+			}
 		}
 		if limit > 0 && c.Request.ContentLength > limit {
 			respondError(c, service.E(http.StatusRequestEntityTooLarge, "payload_too_large",

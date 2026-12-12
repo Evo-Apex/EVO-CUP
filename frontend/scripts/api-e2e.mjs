@@ -510,6 +510,41 @@ async function main() {
   check("分析含设备分布", Array.isArray(analytics.data?.data?.devices), true);
   check("分析含转化漏斗", typeof analytics.data?.data?.funnel, "object");
 
+  section("9.77 v25 反馈详情 / 审计汇总 / 备份");
+  const fb = await call("POST", "/feedback", { type: "bug", title: "E2E 反馈详情", body: "E2E 正文" });
+  check("提交反馈", fb.status, 201);
+  const fbId = fb.data?.data?.id ?? "";
+  const fbList = await call("GET", "/admin/feedback?limit=20", undefined, adminToken);
+  check("后台反馈列表", fbList.status, 200);
+  const detail = await call("GET", `/admin/feedback/${fbId}`, undefined, adminToken);
+  check("反馈详情", detail.status, 200);
+  check("详情含正文", detail.data?.data?.body, "E2E 正文");
+
+  const auditSummary = await call("GET", "/admin/audit/summary?days=7", undefined, adminToken);
+  check("审计汇总", auditSummary.status, 200);
+  check("汇总含操作人", Array.isArray(auditSummary.data?.data?.actors), true);
+  const auditCsv = await fetch(`${BASE}/admin/audit/export.csv?days=7`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  check("审计导出 CSV", auditCsv.status, 200);
+
+  const backup = await call("GET", "/admin/backup", undefined, adminToken);
+  check("备份下载", backup.status, 200);
+  check("备份含表数据", typeof backup.data?.tables, "object");
+
+  const penaltyList = await call("GET", "/admin/penalties?limit=50", undefined, adminToken);
+  const openPenalty = (penaltyList.data?.data?.items ?? []).find((row) => !row.revokedAt);
+  if (openPenalty) {
+    const bulkRevoke = await call("POST", "/admin/bulk-revoke", {
+      resource: "penalties",
+      ids: [openPenalty.id],
+    }, adminToken);
+    check("批量撤销判罚", bulkRevoke.status, 200);
+    check("批量撤销成功 1", bulkRevoke.data?.data?.revoked, 1);
+  } else {
+    check("批量撤销（无在生效判罚时跳过）", true, true);
+  }
+
   section("9.8 回归巡检：公开 + 登录 + 后台只读接口");
   const publicPaths = [
     "/tournaments",
@@ -592,7 +627,17 @@ async function main() {
   const hall = await call("GET", "/transfers?limit=10");
   check("转会大厅有记录", (hall.data?.data?.items ?? []).length >= 1, true);
 
-  section("10. 收尾");
+  section("10. 收尾：退出 / 注销 / 删用户");
+  // 队员先退出，队长再注销：这两条是玩家侧入口，比后台硬删更贴近真实操作
+  const leaveB = await call("POST", `/teams/${teamDId}/leave`, {}, tokenB);
+  check("队员退出战队", leaveB.status, 204);
+  const dissolveD = await call("POST", `/teams/${teamDId}/dissolve`, { confirmName: `EETwo${letterSuffix}` }, tokenD);
+  check("队长注销战队", dissolveD.status, 204);
+  const leaveC = await call("POST", `/teams/${teamId}/leave`, {}, tokenC);
+  check("队员退出原队", leaveC.status, 204);
+  const dissolveA = await call("POST", `/teams/${teamId}/dissolve`, { confirmName: `EESquad${letterSuffix}` }, tokenA);
+  check("队长注销原队", dissolveA.status, 204);
+
   await call("DELETE", `/teams/${teamId}/members/${userBId}`, undefined, tokenB);
   const delC = await call("DELETE", `/admin/users/${userCId}`, undefined, adminToken);
   check("删除测试被邀请者", delC.status, 204);

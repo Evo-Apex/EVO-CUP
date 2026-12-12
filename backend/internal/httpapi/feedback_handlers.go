@@ -60,3 +60,23 @@ func (h *feedbackHandler) adminUpdateStatus(c *gin.Context) {
 		"反馈状态改为 "+item.Status)
 	respondOK(c, http.StatusOK, item)
 }
+
+// adminDetail 读一条反馈的完整记录：GET /api/admin/feedback/:id
+//
+// 为什么单独一个详情接口：列表故意不 join 用户（每条都 join 一次是纯浪费），
+// 而详情页要显示「谁提的」才能回复与回访；一次只读一条，多查一次用户值得。
+//
+// 反馈不存在（含 id 不是 uuid）→ 404；提交人已注销 → 仍回 200、只是没有 username，
+// 因为反馈本身还在，「当时有人举报过这个人」这件事不该随着账号注销一起消失。
+func (h *feedbackHandler) adminDetail(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	item, err := h.svc.AdminFeedbackDetail(currentUser(c), id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, item)
+}

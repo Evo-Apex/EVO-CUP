@@ -5,7 +5,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   Activity,
   BarChart3,
@@ -14,18 +14,12 @@ import {
   Filter,
   Fingerprint,
   Globe2,
-  Inbox,
   Link2,
-  ListChecks,
-  Loader2,
   MessageSquareWarning,
   MonitorSmartphone,
   RefreshCw,
-  Trash2,
-  TriangleAlert,
   UserPlus,
   Users,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -33,18 +27,10 @@ import { toast } from "sonner";
 import { CountUp } from "@/components/fx/CountUp";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Select } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
-import {
-  FEEDBACK_TYPE_BADGE,
-  FEEDBACK_TYPE_TONE,
-  type FeedbackType,
-} from "@/features/feedback/meta";
 import { api, qk } from "@/lib/api";
-import { formatDateTime, fromNow } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AnalyticsSummary, BulkDeleteResult, FeedbackItem } from "@/lib/types";
+import type { AnalyticsSummary } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -65,21 +51,7 @@ import {
   type AdminTone,
 } from "../components/AdminKit";
 
-type FeedbackStatus = FeedbackItem["status"];
-type FeedbackFilter = "all" | FeedbackStatus;
-/**
- * 后端 feedback.type 已经多出 cheat（举报开挂/炸鱼），lib/types.ts 还没同步 ——
- * 本地补一层，不改公共类型；target 同理，只有举报类会有值。
- */
-type AdminFeedbackType = FeedbackItem["type"] | FeedbackType;
-type AdminFeedbackItem = Omit<FeedbackItem, "type"> & {
-  type: AdminFeedbackType;
-  /** 被举报对象（EA ID / 昵称），仅 type=cheat 时非空。 */
-  target?: string;
-};
-type FeedbackTypeFilter = "all" | AdminFeedbackType;
 type ChartMode = "line" | "bar";
-type BadgeTone = "default" | "ember" | "flare" | "ion" | "success" | "muted";
 
 /*
  * 转化漏斗与地区页面直接吃 lib/types 里的 AnalyticsSummary（v24 已加字段）。
@@ -89,32 +61,12 @@ type BadgeTone = "default" | "ember" | "flare" | "ion" | "success" | "muted";
 const RANGES = [7, 14, 30] as const;
 type RangeDays = (typeof RANGES)[number];
 
-/** 类型筛选：cheat 单列一项，运营分诊时先把举报捞出来。 */
-const FEEDBACK_TYPE_FILTERS: { value: FeedbackTypeFilter; label: string }[] = [
-  { value: "all", label: "全部类型" },
-  { value: "cheat", label: "举报" },
-  { value: "bug", label: "缺陷" },
-  { value: "feature", label: "需求" },
-  { value: "other", label: "其他" },
-];
-
-const FEEDBACK_STATUS_META: Record<
-  FeedbackStatus,
-  { label: string; tone: BadgeTone; hint: string }
-> = {
-  new: { label: "待处理", tone: "ember", hint: "刚提交，还没人接手" },
-  triaged: { label: "已分诊", tone: "ion", hint: "已归类，等排期" },
-  resolved: { label: "已解决", tone: "success", hint: "处理完毕并回复" },
-};
-
-const FEEDBACK_STATUS_OPTIONS: FeedbackStatus[] = ["new", "triaged", "resolved"];
-
-const FEEDBACK_FILTERS: { value: FeedbackFilter; label: string }[] = [
-  { value: "all", label: "全部" },
-  { value: "new", label: "待处理" },
-  { value: "triaged", label: "已分诊" },
-  { value: "resolved", label: "已解决" },
-];
+/*
+ * 反馈收件箱已经从本页拆到独立页 /admin/feedback（见 pages/Feedback.tsx）。
+ * 理由：分析页只回答「流量怎么样」，反馈要回答「谁报了什么、谁在跟」——
+ * 状态流转、批量删除、详情弹窗跟 PV 趋势混在一屏，运营很容易误点删除。
+ * 本页只保留反馈总量这一个计数卡（它仍然属于流量分析的一个数）。
+ */
 
 /** SVG 里直接吃 token，三皮肤 / 明暗自动跟随，不用写死色值。 */
 const COLOR_PV = "var(--accent)";
@@ -644,190 +596,9 @@ function StatsSkeleton() {
   return <SkeletonTiles count={6} />;
 }
 
-function TableSkeleton({ rows = 5 }: { rows?: number }) {
-  return <SkeletonRows rows={rows} />;
-}
-
-/* -------------------------------------------------------------------------- */
-/* 反馈批量删除                                                                */
-/* -------------------------------------------------------------------------- */
-
-/**
- * 底部批量条：固定贴底，收件箱翻到哪儿都能直接删。
- * z-40 压在页面内容上、低于弹窗的 z-50，二次确认层不会被这条挡住。
- */
-function BulkSelectionBar({
-  count,
-  onDelete,
-  onCancel,
-}: {
-  count: number;
-  onDelete: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2 border border-ember/40 bg-panel/95 px-3.5 py-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] backdrop-blur">
-      <Meta className="flex items-center gap-1.5">
-        <ListChecks className="h-3.5 w-3.5 text-ember" />
-        已选 <span className="text-ink tabular-nums">{count}</span> 条
-      </Meta>
-      <div className="ml-auto flex flex-wrap items-center gap-1.5">
-        <Button variant="danger" size="sm" onClick={onDelete}>
-          <Trash2 className="h-3.5 w-3.5" />
-          批量删除
-        </Button>
-        <Button variant="ghost" size="sm" onClick={onCancel}>
-          <X className="h-3.5 w-3.5" />
-          取消
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * 批量删除反馈：服务端逐条判定，成功项从选中集合里移掉，失败项留着可以重试。
- *
- * 为什么与单条「状态流转」分开：那条改的是 status（new → triaged → resolved），
- * 这条是把收件箱里的条目整个删掉；删完分析里的反馈总数会变小，两个都要刷。
- */
-function BulkDeleteDialog({
-  items,
-  open,
-  onOpenChange,
-  onResult,
-}: {
-  items: AdminFeedbackItem[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onResult: (result: BulkDeleteResult) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [outcome, setOutcome] = useState<BulkDeleteResult | null>(null);
-
-  useEffect(() => {
-    if (open) setOutcome(null);
-  }, [open]);
-
-  const mutation = useMutation({
-    mutationFn: (ids: string[]) =>
-      api.post<BulkDeleteResult>("/admin/bulk-delete", { resource: "feedback", ids }),
-    onSuccess: (result) => {
-      setOutcome(result);
-      onResult(result);
-      void queryClient.invalidateQueries({ queryKey: ["admin", "feedback"] });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
-      if (result.failed === 0) {
-        toast.success(`成功 ${result.deleted}，失败 0`);
-        onOpenChange(false);
-        return;
-      }
-      const reasons = result.results
-        .filter((item) => !item.ok)
-        .slice(0, 10)
-        .map((item) => `${item.id.slice(0, 8)} · ${item.error || "未知原因"}`)
-        .join("；");
-      toast.error(`成功 ${result.deleted}，失败 ${result.failed}`, {
-        description: reasons,
-        duration: 15_000,
-      });
-    },
-    onError: (error) => {
-      toast.error((error as Error).message || "批量删除失败");
-    },
-  });
-
-  const pending = mutation.isPending;
-  const count = items.length;
-  const failures = outcome?.results.filter((item) => !item.ok) ?? [];
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        // 请求进行中不许关窗，否则运营看不到逐条结果。
-        if (!next && pending) return;
-        onOpenChange(next);
-      }}
-      title={`批量删除反馈（${count} 条）`}
-      description="不可撤销；服务端逐条判定，被拒绝的条目会原样保留。"
-      className="max-w-lg"
-      footer={
-        <>
-          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
-            {failures.length > 0 ? "关闭" : "取消"}
-          </Button>
-          <Button
-            variant="danger"
-            type="button"
-            disabled={pending || count === 0}
-            onClick={() => mutation.mutate(items.map((item) => item.id))}
-          >
-            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-            {pending ? "删除中" : `确认删除 ${count} 条`}
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <div className="border border-line bg-void/40 px-3 py-2.5">
-          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">批量目标</div>
-          <p className="mt-1 text-[13px] text-ink">
-            将对 <span className="font-mono tabular-nums">{count}</span> 条反馈执行删除
-          </p>
-          <ul className="mt-2 flex flex-wrap gap-1">
-            {items.slice(0, 6).map((item) => (
-              <li
-                key={item.id}
-                className="max-w-[15rem] truncate border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-muted"
-              >
-                {item.title || "（无标题）"}
-              </li>
-            ))}
-            {count > 6 ? (
-              <li className="px-1.5 py-0.5 font-mono text-[11px] text-muted">…等 {count} 条</li>
-            ) : null}
-          </ul>
-        </div>
-
-        <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
-          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>删除后无法恢复，提交人也不会收到回复；要留答复请先把状态流转到「已解决」。</span>
-        </p>
-
-        {outcome && failures.length > 0 ? (
-          <div className="space-y-1.5 border border-ember/40 bg-ember/10 px-3 py-2.5">
-            <div className="font-display text-[13px] font-semibold text-ink">
-              成功 {outcome.deleted}，失败 {outcome.failed}
-            </div>
-            <ul className="max-h-40 space-y-1 overflow-y-auto">
-              {failures.map((item) => (
-                <li
-                  key={item.id}
-                  className="break-words font-mono text-[11px] leading-relaxed text-ember"
-                >
-                  {item.id} · {item.error || "未知原因"}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-    </Dialog>
-  );
-}
-
 export default function Analytics() {
-  const queryClient = useQueryClient();
   const [days, setDays] = useState<RangeDays>(14);
   const [mode, setMode] = useState<ChartMode>("line");
-  const [statusFilter, setStatusFilter] = useState<FeedbackFilter>("all");
-  const [typeFilter, setTypeFilter] = useState<FeedbackTypeFilter>("all");
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  // 多选集合只存 id：状态筛选会整批换掉列表内容，id 才是稳定标识。
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [bulkOpen, setBulkOpen] = useState(false);
-  const headerCheckboxRef = useRef<HTMLInputElement>(null);
   /** 同一条错误只弹一次 toast（react-query 会重试）。 */
   const lastErrorRef = useRef<string | null>(null);
 
@@ -835,29 +606,6 @@ export default function Analytics() {
     queryKey: qk.adminAnalytics(days),
     queryFn: () => api.get<AnalyticsSummary>(`/admin/analytics?days=${days}`),
     placeholderData: keepPreviousData,
-  });
-
-  const feedbackQuery = useQuery({
-    queryKey: qk.admin("feedback", statusFilter),
-    queryFn: () =>
-      api.get<{ items: AdminFeedbackItem[] }>(
-        `/admin/feedback?status=${statusFilter === "all" ? "" : statusFilter}`,
-      ),
-    placeholderData: keepPreviousData,
-  });
-
-  const statusMutation = useMutation({
-    mutationFn: (vars: { id: string; status: FeedbackStatus }) =>
-      api.patch<FeedbackItem>(`/admin/feedback/${vars.id}`, { status: vars.status }),
-    onSuccess: (_updated, vars) => {
-      toast.success(`反馈已流转为「${FEEDBACK_STATUS_META[vars.status].label}」`);
-      void queryClient.invalidateQueries({ queryKey: ["admin", "feedback"] });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
-    },
-    onError: (error) => {
-      toast.error((error as Error)?.message || "反馈状态更新失败");
-    },
-    onSettled: () => setPendingId(null),
   });
 
   // 错误只弹一次，避免 react-query 重试把 toast 刷屏。
@@ -872,18 +620,6 @@ export default function Analytics() {
       lastErrorRef.current = null;
     }
   }, [analyticsQuery.isError, analyticsQuery.isSuccess, analyticsQuery.error]);
-
-  useEffect(() => {
-    if (feedbackQuery.isError) {
-      const message = (feedbackQuery.error as Error)?.message ?? "未知错误";
-      if (lastErrorRef.current !== `feedback:${message}`) {
-        lastErrorRef.current = `feedback:${message}`;
-        toast.error(`反馈队列加载失败：${message}`);
-      }
-    } else if (feedbackQuery.isSuccess) {
-      lastErrorRef.current = null;
-    }
-  }, [feedbackQuery.isError, feedbackQuery.isSuccess, feedbackQuery.error]);
 
   const summary = analyticsQuery.data;
   const daily = summary?.daily ?? [];
@@ -943,67 +679,7 @@ export default function Analytics() {
     [summary],
   );
 
-  const feedbackItems = useMemo(() => feedbackQuery.data?.items ?? [], [feedbackQuery.data]);
-  /**
-   * 类型筛选走前端：/admin/feedback 只接受 status 参数，
-   * 加一个 type 查询参数后端会当作没传，筛选就静默失效了。
-   */
-  const filteredFeedback = useMemo(
-    () => (typeFilter === "all" ? feedbackItems : feedbackItems.filter((item) => item.type === typeFilter)),
-    [feedbackItems, typeFilter],
-  );
   const loading = analyticsQuery.isLoading;
-  const feedbackLoading = feedbackQuery.isLoading;
-
-  /**
-   * 可选集合 = 当前可见行：状态 / 类型筛选一变就剔掉看不见的条目，
-   * 免得批量删除作用到运营已经看不到的反馈上。
-   */
-  const selectedFeedback = useMemo(
-    () => filteredFeedback.filter((item) => selectedIds.has(item.id)),
-    [filteredFeedback, selectedIds],
-  );
-  const allSelected = filteredFeedback.length > 0 && selectedFeedback.length === filteredFeedback.length;
-  const someSelected = selectedFeedback.length > 0 && !allSelected;
-
-  useEffect(() => {
-    setSelectedIds((prev) => {
-      if (prev.size === 0) return prev;
-      const visible = new Set(filteredFeedback.map((item) => item.id));
-      let changed = false;
-      const next = new Set<string>();
-      prev.forEach((id) => {
-        if (visible.has(id)) next.add(id);
-        else changed = true;
-      });
-      return changed ? next : prev;
-    });
-  }, [filteredFeedback]);
-
-  // checkbox 的 indeterminate 只能走 DOM 属性，React 没有对应 prop。
-  useEffect(() => {
-    if (headerCheckboxRef.current) headerCheckboxRef.current.indeterminate = someSelected;
-  }, [someSelected]);
-
-  const toggleFeedback = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleAllFeedback = () => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (allSelected) filteredFeedback.forEach((item) => next.delete(item.id));
-      else filteredFeedback.forEach((item) => next.add(item.id));
-      return next;
-    });
-  };
-
-  const clearSelection = () => setSelectedIds(new Set());
 
   /*
    * 转化漏斗：浏览 → 会话 → 报名。
@@ -1085,7 +761,8 @@ export default function Analytics() {
         {
           key: "feedback",
           label: "反馈",
-          hint: "收件箱累计",
+          // 只留总数：分诊与状态流转已经拆到 /admin/feedback，这里不再给操作入口
+          hint: "累计提交 · 处理在 /admin/feedback",
           value: summary.totals.feedback,
           icon: MessageSquareWarning,
           accent: "text-flare",
@@ -1100,18 +777,12 @@ export default function Analytics() {
   const pagesMax = topPages.reduce((max, row) => Math.max(max, row.views), 0);
   const referrersMax = topReferrers.reduce((max, row) => Math.max(max, row.views), 0);
 
-  const handleStatusChange = (item: AdminFeedbackItem, next: FeedbackStatus) => {
-    if (next === item.status) return;
-    setPendingId(item.id);
-    statusMutation.mutate({ id: item.id, status: next });
-  };
-
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="admin / analytics"
         title="站点分析"
-        description="流量趋势、热门页面与来源，以及反馈收件箱的流转。"
+        description="流量趋势、热门页面、来源分布与转化漏斗；反馈收件箱已拆到独立页 /admin/feedback。"
         actions={
           <>
             <div
@@ -1142,19 +813,13 @@ export default function Analytics() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
-                void analyticsQuery.refetch();
-                void feedbackQuery.refetch();
-              }}
-              disabled={analyticsQuery.isFetching || feedbackQuery.isFetching}
+              onClick={() => void analyticsQuery.refetch()}
+              disabled={analyticsQuery.isFetching}
             >
               <RefreshCw
-                className={cn(
-                  "h-3.5 w-3.5",
-                  (analyticsQuery.isFetching || feedbackQuery.isFetching) && "animate-spin",
-                )}
+                className={cn("h-3.5 w-3.5", analyticsQuery.isFetching && "animate-spin")}
               />
-              {analyticsQuery.isFetching || feedbackQuery.isFetching ? "刷新中" : "刷新"}
+              {analyticsQuery.isFetching ? "刷新中" : "刷新"}
             </Button>
           </>
         }
@@ -1541,253 +1206,6 @@ export default function Analytics() {
           emptyHint="只保留打了码的 IP，用于排查异常来源；这里不会出现完整地址。"
         />
       </div>
-
-      <Panel>
-        <PanelHead
-          title="反馈队列"
-          hint={`PATCH /api/admin/feedback/:id · 命中 ${filteredFeedback.length} / ${feedbackItems.length} 条`}
-          icon={Inbox}
-          actions={
-            <>
-              <div
-                className="inline-flex border border-line bg-void/40 p-0.5"
-                role="group"
-                aria-label="反馈状态筛选"
-              >
-                {FEEDBACK_FILTERS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={statusFilter === option.value}
-                    onClick={() => setStatusFilter(option.value)}
-                    className={cn(
-                      "px-2.5 py-1 font-display text-[13px] font-semibold tracking-[0.12em] transition-colors",
-                      statusFilter === option.value
-                        ? "bg-ember text-[color:var(--on-accent)]"
-                        : "text-muted hover:bg-panel-2 hover:text-ink",
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-              {/* 类型筛选单列：举报要能一条条捞出来核实，不该混在缺陷里翻 */}
-              <Select
-                value={typeFilter}
-                onChange={(event) => setTypeFilter(event.target.value as FeedbackTypeFilter)}
-                aria-label="反馈类型筛选"
-                className="h-8 w-[7.5rem] px-2 text-[12px]"
-              >
-                {FEEDBACK_TYPE_FILTERS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void feedbackQuery.refetch()}
-                disabled={feedbackQuery.isFetching}
-              >
-                <RefreshCw
-                  className={cn("h-3.5 w-3.5", feedbackQuery.isFetching && "animate-spin")}
-                />
-                刷新
-              </Button>
-            </>
-          }
-        />
-
-        {feedbackQuery.isError ? (
-          <div className="p-2">
-            <PanelError
-              title="反馈队列加载失败"
-              message={(feedbackQuery.error as Error)?.message ?? "未知错误"}
-              onRetry={() => void feedbackQuery.refetch()}
-            />
-          </div>
-        ) : null}
-
-        {feedbackLoading ? (
-          <SkeletonRows rows={7} />
-        ) : filteredFeedback.length === 0 ? (
-          <div className="p-3">
-            <EmptyState
-              title={
-                statusFilter !== "all"
-                  ? `「${FEEDBACK_STATUS_META[statusFilter].label}」里没有反馈`
-                  : typeFilter !== "all"
-                    ? "这个类型下没有反馈"
-                    : "收件箱是空的"
-              }
-              hint={
-                statusFilter !== "all" || typeFilter !== "all"
-                  ? "换个状态或类型，或清除筛选。"
-                  : "用户从前台提交反馈后，会先落在这里等分诊。"
-              }
-              icon={MessageSquareWarning}
-              action={
-                statusFilter !== "all" || typeFilter !== "all" ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setStatusFilter("all");
-                      setTypeFilter("all");
-                    }}
-                  >
-                    清除筛选
-                  </Button>
-                ) : undefined
-              }
-            />
-          </div>
-        ) : (
-          <TableWrap minWidth="min-w-[1100px]">
-            <THead>
-              <TH className="w-10">
-                <input
-                  ref={headerCheckboxRef}
-                  type="checkbox"
-                  checked={allSelected}
-                  disabled={feedbackLoading || filteredFeedback.length === 0}
-                  onChange={toggleAllFeedback}
-                  aria-label="全选当前反馈列表"
-                  className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
-                />
-              </TH>
-              <TH className="w-20">类型</TH>
-              <TH>标题</TH>
-              <TH className="w-[16%]">对象</TH>
-              <TH className="w-[11%]">联系方式</TH>
-              <TH className="w-[11%]">页面</TH>
-              <TH className="w-44">状态</TH>
-              <TH className="w-24 text-right max-[1365px]:hidden">时间</TH>
-            </THead>
-            <tbody>
-              {filteredFeedback.map((item) => {
-                const meta = FEEDBACK_STATUS_META[item.status];
-                const rowPending = pendingId === item.id && statusMutation.isPending;
-                return (
-                  <TR key={item.id}>
-                    <TD>
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(item.id)}
-                        onChange={() => toggleFeedback(item.id)}
-                        aria-label={`选择反馈「${item.title || "无标题"}」`}
-                        className="h-3.5 w-3.5 cursor-pointer accent-ember"
-                      />
-                    </TD>
-                    <TD className="whitespace-nowrap">
-                      <Badge tone={FEEDBACK_TYPE_TONE[item.type] ?? "muted"}>
-                        {FEEDBACK_TYPE_BADGE[item.type] ?? item.type}
-                      </Badge>
-                    </TD>
-                    <TD className="max-w-[18rem]">
-                      <span className="block truncate text-ink" title={item.title}>
-                        {item.title || "（无标题）"}
-                      </span>
-                      <span
-                        className="mt-0.5 block truncate font-mono text-[11px] text-muted"
-                        title={item.body}
-                      >
-                        {item.body || "——"}
-                      </span>
-                    </TD>
-                    <TD className="max-w-[12rem]">
-                      {/* 只有举报类有对象：普通反馈显示 — 而不是一个空白格 */}
-                      <span
-                        className={cn(
-                          "block truncate font-mono text-[12px]",
-                          item.type === "cheat" && item.target ? "text-ink" : "text-muted",
-                        )}
-                        title={item.target}
-                      >
-                        {item.target ? `对象：${item.target}` : "—"}
-                      </span>
-                    </TD>
-                    <TD className="max-w-[11rem]">
-                      <span
-                        className="block truncate font-mono text-[12px] text-muted"
-                        title={item.contact}
-                      >
-                        {item.contact || "——"}
-                      </span>
-                    </TD>
-                    <TD className="max-w-[13rem]">
-                      <span
-                        className="block truncate font-mono text-[12px] text-muted"
-                        title={item.page}
-                      >
-                        {item.page || "——"}
-                      </span>
-                    </TD>
-                    <TD className="whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        <Select
-                          value={item.status}
-                          disabled={rowPending}
-                          aria-label={`反馈「${item.title}」的状态`}
-                          onChange={(event) =>
-                            handleStatusChange(item, event.target.value as FeedbackStatus)
-                          }
-                          className={cn("h-8 w-[7rem] px-2 text-[12px]", rowPending && "opacity-60")}
-                        >
-                          {FEEDBACK_STATUS_OPTIONS.map((status) => (
-                            <option key={status} value={status}>
-                              {FEEDBACK_STATUS_META[status].label}
-                            </option>
-                          ))}
-                        </Select>
-                        {rowPending ? (
-                          <RefreshCw className="h-3 w-3 animate-spin text-ember" />
-                        ) : (
-                          <Badge tone={meta.tone} className="hidden xl:inline-flex">
-                            {meta.label}
-                          </Badge>
-                        )}
-                      </div>
-                    </TD>
-                    <TD
-                      className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden"
-                      title={formatDateTime(item.createdAt)}
-                    >
-                      {fromNow(item.createdAt)}
-                    </TD>
-                  </TR>
-                );
-              })}
-            </tbody>
-          </TableWrap>
-        )}
-      </Panel>
-
-      <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
-        GET /api/admin/analytics?days={days} · GET /api/admin/feedback?status=
-        {statusFilter === "all" ? "" : statusFilter} · 类型 {typeFilter === "all" ? "全部" : typeFilter}
-        在前端筛 · 状态流转 new → triaged → resolved
-      </p>
-
-      {/* 批量条只在有勾选时出现；勾选集合收敛到当前可见行，见上面的 useEffect */}
-      {selectedFeedback.length > 0 ? (
-        <BulkSelectionBar
-          count={selectedFeedback.length}
-          onDelete={() => setBulkOpen(true)}
-          onCancel={clearSelection}
-        />
-      ) : null}
-
-      <BulkDeleteDialog
-        items={selectedFeedback}
-        open={bulkOpen}
-        onOpenChange={setBulkOpen}
-        onResult={(result) => {
-          // 只把失败的留在选中集合：成功的已经删掉，再勾着只会报「不存在」。
-          setSelectedIds(new Set(result.results.filter((item) => !item.ok).map((item) => item.id)));
-        }}
-      />
     </div>
   );
 }

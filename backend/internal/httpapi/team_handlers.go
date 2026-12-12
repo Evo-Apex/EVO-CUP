@@ -181,6 +181,59 @@ func (h *teamHandler) removeMember(c *gin.Context) {
 	noContent(c)
 }
 
+// leave 处理 POST /api/teams/:id/leave：队员主动退出战队。
+//
+// 权限、事务与「队长必须先转让」全在 service.LeaveTeam 里
+// （锁内要重读成员才判得准），这一层只绑定路径、写审计、回 204。
+func (h *teamHandler) leave(c *gin.Context) {
+	teamID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	actor := currentUser(c)
+	if err := h.svc.LeaveTeam(actor, teamID); err != nil {
+		respondError(c, err)
+		return
+	}
+	// 审计旁路：退出不落一条流水的话，「这人为什么忽然不在队里了」
+	// 就只剩队长的记忆，而成员变动会直接影响报名名单。
+	h.svc.RecordAudit(actor, "team.leave", "team", teamID, "主动退出战队")
+	noContent(c)
+}
+
+// dissolveTeamInput 是 POST /api/teams/:id/dissolve 的入参。
+//
+// confirmName 不是普通字段，它是「再打一遍队名」这道防误点闸门：
+// 少了它，注销就是一次误触即不可撤销的删除。
+type dissolveTeamInput struct {
+	ConfirmName string `json:"confirmName"`
+}
+
+// dissolve 处理 POST /api/teams/:id/dissolve：队长注销整支战队。
+//
+// 权限、确认队名、未结束报名的拦截、以及事务里逐张清子表都在
+// service.DissolveTeam 里；这一层只负责绑定、写审计、回 204。
+func (h *teamHandler) dissolve(c *gin.Context) {
+	teamID, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in dissolveTeamInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	actor := currentUser(c)
+	if err := h.svc.DissolveTeam(actor, teamID, in.ConfirmName); err != nil {
+		respondError(c, err)
+		return
+	}
+	// 队伍删掉之后，这条审计是唯一还能回答「它为什么没了」的记录：
+	// 把队长确认过的队名一起记下来（此时库里已经查不到 teamID 了）。
+	h.svc.RecordAudit(actor, "team.dissolve", "team", teamID,
+		"队长注销战队；确认队名："+strings.TrimSpace(in.ConfirmName))
+	noContent(c)
+}
+
 type inviteMemberInput struct {
 	UserID string `json:"userId"`
 }

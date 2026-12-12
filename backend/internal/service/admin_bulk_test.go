@@ -1,12 +1,14 @@
 package service
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
@@ -471,5 +473,318 @@ func TestCreateUserByAdminGuards(t *testing.T) {
 		t.Fatal("非法用户名应该 400")
 	} else {
 		assertAppErrorStatus(t, err, http.StatusBadRequest)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 批量撤销判罚 / 审计汇总：同样只测纯逻辑（归一化、合并、CSV 编码）
+// ---------------------------------------------------------------------------
+
+// TestNormalizeBulkRevokeResource 锁死「批量撤销只认判罚」这条闸门。
+//
+// 这条判错的两个线上后果：把 users 当成可撤销资源 → 运营以为在撤判罚，
+// 实际会走进「删除用户」的路径；而把 penalties 判成非法 → 判罚页的批量撤销
+// 永远回 400，运营只能一条一条点。
+func TestNormalizeBulkRevokeResource(t *testing.T) {
+	for _, raw := range []string{"penalties", " Penalty ", "判罚", "处罚"} {
+		got, err := normalizeBulkRevokeResource(raw)
+		if err != nil {
+			t.Fatalf("normalizeBulkRevokeResource(%q) 不该报错：%v", raw, err)
+		}
+		if got != BulkRevokeResourcePenalties {
+			t.Fatalf("normalizeBulkRevokeResource(%q) = %q，want %q", raw, got, BulkRevokeResourcePenalties)
+		}
+	}
+	// 删除类资源与真正的非法值都必须 400：撤销 != 删除，不能互相顶替。
+	for _, raw := range []string{"", "  ", "users", "teams", "tournaments", "matches", "feedback"} {
+		if _, err := normalizeBulkRevokeResource(raw); err == nil {
+			t.Fatalf("normalizeBulkRevokeResource(%q) 应该 400", raw)
+		} else {
+			assertAppErrorStatus(t, err, http.StatusBadRequest)
+		}
+	}
+
+	// 审计口径：中文名必须是「判罚」，非法值回落成「记录」；
+	// 这两个函数被审计文案与前端提示共用，错一个字运营就会以为撤的是别的东西。
+	if got := BulkRevokeResourceLabel(" 判罚 "); got != "判罚" {
+		t.Fatalf("BulkRevokeResourceLabel 应为「判罚」，got %q", got)
+	}
+	if got := BulkRevokeResourceLabel("penalty"); got != "判罚" {
+		t.Fatalf("BulkRevokeResourceLabel 应为「判罚」，got %q", got)
+	}
+	if got := BulkRevokeResourceLabel("users"); got != "记录" {
+		t.Fatalf("非法资源的中文名应为「记录」，got %q", got)
+	}
+}
+
+// TestBulkRevokeGuards 锁死批量撤销的整批级拒绝路径（这些都不碰数据库）。
+func TestBulkRevokeGuards(t *testing.T) {
+	svc := &Service{}
+	staff := &model.User{ID: "staff-1", Role: model.RoleMaintainer}
+	player := &model.User{ID: "p-1", Role: model.RolePlayer}
+
+	cases := []struct {
+		name     string
+		actor    *model.User
+		resource string
+		ids      []string
+		status   int
+	}{
+		{"未登录", nil, BulkRevokeResourcePenalties, []string{"p1"}, http.StatusUnauthorized},
+		{"普通玩家", player, BulkRevokeResourcePenalties, []string{"p1"}, http.StatusForbidden},
+		// 撤销只能用于判罚：传 users 必须 400，而不是走进删除路径。
+		{"删除类资源", staff, BulkResourceUsers, []string{"p1"}, http.StatusBadRequest},
+		{"空 id 列表", staff, BulkRevokeResourcePenalties, []string{"  ", ""}, http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		_, err := svc.BulkRevokePenalties(tc.actor, tc.resource, tc.ids)
+		if err == nil {
+			t.Fatalf("%s：应该被拒绝", tc.name)
+		}
+		assertAppErrorStatus(t, err, tc.status)
+	}
+
+	// 101 条（去重后仍超限）：上限与批量删除共用 100。
+	over := make([]string, 0, bulkDeleteMax+1)
+	for i := 0; i <= bulkDeleteMax; i++ {
+		over = append(over, fmt.Sprintf("p-%03d", i))
+	}
+	if _, err := svc.BulkRevokePenalties(staff, BulkRevokeResourcePenalties, over); err == nil {
+		t.Fatalf("超过 %d 条应 400", bulkDeleteMax)
+	} else {
+		assertAppErrorStatus(t, err, http.StatusBadRequest)
+		if !strings.Contains(err.Error(), "撤销") {
+			t.Fatalf("超限文案应说「撤销」而不是「删除」：%q", err.Error())
+		}
+	}
+}
+
+// TestRunBulkActionRevoke 锁死「已撤销（409）计失败、且不中断整批」。
+//
+// 这条是最容易写错的一段：撤销是幂等的只增动作，第二次点必须拿到
+// 「该项已撤销」的失败行，而不是让整批停下或者把它算成成功。
+func TestRunBulkActionRevoke(t *testing.T) {
+	ids := []string{"p1", "p2", "p3"}
+	results := runBulkAction(ids, func(id string) error {
+		if id == "p2" {
+			return Conflict("该判罚已经撤销")
+		}
+		return nil
+	})
+	if len(results) != len(ids) {
+		t.Fatalf("结果条数应与 ids 一致，got %d", len(results))
+	}
+	if !results[0].OK || !results[2].OK {
+		t.Fatalf("p1/p3 应成功：%+v", results)
+	}
+	if results[1].OK || results[1].Error != "该判罚已经撤销" {
+		t.Fatalf("p2 应失败且透出 409 文案，got %+v", results[1])
+	}
+	// 顺序必须与请求一致：前端按行展示时不能错位。
+	for i, id := range ids {
+		if results[i].ID != id {
+			t.Fatalf("第 %d 条 id 应为 %q，got %q", i, id, results[i].ID)
+		}
+	}
+}
+
+// TestNormalizeAuditWindows 锁死汇总 / 导出的窗口与 Top N 归一。
+//
+// 这条是「按 500 请求、实际只回 50 条」的根因：归一必须只在服务层做一次，
+// 前端拿回包里的 days / limit 渲标题才不会与真实数据错位。
+func TestNormalizeAuditWindows(t *testing.T) {
+	if got := normalizeAuditSummaryDays(0); got != auditSummaryDefaultDays {
+		t.Fatalf("days=0 应回默认 7，got %d", got)
+	}
+	if got := normalizeAuditSummaryDays(-3); got != auditSummaryDefaultDays {
+		t.Fatalf("days<0 应回默认 7，got %d", got)
+	}
+	if got := normalizeAuditSummaryDays(auditWindowMaxDays + 1); got != auditWindowMaxDays {
+		t.Fatalf("days 超上限应夹到 %d，got %d", auditWindowMaxDays, got)
+	}
+	if got := normalizeAuditSummaryDays(1); got != 1 {
+		t.Fatalf("days=1 应原样保留，got %d", got)
+	}
+
+	if got := normalizeAuditSummaryLimit(0); got != auditSummaryDefaultLimit {
+		t.Fatalf("limit=0 应回默认 10，got %d", got)
+	}
+	if got := normalizeAuditSummaryLimit(auditSummaryMaxLimit + 1); got != auditSummaryMaxLimit {
+		t.Fatalf("limit 超上限应夹到 %d，got %d", auditSummaryMaxLimit, got)
+	}
+	if got := normalizeAuditSummaryLimit(3); got != 3 {
+		t.Fatalf("limit=3 应原样保留，got %d", got)
+	}
+
+	// 导出默认 30 天：比汇总宽，才够覆盖一次月度复盘。
+	if got := normalizeAuditExportDays(0); got != auditExportDefaultDays {
+		t.Fatalf("导出 days=0 应回默认 30，got %d", got)
+	}
+	if got := normalizeAuditExportDays(auditWindowMaxDays + 10); got != auditWindowMaxDays {
+		t.Fatalf("导出 days 超上限应夹到 %d，got %d", auditWindowMaxDays, got)
+	}
+}
+
+// TestBuildAuditSummary 锁死汇总的合并与占位规则（纯函数，不碰数据库）。
+func TestBuildAuditSummary(t *testing.T) {
+	actors := []auditActorRow{
+		{ActorID: "a1", ActorName: "alice", Count: 5},
+		// 同一个 id、另一个名字（改过用户名 / 历史大小写混用）：按 id 合并，计数相加。
+		{ActorID: "a1", ActorName: "Alice", Count: 2},
+		// 无主体（脚本写的审计）：必须落成「未知操作人」，而不是一列空白。
+		{ActorID: "", ActorName: "", Count: 1},
+	}
+	actions := []auditKeyRow{
+		{Key: "user.update", Count: 4},
+		{Key: " user.update ", Count: 1},
+		{Key: "", Count: 2},
+	}
+	targets := []auditKeyRow{
+		{Key: "user", Count: 6},
+		{Key: "", Count: 1},
+	}
+
+	summary := buildAuditSummary(7, 10, actors, actions, targets, 12)
+	if summary.Days != 7 || summary.Limit != 10 {
+		t.Fatalf("days/limit 应原样回填：%d/%d", summary.Days, summary.Limit)
+	}
+	if summary.Total != 12 {
+		t.Fatalf("total 应原样透传，got %d", summary.Total)
+	}
+
+	if len(summary.Actors) != 2 {
+		t.Fatalf("a1 应合并成一行、匿名一行，got %+v", summary.Actors)
+	}
+	if summary.Actors[0].ActorID != "a1" || summary.Actors[0].Username != "alice" ||
+		summary.Actors[0].Count != 7 {
+		t.Fatalf("a1 应按 id 合并、计数 7、保留先到的用户名：%+v", summary.Actors[0])
+	}
+	if summary.Actors[1].Username != auditUnknownActorLabel ||
+		summary.Actors[1].ActorID != "" || summary.Actors[1].Count != 1 {
+		t.Fatalf("匿名记录应占位「%s」：%+v", auditUnknownActorLabel, summary.Actors[1])
+	}
+
+	if len(summary.Actions) != 2 {
+		t.Fatalf("动作应合并成两行，got %+v", summary.Actions)
+	}
+	if summary.Actions[0].Action != "user.update" || summary.Actions[0].Count != 5 {
+		t.Fatalf("user.update 应去空白合并为 5 次：%+v", summary.Actions[0])
+	}
+	if summary.Actions[1].Action != auditUnlabeledLabel || summary.Actions[1].Count != 2 {
+		t.Fatalf("空动作应占位「%s」：%+v", auditUnlabeledLabel, summary.Actions[1])
+	}
+
+	if len(summary.Targets) != 2 || summary.Targets[0].TargetType != "user" ||
+		summary.Targets[0].Count != 6 || summary.Targets[1].TargetType != auditUnlabeledLabel {
+		t.Fatalf("对象类型汇总不对：%+v", summary.Targets)
+	}
+
+	// limit 在合并之后再截：a1 与匿名两行、limit=1 时只留第一行。
+	clipped := buildAuditSummary(7, 1, actors, actions, targets, 12)
+	if len(clipped.Actors) != 1 || len(clipped.Actions) != 1 || len(clipped.Targets) != 1 {
+		t.Fatalf("limit=1 应三个维度都只留一行：%+v %+v %+v",
+			clipped.Actors, clipped.Actions, clipped.Targets)
+	}
+
+	// 空输入不回 nil 切片：前端直接遍历，null 会渲染成空白而不是「暂无数据」。
+	empty := buildAuditSummary(7, 10, nil, nil, nil, 0)
+	if empty.Actors == nil || empty.Actions == nil || empty.Targets == nil {
+		t.Fatal("空汇总应回空数组而不是 nil")
+	}
+}
+
+// TestEncodeAuditCSV 锁死导出列与转义：detail 里的逗号/引号/换行不能把行拆坏。
+func TestEncodeAuditCSV(t *testing.T) {
+	created := time.Date(2026, 12, 12, 12, 30, 0, 0, time.FixedZone("CST", 8*3600))
+	rows := []model.AuditLog{
+		{
+			ActorName:  "alice",
+			Action:     "user.update",
+			TargetType: "user",
+			TargetID:   "u-1",
+			Detail:     "备注：a, b",
+			CreatedAt:  created,
+		},
+		{
+			ActorName: "bob",
+			Action:    "admin.bulk_delete",
+			Detail:    "第一行\n第二行，带\"引号\"",
+			CreatedAt: created,
+		},
+	}
+	text, err := encodeAuditCSV(rows)
+	if err != nil {
+		t.Fatalf("编码失败：%v", err)
+	}
+
+	reader := csv.NewReader(strings.NewReader(text))
+	records, err := reader.ReadAll()
+	if err != nil {
+		t.Fatalf("导出的 CSV 无法被标准解析器读回：%v", err)
+	}
+	if len(records) != 3 {
+		t.Fatalf("应有一行表头 + 两行数据，got %d 行：%q", len(records), text)
+	}
+	header := records[0]
+	wantHeader := []string{"createdAt", "actorUsername", "action", "targetType", "targetId", "detail"}
+	if len(header) != len(wantHeader) {
+		t.Fatalf("表头列数不对：%v", header)
+	}
+	for i := range wantHeader {
+		if header[i] != wantHeader[i] {
+			t.Fatalf("表头第 %d 列应为 %q，got %q", i, wantHeader[i], header[i])
+		}
+	}
+
+	// 时间必须归一成 UTC 的 RFC3339：同一份流水在不同时区导出时列值要一致。
+	if records[1][0] != "2026-12-12T04:30:00Z" {
+		t.Fatalf("createdAt 应转 UTC RFC3339，got %q", records[1][0])
+	}
+	// detail 必须原样回来（逗号、引号、换行都在同一个字段里）。
+	if records[1][5] != "备注：a, b" {
+		t.Fatalf("第一行 detail 被拆坏了：%q", records[1][5])
+	}
+	if records[2][5] != "第一行\n第二行，带\"引号\"" {
+		t.Fatalf("第二行 detail 被拆坏了：%q", records[2][5])
+	}
+	// 行尾统一 \n（不是 \r\n），脚本与 git 才干净可比。
+	if strings.Contains(text, "\r\n") {
+		t.Fatalf("导出的 CSV 不该使用 CRLF 行尾：%q", text)
+	}
+
+	// 文件名只由窗口天数与日期拼装，可直接放进 Content-Disposition。
+	if name := auditCSVFilename(30, created); name != "audit-30d-20261212.csv" {
+		t.Fatalf("导出文件名不对：%q", name)
+	}
+}
+
+// TestAuditSummaryGuards 锁死审计汇总 / 导出的权限闸门（两条都在查库之前返回）。
+//
+// 审计里是操作人用户名与动作明细：普通玩家拿到它就能看清「哪个管理员
+// 在什么时候改了什么」，因此这两个只读接口仍然只对 staff 开放。
+func TestAuditSummaryGuards(t *testing.T) {
+	svc := &Service{}
+	player := &model.User{ID: "p-1", Role: model.RolePlayer}
+
+	if _, err := svc.AdminAuditSummary(nil, 7, 10); err == nil {
+		t.Fatal("未登录应该 401")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusUnauthorized)
+	}
+	if _, err := svc.AdminAuditSummary(player, 7, 10); err == nil {
+		t.Fatal("普通玩家应该 403")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusForbidden)
+	}
+
+	if _, err := svc.AdminAuditExportCSV(nil, 30); err == nil {
+		t.Fatal("未登录应该 401")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusUnauthorized)
+	}
+	if _, err := svc.AdminAuditExportCSV(player, 30); err == nil {
+		t.Fatal("普通玩家应该 403")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusForbidden)
 	}
 }

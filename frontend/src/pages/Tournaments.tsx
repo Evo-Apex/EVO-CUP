@@ -26,7 +26,6 @@ import { GradientText } from "@/components/fx/GradientText";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
 import { ApplicationFormDialog } from "@/features/applications/ApplicationFormDialog";
-import { MyApplicationsStrip } from "@/features/applications/MyApplicationsStrip";
 import { TOURNAMENT_KINDS } from "@/features/applications/meta";
 import { api, qk } from "@/lib/api";
 import { TOURNAMENT_STATUS_LABELS, statusLabel } from "@/lib/format";
@@ -342,8 +341,6 @@ export default function Tournaments() {
         </div>
       </section>
 
-      {/* 我的办赛申请状态条：登录后可见 */}
-      <MyApplicationsStrip />
 
       {/* 紧凑筛选条 */}
       <div className="-mx-4 z-30 border-y border-line/70 bg-void/90 backdrop-blur-md sm:-mx-6 md:sticky md:top-16 lg:-mx-10">

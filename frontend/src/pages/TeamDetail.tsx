@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Aurora } from "@/components/fx/Aurora";
@@ -68,6 +68,8 @@ type MemberRole = "captain" | "member" | "sub";
 interface PendingAction {
   title: string;
   description: string;
+  /** 弹窗正文。不填沿用成员操作的默认提示；退队与移人的后果不一样，不能共用一句。 */
+  body?: string;
   confirmLabel: string;
   run: () => void;
 }
@@ -328,11 +330,116 @@ function EditTeamDialog({
   );
 }
 
+/* -------------------------------------------------------------------------- */
+/* 注销战队（仅队长）                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 注销战队。
+ *
+ * 为什么要求手打队名：这是全站唯一「点了就回不去」的操作，成员、报名、跳点与租借
+ * 会一起清掉；默认焦点落在确认按钮上的弹窗，很容易被手滑点中一次就清空整支队伍。
+ *
+ * 409 原样透传：后端用 409 表示「还有未结束的报名」，message 里已经写明是哪一场，
+ * 前端再编一句「操作失败」只会把真正的原因盖掉，队长也不知道该先去哪里收尾。
+ */
+function DissolveTeamDialog({ team, onClose }: { team: TeamView; onClose: () => void }) {
+  // 弹窗只在打开时挂载（父组件条件渲染），初值直接吃 useState，不必再 useEffect 重置
+  const [confirmName, setConfirmName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const matched = confirmName.trim() === team.name;
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      api.post<void>(`/teams/${team.id}/dissolve`, { confirmName: confirmName.trim() }),
+    onSuccess: () => {
+      // 战队已经没了：把详情缓存整条删掉，否则浏览器后退还能用 10 分钟内的旧缓存
+      // 渲染出一支不存在的战队（gcTime 默认 10 分钟）。
+      queryClient.removeQueries({ queryKey: [...qk.myTeams(), "team", team.id] });
+      void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
+      toast.success("战队已注销");
+      onClose();
+      navigate("/teams");
+    },
+    onError: (cause) => {
+      // 409（还有未结束的报名）、403（不是队长）都带着后端原文，照原样展示
+      const text = (cause as Error).message || "注销失败";
+      setError(text);
+      toast.error(text);
+    },
+  });
+
+  const pending = mutation.isPending;
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!matched || pending) return;
+    setError(null);
+    mutation.mutate();
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !pending) onClose();
+      }}
+      title="注销战队"
+      description="注销后战队与相关记录一并清空，无法恢复。"
+      footer={
+        <>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+            取消
+          </Button>
+          <Button type="submit" form="dissolve-team-form" variant="danger" disabled={!matched || pending}>
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            确认注销
+          </Button>
+        </>
+      }
+    >
+      <form id="dissolve-team-form" className="space-y-3" onSubmit={onSubmit} noValidate>
+        <p className="border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-[12px] leading-relaxed text-red-400 [[data-mode=light]_&]:text-red-700">
+          会清空成员、报名、跳点与租借，不可恢复。
+        </p>
+
+        <Field>
+          <Label htmlFor="dissolve-team-name">输入队名确认（{team.name}）</Label>
+          <Input
+            id="dissolve-team-name"
+            value={confirmName}
+            onChange={(event) => setConfirmName(event.target.value)}
+            placeholder={team.name}
+            autoComplete="off"
+            autoFocus
+          />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            {matched ? "队名一致，可提交注销" : "队名不一致，无法注销"}
+          </p>
+        </Field>
+
+        {error ? (
+          <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span className="break-words">{error}</span>
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+}
+
 export default function TeamDetail() {
   const { id } = useParams<{ id: string }>();
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [pending, setPending] = useState<PendingAction | null>(null);
+  // 注销弹窗：队长专属，非队长点了也看不到入口（页面按 isCaptain 条件渲染）
+  const [dissolving, setDissolving] = useState(false);
   // 编辑资料弹窗：只在打开时挂载，初值取当前 team，关掉即卸载（见 EditTeamDialog 注释）
   const [editing, setEditing] = useState(false);
   // 申请入队弹窗（非成员可见）与「拒绝理由」弹窗（队长可见）。
@@ -439,12 +546,35 @@ export default function TeamDetail() {
     },
   });
 
+  // 移出成员：队长把别人踢掉。自己退队不走这条 DELETE，见下面的 leaveMutation
   const removeMutation = useMutation({
-    mutationFn: (vars: { userId: string; self: boolean }) =>
-      api.del<unknown>(`/teams/${id}/members/${vars.userId}`),
-    onSuccess: (_data, vars) => {
+    mutationFn: (userId: string) => api.del<unknown>(`/teams/${id}/members/${userId}`),
+    onSuccess: () => {
       refresh();
-      toast.success(vars.self ? "已退出战队" : "成员已移出战队");
+      toast.success("成员已移出战队");
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
+  /**
+   * 退出战队（队员本人）。
+   *
+   * 为什么不复用 DELETE /teams/:id/members/:self：退队要在战队侧留一条「主动退出」的
+   * 记录，而后端那条 DELETE 是队长的管理动作，混用会把退出记成被移除。
+   * 204 没有响应体，api 直接返回 undefined，不需要再解析。
+   */
+  const leaveMutation = useMutation({
+    mutationFn: () => api.post<void>(`/teams/${id}/leave`),
+    onSuccess: () => {
+      // staleTime 60s：只失效 /me/teams 的话，后退回详情页会继续拿旧缓存，
+      // 仍然把当前账号画成在队成员，所以详情那份也要一起失效。
+      void queryClient.invalidateQueries({ queryKey: [...qk.myTeams(), "team", id ?? ""] });
+      void queryClient.invalidateQueries({ queryKey: ["my-team-applications"] });
+      void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
+      toast.success("已退出战队");
+      navigate("/teams");
     },
     onError: (error) => {
       toast.error((error as Error).message);
@@ -469,14 +599,24 @@ export default function TeamDetail() {
     roleMutation.mutate({ userId: member.userId, role });
   };
 
-  const askRemove = (member: TeamMemberView, self: boolean) => {
+  const askRemove = (member: TeamMemberView) => {
     setPending({
-      title: self ? "退出战队" : "移除成员",
-      description: self
-        ? `退出后会离开 ${team?.name ?? "该战队"}，想回来要重新向队长提交入队申请。`
-        : `移除后 ${member.username} 需要重新提交入队申请才能回到战队。`,
-      confirmLabel: self ? "确认退出" : "确认移除",
-      run: () => removeMutation.mutate({ userId: member.userId, self }),
+      title: "移除成员",
+      description: `移除后 ${member.username} 需要重新提交入队申请才能回到战队。`,
+      body: "移除后席位立即空出，历史战绩不受影响。",
+      confirmLabel: "确认移除",
+      run: () => removeMutation.mutate(member.userId),
+    });
+  };
+
+  // 退队走危险区：二次确认里再说明一次席位会立刻空出
+  const askLeave = () => {
+    setPending({
+      title: "退出战队",
+      description: `退出后离开 ${team?.name ?? "该战队"}，席位立即空出。`,
+      body: "退出后需要重新提交入队申请，队长同意才能回到战队。",
+      confirmLabel: "确认退出",
+      run: () => leaveMutation.mutate(),
     });
   };
 
@@ -523,8 +663,6 @@ export default function TeamDetail() {
       </>
     );
   }
-
-  const selfMember = user ? team.members.find((member) => member.userId === user.id) ?? null : null;
 
   return (
     <div className="space-y-8">
@@ -625,12 +763,6 @@ export default function TeamDetail() {
                       战队频道
                     </Button>
                   </Link>
-                ) : null}
-                {isMember && !isCaptain && selfMember ? (
-                  <Button variant="outline" size="sm" onClick={() => askRemove(selfMember, true)}>
-                    <LogOut className="h-3.5 w-3.5" />
-                    退出战队
-                  </Button>
                 ) : null}
                 {!isMember ? (
                   user ? (
@@ -828,23 +960,11 @@ export default function TeamDetail() {
                             variant="ghost"
                             aria-label={`移除 ${member.username}`}
                             disabled={removeMutation.isPending}
-                            onClick={() => askRemove(member, false)}
+                            onClick={() => askRemove(member)}
                           >
                             <UserRoundMinus className="h-4 w-4 text-ember" />
                           </Button>
                         </div>
-                      ) : null}
-
-                      {!isCaptain && isSelf ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={removeMutation.isPending}
-                          onClick={() => askRemove(member, true)}
-                        >
-                          <LogOut className="h-3.5 w-3.5" />
-                          退出战队
-                        </Button>
                       ) : null}
                     </div>
                   );
@@ -1207,6 +1327,54 @@ export default function TeamDetail() {
         </aside>
       </div>
 
+      {/*
+        危险区：退出 / 注销都摊在页面最底部，红边框整块亮着。
+        不做成下拉或「更多」里的短链接——这两个动作一个会丢掉席位、一个会丢掉整支战队，
+        点开菜单才能看到反而更容易点错，也更难找到。
+      */}
+      {isMember ? (
+        <section
+          aria-labelledby="team-danger-title"
+          className="border border-red-500/40 bg-red-500/[0.06] p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.28em] text-red-400 [[data-mode=light]_&]:text-red-700">
+                <ShieldAlert className="h-3.5 w-3.5" />
+                05 / DANGER ZONE
+              </div>
+              <h2
+                id="team-danger-title"
+                className="mt-1.5 font-display text-lg font-bold uppercase tracking-[0.08em] text-ink"
+              >
+                危险区
+              </h2>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+                {isCaptain
+                  ? "注销会清空成员、报名、跳点与租借，不可恢复。"
+                  : "退出后席位立即空出，回队需队长重新审批。"}
+              </p>
+            </div>
+
+            {isCaptain ? (
+              <Button variant="danger" size="sm" onClick={() => setDissolving(true)}>
+                <Trash2 className="h-3.5 w-3.5" />
+                注销战队
+              </Button>
+            ) : (
+              <Button variant="danger" size="sm" disabled={leaveMutation.isPending} onClick={askLeave}>
+                {leaveMutation.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <LogOut className="h-3.5 w-3.5" />
+                )}
+                退出战队
+              </Button>
+            )}
+          </div>
+        </section>
+      ) : null}
+
       <Dialog
         open={pending !== null}
         onOpenChange={(open) => {
@@ -1221,14 +1389,14 @@ export default function TeamDetail() {
             </Button>
             <Button
               variant="danger"
-              disabled={roleMutation.isPending || removeMutation.isPending}
+              disabled={roleMutation.isPending || removeMutation.isPending || leaveMutation.isPending}
               onClick={() => {
                 const action = pending;
                 setPending(null);
                 action?.run();
               }}
             >
-              {roleMutation.isPending || removeMutation.isPending ? (
+              {roleMutation.isPending || removeMutation.isPending || leaveMutation.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Trash2 className="h-4 w-4" />
@@ -1239,7 +1407,7 @@ export default function TeamDetail() {
         }
       >
         <p className="text-xs leading-relaxed text-muted">
-          该操作立即生效，请确认目标成员无误。
+          {pending?.body ?? "该操作立即生效，请确认目标成员无误。"}
         </p>
       </Dialog>
 
@@ -1253,6 +1421,11 @@ export default function TeamDetail() {
             refresh();
           }}
         />
+      ) : null}
+
+      {/* 注销战队：队长专属，必须手打队名才放行 */}
+      {dissolving && isCaptain ? (
+        <DissolveTeamDialog team={team} onClose={() => setDissolving(false)} />
       ) : null}
 
       {/* 拒绝申请：理由会随通知发给申请人，所以留一个可填的输入框 */}

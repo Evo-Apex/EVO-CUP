@@ -1,6 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, RefreshCw, ScrollText } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Download,
+  Layers,
+  Loader2,
+  RefreshCw,
+  ScrollText,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,13 +21,16 @@ import { api, qk } from "@/lib/api";
 import { formatFullDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AuditLog } from "@/lib/types";
+import { useAuthStore } from "@/store/auth";
 
 import {
   EmptyBlock,
   ErrorBlock,
   Meta,
+  MiniBar,
   PageHeader,
   Panel,
+  PanelHead,
   SkeletonRows,
   TD,
   TH,
@@ -24,6 +39,7 @@ import {
   TableWrap,
   Toolbar,
   ToolbarField,
+  type AdminTone,
 } from "../components/AdminKit";
 
 /* -------------------------------------------------------------------------- */
@@ -125,6 +141,235 @@ const RANGE_OPTIONS = [
 type RangeKey = (typeof RANGE_OPTIONS)[number]["key"];
 
 /* -------------------------------------------------------------------------- */
+/* 聚合与导出                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** 聚合卡只取 Top 10：Top 列表本来就是给「谁在狂点」用的，再多也读不完。 */
+const SUMMARY_LIMIT = 10;
+
+/**
+ * 明细筛选 / 聚合卡 / CSV 导出共用同一个时间窗口。
+ * 'all' 折成 90 天：聚合与导出都在服务端扫表，不能真的「全量」拉一次；
+ * 页面上把窗口写出来（近 N 天），比让运营以为导了十年数据更诚实。
+ */
+const RANGE_DAYS: Record<RangeKey, number> = {
+  today: 1,
+  "7d": 7,
+  "30d": 30,
+  all: 90,
+};
+
+/** 资源类型的中文名；未登记的取值原样展示，方便发现新写入点。 */
+const TARGET_TYPE_LABELS: Record<string, string> = {
+  tournament: "赛事",
+  registration: "报名",
+  user: "用户",
+  news: "资讯",
+  tournament_application: "办赛申请",
+  feedback: "反馈",
+  hall_post: "大厅帖",
+  chat: "聊天",
+  team: "战队",
+};
+
+function targetTypeLabel(value: string): string {
+  return TARGET_TYPE_LABELS[value] ?? value;
+}
+
+/**
+ * /admin/audit/summary 的三种分桶走同一套归一化：
+ * 后端可能回 {actorName,count} / {action,count} / {targetType,count}，
+ * 也可能回 {key,count} 这种通用形态 —— 契约只约定了字段名 actors/actions/targets，
+ * 没约定桶里的键叫什么，前端两种都认，避免后端一改名整块聚合就空掉。
+ */
+interface AuditBucket {
+  key: string;
+  label: string;
+  count: number;
+}
+
+interface AuditSummaryPayload {
+  /** 后端回的是「真正生效」的窗口与 Top N（会被夹到 1..365 / 1..50）。 */
+  days?: number;
+  limit?: number;
+  total?: number;
+  actors?: unknown;
+  actions?: unknown;
+  targets?: unknown;
+}
+
+function readText(record: Record<string, unknown>, keys: readonly string[]): string {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim() !== "") return value.trim();
+  }
+  return "";
+}
+
+function readCount(record: Record<string, unknown>): number {
+  for (const key of ["count", "n", "total", "hits", "value"]) {
+    const value = record[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) {
+      return Number(value);
+    }
+  }
+  return 0;
+}
+
+function normalizeBuckets(raw: unknown, keys: readonly string[]): AuditBucket[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: AuditBucket[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    const key = readText(record, keys);
+    rows.push({ key, label: key, count: readCount(record) });
+  }
+  // 后端已经排过序，这里再排一次是保险：分桶顺序错了运营会以为「Top1」是最大值。
+  return rows.sort((a, b) => b.count - a.count).slice(0, SUMMARY_LIMIT);
+}
+
+/** 看起来像 uuid 的键：聚合按 actorId 返回时用它去明细里反查昵称。 */
+const UUID_LIKE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}/i;
+
+/**
+ * 带 Bearer 拉文件再触发浏览器下载。
+ * 为什么不用 window.open('/api/admin/audit/export.csv')：登录态是 localStorage 里的
+ * Bearer token，浏览器自己发起的导航不会带 Authorization 头，只会稳定拿到 401。
+ * 所以走 fetch → blob → objectURL → a.download（与 features/admin/ScoreEntryPanel 同法）。
+ *
+ * 返回值里的 truncated 来自 X-Audit-Export-Truncated：
+ * 后端一次最多导 20000 行，超出会悄悄截断 —— 不提示的话，拿这份文件对账的人
+ * 会以为数据就这么多。
+ */
+async function downloadAuditCsv(days: number): Promise<{ truncated: boolean }> {
+  const token = useAuthStore.getState().token;
+  const headers = new Headers({ Accept: "text/csv, text/plain, */*" });
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const response = await fetch(`/api/admin/audit/export.csv?days=${days}`, { headers });
+  if (!response.ok) {
+    // 导出失败时后端照样回 JSON 信封，把 message 透出来，运营才知道是权限还是没数据。
+    const raw = await response.text();
+    let message = `导出失败（HTTP ${response.status}）`;
+    try {
+      const payload = JSON.parse(raw) as { error?: { message?: string } };
+      if (payload?.error?.message) message = payload.error.message;
+    } catch {
+      /* 非 JSON（网关错误页）就沿用上面的默认文案 */
+    }
+    throw new Error(message);
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  // 后端已经给了一个只由「窗口天数 + 日期」拼的干净文件名，优先用它。
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const matched = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
+  link.download =
+    matched?.[1]?.trim() || `audit-${days}d-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  // 延后释放：同步 revoke 在部分浏览器上会把刚开始的下载一起掐掉。
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return { truncated: response.headers.get("X-Audit-Export-Truncated") === "1" };
+}
+
+/* -------------------------------------------------------------------------- */
+/* 聚合卡                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 三个聚合卡（操作人 / 操作 / 资源）共用一块：
+ * 列宽、占比口径、空态必须完全一致 —— 复制三遍后只要有人改了一处，
+ * 三张卡就会画出三种「占比」算法，运营会以为数据出错了。
+ * 条长按本卡最大值归一，而不是按 total 归一：Top10 榜看不出量级差异就白搭了。
+ */
+function AggregatePanel({
+  title,
+  hint,
+  icon: Icon,
+  column,
+  rows,
+  tone,
+  loading,
+  error,
+  onRetry,
+  emptyHint,
+}: {
+  title: string;
+  hint: string;
+  icon: LucideIcon;
+  column: string;
+  rows: AuditBucket[];
+  tone: AdminTone;
+  loading: boolean;
+  error: boolean;
+  onRetry: () => void;
+  emptyHint: string;
+}) {
+  const max = rows.reduce((top, row) => Math.max(top, row.count), 0);
+
+  return (
+    <Panel>
+      <PanelHead title={title} hint={hint} icon={Icon} />
+      {loading ? (
+        <SkeletonRows rows={6} />
+      ) : error ? (
+        <div className="p-2">
+          <ErrorBlock
+            title={`${title}聚合加载失败`}
+            message="聚合接口可能还没上线，明细表与筛选不受影响。"
+            onRetry={onRetry}
+          />
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="p-3">
+          <EmptyBlock icon={Icon} title="这个窗口还没有记录" hint={emptyHint} />
+        </div>
+      ) : (
+        <TableWrap minWidth="min-w-[340px]">
+          <THead>
+            <TH>{column}</TH>
+            <TH className="w-16 text-right">次数</TH>
+            <TH className="w-[34%]">占比</TH>
+          </THead>
+          <tbody>
+            {rows.map((row, index) => (
+              <TR key={`${row.key}:${index}`}>
+                <TD className="max-w-[12rem]">
+                  <span
+                    className="block truncate text-[13px] text-ink"
+                    title={row.key || row.label}
+                  >
+                    {row.label}
+                  </span>
+                </TD>
+                <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-ink">
+                  {row.count.toLocaleString("en-US")}
+                </TD>
+                <TD>
+                  <MiniBar
+                    value={max > 0 ? Math.max(3, (row.count / max) * 100) : 0}
+                    tone={tone}
+                  />
+                </TD>
+              </TR>
+            ))}
+          </tbody>
+        </TableWrap>
+      )}
+    </Panel>
+  );
+}
+
+
+/* -------------------------------------------------------------------------- */
 /* 页面                                                                        */
 /* -------------------------------------------------------------------------- */
 
@@ -137,6 +382,8 @@ export default function Audit() {
   const [offset, setOffset] = useState(0);
   /** true = /admin/audit/filtered 还没上线，退到旧接口 + 本地过滤。 */
   const [retroMode, setRetroMode] = useState(false);
+  /** CSV 导出是异步下载：按钮要有「导出中」，否则运营会连点五次导五个文件。 */
+  const [exporting, setExporting] = useState(false);
 
   // 操作人防抖 300ms：每敲一个字就查一次会让分页和总数疯狂跳动。
   useEffect(() => {
@@ -243,6 +490,99 @@ export default function Audit() {
   const canPrev = offset > 0;
   const canNext = offset + AUDIT_LIMIT < total;
 
+  /** 聚合卡与 CSV 导出跟着时间范围走：三个数字必须和导出的文件是同一段时间。 */
+  const summaryDays = RANGE_DAYS[rangeKey];
+
+  const summaryQuery = useQuery({
+    queryKey: qk.admin("audit", `summary:${summaryDays}:${SUMMARY_LIMIT}`),
+    queryFn: () =>
+      api.get<AuditSummaryPayload>(
+        `/admin/audit/summary?days=${summaryDays}&limit=${SUMMARY_LIMIT}`,
+      ),
+    // 聚合接口还没上线时不要重试三次：三张空卡比一次红色报错更难解释。
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+
+  const summary = summaryQuery.data;
+  /** 聚合卡标题用它：后端会把窗口夹到 1..365，回显的是真正生效的天数。 */
+  const effectiveDays = summary?.days ?? summaryDays;
+
+  /**
+   * 操作人桶可能是 actorId 而不是昵称（后端按 user_id group by 最省事）。
+   * 明细里同时有 actorId / actorName，顺手建一张反查表：聚合卡就能直接显示昵称。
+   */
+  const actorNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const log of page.items) {
+      if (log.actorId && log.actorName) map.set(log.actorId, log.actorName);
+    }
+    return map;
+  }, [page.items]);
+
+  const actorBuckets = useMemo(() => {
+    const rows = normalizeBuckets(summary?.actors, [
+      // 后端 AuditActorRank 回的是 {actorId, username, count}：优先用 username。
+      "username",
+      "actorName",
+      "actor",
+      "name",
+      "label",
+      "key",
+      "actorId",
+      "id",
+    ]);
+    return rows.map((row) => {
+      const resolved =
+        UUID_LIKE.test(row.key) && actorNameById.has(row.key)
+          ? (actorNameById.get(row.key) as string)
+          : row.label;
+      return { ...row, label: resolved || "系统 / 匿名" };
+    });
+  }, [summary, actorNameById]);
+
+  const actionBuckets = useMemo(
+    () =>
+      normalizeBuckets(summary?.actions, ["action", "key", "name", "label", "value"]).map((row) => ({
+        ...row,
+        label: row.key ? actionLabel(row.key) : "（未标动作）",
+      })),
+    [summary],
+  );
+
+  const targetBuckets = useMemo(
+    () =>
+      normalizeBuckets(summary?.targets, ["targetType", "target", "key", "name", "label"]).map(
+        (row) => ({
+          ...row,
+          label: row.key ? targetTypeLabel(row.key) : "（未标对象）",
+        }),
+      ),
+    [summary],
+  );
+
+  const summaryTotal =
+    typeof summary?.total === "number" && Number.isFinite(summary.total)
+      ? summary.total
+      : actionBuckets.reduce((sum, row) => sum + row.count, 0);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const { truncated } = await downloadAuditCsv(summaryDays);
+      toast.success(`已导出近 ${summaryDays} 天的审计流水`, {
+        description: truncated
+          ? "超过 20000 行，文件只包含最早的那一批；要更早的记录请缩小时间范围后分批导。"
+          : undefined,
+        duration: truncated ? 12_000 : 5_000,
+      });
+    } catch (error) {
+      toast.error((error as Error)?.message || "审计导出失败");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const filterActive =
     actorInput !== "" || actor !== "" || selectedActions.length > 0 || targetType !== "" || rangeKey !== "all";
 
@@ -275,6 +615,20 @@ export default function Audit() {
             <Button
               variant="outline"
               size="sm"
+              onClick={() => void handleExport()}
+              disabled={exporting}
+              title={`导出近 ${summaryDays} 天的审计流水（CSV）`}
+            >
+              {exporting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              {exporting ? "导出中" : "导出 CSV"}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => void auditQuery.refetch()}
               disabled={auditQuery.isFetching}
             >
@@ -284,6 +638,57 @@ export default function Audit() {
           </>
         }
       />
+
+      <div className="grid gap-2.5 lg:grid-cols-3">
+        <AggregatePanel
+          title="按操作人"
+          hint={`actor · 近 ${effectiveDays} 天`}
+          icon={UserRound}
+          column="操作人"
+          rows={actorBuckets}
+          tone="ember"
+          loading={summaryQuery.isLoading}
+          error={summaryQuery.isError}
+          onRetry={() => void summaryQuery.refetch()}
+          emptyHint="这段时间没有管理操作；操作人桶只在有人动过数据时出现。"
+        />
+        <AggregatePanel
+          title="按操作"
+          hint={`action · Top ${summary?.limit ?? SUMMARY_LIMIT}`}
+          icon={Layers}
+          column="操作"
+          rows={actionBuckets}
+          tone="flare"
+          loading={summaryQuery.isLoading}
+          error={summaryQuery.isError}
+          onRetry={() => void summaryQuery.refetch()}
+          emptyHint="这段时间没有管理操作，动作桶会是空的。"
+        />
+        <AggregatePanel
+          title="按资源"
+          hint={`target · Top ${summary?.limit ?? SUMMARY_LIMIT}`}
+          icon={Crosshair}
+          column="资源"
+          rows={targetBuckets}
+          tone="ink"
+          loading={summaryQuery.isLoading}
+          error={summaryQuery.isError}
+          onRetry={() => void summaryQuery.refetch()}
+          emptyHint="这段时间没有管理操作，资源桶会是空的。"
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <Meta>
+          聚合窗口 近 <span className="text-ink">{effectiveDays}</span> 天 · 共{" "}
+          <span className="text-ink">{summaryTotal}</span> 次操作
+        </Meta>
+        <Meta>
+          聚合只看时间窗口（不受操作人 / 动作 / 对象筛选影响）· GET
+          /api/admin/audit/summary?days={summaryDays}&amp;limit={SUMMARY_LIMIT} · 导出
+          /api/admin/audit/export.csv?days={summaryDays}
+        </Meta>
+      </div>
 
       <Panel>
         <Toolbar>

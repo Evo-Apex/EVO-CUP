@@ -272,3 +272,151 @@ func TestTeamUpdateColumnsRejectsInvalidPatch(t *testing.T) {
 		})
 	}
 }
+
+// ---------------------------------------------------------------------------
+// 退出 / 注销资格矩阵
+// ---------------------------------------------------------------------------
+//
+// 两个出口都是不可逆的写操作，所以矩阵逐格钉死：
+// 队员不能注销整支队，队长不能丢下队伍走人（先转让 / 或者自己注销），
+// 队名不符与「还有未结束的报名」各给一句能照做的 400 / 409。
+
+// teamWithMembers 是退出 / 注销矩阵共用的战队骨架。
+func teamWithMembers() *model.Team {
+	return &model.Team{
+		ID:        "team-1",
+		Name:      "Apex",
+		Tag:       "APX",
+		CaptainID: "user-captain",
+		Members: []model.TeamMember{
+			{UserID: "user-captain", Role: model.MemberCaptain},
+			{UserID: "user-member", Role: model.MemberMember},
+			{UserID: "user-sub", Role: model.MemberSub},
+		},
+	}
+}
+
+// 退出：只有本队「非队长」可以。队长必须先转让，提示里要能直接读到
+// 「队长请先转让队长」这句 —— 前端与文档都按这句话做引导。
+func TestAuthorizeTeamLeave(t *testing.T) {
+	team := teamWithMembers()
+
+	cases := []struct {
+		name     string
+		team     *model.Team
+		actorID  string
+		want     int
+		contains string
+	}{
+		{"普通队员可以退出", team, "user-member", 0, ""},
+		{"替补也可以退出", team, "user-sub", 0, ""},
+		{
+			"队长必须先转让",
+			team,
+			"user-captain",
+			http.StatusConflict,
+			"队长请先转让队长",
+		},
+		{"非成员不能退出", team, "user-stranger", http.StatusForbidden, ""},
+		{"空 actorID 未登录", team, "", http.StatusUnauthorized, ""},
+		{"纯空白 actorID 未登录", team, "   ", http.StatusUnauthorized, ""},
+		{"战队不存在", nil, "user-member", http.StatusNotFound, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := authorizeTeamLeave(teamLeaveFacts{Team: tc.team, ActorID: tc.actorID})
+			wantStatus(t, tc.name, err, tc.want)
+			if tc.contains != "" && (err == nil || !strings.Contains(err.Error(), tc.contains)) {
+				t.Fatalf("%s: 错误里应包含 %q，实际 %v", tc.name, tc.contains, err)
+			}
+		})
+	}
+}
+
+// 注销：只有队长、队名完全一致、且没有未结束的报名。
+func TestAuthorizeTeamDissolve(t *testing.T) {
+	team := teamWithMembers()
+
+	cases := []struct {
+		name     string
+		team     *model.Team
+		actorID  string
+		confirm  string
+		openRegs int64
+		want     int
+	}{
+		{"队长 + 队名一致", team, "user-captain", "Apex", 0, 0},
+		{"普通队员不能注销", team, "user-member", "Apex", 0, http.StatusForbidden},
+		{"替补不能注销", team, "user-sub", "Apex", 0, http.StatusForbidden},
+		{"非成员不能注销", team, "user-stranger", "Apex", 0, http.StatusForbidden},
+		{"队名不符", team, "user-captain", "Apexx", 0, http.StatusBadRequest},
+		{"漏一个字母", team, "user-captain", "Ape", 0, http.StatusBadRequest},
+		{"空队名", team, "user-captain", "", 0, http.StatusBadRequest},
+		{"还有未结束的报名", team, "user-captain", "Apex", 1, http.StatusConflict},
+		{"空 actorID 未登录", team, "", "Apex", 0, http.StatusUnauthorized},
+		{"战队不存在", nil, "user-captain", "Apex", 0, http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wantStatus(t, tc.name, authorizeTeamDissolve(teamDissolveFacts{
+				Team:              tc.team,
+				ActorID:           tc.actorID,
+				ConfirmName:       tc.confirm,
+				OpenRegistrations: tc.openRegs,
+			}), tc.want)
+		})
+	}
+}
+
+// 确认队名：去首尾空白后必须一字不差。大小写不敏感 / 前缀匹配都会
+// 把「防误点」重新放开，而注销不可撤销。
+func TestTeamNameConfirmed(t *testing.T) {
+	cases := []struct {
+		name    string
+		team    string
+		confirm string
+		want    bool
+	}{
+		{"完全一致", "Apex", "Apex", true},
+		{"粘贴时带首尾空白", "Apex", "  Apex  ", true},
+		{"大小写不一致", "Apex", "apex", false},
+		{"少一个字母", "Apex", "Ape", false},
+		{"多一个字母", "Apex", "Apexx", false},
+		{"空确认", "Apex", "", false},
+		{"纯空白确认", "Apex", "   ", false},
+		{"队名为空时不能靠空确认通过", "", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := teamNameConfirmed(tc.team, tc.confirm); got != tc.want {
+				t.Fatalf("%s: teamNameConfirmed(%q,%q) = %v，want %v",
+					tc.name, tc.team, tc.confirm, got, tc.want)
+			}
+		})
+	}
+}
+
+// 报名是否「还没结束」：pending / confirmed / waitlist 挡注销，
+// withdrawn / disqualified 是终态，队伍只剩历史记录时可以注销。
+func TestRegistrationStatusOpen(t *testing.T) {
+	cases := []struct {
+		name   string
+		status model.RegistrationStatus
+		want   bool
+	}{
+		{"待处理", model.RegPending, true},
+		{"已转正", model.RegConfirmed, true},
+		{"候补中", model.RegWaitlist, true},
+		{"已退赛", model.RegWithdrawn, false},
+		{"已判负", model.RegDisqualified, false},
+		{"未知状态按结束处理", model.RegistrationStatus("unknown"), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := registrationStatusOpen(tc.status); got != tc.want {
+				t.Fatalf("%s: registrationStatusOpen(%q) = %v，want %v",
+					tc.name, tc.status, got, tc.want)
+			}
+		})
+	}
+}
