@@ -1170,6 +1170,23 @@ type Setting struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// Role 是后台角色：内置五级 + 运营自建的合作方/主播等。
+//
+// Base 决定「进不进后台、能不能用 organizer 路由」：custom 角色继承一个内置
+// 基础角色，具体能做什么仍由 role_permissions 逐格决定。
+type RoleDefinition struct {
+	Key         string    `gorm:"size:32;primaryKey" json:"key"`
+	Label       string    `gorm:"size:32;not null" json:"label"`
+	Base        string    `gorm:"size:16;not null;default:player" json:"base"`
+	Description string    `gorm:"size:160" json:"description"`
+	Builtin     bool      `gorm:"not null;default:false" json:"builtin"`
+	CreatedBy   string    `gorm:"type:uuid;default:null" json:"createdBy,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// TableName 把 RoleDefinition 固定到 roles（默认会复数成 role_definitions）。
+func (RoleDefinition) TableName() string { return "roles" }
+
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。
 func (User) TableName() string         { return "users" }
 func (Team) TableName() string         { return "teams" }
