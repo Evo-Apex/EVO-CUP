@@ -66,6 +66,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	merc := &mercenaryHandler{svc: svc}
 	adminBulk := &adminBulkHandler{svc: svc}
 	appeals := &appealHandler{svc: svc}
+	permissions := &permissionHandler{svc: svc}
+	siteSettings := &settingsHandler{svc: svc}
 	backups := &backupHandler{svc: svc}
 	penalties := &penaltyHandler{svc: svc}
 	uploads := &uploadHandler{svc: svc, store: uploadStore}
@@ -95,6 +97,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/invite-codes/:code", teams.lookup)
 	// 选手卡片：公开只读（只暴露公开资料，邮箱/Steam/密码一律不出网）。
 	api.GET("/tournaments/divisions", tournaments.divisions)
+	// 站点设置公开投影：EVO 域名与锁定开关，前端首开据此决定皮肤
+	api.GET("/public/settings", siteSettings.public)
 	// 租借名单公开只读：战队页与赛事详情都要显示「本场雇佣兵」
 	api.GET("/tournaments/:id/mercenaries", tournaments.mercenaries)
 	api.GET("/tournaments/:id/elo-standings", tournaments.eloStandings)
@@ -173,6 +177,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.GET("/transfers", transfers.mine)
 	me.GET("/mercenary-loans", merc.mine)
 	me.GET("/appeals", appeals.mine)
+	me.GET("/permissions", permissions.me)
 
 	// 战队
 	api.GET("/teams", teams.list)
@@ -257,6 +262,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/bulk-delete", adminBulk.bulkDelete)
 	admin.POST("/bulk-revoke", adminBulk.bulkRevoke)
 	admin.POST("/bulk-approve", adminBulk.bulkApprove)
+	admin.GET("/permissions", permissions.matrix)
+	admin.PATCH("/permissions", permissions.update)
+	admin.GET("/settings", siteSettings.admin)
+	admin.PATCH("/settings", siteSettings.update)
 	admin.GET("/appeals", appeals.adminList)
 	admin.PATCH("/appeals/:id", appeals.review)
 	admin.GET("/audit/summary", adminBulk.auditSummary)
