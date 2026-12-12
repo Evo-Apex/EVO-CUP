@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
@@ -66,5 +67,43 @@ func TestAdminUserViewJSONContract(t *testing.T) {
 	// RP 已从产品移除：再出现 rankRp 就说明旧字段没清干净。
 	if strings.Contains(body, `"rankRp":`) {
 		t.Errorf("rankRp 不应出现在后台用户视图：%s", body)
+	}
+}
+
+// TestBuildAdminUserViewStatus 钉住 v33 · C9 的账号状态三件套投影：
+// lastLoginAt / status / suspendedAt 从模型进 AdminUserView，
+// 空 status 归一为 active（迁移前的旧行）。
+func TestBuildAdminUserViewStatus(t *testing.T) {
+	lastLogin := time.Now().Add(-48 * time.Hour).UTC().Truncate(time.Second)
+	suspendedAt := time.Now().Add(-24 * time.Hour).UTC().Truncate(time.Second)
+
+	view := buildAdminUserView(&model.User{
+		ID:          "u1",
+		Username:    "ops",
+		Role:        model.RoleMaintainer,
+		LastLoginAt: &lastLogin,
+		Status:      UserStatusSuspended,
+		SuspendedAt: &suspendedAt,
+	})
+	if view.Status != UserStatusSuspended || view.SuspendedAt == nil || !view.SuspendedAt.Equal(suspendedAt) {
+		t.Fatalf("suspended 投影不对：%+v", view)
+	}
+	if view.LastLoginAt == nil || !view.LastLoginAt.Equal(lastLogin) {
+		t.Fatalf("lastLoginAt 投影不对：%+v", view)
+	}
+
+	// 旧行没 status：归一 active，且 omitempty 不该把 lastLoginAt 吞掉。
+	legacy := buildAdminUserView(&model.User{ID: "u2", Username: "old"})
+	if legacy.Status != UserStatusActive {
+		t.Fatalf("空 status 应归一 active，got %q", legacy.Status)
+	}
+	raw, err := json.Marshal(view)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, field := range []string{`"lastLoginAt"`, `"status":"suspended"`, `"suspendedAt"`} {
+		if !strings.Contains(string(raw), field) {
+			t.Fatalf("JSON 缺少 %s：%s", field, raw)
+		}
 	}
 }

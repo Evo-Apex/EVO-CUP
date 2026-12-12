@@ -34,6 +34,53 @@ func (h *adminHandler) users(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
+// admins 返回管理员名单：AdminAccess 口径过滤 + 等级分降序（v33 · C9）。
+//
+// 顶部计数卡另走 GET /api/admin/admins/stats —— 拆开是因为名单带
+// q / limit 筛选，计数卡必须始终数全量。
+func (h *adminHandler) admins(c *gin.Context) {
+	items, err := h.svc.AdminAdmins(c.Query("q"), queryInt(c, "limit", 200))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// adminsStats 是管理员页四张计数卡（超管/维护员/自建 staff 角色/30 天未登录）。
+func (h *adminHandler) adminsStats(c *gin.Context) {
+	respondOK(c, http.StatusOK, h.svc.AdminAdminsStats())
+}
+
+// suspendUser 停用账号：POST /api/admin/users/:id/suspend（v33 · C9）。
+// 停用即踢出语义：下一次请求 403 account_suspended。
+func (h *adminHandler) suspendUser(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := h.svc.SetUserSuspended(currentUser(c), id, true)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// resumeUser 恢复账号：POST /api/admin/users/:id/resume（v33 · C9）。
+func (h *adminHandler) resumeUser(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := h.svc.SetUserSuspended(currentUser(c), id, false)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
 // updateUser 编辑用户资料（PATCH /api/admin/users/:id）。
 //
 // 入参用 AdminUserPatch 的全量可选语义：只有出现在 body 里的字段才写库。

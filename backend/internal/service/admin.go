@@ -121,14 +121,22 @@ type AdminUserView struct {
 	Email           string    `json:"email"`
 	Role            string    `json:"role"`
 	RoleLabel       string    `json:"roleLabel"`
-	EAID            string    `json:"eaId"`
-	RankTier        string    `json:"rankTier"`
-	RankTierLabel   string    `json:"rankTierLabel"`
-	PreferredRoles  []string  `json:"preferredRoles"`
-	FavoriteLegends []string  `json:"favoriteLegends"`
-	AvatarURL       string    `json:"avatarUrl"`
-	Bio             string    `json:"bio"`
-	CreatedAt       time.Time `json:"createdAt"`
+	// Rank 是角色等级分（v33 · C9，与等级闸门同一张表）：
+	// 由 service 层填充（buildAdminUserView 是纯函数，解析不到自定义角色的 base）。
+	Rank            int        `json:"rank"`
+	EAID            string     `json:"eaId"`
+	RankTier        string     `json:"rankTier"`
+	RankTierLabel   string     `json:"rankTierLabel"`
+	PreferredRoles  []string   `json:"preferredRoles"`
+	FavoriteLegends []string   `json:"favoriteLegends"`
+	AvatarURL       string     `json:"avatarUrl"`
+	Bio             string     `json:"bio"`
+	// LastLoginAt / Status / SuspendedAt 是 v33 · C9 的账号状态三件套：
+	// 管理员页、Users 页列与前台「账号与安全」卡片都读它们。
+	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
+	Status      string     `json:"status"`
+	SuspendedAt *time.Time `json:"suspendedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 func buildAdminUserView(user *model.User) *AdminUserView {
@@ -139,6 +147,10 @@ func buildAdminUserView(user *model.User) *AdminUserView {
 	roles = append(roles, user.PreferredRoles...)
 	legends := make([]string, 0, len(user.FavoriteLegends))
 	legends = append(legends, user.FavoriteLegends...)
+	status := user.Status
+	if status == "" {
+		status = UserStatusActive
+	}
 	return &AdminUserView{
 		ID:              user.ID,
 		Username:        user.Username,
@@ -152,6 +164,9 @@ func buildAdminUserView(user *model.User) *AdminUserView {
 		FavoriteLegends: legends,
 		AvatarURL:       user.AvatarURL,
 		Bio:             user.Bio,
+		LastLoginAt:     user.LastLoginAt,
+		Status:          status,
+		SuspendedAt:     user.SuspendedAt,
 		CreatedAt:       user.CreatedAt,
 	}
 }
@@ -169,7 +184,9 @@ func (s *Service) AdminUsers(q string, limit int) ([]*AdminUserView, error) {
 	}
 	out := make([]*AdminUserView, 0, len(users))
 	for i := range users {
-		out = append(out, buildAdminUserView(&users[i]))
+		view := buildAdminUserView(&users[i])
+		view.Rank = s.RoleRank(view.Role)
+		out = append(out, view)
 	}
 	return out, nil
 }

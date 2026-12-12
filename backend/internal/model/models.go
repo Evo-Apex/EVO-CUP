@@ -558,8 +558,17 @@ type User struct {
 	// OpenToTransfer 愿意接受转会邀请；MercenaryAvailable 可作雇佣兵补位。
 	OpenToTransfer     bool      `gorm:"not null;default:false" json:"openToTransfer"`
 	MercenaryAvailable bool      `gorm:"not null;default:false" json:"mercenaryAvailable"`
-	CreatedAt          time.Time `json:"createdAt"`
-	UpdatedAt          time.Time `json:"updatedAt"`
+	// LastLoginAt 是最近一次登录成功的时间（LoginUser 成功分支写入）。
+	// 从未登录过的账号为 nil —— 管理员页按它标「从未登录」。
+	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
+	// Status 是账号状态（active / suspended，v33 · C9）。
+	// suspended 的账号在 Authenticate 解析 JWT 之后被 403 account_suspended 拦下，
+	// 语义是「踢出」：token 还在，但每一次请求都会先过这道检查。
+	Status string `gorm:"size:16;not null;default:active;index" json:"status"`
+	// SuspendedAt 是最近一次停用的时间；恢复（resume）时清回 nil。
+	SuspendedAt *time.Time `json:"suspendedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
 }
 
 type Team struct {

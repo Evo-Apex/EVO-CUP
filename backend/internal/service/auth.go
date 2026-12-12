@@ -132,6 +132,14 @@ func (s *Service) LoginUser(in LoginInput) (*AuthResult, error) {
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(in.Password)) != nil {
 		return nil, Unauthorized("账号或密码错误")
 	}
+	// v33 · C9：登录成功就记一次时间。写失败只吞掉 ——
+	// 「登录时间没记上」不该把一次合法登录变成 500。
+	now := time.Now()
+	if err := s.DB.Model(&model.User{}).Where("id = ?", user.ID).
+		Update("last_login_at", now).Error; err != nil {
+		_ = err
+	}
+	user.LastLoginAt = &now
 	token, err := s.IssueToken(&user)
 	if err != nil {
 		return nil, err
@@ -173,6 +181,13 @@ func (s *Service) Authenticate(tokenStr string) (*model.User, error) {
 	var user model.User
 	if err := s.DB.First(&user, "id = ?", claims.UserID).Error; err != nil {
 		return nil, Unauthorized("账号不存在")
+	}
+	// v33 · C9：停用检查。每请求读库是 Authenticate 的既有形态，
+	// 在这里搭车判定即可 —— 停用语义是「下一个请求就 403」，不需要额外缓存。
+	// code=account_suspended：前端据此走与 401 相同的「回登录页」处理。
+	if user.Status == UserStatusSuspended {
+		return nil, E(http.StatusForbidden, "account_suspended",
+			"账号已被停用，请联系赛事组恢复")
 	}
 	return &user, nil
 }

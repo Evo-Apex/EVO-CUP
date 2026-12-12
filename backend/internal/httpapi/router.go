@@ -254,6 +254,11 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/users", adminMgr.users)
 	admin.PATCH("/users/:id", adminMgr.updateUser)
 	admin.DELETE("/users/:id", adminMgr.deleteUser)
+	// 管理员名单与停用/恢复（v33 · C9）
+	admin.GET("/admins", adminMgr.admins)
+	admin.GET("/admins/stats", adminMgr.adminsStats)
+	admin.POST("/users/:id/suspend", adminMgr.suspendUser)
+	admin.POST("/users/:id/resume", adminMgr.resumeUser)
 	admin.GET("/teams", adminMgr.teams)
 	admin.POST("/teams", adminTeam.create)
 	admin.PATCH("/teams/:id", adminTeam.update)
