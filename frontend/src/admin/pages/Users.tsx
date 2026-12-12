@@ -93,6 +93,11 @@ interface AdminUserRow {
   createdAt: string;
   teamName?: string;
   teamTag?: string;
+  /** v33 · C9：账号状态三件套（后端 AdminUserView 直出）。 */
+  rank?: number;
+  lastLoginAt?: string | null;
+  status?: string;
+  suspendedAt?: string | null;
 }
 
 /**
@@ -2437,6 +2442,9 @@ export default function Users() {
                   <TH className="w-[8rem]">段位</TH>
                   <TH className="w-[10rem]">战队</TH>
                   <TH className="w-[8rem]">EA ID</TH>
+                  {/* v33 · C9：最近登录 + 状态两列（窄屏收起，与创建时间同档） */}
+                  <TH className="w-[7.5rem] max-[1365px]:hidden">最近登录</TH>
+                  <TH className="w-[6rem] max-[1365px]:hidden">状态</TH>
                   <TH className="w-[8.5rem] max-[1365px]:hidden">创建时间</TH>
                   <TH className="w-[6.5rem] text-right">操作</TH>
                 </THead>
@@ -2495,6 +2503,24 @@ export default function Users() {
                         </TD>
                         <TD className="max-w-[9rem] truncate font-mono text-[12px] text-muted">
                           {user.eaId || "——"}
+                        </TD>
+                        {/* v33 · C9：最近登录（从未登录烧红）+ 状态徽章 */}
+                        <TD
+                          className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden"
+                          title={user.lastLoginAt ? formatDateTime(user.lastLoginAt) : "从未登录"}
+                        >
+                          {user.lastLoginAt ? formatDateTime(user.lastLoginAt) : (
+                            <span className="text-ember/90">从未登录</span>
+                          )}
+                        </TD>
+                        <TD className="max-[1365px]:hidden">
+                          {user.status === "suspended" ? (
+                            <Badge tone="ember" title={user.suspendedAt ? `停用于 ${formatDateTime(user.suspendedAt)}` : undefined}>
+                              停用
+                            </Badge>
+                          ) : (
+                            <Badge tone="muted">正常</Badge>
+                          )}
                         </TD>
                         <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden">
                           {formatDateTime(user.createdAt)}

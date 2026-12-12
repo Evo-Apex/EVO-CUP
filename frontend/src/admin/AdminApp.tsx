@@ -18,6 +18,7 @@ import {
   Settings,
   ShieldHalf,
   Trophy,
+  UserCog,
   Users,
   UsersRound,
   X,
@@ -44,6 +45,7 @@ import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
 import Registrations from "./pages/Registrations";
 import UsersPage from "./pages/Users";
+import Admins from "./pages/Admins";
 import { STAFF_ROLES, isStaffRole, isSuperAdmin, normalizeRole, roleLabel, type AdminRole } from "./components/roles";
 
 interface NavItem {
@@ -115,6 +117,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage", "chat.delete"] },
       { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read" },
       { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage" },
+    { to: "/admin/admins", label: "管理员", hint: "staff", icon: UserCog, allow: ["admin"], perms: ["users.manage", "roles.manage"] },
       { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"], perm: "settings.manage" },
     ],
   },
@@ -492,6 +495,8 @@ export function AdminApp() {
             <Route path="appeals" element={gate("/admin/appeals", <Appeals />)} />
             <Route path="backup" element={gate("/admin/backup", <Backup />)} />
             <Route path="permissions" element={gate("/admin/permissions", <PermissionsPage />)} />
+            {/* 管理员名单 + 停用/恢复（v33 · C9） */}
+            <Route path="admins" element={gate("/admin/admins", <Admins />)} />
             {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 聊天禁言的统一时间线，可撤销 */}
             <Route path="penalties" element={gate("/admin/penalties", <Penalties />)} />
             <Route path="settings" element={gate("/admin/settings", <SettingsPage />)} />
