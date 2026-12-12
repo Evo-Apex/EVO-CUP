@@ -54,6 +54,8 @@ interface NavItem {
   end?: boolean;
   /** 省略 = 所有后台角色可见；否则只在列出的角色下出现。 */
   allow?: readonly AdminRole[];
+  /** 需要的权限键；权限矩阵里没给这个角色，就不显示入口。 */
+  perm?: string;
 }
 
 interface NavGroup {
@@ -67,49 +69,54 @@ const NAV_GROUPS: NavGroup[] = [
     label: "运营",
     items: [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
-      { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy },
-      { to: "/admin/registrations", label: "报名", hint: "reg", icon: ClipboardCheck },
-      { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList },
-      { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3 },
+      { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perm: "tournaments.manage"  },
+      { to: "/admin/registrations", label: "报名", hint: "reg", icon: ClipboardCheck, perm: "tournaments.manage"  },
+      { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList, perm: "tournaments.manage"  },
+      { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read"  },
     ],
   },
   {
     label: "内容",
-    items: [{ to: "/admin/news", label: "资讯", hint: "news", icon: FileText }],
+    items: [{ to: "/admin/news", label: "资讯", hint: "news", icon: FileText, perm: "news.manage"  }],
   },
   {
     label: "社区",
     items: [
-      { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound },
-      { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare },
-      { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES },
-      { to: "/admin/feedback", label: "反馈队列", hint: "inbox", icon: Inbox },
-      { to: "/admin/appeals", label: "申诉队列", hint: "appeal", icon: Gavel },
+      { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound, perm: "teams.manage"  },
+      { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare, perm: "chat.manage"  },
+      { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES, perm: "users.manage"  },
+      { to: "/admin/feedback", label: "反馈队列", hint: "inbox", icon: Inbox, perm: "feedback.manage"  },
+      { to: "/admin/appeals", label: "申诉队列", hint: "appeal", icon: Gavel, perm: "appeals.manage"  },
     ],
   },
   {
     label: "系统",
     items: [
-      { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText },
+      { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText, perm: "audit.read"  },
       // 判罚记录是「谁被怎么处理过」的时间线，跟审计同属系统组：都是留痕类页面
-      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel },
-      { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"] },
-      { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"] },
-      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"] },
+      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perm: "appeals.manage"  },
+      { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read"  },
+      { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage"  },
+      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"], perm: "settings.manage"  },
     ],
   },
 ];
 
 /** 当前角色可见的分组：空分组直接丢掉，不留光标题。 */
-function visibleGroups(role: AdminRole): NavGroup[] {
+// 权限还没加载（null）时只按角色收口：避免刷新瞬间整排菜单消失。
+function visibleGroups(role: AdminRole, perms: Set<string> | null): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !item.allow || item.allow.includes(role)),
+    items: group.items.filter(
+      (item) =>
+        (!item.allow || item.allow.includes(role)) &&
+        (!perms || !item.perm || perms.has(item.perm)),
+    ),
   })).filter((group) => group.items.length > 0);
 }
 
-function visibleItems(role: AdminRole): NavItem[] {
-  return visibleGroups(role).flatMap((group) => group.items);
+function visibleItems(role: AdminRole, perms: Set<string> | null): NavItem[] {
+  return visibleGroups(role, perms).flatMap((group) => group.items);
 }
 
 function SidebarBrand({ onClose }: { onClose?: () => void }) {
@@ -140,8 +147,16 @@ function SidebarBrand({ onClose }: { onClose?: () => void }) {
   );
 }
 
-function SidebarNav({ role, onNavigate }: { role: AdminRole; onNavigate?: () => void }) {
-  const groups = visibleGroups(role);
+function SidebarNav({
+  role,
+  perms,
+  onNavigate,
+}: {
+  role: AdminRole;
+  perms: Set<string> | null;
+  onNavigate?: () => void;
+}) {
+  const groups = visibleGroups(role, perms);
   return (
     <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
       {groups.map((group) => (
@@ -247,6 +262,8 @@ export function AdminApp() {
   const token = useAuthStore((s) => s.token);
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // 菜单按权限收口：同角色不同授权（如只给主播开主题）看到的入口不一样。
+  const [permissions, setPermissions] = useState<Set<string> | null>(null);
 
   // 路由切换后自动收起抽屉
   useEffect(() => {
@@ -281,6 +298,29 @@ export function AdminApp() {
 
   const role = normalizeRole(user?.role);
 
+  useEffect(() => {
+    if (!token) {
+      setPermissions(null);
+      return;
+    }
+    let alive = true;
+    void fetch("/api/me/permissions", {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (!alive || !body) return;
+        const list = body?.data?.permissions ?? [];
+        setPermissions(new Set<string>(Array.isArray(list) ? list : []));
+      })
+      .catch(() => {
+        if (alive) setPermissions(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
   if (!token || !user || !isStaffRole(role)) {
     const signedIn = Boolean(token && user);
     return (
@@ -312,7 +352,7 @@ export function AdminApp() {
   }
 
   // 兜底：如果外层门禁没拦住，这里把能力不足的角色按路径送回可见页面
-  const allowedItems = visibleItems(role);
+  const allowedItems = visibleItems(role, permissions);
   const lastAllowed = allowedItems[allowedItems.length - 1] ?? allowedItems[0];
 
   const activeItem =
@@ -329,7 +369,7 @@ export function AdminApp() {
       {/* 桌面固定侧栏 260px（1280 宽度下给内容区留 1020px，表格不挤） */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] flex-col border-r border-line bg-panel lg:flex">
         <SidebarBrand />
-        <SidebarNav role={role} />
+        <SidebarNav role={role} perms={permissions} />
         <SidebarFoot username={user.username} role={role} />
       </aside>
 
@@ -353,7 +393,7 @@ export function AdminApp() {
           )}
         >
           <SidebarBrand onClose={() => setDrawerOpen(false)} />
-          <SidebarNav role={role} onNavigate={() => setDrawerOpen(false)} />
+          <SidebarNav role={role} perms={permissions} onNavigate={() => setDrawerOpen(false)} />
           <SidebarFoot
             username={user.username}
             role={role}
