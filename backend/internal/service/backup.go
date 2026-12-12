@@ -12,37 +12,57 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-// 本文件是后台的「整库备份 / 恢复」，以及每小时执行一次的每日自动备份：
+// 本文件是后台的「全站备份 / 恢复」，以及每小时执行一次的每日自动备份：
 //
-//	ExportBackup  —— GET /api/admin/backup：把九张核心表导出成一份 JSON 快照
+//	ExportBackup  —— GET /api/admin/backup：把十四张表导出成一份 JSON 快照
 //	ExportBackupFiltered —— 按赛事 / 时间窗裁剪的备份
 //	RestoreBackup —— POST /api/admin/restore：把快照按 id 合并（merge）回库里
 //	AutoBackupTick —— 由 lead 每小时调用的自动备份（无接口）
 //
-// 为什么只覆盖这九张表：它们是「把一场赛事重新跑起来」所需的全部事实
-// （人 → 队 → 成员 → 赛事 → 报名 → 单局 → 成绩 → 资讯 → 反馈）。
+// 覆盖哪十四张表：先是「把一场赛事重新跑起来」所需的全部事实
+// （人 → 队 → 成员 → 赛事 → 报名 → 单局 → 成绩 → 资讯 → 反馈），
+// 再补上判罚与申诉（赛事组处置的留痕），最后是站点配置与角色权限；
+// 顺序即恢复顺序（父表在前），见 backupTableKeys。
+//
+// 安全边界：全站备份现在同时包含「可直接登录的凭据」（users.passwordHash）
+// 与「站点配置 / 权限矩阵」。它们的安全模型是：
+//   - 下载只要求 backup.read（与之前一致，下载本来就能带走全部用户邮箱）；
+//   - 恢复要求 backup.restore（会写库、会替换密码，风险更高）；
+//   - 文件不进任何缓存（见 handler 的 no-store），也不进日志 / 通知正文。
+// 换句话说：拿到备份文件的人等于拿到了全部账号的离线哈希，
+// 所以它必须和数据库转储同等对待 —— 不能放进工单、群聊或公开网盘。
+//
 // 聊天、大厅、埋点这些高频表不进备份：量最大、价值最低，
 // 一次导出就能把恢复端的 20 MB 配额吃光，而恢复它们对「系统能跑」没有帮助。
-//
-// 为什么不备份 audit_logs / penalties：两者都是「只增不改」的事实记录，
-// 恢复时按 id 重放会把「谁在什么时候撤了什么」的历史搞乱（revoked_by 指向的人
-// 本身可能还没恢复）。它们由各自的只增入口维护，不随备份搬来搬去。
+// audit_logs 同样不进备份：它是「谁做了什么」的只增事实，恢复时按 id 重放
+// 会把「什么时候撤了什么」的历史搞乱，而且它引用的 actor 不一定在备份里。
 //
 // 自动备份是「系统动作」：没有 actor、不经过权限闸门，因此复用导出主体
 // （exportBackupData）而不是 ExportBackup —— 后者要求 staff 的 actor，
 // 给定时任务伪造一个管理员只会把审计写成「某个人导的」。
 
 const (
-	// backupVersion 是备份文件的格式版本。恢复端只认这一个值：
-	// 未来的字段调整必须换版本号，而不是让旧文件「靠字段缺失碰巧能恢复」。
-	backupVersion = "1"
+	// backupVersion 是备份文件的格式版本。恢复端只认「当前版本 + 上一代」：
+	// 这次从 v1 升到 v2 是因为格式真的变了 —— users 多了 passwordHash、
+	// 表从 9 张扩到 14 张。不升版本的话，旧部署（只认 9 张表）拿到新文件
+	// 会回一句「未知的表：penalties」，运营根本看不出是版本不兼容。
+	backupVersion = "2"
+
+	// backupVersionLegacy 是 v1 文件（没有 passwordHash、只有 9 张表）。
+	//
+	// 还必须能恢复：运营手里、工单附件里、自动备份目录里全是 v1 文件，
+	// 一次发版就把它们全判成「不支持的版本」等于让备份失去意义；
+	// v1 的用户没有哈希，按「回落随机密码」处理（见 prepareRestoreUsers）。
+	backupVersionLegacy = "1"
 
 	// MaxRestoreJSONBytes 是一次恢复允许的最大 JSON（20 MB）。
 	//
@@ -51,12 +71,19 @@ const (
 	// 而不是在 handler 里再写一个 20 << 20。
 	MaxRestoreJSONBytes = 20 << 20
 
-	// backupUserPasswordBytes 是恢复时给每个用户生成的随机密码的字节数。
+	// backupUserPasswordBytes 是恢复时给「没有哈希的旧用户」生成的随机密码字节数。
 	// 12 字节 base64url 之后是 16 个字符：足够不可枚举，又不会撑爆列宽。
 	backupUserPasswordBytes = 12
+
+	// backupPasswordHashMaxRunes 与 users.password_hash 的 varchar(120) 对齐。
+	//
+	// 超过列宽的值会被 Postgres 以 22001（value too long）顶回来，
+	// 而那时整份恢复已经进了事务、回滚后只留下一句 SQL 报错；
+	// 在解码阶段就 400，运营才知道是备份文件里的某一条被改坏了。
+	backupPasswordHashMaxRunes = 120
 )
 
-// 九张表的 JSON 键名。
+// 十四张表的 JSON 键名。
 //
 // JSON 键用驼峰（teamMembers / matchResults）而库表名用下划线：
 // 备份文件要被人打开看（运营/开发），驼峰更贴近前端与文档的写法；
@@ -71,12 +98,21 @@ const (
 	backupTableMatchResults  = "matchResults"
 	backupTableNews          = "news"
 	backupTableFeedback      = "feedback"
+	backupTablePenalties     = "penalties"
+	backupTableAppeals       = "appeals"
+	backupTableSettings      = "settings"
+	backupTableRolePerms     = "rolePermissions"
+	backupTableRoles         = "roles"
 )
 
-// backupTableKeys 是九张表的固定顺序：既是导出顺序，也是恢复的插入顺序。
+// backupTableKeys 是十四张表的固定顺序：既是导出顺序，也是恢复的插入顺序。
 //
 // 顺序不能改：team_members 引用 teams/users、registrations 引用 tournaments/teams、
-// match_results 引用 matches —— 反序插入会被外键逐条拦下，整份回滚。
+// match_results 引用 matches、appeals 引用 penalties（penalties 由 AutoMigrate
+// 建了外键）—— 反序插入会被外键逐条拦下，整份回滚。
+// settings / rolePermissions / roles 三张表与其他表之间没有外键（role 是
+// 字符串主键、不是 FK 列），它们的相对顺序只需要「导出与恢复共用这一份」，
+// 放到最后是为了让事实表（赛事/报名/成绩/判罚/申诉）先落库。
 // 这个切片同时用来拼「未知的表」那条 400 的可用值列表，避免错误文案与代码漂移。
 var backupTableKeys = []string{
 	backupTableUsers,
@@ -88,26 +124,55 @@ var backupTableKeys = []string{
 	backupTableMatchResults,
 	backupTableNews,
 	backupTableFeedback,
+	backupTablePenalties,
+	backupTableAppeals,
+	backupTableSettings,
+	backupTableRolePerms,
+	backupTableRoles,
 }
 
-// BackupTables 是备份文件里的九张表。
+// BackupUser 是备份文件里的用户行：在 model.User 之外单独带上 password_hash。
+//
+// 为什么不在 model.User 上打开 json tag：那个 "-" 保护的是所有「用户对象」的
+// 序列化路径（接口回包、日志、埋点、上传、通知），备份只是其中一个特例。
+// 在这里单独造一层，等于把「唯一允许带凭据的文件」写进类型名里：
+// 任何一次对 model.User 的编码都不会顺带泄露哈希。
+//
+// 为什么恢复要原样写回：全站备份的价值就是「恢复之后大家还能用原来的密码
+// 登录」。旧版备份一律生成随机密码，等于把全站用户锁在门外、逼所有人排队
+// 等管理员在后台逐个重置（本仓库没有自助找回流程）；这正是这一版把它
+// 改成「带哈希」的原因。
+//
+// 嵌入 model.User 而不是抄一遍字段：模型字段改名 / 新增时这里跟着变，
+// 不会出现「备份少导了一个字段、恢复时静默丢数据」。JSON 里嵌入结构体的
+// 字段是平铺的，所以文件形状仍然是 users:[{id, username, …, passwordHash}]。
+type BackupUser struct {
+	model.User
+	// PasswordHash 是 bcrypt 哈希原文。omitempty 是为了旧代码 / 手写快照：
+	// 没有哈希的行不出现这个字段，恢复端按空串判定「需要回落随机密码」。
+	PasswordHash string `json:"passwordHash,omitempty"`
+}
+
+// BackupTables 是备份文件里的十四张表。
 //
 // 字段直接用 model 类型而不是另写一份 DTO：模型字段改名时这里跟着改，
-// 不会出现「备份少导了一个字段、恢复时静默丢数据」。
-//
-// 为什么 users 里不含密码哈希：model.User.PasswordHash 的 json tag 是 "-"，
-// marshal 时不会出现 —— 备份文件会被下载、转发、放进工单附件，
-// 它绝不能携带任何可以直接登录的凭据（恢复端会重新生成随机密码，见 prepareRestoreUsers）。
+// 不会出现「备份少导了一个字段、恢复时静默丢数据」；唯一的例外是 users
+// （见 BackupUser：它要带上被 json "-" 藏起来的密码哈希）。
 type BackupTables struct {
-	Users         []model.User         `json:"users"`
-	Teams         []model.Team         `json:"teams"`
-	TeamMembers   []model.TeamMember   `json:"teamMembers"`
-	Tournaments   []model.Tournament   `json:"tournaments"`
-	Registrations []model.Registration `json:"registrations"`
-	Matches       []model.Match        `json:"matches"`
-	MatchResults  []model.MatchResult  `json:"matchResults"`
-	News          []model.NewsPost     `json:"news"`
-	Feedback      []model.Feedback     `json:"feedback"`
+	Users         []BackupUser           `json:"users"`
+	Teams         []model.Team           `json:"teams"`
+	TeamMembers   []model.TeamMember     `json:"teamMembers"`
+	Tournaments   []model.Tournament     `json:"tournaments"`
+	Registrations []model.Registration   `json:"registrations"`
+	Matches       []model.Match          `json:"matches"`
+	MatchResults  []model.MatchResult    `json:"matchResults"`
+	News          []model.NewsPost       `json:"news"`
+	Feedback      []model.Feedback       `json:"feedback"`
+	Penalties     []model.Penalty        `json:"penalties"`
+	Appeals       []model.Appeal         `json:"appeals"`
+	Settings      []model.Setting        `json:"settings"`
+	RolePerms     []model.RolePermission `json:"rolePermissions"`
+	Roles         []model.RoleDefinition `json:"roles"`
 }
 
 // BackupExport 是 GET /api/admin/backup 的回包（也就是恢复端要收的 data）。
@@ -151,13 +216,13 @@ type PartialBackupExport struct {
 	BackupTables
 }
 
-// newBackupTables 造一份「九张表都是空数组而不是 nil」的表集合。
+// newBackupTables 造一份「十四张表都是空数组而不是 nil」的表集合。
 //
 // 为什么必须预初始化：nil 切片 marshal 出来是 null，前端按数组遍历会直接崩；
 // 整库导出与裁剪快照都走这里，两边的空表表达保持一致（[] 而不是 null）。
 func newBackupTables() BackupTables {
 	return BackupTables{
-		Users:         []model.User{},
+		Users:         []BackupUser{},
 		Teams:         []model.Team{},
 		TeamMembers:   []model.TeamMember{},
 		Tournaments:   []model.Tournament{},
@@ -166,7 +231,60 @@ func newBackupTables() BackupTables {
 		MatchResults:  []model.MatchResult{},
 		News:          []model.NewsPost{},
 		Feedback:      []model.Feedback{},
+		Penalties:     []model.Penalty{},
+		Appeals:       []model.Appeal{},
+		Settings:      []model.Setting{},
+		RolePerms:     []model.RolePermission{},
+		Roles:         []model.RoleDefinition{},
 	}
+}
+
+// backupUsersFromModel 给一批用户带上哈希，转成备份行。
+//
+// 为什么在导出这里做转换、而不是让 GORM 直接读进 []BackupUser：
+// BackupUser 是「文件形状」而不是表模型（它嵌入了 model.User，外层又有一个
+// 同名的 PasswordHash 字段），拿它当查询目标会让 GORM 的字段解析面对
+// 两列同名的尴尬；查询永远用 model.User，转换只发生在文件边界上。
+func backupUsersFromModel(users []model.User) []BackupUser {
+	out := make([]BackupUser, 0, len(users))
+	for i := range users {
+		out = append(out, BackupUser{User: users[i], PasswordHash: users[i].PasswordHash})
+	}
+	return out
+}
+
+// backupModelsFromUsers 把备份行折回 model.User（把哈希写回被 json "-" 隐藏的字段）。
+func backupModelsFromUsers(users []BackupUser) []model.User {
+	out := make([]model.User, 0, len(users))
+	for i := range users {
+		user := users[i].User
+		// 只覆盖非空哈希：空串保持空串，让 prepareRestoreUsers 判定
+		// 「这条是旧备份，需要生成随机密码」。
+		if hash := users[i].PasswordHash; hash != "" {
+			user.PasswordHash = hash
+		}
+		out = append(out, user)
+	}
+	return out
+}
+
+// validateBackupUsers 校验备份里的密码哈希能否原样写回。
+//
+// 只校验长度（users.password_hash 是 varchar(120)）：超过列宽的值会被
+// Postgres 以 22001 顶回来，那时整份恢复已经进事务、回滚后只剩一句 SQL 报错；
+// 在解码阶段 400，才能告诉运营「是这个用户的那一行被改坏了」。
+// 不校验 bcrypt 的形状（$2a$…）：哈希格式以后可能换成 argon2，
+// 而「能不能登录」由登录那条路径自己判断，备份不该替它否决。
+func validateBackupUsers(users []BackupUser) error {
+	for i := range users {
+		hash := users[i].PasswordHash
+		if utf8.RuneCountInString(hash) <= backupPasswordHashMaxRunes {
+			continue
+		}
+		return BadRequest("「用户」里的 passwordHash 超过 %d 个字符（%s），备份文件可能被改坏了",
+			backupPasswordHashMaxRunes, strings.TrimSpace(users[i].Username))
+	}
+	return nil
 }
 
 // RestoreDiff 是「试运行」里一张表的差异：多少条会被新建、多少条已经存在。
@@ -191,14 +309,18 @@ type RestorePreview struct {
 
 // RestoreResult 是 POST /api/admin/restore 的回包。
 //
-// inserted / skipped 两张表都固定带上九个键（没有数据的表是 0）：
+// inserted / skipped 两张表都固定带上十四个键（没有数据的表是 0）：
 // 前端要画「每张表插入几条、跳过几条」的对照表，缺键会让那一格显示成空白。
 type RestoreResult struct {
 	Inserted map[string]int `json:"inserted"`
 	Skipped  map[string]int `json:"skipped"`
 	// Note 是「恢复完必须做的一件事」的提示。
-	// 目前只有一种：users 的密码哈希不随备份走，恢复出来的是随机密码，
-	// 用户必须走一次「忘记密码」重置后才能登录。
+	//
+	// 现在只在一种情况下出现：备份是 v1（没有 passwordHash），
+	// 恢复出来的那些账号拿到的是随机占位密码，必须由管理员在后台
+	// （PATCH /api/admin/users/:id/password）逐个重置后才能登录。
+	// 带哈希的备份不提示：它们恢复后就是原来的密码，提示「请重置」
+	// 会让一整批用户白白排队等管理员。
 	Note string `json:"note,omitempty"`
 }
 
@@ -220,7 +342,11 @@ type restoreBatch[T any] struct {
 	duplicated int
 }
 
-// restorePlan 是九张表的解码结果，字段名与 backupTableKeys 的顺序一致。
+// restorePlan 是十四张表的解码结果，字段名与 backupTableKeys 的顺序一致。
+//
+// Users 特殊：文件里是 BackupUser（带 passwordHash），解码后立刻折成
+// model.User（见 decodeBackupTables）—— 后续的恢复与预览都只面对模型类型，
+// 文件形状不会漏到事务那一层。
 type restorePlan struct {
 	Users         restoreBatch[model.User]
 	Teams         restoreBatch[model.Team]
@@ -231,13 +357,19 @@ type restorePlan struct {
 	MatchResults  restoreBatch[model.MatchResult]
 	News          restoreBatch[model.NewsPost]
 	Feedback      restoreBatch[model.Feedback]
+	Penalties     restoreBatch[model.Penalty]
+	Appeals       restoreBatch[model.Appeal]
+	Settings      restoreBatch[model.Setting]
+	RolePerms     restoreBatch[model.RolePermission]
+	Roles         restoreBatch[model.RoleDefinition]
 }
 
 // insertRestoreFunc 是一张表的批量插入动作。
 //
-// 做成参数而不是直接 tx.Create：tournaments.created_by / news_posts.author_id
-// 是 uuid 列，空串会被 Postgres 以 22P02 拒掉，而备份里的空值本意是 NULL；
-// 这两张表需要「把空值的那几行单独插一次并省略该列」，其余表用默认实现。
+// 做成参数而不是直接 tx.Create：
+//   - tournaments.created_by / news_posts.author_id / penalties 的四个对象列
+//     是 uuid 列，空串会被 Postgres 以 22P02 拒掉，而备份里的空值本意是 NULL；
+//   - 这些表需要「把空值的那几行单独插一次并省略该列」，其余表用默认实现。
 type insertRestoreFunc[T any] func(tx *gorm.DB, items []T) error
 
 // BackupFilename 生成导出文件名：apexnexus-backup-<yyyymmdd-hhmmss>.json。
@@ -248,10 +380,13 @@ func BackupFilename(exportedAt time.Time) string {
 	return "apexnexus-backup-" + exportedAt.UTC().Format("20060102-150405") + ".json"
 }
 
-// ExportBackup 导出九张表的整库快照。
+// ExportBackup 导出十四张表的全站快照。
 //
-// 权限：staff（与后台列表同口径）。备份里含用户邮箱与战队关系，
-// 这是后台本来就能看到的数据；真正危险的是恢复（见 RestoreBackup）。
+// 权限：staff（与后台列表同口径）。备份里含用户邮箱、战队关系与用户的
+// 密码哈希 —— 下载权不再只是「读到后台本来就能看到的数据」：
+// 拿到这份文件的人可以对每个账号离线爆破密码。因此它和数据库转储同级：
+// 只在后台下载、不进缓存，文件本身必须按「密级资料」保管。
+// 真正危险的是恢复（超管 + backup.restore，见 RestoreBackup）。
 //
 // 逐表全量读、不分页：备份是一个文件，分页导出的几段没法单独恢复；
 // 每张表都按主键排序，是为了同一份数据导出两次字节一致（便于 diff 两次备份）。
@@ -262,6 +397,19 @@ func (s *Service) ExportBackup(actor *model.User) (*BackupExport, error) {
 	return s.exportBackupData()
 }
 
+// loadBackupUsers 把 users 读成「带哈希」的备份行。
+//
+// 查询目标必须是 model.User（真实的表模型），读出来再转成文件形状：
+// 直接用 []BackupUser 当查询目标，GORM 会面对「嵌入字段 + 同名 PasswordHash」
+// 两列同名的情况，字段解析的结果取决于 GORM 版本，不值得赌。
+func (s *Service) loadBackupUsers(db *gorm.DB) ([]BackupUser, error) {
+	var users []model.User
+	if err := db.Order("id").Find(&users).Error; err != nil {
+		return nil, err
+	}
+	return backupUsersFromModel(users), nil
+}
+
 // exportBackupData 是导出的主体（不含权限闸门）。
 //
 // 为什么把权限与导出拆开：自动备份是系统定时任务，没有 actor；
@@ -270,9 +418,11 @@ func (s *Service) ExportBackup(actor *model.User) (*BackupExport, error) {
 // 检查，定时任务直接复用这里。
 func (s *Service) exportBackupData() (*BackupExport, error) {
 	out := &BackupExport{Version: backupVersion, ExportedAt: time.Now().UTC(), Tables: newBackupTables()}
-	if err := s.DB.Order("id").Find(&out.Tables.Users).Error; err != nil {
+	users, err := s.loadBackupUsers(s.DB)
+	if err != nil {
 		return nil, ErrFromDB(err, "导出用户失败")
 	}
+	out.Tables.Users = users
 	if err := s.DB.Order("id").Find(&out.Tables.Teams).Error; err != nil {
 		return nil, ErrFromDB(err, "导出战队失败")
 	}
@@ -296,6 +446,24 @@ func (s *Service) exportBackupData() (*BackupExport, error) {
 	}
 	if err := s.DB.Order("id").Find(&out.Tables.Feedback).Error; err != nil {
 		return nil, ErrFromDB(err, "导出反馈失败")
+	}
+	if err := s.DB.Order("id").Find(&out.Tables.Penalties).Error; err != nil {
+		return nil, ErrFromDB(err, "导出判罚失败")
+	}
+	if err := s.DB.Order("id").Find(&out.Tables.Appeals).Error; err != nil {
+		return nil, ErrFromDB(err, "导出申诉失败")
+	}
+	// 配置三张表没有雪花 id：按各自的主键排序（settings / roles 是 key，
+	// role_permissions 是 (role, permission)），两次导出仍然字节一致。
+	if err := s.DB.Order("key").Find(&out.Tables.Settings).Error; err != nil {
+		return nil, ErrFromDB(err, "导出站点设置失败")
+	}
+	if err := s.DB.Order("role").Order("permission").
+		Find(&out.Tables.RolePerms).Error; err != nil {
+		return nil, ErrFromDB(err, "导出角色权限失败")
+	}
+	if err := s.DB.Order("key").Find(&out.Tables.Roles).Error; err != nil {
+		return nil, ErrFromDB(err, "导出角色定义失败")
 	}
 	return out, nil
 }
@@ -449,6 +617,29 @@ func (s *Service) exportTournamentBackup(out *PartialBackupExport, tournamentID 
 		}
 	}
 
+	// 判罚与申诉：这场赛事下的（tournament_id）与这些队下的（team_id）一起导。
+	// 判罚是赛事组「为什么这么排」的留痕：导了一场赛事却丢掉它的取消资格 /
+	// 移出报名 / 成绩置零，迁移到另一个实例后就只剩一张没有处置理由的名单。
+	// 申诉同理：它挂在判罚上（appeals.penalty_id 有外键），
+	// 少了判罚，恢复申诉会被 23503 逐条拦下。
+	penaltyQuery := s.DB.Where("tournament_id = ?", t.ID)
+	if len(teamIDs) > 0 {
+		penaltyQuery = penaltyQuery.Or("team_id IN ?", teamIDs)
+	}
+	if err := penaltyQuery.Order("id").Find(&out.Penalties).Error; err != nil {
+		return ErrFromDB(err, "导出判罚失败")
+	}
+	penaltyIDs := make([]string, 0, len(out.Penalties))
+	for i := range out.Penalties {
+		penaltyIDs = append(penaltyIDs, out.Penalties[i].ID)
+	}
+	if len(penaltyIDs) > 0 {
+		if err := s.DB.Where("penalty_id IN ?", penaltyIDs).
+			Order("id").Find(&out.Appeals).Error; err != nil {
+			return ErrFromDB(err, "导出申诉失败")
+		}
+	}
+
 	userIDs := make([]string, 0, len(out.Teams)+len(out.TeamMembers)+1)
 	userSeen := make(map[string]bool, len(userIDs))
 	addUser := func(id string) {
@@ -466,16 +657,27 @@ func (s *Service) exportTournamentBackup(out *PartialBackupExport, tournamentID 
 		addUser(out.TeamMembers[i].UserID)
 	}
 	addUser(t.CreatedBy)
+	// 判罚/申诉相关的人也要一起导：appeals.user_id 有外键（必须命中），
+	// penalties.created_by / appeals.handled_by 是 uuid 列（没有外键，
+	// 但少导只会留下指向不存在账号的处置人）。
+	for i := range out.Penalties {
+		addUser(out.Penalties[i].CreatedBy)
+	}
+	for i := range out.Appeals {
+		addUser(out.Appeals[i].UserID)
+		addUser(out.Appeals[i].HandledBy)
+	}
 	if len(userIDs) > 0 {
-		if err := s.DB.Where("id IN ?", userIDs).
-			Order("id").Find(&out.Users).Error; err != nil {
+		users, err := s.loadBackupUsers(s.DB.Where("id IN ?", userIDs))
+		if err != nil {
 			return ErrFromDB(err, "导出用户失败")
 		}
+		out.Users = users
 	}
 	return nil
 }
 
-// exportWindowBackup 按 created_at 的时间窗裁剪九张表。
+// exportWindowBackup 按 created_at 的时间窗裁剪十四张表。
 //
 // team_members 没有 created_at：跟随「所属战队」的时间窗导出（见下）。
 // 为什么不是按「关联赛事」：from/to 是跨赛事的增量窗口，没有单场赛事可挂；
@@ -488,10 +690,12 @@ func (s *Service) exportTournamentBackup(out *PartialBackupExport, tournamentID 
 // 如果恢复报「引用了备份中不存在的用户 / 战队 / 赛事」，
 // 应改用整库导出或按赛事导出（见 restoreStep 的 isMissingReferenceError）。
 func (s *Service) exportWindowBackup(out *PartialBackupExport, from, to *time.Time) error {
-	if err := applyBackupWindow(s.DB.Model(&model.User{}), "users.created_at", from, to).
-		Order("id").Find(&out.Users).Error; err != nil {
+	users, err := s.loadBackupUsers(
+		applyBackupWindow(s.DB.Model(&model.User{}), "users.created_at", from, to))
+	if err != nil {
 		return ErrFromDB(err, "导出用户失败")
 	}
+	out.Users = users
 	if err := applyBackupWindow(s.DB.Model(&model.Team{}), "teams.created_at", from, to).
 		Order("id").Find(&out.Teams).Error; err != nil {
 		return ErrFromDB(err, "导出战队失败")
@@ -530,6 +734,33 @@ func (s *Service) exportWindowBackup(out *PartialBackupExport, from, to *time.Ti
 		Order("id").Find(&out.Feedback).Error; err != nil {
 		return ErrFromDB(err, "导出反馈失败")
 	}
+	// 判罚与申诉按各自 created_at 裁剪：它们同样是「发生了什么」的事实记录。
+	// 这一点与报名/成绩一样有一个已知取舍：窗口之外创建的判罚不会为了
+	// 「让申诉的外键有父」被补进来，恢复时会以 23503 逐条拒绝并提示改用整库导出
+	// （见 restoreStep 的 isMissingReferenceError）。
+	if err := applyBackupWindow(s.DB.Model(&model.Penalty{}), "penalties.created_at", from, to).
+		Order("id").Find(&out.Penalties).Error; err != nil {
+		return ErrFromDB(err, "导出判罚失败")
+	}
+	if err := applyBackupWindow(s.DB.Model(&model.Appeal{}), "appeals.created_at", from, to).
+		Order("id").Find(&out.Appeals).Error; err != nil {
+		return ErrFromDB(err, "导出申诉失败")
+	}
+	// 站点配置与角色权限整表带上（不按时间窗裁）：
+	// settings / role_permissions 只有 updated_at，没有「什么时候发生」的语义；
+	// 它们是「站点现在是什么样」的当前状态（几十到几百行），不属于某个窗口里的事件。
+	// 如果按 updated_at 裁，一次增量恢复会拿到「有角色权限、却没有对应角色定义」
+	// 的半张权限矩阵；整表带上才能让恢复出来的站点配置与导出时一致。
+	if err := s.DB.Order("key").Find(&out.Settings).Error; err != nil {
+		return ErrFromDB(err, "导出站点设置失败")
+	}
+	if err := s.DB.Order("role").Order("permission").
+		Find(&out.RolePerms).Error; err != nil {
+		return ErrFromDB(err, "导出角色权限失败")
+	}
+	if err := s.DB.Order("key").Find(&out.Roles).Error; err != nil {
+		return ErrFromDB(err, "导出角色定义失败")
+	}
 	return nil
 }
 
@@ -541,31 +772,42 @@ func (s *Service) exportWindowBackup(out *PartialBackupExport, from, to *time.Ti
 //     覆盖模式会让一份旧备份把线上最新的报名/成绩静默改回去；
 //  3. 表名白名单 + 逐条 id 校验：未知表名一律 400，而不是「读到了就插」。
 //
-// 权限：超管。恢复会新建账号与赛事，属于「能改结构」的运维动作，
-// 与「批量删用户」同级别；导出（只读）只要求 staff。
+// 密码的处理分两种（见 prepareRestoreUsers）：
+//   - v2 备份带 passwordHash：原样写回 —— 恢复后大家用的还是原来的密码；
+//   - v1 备份没有哈希：给这些账号生成随机密码，并在 note 里提示需重置。
+//
+// 权限：超管（backup.restore）。恢复会新建账号与赛事、替换现有账号的密码，
+// 属于「能改结构」的运维动作，与「批量删用户」同级别；导出（只读）只要求 staff。
 func (s *Service) RestoreBackup(actor *model.User, mode string, data []byte) (*RestoreResult, error) {
 	plan, err := s.decodeRestoreInput(actor, mode, data)
 	if err != nil {
 		return nil, err
 	}
-	// 密码哈希在事务开始之前生成：bcrypt 是纯 CPU 动作，放进事务里
+	// 哈希在事务开始之前处理：bcrypt 是纯 CPU 动作，放进事务里
 	// 只会白白占着一条数据库连接（几千个用户就是几秒的空转）。
-	plan.Users.items, err = prepareRestoreUsers(plan.Users.items)
+	var generated map[string]bool
+	plan.Users.items, generated, err = prepareRestoreUsers(plan.Users.items)
 	if err != nil {
 		return nil, err
 	}
 
 	result := newRestoreResult()
+	var resetUsers int
 	if err := s.DB.Transaction(func(tx *gorm.DB) error {
-		return restoreAll(tx, plan, result)
+		var txErr error
+		resetUsers, txErr = restoreAll(tx, plan, result, generated)
+		return txErr
 	}); err != nil {
 		return nil, ErrFromDB(err, "恢复备份失败")
 	}
 
-	// 只统计「新插入的用户」：被跳过的那几个账号还留着原来的密码，
-	// 提示「全部用户都要重置」会让他们白跑一次找回流程。
-	if inserted := result.Inserted[backupTableUsers]; inserted > 0 {
-		result.Note = fmt.Sprintf("已为 %d 个用户生成随机密码：用户需重置密码后才能登录", inserted)
+	// 只提示「真正新建、且拿到随机密码」的账号：
+	// 被跳过的账号保留着自己的密码，带哈希的备份恢复后也还是原密码 ——
+	// 让它们去排队等管理员重置只是白跑。
+	if resetUsers > 0 {
+		result.Note = fmt.Sprintf(
+			"已为 %d 个恢复出来的账号生成随机占位密码（备份里没有密码哈希）：这些账号需由管理员在后台逐个重置后才能登录",
+			resetUsers)
 	}
 	return result, nil
 }
@@ -615,8 +857,13 @@ func (s *Service) decodeRestoreInput(actor *model.User, mode string, data []byte
 	if err != nil {
 		return nil, err
 	}
-	if version := strings.TrimSpace(envelope.Version); version != "" && version != backupVersion {
-		return nil, BadRequest("不支持的备份版本：%s（当前只认 %s）", version, backupVersion)
+	// 版本策略：接受「当前版本」与「上一代」，空版本号按当前版本处理（手写快照）。
+	// 空版本必须放行：手写的平铺快照里通常没有 version，把它当错误会让
+	// 「只改几行再贴回来」这件最常用的事直接失败（见 flatBackupEnvelope）。
+	if version := strings.TrimSpace(envelope.Version); version != "" &&
+		version != backupVersion && version != backupVersionLegacy {
+		return nil, BadRequest("不支持的备份版本：%s（当前认 %s 与 %s）",
+			version, backupVersion, backupVersionLegacy)
 	}
 	return decodeBackupTables(envelope.Tables)
 }
@@ -685,10 +932,39 @@ func (s *Service) restoreDifferences(plan *restorePlan) ([]RestoreDiff, error) {
 		return nil, err
 	}
 	out = appendRestoreDiff(out, feedbackDiff)
+	penaltyDiff, err := previewRestoreTable(s.DB, backupTablePenalties, "判罚", plan.Penalties,
+		func(p *model.Penalty) string { return p.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, penaltyDiff)
+	appealDiff, err := previewRestoreTable(s.DB, backupTableAppeals, "申诉", plan.Appeals,
+		func(a *model.Appeal) string { return a.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, appealDiff)
+	settingDiff, err := previewRestoreKeyedTable(s.DB, backupTableSettings, "站点设置", "key", plan.Settings,
+		func(setting *model.Setting) string { return setting.Key })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, settingDiff)
+	rolePermDiff, err := previewRestoreRolePermissions(s.DB, plan.RolePerms)
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, rolePermDiff)
+	roleDiff, err := previewRestoreKeyedTable(s.DB, backupTableRoles, "角色定义", "key", plan.Roles,
+		func(role *model.RoleDefinition) string { return role.Key })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, roleDiff)
 	return out, nil
 }
 
-// appendRestoreDiff 只把真正有差异的表放进预览：九张表全列一遍、
+// appendRestoreDiff 只把真正有差异的表放进预览：十四张表全列一遍、
 // 每行都是 0/0，只会让运营在一屏零里找那一行真正相关的差异。
 func appendRestoreDiff(out []RestoreDiff, diff RestoreDiff) []RestoreDiff {
 	if diff.Missing == 0 && diff.Existing == 0 {
@@ -719,6 +995,70 @@ func previewRestoreTable[T any](
 		return RestoreDiff{}, ErrFromDB(err, fmt.Sprintf("读取「%s」已有记录失败", label))
 	}
 	return buildRestoreDiff(table, batch, existing, id), nil
+}
+
+// previewRestoreKeyedTable 预览「主键是 key 的表」（settings / roles）。
+//
+// 为什么不复用 previewRestoreTable：它按 id 查（existingRestoreIDs 里是
+// Select("id")），而这两张表的主键是 key —— 按 id 查会在 SQL 层直接报
+// 「列 id 不存在」。预览与恢复必须用同一套主键口径，否则 dryRun 先崩。
+func previewRestoreKeyedTable[T any](
+	db *gorm.DB,
+	table, label, keyColumn string,
+	batch restoreBatch[T],
+	key func(*T) string,
+) (RestoreDiff, error) {
+	if len(batch.items) == 0 {
+		return buildRestoreDiff(table, batch, nil, key), nil
+	}
+	keys := make([]string, 0, len(batch.items))
+	for i := range batch.items {
+		keys = append(keys, key(&batch.items[i]))
+	}
+	existing, err := existingRestoreKeys[T](db, keyColumn, keys)
+	if err != nil {
+		return RestoreDiff{}, ErrFromDB(err, fmt.Sprintf("读取「%s」已有记录失败", label))
+	}
+	return buildRestoreDiff(table, batch, existing, key), nil
+}
+
+// previewRestoreRolePermissions 预览 role_permissions：主键是 (role, permission)。
+//
+// 为什么整表读进来比对：SQL 没有「行值 IN」的写法，而这张表只有
+// 「内置 5 角色 × 十几个键 + 自建角色」的量级（几十到几百行）；
+// 整表读一次比拼一个几百项的 OR 条件更稳，也不会撞到驱动的参数上限。
+func previewRestoreRolePermissions(
+	db *gorm.DB,
+	batch restoreBatch[model.RolePermission],
+) (RestoreDiff, error) {
+	key := func(r *model.RolePermission) string {
+		return rolePermissionKey(r.Role, r.Permission)
+	}
+	if len(batch.items) == 0 {
+		// 空的表不查库：裁剪快照通常没有这张表，预览不该为此整表读一次。
+		return buildRestoreDiff(backupTableRolePerms, batch, nil, key), nil
+	}
+	existing, err := existingRolePermissionKeys(db)
+	if err != nil {
+		return RestoreDiff{}, ErrFromDB(err, "读取「角色权限」已有记录失败")
+	}
+	return readableRolePermDiff(buildRestoreDiff(backupTableRolePerms, batch, existing, key)), nil
+}
+
+// readableRolePermDiff 把 role_permissions 的复合键样例换成可读形式。
+//
+// 比较键用 NUL 分隔（两列里都不可能出现 NUL，所以不会撞键），
+// 但样例是给人看的：直接把 NUL 塞进预览，前端只会渲染成
+// "organizerbackup.read" 这种糊在一起的样子。
+// 只改样例展示，missing / existing 的计数仍然按原键算。
+func readableRolePermDiff(diff RestoreDiff) RestoreDiff {
+	for i := range diff.MissingIDs {
+		diff.MissingIDs[i] = strings.ReplaceAll(diff.MissingIDs[i], "\x00", " → ")
+	}
+	for i := range diff.ExistingIDs {
+		diff.ExistingIDs[i] = strings.ReplaceAll(diff.ExistingIDs[i], "\x00", " → ")
+	}
+	return diff
 }
 
 // buildRestoreDiff 把「备份里有哪些 id、库里已有哪些 id」折成差异行（纯函数）。
@@ -837,7 +1177,7 @@ func flatBackupEnvelope(data []byte) (backupEnvelope, error) {
 	return backupEnvelope{Version: version, Tables: tables}, nil
 }
 
-// decodeBackupTables 按白名单解析九张表（纯函数，不碰数据库）。
+// decodeBackupTables 按白名单解析十四张表（纯函数，不碰数据库）。
 //
 // 未知表名一律 400 而不是静默忽略：静默忽略会让「恢复成功」的提示与真实
 // 结果不一致 —— 运营以为那张表也回来了，其实一个字节都没读；
@@ -854,10 +1194,20 @@ func decodeBackupTables(raw map[string]json.RawMessage) (*restorePlan, error) {
 
 	plan := &restorePlan{}
 	var err error
-	if plan.Users, err = decodeRestoreTable(raw, backupTableUsers, "用户", func(u *model.User) string {
+	// users 先按文件形状（BackupUser，带 passwordHash）解码，再折回 model.User：
+	// 恢复与预览都只面对模型类型，文件形状不会漏到事务那一层。
+	users, err := decodeRestoreTable(raw, backupTableUsers, "用户", func(u *BackupUser) string {
 		return u.ID
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, err
+	}
+	if err := validateBackupUsers(users.items); err != nil {
+		return nil, err
+	}
+	plan.Users = restoreBatch[model.User]{
+		items:      backupModelsFromUsers(users.items),
+		duplicated: users.duplicated,
 	}
 	if plan.Teams, err = decodeRestoreTable(raw, backupTableTeams, "战队", func(t *model.Team) string {
 		return t.ID
@@ -891,6 +1241,28 @@ func decodeBackupTables(raw map[string]json.RawMessage) (*restorePlan, error) {
 	}
 	if plan.Feedback, err = decodeRestoreTable(raw, backupTableFeedback, "反馈",
 		func(f *model.Feedback) string { return f.ID }); err != nil {
+		return nil, err
+	}
+	if plan.Penalties, err = decodeRestoreTable(raw, backupTablePenalties, "判罚",
+		func(p *model.Penalty) string { return p.ID }); err != nil {
+		return nil, err
+	}
+	if plan.Appeals, err = decodeRestoreTable(raw, backupTableAppeals, "申诉",
+		func(a *model.Appeal) string { return a.ID }); err != nil {
+		return nil, err
+	}
+	// 配置三张表的主键不是 id（settings / roles 是 key、rolePermissions 是
+	// (role, permission)）：用 decodeRestoreKeyedTable 按各自的键去重。
+	if plan.Settings, err = decodeRestoreKeyedTable(raw, backupTableSettings, "站点设置",
+		func(setting *model.Setting) string { return setting.Key }); err != nil {
+		return nil, err
+	}
+	if plan.RolePerms, err = decodeRestoreKeyedTable(raw, backupTableRolePerms, "角色权限",
+		func(r *model.RolePermission) string { return rolePermissionKey(r.Role, r.Permission) }); err != nil {
+		return nil, err
+	}
+	if plan.Roles, err = decodeRestoreKeyedTable(raw, backupTableRoles, "角色定义",
+		func(role *model.RoleDefinition) string { return role.Key }); err != nil {
 		return nil, err
 	}
 	sanitizeRestorePlan(plan)
@@ -946,6 +1318,47 @@ func decodeRestoreTable[T any](tables map[string]json.RawMessage, key, label str
 	return batch, nil
 }
 
+// decodeRestoreKeyedTable 解码一张「主键不是 id」的表（settings / roles / rolePermissions）。
+//
+// 与 decodeRestoreTable 的差别只有两条：不校验 UUID（key 是自由字符串），
+// 以及错误文案说「缺少 key」而不是「缺少 id」。
+// 为什么仍然单独一个函数：拿这两张表去走 decodeRestoreTable 会在
+// 「id 不是合法 UUID」那一步把合法文件判成 400（key 本来就不是 UUID）。
+func decodeRestoreKeyedTable[T any](
+	tables map[string]json.RawMessage,
+	key, label string,
+	field func(*T) string,
+) (restoreBatch[T], error) {
+	var batch restoreBatch[T]
+	payload, ok := tables[key]
+	if !ok {
+		// 只恢复部分表是合法的：备份可以按表裁剪（比如只搬一场赛事）。
+		return batch, nil
+	}
+	var items []T
+	if err := json.Unmarshal(payload, &items); err != nil {
+		return batch, BadRequest("「%s」必须是数组", label)
+	}
+
+	seen := make(map[string]bool, len(items))
+	batch.items = make([]T, 0, len(items))
+	for i := range items {
+		rawKey := field(&items[i])
+		if strings.TrimSpace(rawKey) == "" {
+			return batch, BadRequest("「%s」第 %d 条缺少 key", label, i+1)
+		}
+		if seen[rawKey] {
+			// 表内同一个 key 出现两次：只留第一条，其余按「已存在」跳过。
+			// 继续插会撞主键并让整份回滚，而恢复的语义是「尽量补齐缺失」。
+			batch.duplicated++
+			continue
+		}
+		seen[rawKey] = true
+		batch.items = append(batch.items, items[i])
+	}
+	return batch, nil
+}
+
 // sanitizeRestorePlan 清掉各行内联的关联对象。
 //
 // 为什么必须清：GORM 的 Create 默认会把非 nil 的关联一起 upsert ——
@@ -966,33 +1379,55 @@ func sanitizeRestorePlan(plan *restorePlan) {
 	for i := range plan.Matches.items {
 		plan.Matches.items[i].Results = nil
 	}
+	// 申诉带着 penalty / user 两个关联：不清的话，恢复申诉会顺手
+	// 把一条判罚 / 一个用户 upsert 进来（连带改掉线上已有的同名行）。
+	for i := range plan.Appeals.items {
+		plan.Appeals.items[i].Penalty = nil
+		plan.Appeals.items[i].User = nil
+	}
 }
 
-// prepareRestoreUsers 给恢复出来的账号生成随机密码。
+// prepareRestoreUsers 只给「旧备份里没有哈希」的账号生成随机占位密码。
 //
-// 为什么必须换密码：备份里没有（也不该有）password_hash，恢复出来的人如果留着
-// 空哈希，这个账号就永远无法登录，而「忘记密码」还会因为哈希为空走不通；
-// 生成一个谁都不知道的随机密码 + 正常哈希，用户走一次重置即可拿回账号。
+// 为什么不再无脑重置：全站备份的价值就是「恢复之后大家还能用原来的密码登录」。
+// 恢复出来的每个账号都只能靠管理员在后台逐个重置（本仓库没有自助找回流程），
+// 上万人的重置队列比备份本身更糟；v2 备份带着 passwordHash，这里就原样保留
+// （见 backupModelsFromUsers）。
+//
+// 为什么仍然保留随机密码：v1 备份没有 passwordHash 这一列，
+// 而 users.password_hash 是 NOT NULL —— 空串既插不进去、也永远无法登录；
+// 只能生成一个谁都不知道的随机占位密码 + 正常哈希，再由管理员在后台
+// 重置一次即可把账号交回本人（PATCH /api/admin/users/:id/password）。
+//
+// 返回 generated（本次真正生成过随机密码的用户 id）：
+// 落库之后要把它与「真正新建的用户」求交集，才能只提示那几个人去重置；
+// 被跳过的账号保留着自己的密码，带哈希的备份恢复后也还是原密码。
 //
 // 为什么用 bcrypt.MinCost：这些密码不是任何人选的、也没有人知道，
-// 攻击者拿到库之后面对的是 16 字符的随机串，本来就不可能暴力枚举；
-// 用 MinCost 才能让上万条用户的恢复保持在秒级，而不是把一次运维动作
+// 攻击者面对的是 16 字符的随机串，本来就不可能暴力枚举；
+// 用 MinCost 才能让上万条用户的重置保持在秒级，而不是把一次运维动作
 // 拖成十几分钟的 CPU 占满（DefaultCost 每条约 100 ms）。
-func prepareRestoreUsers(items []model.User) ([]model.User, error) {
+func prepareRestoreUsers(items []model.User) ([]model.User, map[string]bool, error) {
 	out := make([]model.User, len(items))
 	copy(out, items)
+	generated := make(map[string]bool, len(out))
 	for i := range out {
+		// 带哈希的行原样保留：这就是「恢复后能用原密码登录」的那批。
+		if strings.TrimSpace(out[i].PasswordHash) != "" {
+			continue
+		}
 		password, err := randomRestorePassword()
 		if err != nil {
-			return nil, E(http.StatusInternalServerError, "random_error", "生成随机密码失败")
+			return nil, nil, E(http.StatusInternalServerError, "random_error", "生成随机密码失败")
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
 		if err != nil {
-			return nil, E(http.StatusInternalServerError, "hash_error", "生成密码哈希失败")
+			return nil, nil, E(http.StatusInternalServerError, "hash_error", "生成密码哈希失败")
 		}
 		out[i].PasswordHash = string(hash)
+		generated[out[i].ID] = true
 	}
-	return out, nil
+	return out, generated, nil
 }
 
 // randomRestorePassword 生成一个 16 字符的随机密码（base64url，无填充）。
@@ -1004,7 +1439,7 @@ func randomRestorePassword() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// newRestoreResult 造一份「九个键都在、数值为 0」的结果。
+// newRestoreResult 造一份「十四个键都在、数值为 0」的结果。
 func newRestoreResult() *RestoreResult {
 	result := &RestoreResult{
 		Inserted: make(map[string]int, len(backupTableKeys)),
@@ -1017,16 +1452,32 @@ func newRestoreResult() *RestoreResult {
 	return result
 }
 
-// restoreAll 按「依赖顺序」把九张表合并进库（users → teams → … → feedback）。
+// restoreAll 按「依赖顺序」把十四张表合并进库（users → teams → … → roles）。
 //
-// 为什么把九次调用装成切片再循环：每张表的返回要按表名回填到结果里，
-// 九段 if/else 会把「顺序」藏在代码之间；切片让顺序一眼可见，
+// 为什么把十四次调用装成切片再循环：每张表的返回要按表名回填到结果里，
+// 十四段 if/else 会把「顺序」藏在代码之间；切片让顺序一眼可见，
 // 也让「漏掉一张表」变成一眼能看出的缺项。
-func restoreAll(tx *gorm.DB, plan *restorePlan, result *RestoreResult) error {
+//
+// 返回值 resetUsers 是「本次真的新建、又拿到了随机密码」的账号数：
+// 只有它还大于 0 时，回包才提示「需要重置密码」（见 RestoreBackup）。
+func restoreAll(
+	tx *gorm.DB,
+	plan *restorePlan,
+	result *RestoreResult,
+	generated map[string]bool,
+) (resetUsers int, err error) {
 	steps := []func() (string, int, int, error){
 		func() (string, int, int, error) {
 			inserted, skipped, err := restoreStep(tx, "用户", plan.Users,
-				func(u *model.User) string { return u.ID }, insertRestoreRows[model.User])
+				func(u *model.User) string { return u.ID }, insertRestoreRows[model.User],
+				// 只有这张表要回填「新建了哪几个 id」：密码提示只算这批人。
+				func(insertedIDs []string) {
+					for _, id := range insertedIDs {
+						if generated[id] {
+							resetUsers++
+						}
+					}
+				})
 			return backupTableUsers, inserted, skipped, err
 		},
 		func() (string, int, int, error) {
@@ -1076,27 +1527,62 @@ func restoreAll(tx *gorm.DB, plan *restorePlan, result *RestoreResult) error {
 				func(f *model.Feedback) string { return f.ID }, insertRestoreRows[model.Feedback])
 			return backupTableFeedback, inserted, skipped, err
 		},
+		func() (string, int, int, error) {
+			// 判罚的对象列（tournament_id / team_id / user_id / created_by）
+			// 是可空 uuid 且没有默认值：空串会被 22P02 拒掉，
+			// 而「这条判罚只罚了人、没有队」正是 chat_mute 的常态，
+			// 所以这里用 map 逐行省略「这一行没有值的列」（见 insertRestorePenalties）。
+			inserted, skipped, err := restoreStep(tx, "判罚", plan.Penalties,
+				func(p *model.Penalty) string { return p.ID }, insertRestorePenalties)
+			return backupTablePenalties, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			inserted, skipped, err := restoreStep(tx, "申诉", plan.Appeals,
+				func(a *model.Appeal) string { return a.ID }, insertRestoreAppeals)
+			return backupTableAppeals, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			// settings / roles 的主键是 key、role_permissions 是 (role, permission)：
+			// 它们没有 id 列，走「ON CONFLICT DO NOTHING」让数据库自己判重
+			// （见 restoreStepByConflict）。
+			inserted, skipped, err := restoreStepByConflict(tx, "站点设置", plan.Settings)
+			return backupTableSettings, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			inserted, skipped, err := restoreStepByConflict(tx, "角色权限", plan.RolePerms)
+			return backupTableRolePerms, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			inserted, skipped, err := restoreStepByConflict(tx, "角色定义", plan.Roles)
+			return backupTableRoles, inserted, skipped, err
+		},
 	}
 
 	for _, step := range steps {
-		key, inserted, skipped, err := step()
-		if err != nil {
-			return err
+		key, inserted, skipped, stepErr := step()
+		if stepErr != nil {
+			return 0, stepErr
 		}
 		result.Inserted[key], result.Skipped[key] = inserted, skipped
 	}
-	return nil
+	return resetUsers, nil
 }
 
 // restoreStep 把一张表合并进库：先查已存在的 id，再把剩下的批量插入。
 //
 // 返回 inserted（真正写进去的条数）与 skipped（表内重复 + 线上已存在的条数）。
+//
+// onInsert 是可选回调（只有 users 这一张表用）：插完之后把「真正新建的 id」
+// 交给调用方，用来和「本次生成了随机密码的 id」求交集 ——
+// 只有既新建、又拿到随机密码的账号，才需要在回包 note 里提示去重置密码。
+// 做成变参而不是必传参数：另外十三张表没有任何附带动作，传 nil 只会是噪声。
 func restoreStep[T any](
 	tx *gorm.DB,
 	label string,
 	batch restoreBatch[T],
 	id func(*T) string,
 	insert insertRestoreFunc[T],
+	onInsert ...func(insertedIDs []string),
 ) (inserted, skipped int, err error) {
 	skipped = batch.duplicated
 	if len(batch.items) == 0 {
@@ -1124,6 +1610,19 @@ func restoreStep[T any](
 		return 0, skipped, nil
 	}
 
+	// 新建的 id 必须在 insert 之前取：带 RETURNING 的表（users 的
+	// verified_by、tournaments 的 created_by 之类 default:null 列）会让
+	// GORM 把返回行扫回传进去的切片，pending 的元素会被「只含返回列」的
+	// 零值结构覆盖 —— 之后再取 id 就全是空串。
+	var insertedIDs []string
+	if len(onInsert) > 0 && onInsert[0] != nil {
+		insertedIDs = make([]string, 0, len(pending))
+		for i := range pending {
+			insertedIDs = append(insertedIDs, id(&pending[i]))
+		}
+	}
+	total := len(pending)
+
 	if err := insert(tx, pending); err != nil {
 		if isMissingReferenceError(err) {
 			return 0, 0, Conflict(
@@ -1135,7 +1634,48 @@ func restoreStep[T any](
 		}
 		return 0, 0, ErrFromDB(err, fmt.Sprintf("写入「%s」失败", label))
 	}
-	return len(pending), skipped, nil
+	// 回调放在插入成功之后：插入失败会整份回滚，此时报「新建了哪些账号」
+	// 只是在描述一件没有发生的事。
+	if insertedIDs != nil {
+		onInsert[0](insertedIDs)
+	}
+	return total, skipped, nil
+}
+
+// restoreStepByConflict 把「主键不是 id」的表合并进库：一次 INSERT … ON CONFLICT DO NOTHING。
+//
+// 为什么不用 restoreStep：它先按 id 查已存在（existingRestoreIDs 里是
+// Select("id") + Pluck("id")），而 settings / roles 的主键是 key、
+// role_permissions 是 (role, permission) —— 那三张表根本没有 id 列，
+// 按 id 查会在 SQL 层直接报「列不存在」，整份恢复连事务都进不去。
+//
+// 为什么让数据库判重而不是先查后插：ON CONFLICT DO NOTHING 一条语句同时
+// 完成「查重 + 插入」，也顺手覆盖了并发（两次恢复同时跑时，
+// 第二次的冲突行不会变成 500）；inserted 直接取 RowsAffected。
+func restoreStepByConflict[T any](
+	tx *gorm.DB,
+	label string,
+	batch restoreBatch[T],
+) (inserted, skipped int, err error) {
+	skipped = batch.duplicated
+	// total 必须在 Create 之前取：带 RETURNING 的表（settings / roles 的
+	// updated_by / created_by 有 default:null）会让 GORM 把返回行扫回
+	// batch.items，那个切片的长度会被改成「插入成功的行数」——
+	// 之后再读 len(batch.items) 就等于 inserted，跳过数会永远算成 0。
+	total := len(batch.items)
+	if total == 0 {
+		return 0, skipped, nil
+	}
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&batch.items)
+	if res.Error != nil {
+		if isMissingReferenceError(res.Error) {
+			return 0, 0, Conflict(
+				"「%s」里有记录引用了备份中不存在的用户 / 战队 / 赛事，请改用完整备份恢复", label)
+		}
+		return 0, 0, ErrFromDB(res.Error, fmt.Sprintf("写入「%s」失败", label))
+	}
+	inserted = int(res.RowsAffected)
+	return inserted, skipped + total - inserted, nil
 }
 
 // existingRestoreIDs 一次查出这些 id 里已经存在于该表的那些。
@@ -1153,6 +1693,51 @@ func existingRestoreIDs[T any](tx *gorm.DB, ids []string) (map[string]bool, erro
 	}
 	for _, id := range found {
 		out[id] = true
+	}
+	return out, nil
+}
+
+// existingRestoreKeys 一次查出「主键是 key 的表」里已经存在的那些 key。
+//
+// 与 existingRestoreIDs 同一套「一次 IN 查完」，区别只在列名：
+// settings / roles 的主键是 key，按 id 查会在 SQL 层直接报「列不存在」。
+func existingRestoreKeys[T any](tx *gorm.DB, column string, keys []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(keys))
+	if len(keys) == 0 {
+		return out, nil
+	}
+	var found []string
+	if err := tx.Model(new(T)).Where(column+" IN ?", keys).Pluck(column, &found).Error; err != nil {
+		return nil, err
+	}
+	for _, key := range found {
+		out[key] = true
+	}
+	return out, nil
+}
+
+// rolePermissionKey 把 role_permissions 的复合主键拼成一个可比较的键。
+//
+// 为什么用 NUL 分隔而不是 ":" / "|"：角色 key 与权限 key 都是
+// "资源.动作" 这种带点的自由字符串（role 还允许自建角色的任意 key），
+// 用可见分隔符会在「有人把角色名写成 a:b」时撞键；NUL 不会出现在这两列里。
+func rolePermissionKey(role, permission string) string {
+	return role + "\x00" + permission
+}
+
+// existingRolePermissionKeys 读出 role_permissions 的全部 (role, permission) 组合。
+//
+// 为什么整表读：它的主键是两列，SQL 没有「行值 IN」的写法；
+// 而这张表只有「内置 5 角色 × 十几个键 + 自建角色」的量级（几十到几百行），
+// 整表读一次比拼一个几百项的 OR 条件更稳，也不会撞到驱动的参数上限。
+func existingRolePermissionKeys(tx *gorm.DB) (map[string]bool, error) {
+	var rows []model.RolePermission
+	if err := tx.Select("role", "permission").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(rows))
+	for i := range rows {
+		out[rolePermissionKey(rows[i].Role, rows[i].Permission)] = true
 	}
 	return out, nil
 }
@@ -1191,6 +1776,102 @@ func insertRestoreRowsOmittingBlank[T any](blankColumn string, isBlank func(*T) 
 		}
 		return nil
 	}
+}
+
+// penaltyRestorePayload 把一条判罚转成「缺键即 NULL」的插入 map。
+//
+// 为什么用 map 而不是直接 Create：penalties 的 tournament_id / team_id /
+// user_id / created_by 是可空 uuid 列且没有默认值（见 model.Penalty），
+// 直接 Create 会把 Go 的零值 "" 写进 uuid 列，被 Postgres 以 22P02 拒掉；
+// map 里不放这个键，写进去的就是 NULL —— 与 recordPenalty 写入口同一套做法。
+func penaltyRestorePayload(p *model.Penalty) map[string]any {
+	payload := map[string]any{
+		"id":         p.ID,
+		"type":       p.Type,
+		"reason":     p.Reason,
+		"created_at": p.CreatedAt,
+	}
+	if p.EvidenceURL != "" {
+		payload["evidence_url"] = p.EvidenceURL
+	}
+	if p.TournamentID != "" {
+		payload["tournament_id"] = p.TournamentID
+	}
+	if p.TeamID != "" {
+		payload["team_id"] = p.TeamID
+	}
+	if p.UserID != "" {
+		payload["user_id"] = p.UserID
+	}
+	if p.CreatedBy != "" {
+		payload["created_by"] = p.CreatedBy
+	}
+	if p.RevokedAt != nil {
+		payload["revoked_at"] = *p.RevokedAt
+	}
+	if p.RevokedBy != "" {
+		payload["revoked_by"] = p.RevokedBy
+	}
+	return payload
+}
+
+// insertRestorePenalties 批量插入判罚：每行先转成 map，再让 GORM 拼成一条 INSERT。
+//
+// 为什么整批一次而不是逐条：GORM 的 slice-of-map 插入会把「列并集」拼成
+// 一条多行 INSERT，缺键的格子写 NULL（见 callbacks.ConvertSliceOfMapToValuesForCreate）；
+// 这既保住了 map 的 NULL 语义，又不会把几百条判罚变成几百次往返。
+func insertRestorePenalties(tx *gorm.DB, items []model.Penalty) error {
+	payloads := make([]map[string]any, 0, len(items))
+	for i := range items {
+		payloads = append(payloads, penaltyRestorePayload(&items[i]))
+	}
+	if len(payloads) == 0 {
+		return nil
+	}
+	return tx.Model(&model.Penalty{}).Create(&payloads).Error
+}
+
+// appealRestorePayload 把一条申诉转成「缺键即 NULL」的插入 map。
+//
+// team_id / evidence_url / handled_by / handled_at 都可空：不放这些键，
+// 写进去的才是 NULL；空串写进 uuid 列会被 Postgres 以 22P02 拒掉。
+// penalty_id / user_id 是 NOT NULL：这两列即使为空也照样写进去 ——
+// 让数据库用 22P02 / 23502 点名具体是哪一列坏了，比在 Go 里另造一套
+// 「缺字段」的错误文案更容易让运营定位到文件里的那一行。
+func appealRestorePayload(a *model.Appeal) map[string]any {
+	payload := map[string]any{
+		"id":         a.ID,
+		"penalty_id": a.PenaltyID,
+		"user_id":    a.UserID,
+		"reason":     a.Reason,
+		"status":     a.Status,
+		"created_at": a.CreatedAt,
+	}
+	if a.TeamID != "" {
+		payload["team_id"] = a.TeamID
+	}
+	if a.EvidenceURL != "" {
+		payload["evidence_url"] = a.EvidenceURL
+	}
+	if a.HandledBy != "" {
+		payload["handled_by"] = a.HandledBy
+	}
+	if a.HandledAt != nil {
+		payload["handled_at"] = *a.HandledAt
+	}
+	return payload
+}
+
+// insertRestoreAppeals 批量插入申诉（与判罚同一套 map 语义，见 insertRestorePenalties）。
+func insertRestoreAppeals(tx *gorm.DB, items []model.Appeal) error {
+	payloads := make([]map[string]any, 0, len(items))
+	for i := range items {
+		payloads = append(payloads, appealRestorePayload(&items[i]))
+	}
+	if len(payloads) == 0 {
+		return nil
+	}
+	return tx.Model(&model.Appeal{}).Create(&payloads).Error
 }
 
 // isMissingReferenceError 判断插入是不是被外键约束拦下的（23503 / foreign key constraint）。
@@ -1431,7 +2112,7 @@ func pruneAutoBackups(dir string, keep int, today time.Time) error {
 
 // describeAutoBackup 给审计拼一句人话：几号、多少条、保留几天。
 //
-// 九张表的逐表明细不进 detail：detail 有 500 字上限，
+// 十四张表的逐表明细不进 detail：detail 有 500 字上限，
 // 「一共多少条 + 保留窗口」才是事后一眼要确认的两件事。
 func describeAutoBackup(backup *BackupExport, keep int) string {
 	if backup == nil {
@@ -1441,7 +2122,9 @@ func describeAutoBackup(backup *BackupExport, keep int) string {
 		len(backup.Tables.TeamMembers) + len(backup.Tables.Tournaments) +
 		len(backup.Tables.Registrations) + len(backup.Tables.Matches) +
 		len(backup.Tables.MatchResults) + len(backup.Tables.News) +
-		len(backup.Tables.Feedback)
+		len(backup.Tables.Feedback) + len(backup.Tables.Penalties) +
+		len(backup.Tables.Appeals) + len(backup.Tables.Settings) +
+		len(backup.Tables.RolePerms) + len(backup.Tables.Roles)
 	return fmt.Sprintf("自动备份完成：%s，共 %d 条，保留 %d 天",
 		backup.ExportedAt.UTC().Format("2006-01-02 15:04"), total, keep)
 }

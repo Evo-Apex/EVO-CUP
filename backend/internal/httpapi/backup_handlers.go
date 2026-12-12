@@ -23,8 +23,8 @@ type backupHandler struct {
 // export 导出备份快照：GET /api/admin/backup?tournamentId=&from=&to=
 //
 // 三种口径由同一入口分发：
-//  1. 不带任何参数 → 九张表整库快照（{version, exportedAt, tables}）；
-//  2. tournamentId → 只导这场赛事及其报名 / 对局 / 成绩 / 队伍（含相关队伍）；
+//  1. 不带任何参数 → 十四张表全站快照（{version, exportedAt, tables}）；
+//  2. tournamentId → 只导这场赛事及其报名 / 对局 / 成绩 / 队伍（含相关队伍与判罚）；
 //  3. from / to（RFC3339）→ 按各表 created_at 裁剪（team_members 跟随战队）；
 //     tournamentId 同时存在时以它为准（见 service.normalizeBackupFilter）。
 //
@@ -41,9 +41,12 @@ type backupHandler struct {
 // 而不是把它渲染成一屏 JSON 让人「另存为」。
 func (h *backupHandler) export(c *gin.Context) {
 	actor := currentUser(c)
-	// 备份里含全部用户邮箱与战队关系：下载本身也要 backup.read，
+	// 备份里含全部用户邮箱、战队关系与用户的密码哈希：下载本身也要 backup.read，
 	// 不能只靠「staff」放行 —— maintainer 默认没有下载权（见 service/permission.go
-	// 的默认矩阵）。闸门放在任何查询之前：没权限的请求不该让服务器先读九张表。
+	// 的默认矩阵）。闸门放在任何查询之前：没权限的请求不该让服务器先读十四张表。
+	//
+	// 注意：文件现在与数据库转储同级（含可离线爆破的凭据哈希），
+	// 拿到它的人必须能直接登录全部账号 —— 下载后的保管责任由运营承担。
 	if err := h.svc.RequirePermission(currentRole(c), service.PermBackupRead); err != nil {
 		respondError(c, err)
 		return
@@ -86,7 +89,7 @@ func writeBackupDownload(c *gin.Context, payload any, exportedAt time.Time) {
 
 // restoreInput 是 POST /api/admin/restore 的入参。
 //
-// data 用 json.RawMessage 而不是解成结构体：handler 不该知道九张表的形状，
+// data 用 json.RawMessage 而不是解成结构体：handler 不该知道十四张表的形状，
 // 表名白名单 / 缺 id / 版本这些校验全部在服务层；handler 只负责把字节转交，
 // 这样「新增一张表」不需要同时改 handler 的 DTO。
 //
@@ -102,12 +105,17 @@ type restoreInput struct {
 
 // restore 从备份合并恢复：POST /api/admin/restore → {inserted, skipped, note}
 //
+// 恢复现在会写回用户原来的密码哈希（v2 备份）：backup.restore 这一格权限
+// 等于「能替换任意账号的登录凭据」—— 它与「批量删用户」同级，不是普通 staff 动作。
+// 旧备份（v1，没有哈希）仍会给新建账号生成随机密码，note 里会说明。
+//
 // dryRun=true 时只回 {differences}（见 service.PreviewRestoreBackup）：
 // 运营先在预览里看「会补几条、跳过几条」，确认后再真正恢复。
 // dryRun 不写审计：审计本身也是一次数据库写入，写了就违背「不写库」的承诺。
 //
 // 回 200 + 逐表计数（而不是 204）：恢复最需要确认的就是「每张表补了几条、跳过几条」，
-// 运营据此判断「是不是真的少了一批报名」；note 里会提示「用户需重置密码」。
+// 运营据此判断「是不是真的少了一批报名」；note 只在旧备份（没有 passwordHash）
+// 里出现，提示那批账号需由管理员在后台逐个重置后才能登录。
 //
 // 请求体上限：恢复是唯一允许超过 1 MB 的 JSON 接口（见 service.MaxRestoreJSONBytes）。
 // 全局 bodyLimit 目前对所有 JSON 统一 1 MB，接线时需要在那一层对
@@ -147,7 +155,7 @@ func (h *backupHandler) restore(c *gin.Context) {
 
 // describeRestore 把一次恢复写成一句人话：新建多少条、跳过多少条。
 //
-// 逐表明细不进 detail：detail 有 500 字上限，九张表的名目会把这条审计撑爆，
+// 逐表明细不进 detail：detail 有 500 字上限，十四张表的名目会把这条审计撑爆，
 // 而「一共补了多少」是事后一眼要看的那句话；逐表数字在响应体里。
 func describeRestore(result *service.RestoreResult) string {
 	inserted, skipped := 0, 0

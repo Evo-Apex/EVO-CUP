@@ -488,6 +488,94 @@ func (s *Service) GetUser(userID string) (*model.User, error) {
 	return &user, nil
 }
 
+// 密码口径：注册、自助改密、后台改密共用一份边界，避免出现「注册 8 位、
+// 改密 9 位」或「后台能设 6 位」这种同一个人被三套规则卡住的错位。
+const (
+	// passwordMinRunes 是密码的最少字符数（按字符而不是字节：
+	// 中文口令一个字 3 字节，按字节算会把 3 个汉字判成够 8 位）。
+	passwordMinRunes = 8
+	// passwordMaxBytes 是 bcrypt 的输入上限：超过 72 字节的部分会被静默忽略，
+	// 于是「两个不同的长口令在 72 字节之后完全相同」；直接拒掉比默默截断诚实。
+	passwordMaxBytes = 72
+)
+
+// validatePasswordStrength 校验「要写入的新密码」本身（长度与 bcrypt 上限）。
+//
+// 单独抽成函数：自助改密与后台改密共用同一套口径 —— 两处各写一遍，
+// 迟早出现「后台能设 6 位、自己改却要求 8 位」这种错位。
+//
+// label 是给错误文案用的字段名：自助改密是「新密码」、后台改密是「密码」，
+// 前端表单里的标签就是这两个词，直接对上才能让玩家知道是哪个框填错了。
+func validatePasswordStrength(password, label string) error {
+	if utf8.RuneCountInString(password) < passwordMinRunes {
+		return BadRequest("%s至少 %d 位", label, passwordMinRunes)
+	}
+	if len(password) > passwordMaxBytes {
+		return BadRequest("%s过长（最多 %d 字节，约 24 个汉字）", label, passwordMaxBytes)
+	}
+	return nil
+}
+
+// preparePasswordChange 校验「这次改密能不能做」，并返回要写库的新哈希。
+//
+// 为什么把校验与落库拆开：这一段是纯 CPU（bcrypt 比对 + 生成），
+// 单测因此可以在不接 Postgres 的情况下钉住整个错误矩阵
+// （当前密码不对 / 新密码太短 / 新密码与旧密码相同）。
+//
+// 三条校验的顺序就是用户会依次撞上的顺序：
+//  1. 当前密码不对 → 400「当前密码不正确」。这里故意不用 401：
+//     401 会被前端统一当成「登录过期」并踢回登录页 ——
+//     「密码输错了一次」不该把已登录的人踢下线；
+//  2. 新密码太短 / 太长 → 400；
+//  3. 新密码与旧密码相同 → 400「新密码不能与当前密码相同」。
+//
+// 第 3 条比的是明文而不是哈希：bcrypt 对同一口令的两次哈希并不相同，
+// 「比哈希」只能靠 CompareHashAndPassword 再烧一次 100 ms 的 CPU，
+// 而它能命中的只有「新口令和旧口令逐字节相同」这一种情况 ——
+// 那正是 `newPassword == currentPassword` 已经挡住的事。
+func preparePasswordChange(user *model.User, currentPassword, newPassword string) (string, error) {
+	if user == nil {
+		return "", Unauthorized("请先登录")
+	}
+	if strings.TrimSpace(currentPassword) == "" || strings.TrimSpace(newPassword) == "" {
+		return "", BadRequest("请输入当前密码与新密码")
+	}
+	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(currentPassword)) != nil {
+		return "", BadRequest("当前密码不正确")
+	}
+	if err := validatePasswordStrength(newPassword, "新密码"); err != nil {
+		return "", err
+	}
+	if newPassword == currentPassword {
+		return "", BadRequest("新密码不能与当前密码相同")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return "", E(http.StatusInternalServerError, "hash_error", "生成密码哈希失败")
+	}
+	return string(hash), nil
+}
+
+// ChangePassword 是「自己改密码」：PATCH /api/me/password。
+//
+// 只改 password_hash 一列：不碰 token、不碰会话 —— 本仓库的 JWT 是无状态的，
+// 改密码不会让已签发的 token 失效（见 docs/SECURITY.md 的已知取舍），
+// 所以这里也不假装「已退出所有设备」，那是另一个需要 token 版本号的特性。
+func (s *Service) ChangePassword(user *model.User, currentPassword, newPassword string) error {
+	hash, err := preparePasswordChange(user, currentPassword, newPassword)
+	if err != nil {
+		return err
+	}
+	if s.DB == nil {
+		return databaseUnavailable()
+	}
+	if err := s.DB.Model(&model.User{}).Where("id = ?", user.ID).
+		Update("password_hash", hash).Error; err != nil {
+		return ErrFromDB(err, "保存新密码失败")
+	}
+	return nil
+}
+
 // RequireAdmin 断言后台身份（admin / maintainer），与 IsAdmin 口径一致。
 func RequireAdmin(user *model.User) error {
 	if user == nil {

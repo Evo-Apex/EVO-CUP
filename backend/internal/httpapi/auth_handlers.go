@@ -84,3 +84,36 @@ func (h *authHandler) updateProfile(c *gin.Context) {
 	}
 	respondOK(c, http.StatusOK, updated)
 }
+
+// changePasswordInput 是 PATCH /api/me/password 的入参。
+//
+// 字段名（currentPassword / newPassword）是前后端契约：
+// 前端表单两个输入框，服务层只认这两个名字，不认 password / oldPassword 这类别名。
+type changePasswordInput struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+
+// changePassword 自助改密：PATCH /api/me/password → {ok:true}
+//
+// 回 200 + {ok:true} 而不是回一份用户资料：
+// 这条接口只改「登录凭据」，回 user 会让前端误以为资料字段也一起变了；
+// 新密码永远不回显（也不进审计 / 日志）。
+//
+// 错误码全部是 400（当前密码不正确 / 新密码至少 8 位 / 新密码不能与当前密码相同）：
+// 这是「已登录用户的一次表单提交」，401 会被前端统一当成登录过期并踢回登录页，
+// 「密码输错了一次」不该把已登录的人踢下线。
+//
+// 这里不做额外限流：当前密码的比对是 bcrypt（约 100 ms），
+// 一次错误的比对本身就是一道天然的节流；真要防爆破应当由登录接口那层处理。
+func (h *authHandler) changePassword(c *gin.Context) {
+	var in changePasswordInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	if err := h.svc.ChangePassword(currentUser(c), in.CurrentPassword, in.NewPassword); err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"ok": true})
+}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -282,14 +283,14 @@ func (s *Service) AdminUpdateUser(actor *model.User, userID string, in AdminUser
 		if !IsSuperAdmin(actor) {
 			return nil, Forbidden("仅超级管理员可修改用户角色")
 		}
-		next := model.Role(strings.ToLower(strings.TrimSpace(*in.Role)))
-		if !next.Valid() {
-			return nil, BadRequest("未知角色：%s（可选 admin / maintainer / organizer / captain / player）", *in.Role)
+		next, err := s.ValidateRoleAssignment(*in.Role)
+		if err != nil {
+			return nil, err
 		}
 		if actor.ID == user.ID {
 			return nil, BadRequest("不能修改自己的角色")
 		}
-		if next != user.Role {
+		if next != string(user.Role) {
 			if user.Role == model.RoleAdmin {
 				remaining, err := s.countSuperAdmins(user.ID)
 				if err != nil {
@@ -318,6 +319,76 @@ func (s *Service) AdminUpdateUser(actor *model.User, userID string, in AdminUser
 func (s *Service) AdminUpdateUserRole(actor *model.User, userID, role string) (*AdminUserView, error) {
 	role = strings.TrimSpace(role)
 	return s.AdminUpdateUser(actor, userID, AdminUserPatch{Role: &role})
+}
+
+// 后台改密：审计动作名与通知类型。
+//
+// 这两个字符串是「跨端契约」：审计页按 action 精确筛选（用户资料那两行是
+// user.update / user.delete），通知中心按 type 选图标与文案。
+// 通知类型没有登记进 notification.go 的常量区（那里是通知域自己的清单），
+// 所以在这里显式声明，避免调用点写裸字符串、两处拼写漂移。
+const (
+	// AuditActionUserPassword 是「后台重置了某人的登录密码」的审计动作名。
+	AuditActionUserPassword = "user.password"
+	// notifyPasswordReset 是「密码被管理员重置」的通知类型。
+	notifyPasswordReset = "password_reset"
+)
+
+// AdminSetPassword 是后台「替用户重置登录密码」：PATCH /api/admin/users/:id/password。
+//
+// 与自助改密的区别：这里不要求当前密码（后台本来就不知道它），
+// 因此单独挂在 users.password 这一格权限上 —— 能改资料 ≠ 能接管账号。
+// 默认矩阵里 admin / maintainer 都有它；organizer / player 没有。
+//
+// 审计与通知都在服务层完成（而不是 handler）：
+//  1. 审计写 user.password，是「谁在什么时候把谁的登录凭据换掉了」的唯一线索，
+//     内部脚本直接调这个函数时也必须有同一条线索；
+//  2. 通知本人不是可选项而是义务：账号的登录密码被换掉而本人不知道，
+//     等于把「有人接管了这个号」这件事藏起来 —— 本人至少能在通知中心看到。
+//
+// 这里不改 token、也不假装「把对方踢下线」：本仓库的 JWT 是无状态的
+// （见 docs/SECURITY.md 的已知取舍），改密码不会让已签发的 token 失效；
+// 真要立刻断开某个账号，用的是封号 / 降级，而不是改密。
+func (s *Service) AdminSetPassword(actor *model.User, userID, password string) error {
+	if err := s.RequirePermission(roleString(actor), PermUsersPassword); err != nil {
+		return err
+	}
+	// 长度校验在查库之前：一个 3 位密码不该先花一次数据库往返再被拒。
+	if err := validatePasswordStrength(password, "密码"); err != nil {
+		return err
+	}
+	if s.DB == nil {
+		return databaseUnavailable()
+	}
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return NotFound("用户不存在")
+	}
+	var user model.User
+	err := s.DB.First(&user, "id = ?", userID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return NotFound("用户不存在")
+	}
+	if err != nil {
+		return err
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return E(http.StatusInternalServerError, "hash_error", "生成密码哈希失败")
+	}
+	if err := s.DB.Model(&model.User{}).Where("id = ?", user.ID).
+		Update("password_hash", string(hash)).Error; err != nil {
+		return ErrFromDB(err, "保存新密码失败")
+	}
+
+	s.RecordAudit(actor, AuditActionUserPassword, "user", user.ID,
+		"重置用户密码："+user.Username)
+	// 静默失败：通知写失败不该让「密码已经改好了」变成一次 500。
+	s.notify(user.ID, notifyPasswordReset, "登录密码已被重置",
+		"赛事组在后台重置了你的登录密码，请用新密码登录；如非本人操作，请立即联系赛事组。",
+		"/profile")
+	return nil
 }
 
 // ErrUserDeleteBlocked 是删除用户时的「有关联数据」冲突。

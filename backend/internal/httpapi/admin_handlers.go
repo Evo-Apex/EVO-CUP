@@ -97,6 +97,38 @@ func (h *adminHandler) deleteUser(c *gin.Context) {
 	noContent(c)
 }
 
+// setPasswordInput 是 PATCH /api/admin/users/:id/password 的入参。
+//
+// 字段名与自助改密不同：这里只有一个 password（后台不需要、也不该知道
+// 用户当前的密码），前端表单也只填一个「新密码」。
+type setPasswordInput struct {
+	Password string `json:"password"`
+}
+
+// setPassword 后台替用户重置登录密码：PATCH /api/admin/users/:id/password
+//
+// 回 200 + {ok:true}：这条接口只换登录凭据，回一份用户资料会让前端
+// 误以为资料字段也被动了；新密码本身永远不回显。
+//
+// 权限与审计都在服务层（service.AdminSetPassword 里的 users.password
+// 闸门 + user.password 审计 + 通知本人）：那里同时被后台脚本调用，
+// 闸门与留痕不能只长在 handler 上。handler 只负责绑定与回包。
+func (h *adminHandler) setPassword(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in setPasswordInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	if err := h.svc.AdminSetPassword(currentUser(c), id, in.Password); err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"ok": true})
+}
+
 // teams 返回战队列表（含成员）。
 func (h *adminHandler) teams(c *gin.Context) {
 	items, err := h.svc.AdminTeams(c.Query("q"), queryInt(c, "limit", 100))

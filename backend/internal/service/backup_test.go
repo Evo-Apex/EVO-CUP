@@ -14,59 +14,76 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// 备份 / 恢复同样只测纯逻辑：哈希剥离、表名白名单、缺 id、表内重复跳过、
-// 模式与版本校验都不需要数据库 —— 这样「哪些备份会被拒绝」可以几毫秒跑完，
-// 也不必在 CI 里为这两条入口起一个 Postgres。
+// 备份 / 恢复同样只测纯逻辑：密码哈希的导出与折回、表名白名单、缺 id、
+// 表内重复跳过、模式与版本校验都不需要数据库 —— 这样「哪些备份会被拒绝」
+// 可以几毫秒跑完，也不必在 CI 里为这两条入口起一个 Postgres。
 //
 // 真正落库的那一段（restoreStep 的「已存在则跳过 + 批量插入」）需要事务与外键，
 // 按本仓库的单测约定不在这里伪造：它的正确性由「所有校验都在 decode 阶段完成」
 // 这一结构保证 —— 能走到事务里的数据，形状必然已经合法。
 
-// TestBackupExportOmitsPasswordHash 锁死「备份不携带可登录凭据」。
+// TestBackupExportCarriesPasswordHash 锁死「全站备份带 passwordHash」。
 //
-// 这是本文件最重要的一条：备份会被下载、转发、放进工单附件。
-// 它一旦带上 password_hash（哪怕是 bcrypt 串），拿到文件的人就能离线爆破；
-// 而恢复端也会把「备份里的哈希」当成真密码写回去，等于把泄露面又扩大一倍。
-func TestBackupExportOmitsPasswordHash(t *testing.T) {
+// 这与上一版正好相反，是有意为之：恢复必须让人能用原来的密码登录，
+// 所以文件里要带哈希；而 model.User 的那条 "-" 仍然保护着所有别的
+// 序列化路径（接口回包 / 日志 / 通知），这里一并钉住它没被打开。
+//
+// 代价写在注释里而不是藏起来：拿到这份文件的人可以对每个账号离线爆破，
+// 所以它必须与数据库转储同级保管（下载只给 backup.read，恢复只给 backup.restore）。
+func TestBackupExportCarriesPasswordHash(t *testing.T) {
+	hash := "$2a$10$abcdefghijklmnopqrstuv" + strings.Repeat("x", 31)
 	user := model.User{
 		ID:           uuid.NewString(),
 		Username:     "ace_pro",
 		Email:        "ace@example.com",
-		PasswordHash: "$2a$10$abcdefghijklmnopqrstuv",
+		PasswordHash: hash,
 		Role:         model.RolePlayer,
 	}
 	payload, err := json.Marshal(BackupExport{
 		Version:    backupVersion,
 		ExportedAt: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC),
-		Tables:     BackupTables{Users: []model.User{user}},
+		Tables:     BackupTables{Users: backupUsersFromModel([]model.User{user})},
 	})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
 	body := string(payload)
-	if strings.Contains(body, "passwordHash") || strings.Contains(body, "password_hash") {
-		t.Fatalf("备份不该出现密码字段：%s", body)
-	}
-	if strings.Contains(body, user.PasswordHash) {
-		t.Fatalf("备份不该出现密码哈希本身：%s", body)
+	if !strings.Contains(body, `"passwordHash":"`+hash+`"`) {
+		t.Fatalf("备份必须带上 passwordHash：%s", body)
 	}
 	// 用户本身仍然要导出：只剩一个空 users 数组的备份是没用的。
 	if !strings.Contains(body, `"username":"ace_pro"`) || !strings.Contains(body, `"email":"ace@example.com"`) {
 		t.Fatalf("用户的基本字段必须导出：%s", body)
 	}
 
-	// 反向也一样：即使有人在备份里手写一个 passwordHash，解码也读不进来
-	// （model.User 的 json tag 是 "-"），恢复端只认自己生成的随机密码。
-	var parsed BackupTables
-	if err := json.Unmarshal([]byte(`{"users":[{"id":"`+user.ID+
-		`","username":"ace_pro","passwordHash":"$2a$10$injected"}]}`), &parsed); err != nil {
+	// model.User 的 json tag 必须仍然是 "-"：备份是唯一带凭据的文件，
+	// 接口回包 / 日志 / 埋点里出现哈希等于把泄露面扩大到每一条路径。
+	plain, err := json.Marshal(user)
+	if err != nil {
+		t.Fatalf("marshal user: %v", err)
+	}
+	if strings.Contains(string(plain), hash) || strings.Contains(string(plain), "passwordHash") {
+		t.Fatalf("model.User 不该序列化密码哈希：%s", plain)
+	}
+
+	// 解码必须把哈希读回 model.User 上（恢复要原样写回）。
+	var parsed BackupExport
+	if err := json.Unmarshal(payload, &parsed); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if len(parsed.Users) != 1 {
-		t.Fatalf("应解析出 1 个用户，got %d", len(parsed.Users))
+	if len(parsed.Tables.Users) != 1 {
+		t.Fatalf("应解析出 1 个用户，got %d", len(parsed.Tables.Users))
 	}
-	if parsed.Users[0].PasswordHash != "" {
-		t.Fatalf("备份里的 passwordHash 必须被忽略，got %q", parsed.Users[0].PasswordHash)
+	if parsed.Tables.Users[0].PasswordHash != hash {
+		t.Fatalf("passwordHash 没读回来：%q", parsed.Tables.Users[0].PasswordHash)
+	}
+	if parsed.Tables.Users[0].Username != "ace_pro" || parsed.Tables.Users[0].ID != user.ID {
+		t.Fatalf("嵌入的用户字段没读回来：%+v", parsed.Tables.Users[0])
+	}
+
+	models := backupModelsFromUsers(parsed.Tables.Users)
+	if len(models) != 1 || models[0].PasswordHash != hash {
+		t.Fatalf("折回 model.User 时丢了哈希：%+v", models)
 	}
 }
 
@@ -116,9 +133,11 @@ func restoreEnvelope(t *testing.T, version string, tables map[string]any) []byte
 
 // TestDecodeBackupTablesWhitelist 锁死表名白名单与「部分表」的语义。
 func TestDecodeBackupTablesWhitelist(t *testing.T) {
-	// 白名单之外的表（包括本该出现在别处的 penalties / audit_logs）一律 400：
+	// 白名单之外的表（包括本该出现在别处的 audit_logs）一律 400：
 	// 静默忽略会让「恢复成功」的提示与真实结果不一致。
-	for _, key := range []string{"penalties", "audit_logs", "feebacks", "Users", "user"} {
+	// 注意 penalties / appeals / settings / rolePermissions / roles 现在已在
+	// 白名单里（十四张表），这里列的是「仍然不认识」的拼写与旧表。
+	for _, key := range []string{"audit_logs", "feebacks", "Users", "user", "role_permissions"} {
 		raw := restoreEnvelope(t, backupVersion, map[string]any{key: []any{}})
 		var envelope backupEnvelope
 		if err := json.Unmarshal(raw, &envelope); err != nil {
@@ -131,6 +150,16 @@ func TestDecodeBackupTablesWhitelist(t *testing.T) {
 			if !strings.Contains(err.Error(), key) {
 				t.Fatalf("错误文案要带上运营传的表名 %q：%q", key, err.Error())
 			}
+		}
+	}
+
+	// 新增的五张表必须在白名单里：它们出现在导出里，也必须能恢复。
+	for _, key := range []string{
+		backupTablePenalties, backupTableAppeals, backupTableSettings,
+		backupTableRolePerms, backupTableRoles,
+	} {
+		if !backupTableKnown(key) {
+			t.Fatalf("表 %q 应在白名单里", key)
 		}
 	}
 
@@ -280,8 +309,8 @@ func TestRestoreBackupGuards(t *testing.T) {
 		{"覆盖模式", super, "replace", valid, http.StatusBadRequest},
 		{"缺少备份数据", super, "merge", nil, http.StatusBadRequest},
 		{"不是 JSON", super, "merge", []byte("{"), http.StatusBadRequest},
-		{"版本不对", super, "merge", restoreEnvelope(t, "2", map[string]any{"users": []any{}}), http.StatusBadRequest},
-		{"未知表", super, "merge", restoreEnvelope(t, backupVersion, map[string]any{"penalties": []any{}}),
+		{"版本不对", super, "merge", restoreEnvelope(t, "3", map[string]any{"users": []any{}}), http.StatusBadRequest},
+		{"未知表", super, "merge", restoreEnvelope(t, backupVersion, map[string]any{"audit_logs": []any{}}),
 			http.StatusBadRequest},
 		{"缺 id", super, "merge", restoreEnvelope(t, backupVersion,
 			map[string]any{"users": []map[string]any{{"username": "no-id"}}}), http.StatusBadRequest},
@@ -305,56 +334,145 @@ func TestRestoreBackupGuards(t *testing.T) {
 	}
 }
 
-// TestPrepareRestoreUsers 锁死「恢复用户的密码是重新生成的」。
+// TestPrepareRestoreUsers 锁死「新密码只给旧备份补，带哈希的原样保留」。
+//
+// 这条矩阵覆盖三件事：
+//  1. 带哈希的用户一个字节都不改（恢复后能用原密码登录，正是全站备份的意义）；
+//  2. 没有哈希的用户（v1 备份 / 手写快照）回落到 MinCost 的随机密码，
+//     并且账号出现在 generated 里（回包的 note 只该提示这几个人）；
+//  3. 入参切片不被改写、空入参不造记录。
 func TestPrepareRestoreUsers(t *testing.T) {
+	keptID := uuid.NewString()
+	blankID := uuid.NewString()
+	keptHash := "$2a$10$" + strings.Repeat("k", 53)
 	items := []model.User{
-		{ID: uuid.NewString(), Username: "a", PasswordHash: "$2a$10$old-hash-a"},
-		{ID: uuid.NewString(), Username: "b", PasswordHash: ""},
+		{ID: keptID, Username: "a", PasswordHash: keptHash},
+		{ID: blankID, Username: "b", PasswordHash: ""},
 	}
-	out, err := prepareRestoreUsers(items)
+	out, generated, err := prepareRestoreUsers(items)
 	if err != nil {
-		t.Fatalf("生成密码失败：%v", err)
+		t.Fatalf("准备密码失败：%v", err)
 	}
 	if len(out) != 2 {
 		t.Fatalf("条数不该变：got %d", len(out))
 	}
 	// 原切片不能被改写：调用方可能还在用 plan 里的旧值做日志。
-	if items[0].PasswordHash != "$2a$10$old-hash-a" {
+	if items[0].PasswordHash != keptHash {
 		t.Fatal("prepareRestoreUsers 不该改写入参切片")
 	}
 
-	for i := range out {
-		if out[i].PasswordHash == "" {
-			t.Fatalf("第 %d 个用户没有生成哈希", i)
-		}
-		if out[i].PasswordHash == items[i].PasswordHash {
-			t.Fatalf("第 %d 个用户的哈希不该被沿用", i)
-		}
-		cost, err := bcrypt.Cost([]byte(out[i].PasswordHash))
-		if err != nil {
-			t.Fatalf("第 %d 个用户的哈希不合法：%v", i, err)
-		}
-		// 用 MinCost 的原因：随机密码本身不可枚举，恢复上万个用户不该跑成十几分钟。
-		if cost != bcrypt.MinCost {
-			t.Fatalf("第 %d 个用户的哈希 cost 应为 MinCost，got %d", i, cost)
-		}
+	// 1. 带哈希的用户原样保留，且不进 generated（不该提示他去重置）。
+	if out[0].PasswordHash != keptHash {
+		t.Fatalf("带哈希的用户不该被重置：%q", out[0].PasswordHash)
 	}
-	// 每个用户拿到的随机密码都不同：两条相同的哈希会让「一个泄露 = 全部沦陷」。
-	if out[0].PasswordHash == out[1].PasswordHash {
+	if generated[keptID] {
+		t.Fatalf("带哈希的用户 %s 不该出现在 generated 里", keptID)
+	}
+
+	// 2. 没有哈希的用户回落到随机密码：MinCost 足够（随机串本身不可枚举），
+	//    让上万条用户的恢复保持在秒级，而不是把一次运维动作拖成十几分钟。
+	if out[1].PasswordHash == "" {
+		t.Fatal("没有哈希的用户必须生成随机密码")
+	}
+	cost, err := bcrypt.Cost([]byte(out[1].PasswordHash))
+	if err != nil {
+		t.Fatalf("生成的哈希不合法：%v", err)
+	}
+	if cost != bcrypt.MinCost {
+		t.Fatalf("生成的哈希 cost 应为 MinCost，got %d", cost)
+	}
+	if !generated[blankID] {
+		t.Fatalf("生成过密码的用户 %s 必须在 generated 里", blankID)
+	}
+
+	// 两次生成的密码必须不同：两条相同的哈希会让「一个泄露 = 全部沦陷」。
+	other, _, err := prepareRestoreUsers([]model.User{{ID: uuid.NewString(), Username: "c"}})
+	if err != nil {
+		t.Fatalf("生成密码失败：%v", err)
+	}
+	if other[0].PasswordHash == out[1].PasswordHash {
 		t.Fatal("不同用户不该拿到同一份哈希")
 	}
+
 	// 用户名等其它字段必须原样保留（恢复是补齐记录，不是重建记录）。
 	if out[0].Username != "a" || out[1].Username != "b" {
 		t.Fatalf("其它字段被改动了：%+v", out)
 	}
 
 	// 空入参不报错、不造记录。
-	if got, err := prepareRestoreUsers(nil); err != nil || len(got) != 0 {
-		t.Fatalf("空入参应原样返回：%v %d", err, len(got))
+	if got, gen, err := prepareRestoreUsers(nil); err != nil || len(got) != 0 || len(gen) != 0 {
+		t.Fatalf("空入参应原样返回：%v %d %d", err, len(got), len(gen))
 	}
 }
 
-// TestNewRestoreResult 锁死回包形状：九张表都在，缺省的键回 0 而不是消失。
+// TestBackupRoundTripKeepsPasswordHash 锁死「全站备份 → 恢复」这条链上的密码。
+//
+// 这是这一版最重要的行为：导出的文件带 passwordHash，解码后原样回到
+// model.User.PasswordHash，prepareRestoreUsers 一个字节都不改；
+// 只有 v1 旧文件（没有 passwordHash）才回落到随机密码 + note 提示重置。
+func TestBackupRoundTripKeepsPasswordHash(t *testing.T) {
+	hash := "$2a$10$" + strings.Repeat("x", 53)
+	userID := uuid.NewString()
+	source := []model.User{{ID: userID, Username: "ace", PasswordHash: hash}}
+
+	payload, err := json.Marshal(BackupExport{
+		Version:    backupVersion,
+		ExportedAt: time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC),
+		Tables:     BackupTables{Users: backupUsersFromModel(source)},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	envelope, err := normalizeRestorePayload(payload)
+	if err != nil {
+		t.Fatalf("normalizeRestorePayload: %v", err)
+	}
+	plan, err := decodeBackupTables(envelope.Tables)
+	if err != nil {
+		t.Fatalf("decodeBackupTables: %v", err)
+	}
+	restored, generated, err := prepareRestoreUsers(plan.Users.items)
+	if err != nil {
+		t.Fatalf("prepareRestoreUsers: %v", err)
+	}
+	if len(restored) != 1 || restored[0].PasswordHash != hash {
+		t.Fatalf("恢复应原样写回哈希：%+v", restored)
+	}
+	if generated[userID] {
+		t.Fatal("带哈希的备份不该生成随机密码")
+	}
+
+	// v1 旧备份（users 里没有 passwordHash）：解码后哈希为空，
+	// prepare 回落到随机密码，并把账号标记为「需要重置」。
+	old := []byte(`{"version":"1","tables":{"users":[{"id":"` + userID +
+		`","username":"ace"}]}}`)
+	oldEnvelope, err := normalizeRestorePayload(old)
+	if err != nil {
+		t.Fatalf("v1 备份必须仍然被接受：%v", err)
+	}
+	if oldEnvelope.Version != backupVersionLegacy {
+		t.Fatalf("v1 版本号应保留为 %q：%q", backupVersionLegacy, oldEnvelope.Version)
+	}
+	oldPlan, err := decodeBackupTables(oldEnvelope.Tables)
+	if err != nil {
+		t.Fatalf("decodeBackupTables(v1): %v", err)
+	}
+	if len(oldPlan.Users.items) != 1 || oldPlan.Users.items[0].PasswordHash != "" {
+		t.Fatalf("v1 用户不该有哈希：%+v", oldPlan.Users.items)
+	}
+	oldRestored, oldGenerated, err := prepareRestoreUsers(oldPlan.Users.items)
+	if err != nil {
+		t.Fatalf("prepareRestoreUsers(v1): %v", err)
+	}
+	if len(oldRestored) != 1 || oldRestored[0].PasswordHash == "" {
+		t.Fatal("v1 用户必须拿到随机密码")
+	}
+	if !oldGenerated[userID] {
+		t.Fatal("v1 用户必须出现在 generated 里（note 只该提示这一批）")
+	}
+}
+
+// TestNewRestoreResult 锁死回包形状：十四张表都在，缺省的键回 0 而不是消失。
 func TestNewRestoreResult(t *testing.T) {
 	result := newRestoreResult()
 	if len(result.Inserted) != len(backupTableKeys) || len(result.Skipped) != len(backupTableKeys) {
@@ -373,7 +491,7 @@ func TestNewRestoreResult(t *testing.T) {
 		t.Fatalf("没有恢复用户时不该提示重置密码，got %q", result.Note)
 	}
 
-	// JSON 里必须稳定出现九张表的键（前端按固定表格渲染，缺键会让那一格变空白）。
+	// JSON 里必须稳定出现十四张表的键（前端按固定表格渲染，缺键会让那一格变空白）。
 	payload, err := json.Marshal(result)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -411,7 +529,7 @@ func TestExportBackupGuards(t *testing.T) {
 // 一句「备份数据里没有 tables」，最后只能让人重导一次。
 func TestRestoreBackupUnwrapsEnvelope(t *testing.T) {
 	userID := uuid.NewString()
-	wrapped := []byte(`{"data":{"version":"1","tables":{"users":[{"id":"` + userID +
+	wrapped := []byte(`{"data":{"version":"` + backupVersion + `","tables":{"users":[{"id":"` + userID +
 		`","username":"ace"}]}}}`)
 	envelope, ok := unwrapBackupEnvelope(wrapped)
 	if !ok {
@@ -440,7 +558,7 @@ func TestRestoreBackupUnwrapsEnvelope(t *testing.T) {
 // 运营只会以为文件坏了，而重新导出一遍也一样过不去。
 func TestNormalizeRestorePayload(t *testing.T) {
 	userID := uuid.NewString()
-	backup := `{"version":"1","exportedAt":"2026-12-12T12:00:00Z","tables":{"users":[{"id":"` +
+	backup := `{"version":"` + backupVersion + `","exportedAt":"2026-12-12T12:00:00Z","tables":{"users":[{"id":"` +
 		userID + `","username":"ace"}]}}`
 
 	// 形态 1：GET /api/admin/backup 的原样输出。
@@ -463,7 +581,7 @@ func TestNormalizeRestorePayload(t *testing.T) {
 
 	// 形态 3：手写的平铺快照（省掉 version/tables 两层壳）。
 	envelope, err = normalizeRestorePayload([]byte(
-		`{"version":"1","users":[{"id":"` + userID + `","username":"ace"}],"teams":[]}`))
+		`{"version":"` + backupVersion + `","users":[{"id":"` + userID + `","username":"ace"}],"teams":[]}`))
 	if err != nil {
 		t.Fatalf("平铺快照应被接受：%v", err)
 	}
@@ -483,7 +601,7 @@ func TestNormalizeRestorePayload(t *testing.T) {
 	}
 
 	// 既没有 tables、也不是任何一张表：仍然是「没有 tables」，而不是静默成功。
-	if _, err := normalizeRestorePayload([]byte(`{"version":"1"}`)); err == nil {
+	if _, err := normalizeRestorePayload([]byte(`{"version":"` + backupVersion + `"}`)); err == nil {
 		t.Fatal("空备份应该 400")
 	} else {
 		assertAppErrorStatus(t, err, http.StatusBadRequest)
@@ -710,9 +828,9 @@ func TestPreviewRestoreBackupGuards(t *testing.T) {
 		{"覆盖模式", super, "replace", valid, http.StatusBadRequest},
 		{"缺少备份数据", super, "merge", nil, http.StatusBadRequest},
 		{"不是 JSON", super, "merge", []byte("{"), http.StatusBadRequest},
-		{"版本不对", super, "merge", restoreEnvelope(t, "2", map[string]any{"users": []any{}}),
+		{"版本不对", super, "merge", restoreEnvelope(t, "3", map[string]any{"users": []any{}}),
 			http.StatusBadRequest},
-		{"未知表", super, "merge", restoreEnvelope(t, backupVersion, map[string]any{"penalties": []any{}}),
+		{"未知表", super, "merge", restoreEnvelope(t, backupVersion, map[string]any{"audit_logs": []any{}}),
 			http.StatusBadRequest},
 		{"缺 id", super, "merge", restoreEnvelope(t, backupVersion,
 			map[string]any{"users": []map[string]any{{"username": "no-id"}}}), http.StatusBadRequest},
@@ -985,7 +1103,7 @@ func TestAutoBackupRun(t *testing.T) {
 // fakeAutoBackup 造一份最小的导出快照（一张 users 表 + 其余空表）。
 func fakeAutoBackup(now time.Time) *BackupExport {
 	tables := newBackupTables()
-	tables.Users = []model.User{{ID: uuid.NewString(), Username: "auto_backup"}}
+	tables.Users = backupUsersFromModel([]model.User{{ID: uuid.NewString(), Username: "auto_backup"}})
 	return &BackupExport{Version: backupVersion, ExportedAt: now, Tables: tables}
 }
 
@@ -998,3 +1116,105 @@ func todayFileFor(dir string, now time.Time) string {
 type assertExportFailure struct{}
 
 func (assertExportFailure) Error() string { return "export failed" }
+
+// TestRestorePayloadSkipsBlankUUIDs 锁死判罚 / 申诉的「空值落 NULL」。
+//
+// 这两张表的对象列（tournament_id / team_id / user_id / created_by /
+// handled_by）都是可空 uuid 且没有默认值：把 Go 的零值 "" 写进去会被
+// Postgres 以 22P02 顶回来（invalid input syntax for type uuid），
+// 而「一次聊天禁言只罚了人、没有队」正是这张表的常态。
+// 纯函数先钉住 map 的形状，真正落库那一句才不需要为 NULL 再做判断。
+func TestRestorePayloadSkipsBlankUUIDs(t *testing.T) {
+	penaltyID := uuid.NewString()
+	userID := uuid.NewString()
+	createdAt := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+
+	mute := &model.Penalty{
+		ID:        penaltyID,
+		Type:      model.PenaltyChatMute,
+		Reason:    "刷屏",
+		UserID:    userID,
+		CreatedAt: createdAt,
+	}
+	payload := penaltyRestorePayload(mute)
+	for _, column := range []string{"tournament_id", "team_id", "created_by", "evidence_url", "revoked_at", "revoked_by"} {
+		if _, ok := payload[column]; ok {
+			t.Fatalf("空的 %s 不能出现在 map 里（写空串会被 uuid 列拒绝）：%+v", column, payload)
+		}
+	}
+	if payload["user_id"] != userID || payload["id"] != penaltyID {
+		t.Fatalf("有值的关系列丢了：%+v", payload)
+	}
+	if payload["type"] != model.PenaltyChatMute {
+		t.Fatalf("判罚类型丢了：%+v", payload)
+	}
+
+	// 撤销过的判罚：撤销人 / 撤销时间必须一起恢复，否则时间线上看不出「谁撤的」。
+	revokedAt := createdAt.Add(time.Hour)
+	revoked := &model.Penalty{
+		ID: penaltyID, Type: model.PenaltyDisqualify, TournamentID: uuid.NewString(),
+		CreatedAt: createdAt, RevokedAt: &revokedAt, RevokedBy: userID,
+	}
+	payload = penaltyRestorePayload(revoked)
+	if payload["revoked_by"] != userID {
+		t.Fatalf("撤销人丢了：%+v", payload)
+	}
+	if at, ok := payload["revoked_at"].(time.Time); !ok || !at.Equal(revokedAt) {
+		t.Fatalf("撤销时间丢了：%+v", payload)
+	}
+
+	appeal := &model.Appeal{
+		ID:        uuid.NewString(),
+		PenaltyID: penaltyID,
+		UserID:    userID,
+		Reason:    "不是我",
+		Status:    model.AppealPending,
+		CreatedAt: createdAt,
+	}
+	appealPayload := appealRestorePayload(appeal)
+	for _, column := range []string{"team_id", "handled_by", "handled_at", "evidence_url"} {
+		if _, ok := appealPayload[column]; ok {
+			t.Fatalf("申诉的空 %s 不能出现在 map 里：%+v", column, appealPayload)
+		}
+	}
+	// 两个 NOT NULL 外键必须始终带上（缺了会让数据库报 23502 而不是
+	// 「这一行被改坏了」，恢复端就不知道该改文件里的哪一条）。
+	if appealPayload["penalty_id"] != penaltyID || appealPayload["user_id"] != userID {
+		t.Fatalf("申诉的必填外键丢了：%+v", appealPayload)
+	}
+	if appealPayload["status"] != model.AppealPending {
+		t.Fatalf("申诉状态丢了：%+v", appealPayload)
+	}
+}
+
+// TestValidateBackupUsersHashLength 锁死「哈希超过列宽就 400」。
+//
+// users.password_hash 是 varchar(120)：超长值会被 Postgres 以 22001 顶回来，
+// 那时整份恢复已经进事务、回滚后只剩一句 SQL 报错；在解码阶段 400
+// 才能告诉运营「是这个用户的那一行被改坏了」。
+func TestValidateBackupUsersHashLength(t *testing.T) {
+	id := uuid.NewString()
+	if err := validateBackupUsers([]BackupUser{{User: model.User{ID: id, Username: "ace"}}}); err != nil {
+		t.Fatalf("没有哈希的行不该被拒绝：%v", err)
+	}
+	okHash := "$2a$10$" + strings.Repeat("x", 53)
+	if err := validateBackupUsers([]BackupUser{{
+		User:         model.User{ID: id, Username: "ace"},
+		PasswordHash: okHash,
+	}}); err != nil {
+		t.Fatalf("正常长度的哈希不该被拒绝：%v", err)
+	}
+
+	longHash := strings.Repeat("$", backupPasswordHashMaxRunes+1)
+	err := validateBackupUsers([]BackupUser{{
+		User:         model.User{ID: id, Username: "ace"},
+		PasswordHash: longHash,
+	}})
+	if err == nil {
+		t.Fatal("超过列宽的哈希应该 400")
+	}
+	assertAppErrorStatus(t, err, http.StatusBadRequest)
+	if !strings.Contains(err.Error(), "passwordHash") {
+		t.Fatalf("错误文案要指出是哪一列：%q", err.Error())
+	}
+}
