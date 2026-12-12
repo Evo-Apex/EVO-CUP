@@ -11,8 +11,64 @@ import (
 )
 
 // feedbackHandler 是反馈入口与后台处理接口。
+//
+// 路由由 lead 在 router.go 接线：
+//
+//	POST  /api/feedback                       → 提交（登录可选，匿名也能提）
+//	GET   /api/feedback/:id                   → 自己的反馈详情 + 回复时间线（需登录）
+//	POST  /api/feedback/:id/replies           → 提交人补充一条回复（需登录）
+//	GET   /api/admin/feedback                 → 后台列表
+//	GET   /api/admin/feedback/:id             → 后台详情
+//	PATCH /api/admin/feedback/:id             → 状态 / 运营备注
+//	POST  /api/admin/feedback/:id/replies      → 运营回复（feedback.manage）
 type feedbackHandler struct {
 	svc *service.Service
+}
+
+// feedbackReplyInput 是两条回复接口共用的入参。
+//
+// body 的 1000 字上限不在这里判：它同时是 feedback_replies.body 的列宽，
+// 校验放在服务层（内部脚本直接调用时也走同一套），handler 只转参数。
+type feedbackReplyInput struct {
+	Body string `json:"body"`
+}
+
+// reply 是提交人在自己的反馈下补充一条回复：POST /api/feedback/:id/replies → 201
+//
+// 为什么要登录：回复会展示在反馈时间线上，匿名的回执没有归属，
+// 运营无法确认「这条补充是谁写的」，也推不回后续通知。
+func (h *feedbackHandler) reply(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in feedbackReplyInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	item, err := h.svc.CreateFeedbackReply(currentUser(c), id, in.Body)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusCreated, item)
+}
+
+// detail 读提交人自己的反馈详情 + 回复时间线：GET /api/feedback/:id
+//
+// 后台详情另有 /api/admin/feedback/:id（要 feedback.manage、带提交人昵称与邮箱）；
+// 这条只要登录，返回自己的反馈，不把提交人资料再从公开接口回一遍。
+func (h *feedbackHandler) detail(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	item, err := h.svc.FeedbackDetail(currentUser(c), id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, item)
 }
 
 // create 提交反馈：登录可选，匿名也能提。
@@ -100,6 +156,39 @@ func describeFeedbackUpdate(item *model.Feedback, in adminUpdateFeedbackInput) s
 		return detail + "，清空运营备注"
 	}
 	return detail + "，备注：" + note
+}
+
+// adminReply 是运营在后台回复一条反馈：POST /api/admin/feedback/:id/replies → 201
+//
+// 为什么要 feedback.manage（而不是只靠后台准入）：回复会随通知发给提交人、
+// 也会出现在用户详情的时间线上，等于「以官方口径回应用户」，与改备注、
+// 推进状态是同一格能力（见 adminUpdateStatus / adminDetail）。
+//
+// 回 201 + 整条回复（而不是 204）：前端保存后要立刻把这条气泡追加到时间线，
+// 不能先乐观渲染一条「没有 id / 没有时间」的假回复再等刷新。
+func (h *feedbackHandler) adminReply(c *gin.Context) {
+	if err := h.svc.RequirePermission(currentRole(c), service.PermFeedbackManage); err != nil {
+		respondError(c, err)
+		return
+	}
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in feedbackReplyInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	item, err := h.svc.AdminCreateFeedbackReply(currentUser(c), id, in.Body)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	// 审计沿用 feedback 这个对象类型（前端审计页已有分组）：
+	// 动作名单独写 feedback.reply，方便检索「谁在什么时候回了哪条反馈」。
+	h.svc.RecordAudit(currentUser(c), "feedback.reply", "feedback", item.FeedbackID,
+		"回复反馈："+item.Body)
+	respondOK(c, http.StatusCreated, item)
 }
 
 // adminDetail 读一条反馈的完整记录：GET /api/admin/feedback/:id

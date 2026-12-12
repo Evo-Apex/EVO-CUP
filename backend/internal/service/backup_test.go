@@ -1410,3 +1410,113 @@ func TestDecodeBackupTablesPartialFile(t *testing.T) {
 		}
 	}
 }
+
+// TestBackupEstimateTableKeys 锁死预估的 tables 语义：空 = 十四张全估。
+//
+// 与导出共用同一套白名单 / 去重 / 父表优先顺序：
+// 预估与导出认两套表名，会让「预估成功、导出却说未知表」。
+func TestBackupEstimateTableKeys(t *testing.T) {
+	for _, raw := range []string{"", "  ", ",", " , , "} {
+		keys, err := backupEstimateTableKeys(raw)
+		if err != nil {
+			t.Fatalf("raw %q 不该报错：%v", raw, err)
+		}
+		if len(keys) != len(backupTableKeys) {
+			t.Fatalf("空 tables 应估十四张表，got %d", len(keys))
+		}
+		for i := range backupTableKeys {
+			if keys[i] != backupTableKeys[i] {
+				t.Fatalf("空 tables 应按父表优先顺序全估：got %v", keys)
+			}
+		}
+	}
+
+	keys, err := backupEstimateTableKeys(" roles , teams ,users,teams ")
+	if err != nil {
+		t.Fatalf("合法表名不该报错：%v", err)
+	}
+	want := []string{backupTableUsers, backupTableTeams, backupTableRoles}
+	if len(keys) != len(want) {
+		t.Fatalf("重复表名应去重成 %v，got %v", want, keys)
+	}
+	for i := range want {
+		if keys[i] != want[i] {
+			t.Fatalf("顺序应为父表优先 %v，got %v", want, keys)
+		}
+	}
+
+	// 未知表：400 且一次列全，文案要带上运营传的名字。
+	_, err = backupEstimateTableKeys("users,feebacks,audit_logs")
+	appErr := requireAppError(t, err, http.StatusBadRequest)
+	for _, name := range []string{"feebacks", "audit_logs"} {
+		if !strings.Contains(appErr.Message, name) {
+			t.Fatalf("错误文案要带上运营传的表名 %q：%q", name, appErr.Message)
+		}
+	}
+	// 库表名（下划线）不认：接受它会让「预估有 team_members、导出却没有」。
+	if _, err := backupEstimateTableKeys("team_members"); err == nil {
+		t.Fatal("team_members 不是 JSON 键名，应当 400")
+	}
+}
+
+// TestBackupTableModelCoversEveryKey 锁死「每张备份表都有计数模型」。
+//
+// 新增一张备份表却漏了 backupTableModel：预估会在线上 400（unknown table
+// in model map），而导出仍然正常 —— 这种错位最难查，所以在这里遍历断言。
+func TestBackupTableModelCoversEveryKey(t *testing.T) {
+	for _, key := range backupTableKeys {
+		scope, ok := backupTableModel(key)
+		if !ok || scope == nil {
+			t.Fatalf("表 %q 缺少计数模型", key)
+		}
+		if label := backupTableLabels[key]; strings.TrimSpace(label) == "" {
+			t.Fatalf("表 %q 缺少中文名（预估回包要显示它）", key)
+		}
+	}
+	// 不在白名单里的表名不能有模型：两边各加一张时不会「预估认、导出拒」。
+	for _, key := range []string{"audit_logs", "team_members", "Users", ""} {
+		if scope, ok := backupTableModel(key); ok || scope != nil {
+			t.Fatalf("表 %q 不该有计数模型", key)
+		}
+	}
+}
+
+// TestEstimateBackupGuards 锁死预估的权限 / 参数 / 数据库顺序（不接数据库）。
+//
+// 顺序是：登录 → backup.read → 表名白名单 → 数据库可用。
+// 每条拒绝都发生在 COUNT 之前，所以空 Service 就能断言。
+func TestEstimateBackupGuards(t *testing.T) {
+	svc := &Service{}
+	player := &model.User{ID: "p-1", Role: model.RolePlayer}
+	maintainer := &model.User{ID: "staff-1", Role: model.RoleMaintainer}
+	admin := &model.User{ID: "root-1", Role: model.RoleAdmin}
+
+	if _, err := svc.EstimateBackup(nil, ""); err == nil {
+		t.Fatal("未登录应该 401")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusUnauthorized)
+	}
+	if _, err := svc.EstimateBackup(player, ""); err == nil {
+		t.Fatal("普通玩家应该 403")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusForbidden)
+	}
+	// 备份下载权不在维护员的默认矩阵里：预估与下载同口径。
+	if _, err := svc.EstimateBackup(maintainer, ""); err == nil {
+		t.Fatal("维护员应该 403（没有 backup.read）")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusForbidden)
+	}
+	// 超管 + 未知表：400（白名单校验在碰数据库之前）。
+	if _, err := svc.EstimateBackup(admin, "audit_logs"); err == nil {
+		t.Fatal("未知表应该 400")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusBadRequest)
+	}
+	// 超管 + 合法表但没接数据库：503（而不是 nil pointer panic）。
+	if _, err := svc.EstimateBackup(admin, "users,teams"); err == nil {
+		t.Fatal("没接数据库应该 503")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusServiceUnavailable)
+	}
+}

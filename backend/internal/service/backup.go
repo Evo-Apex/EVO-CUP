@@ -256,6 +256,26 @@ type PartialBackupExport struct {
 	BackupTables
 }
 
+// BackupEstimateItem 是预估里的一张表：表键、中文名与当前行数。
+//
+// Table 用 JSON 表键（teamMembers）而不是库表名（team_members）：
+// 它要和 ?tables= 的白名单、导出文件里的键名是同一套写法，
+// 运营拿同一串参数就能既预估又导出，不用在两套命名之间换算。
+type BackupEstimateItem struct {
+	Table string `json:"table"`
+	Label string `json:"label"`
+	Rows  int64  `json:"rows"`
+}
+
+// BackupEstimate 是 GET /api/admin/backup/estimate 的回包。
+//
+// TotalRows 是逐表行数之和：前端要直接显示「这次大概多少行」，
+// 不该再让浏览器把 items 加一遍（加错了也没人会发现）。
+type BackupEstimate struct {
+	Items     []BackupEstimateItem `json:"items"`
+	TotalRows int64                `json:"totalRows"`
+}
+
 // newBackupTables 造一份「十四张表都是空数组而不是 nil」的表集合。
 //
 // 为什么必须预初始化：nil 切片 marshal 出来是 null，前端按数组遍历会直接崩；
@@ -723,6 +743,108 @@ func (s *Service) ExportBackupFiltered(actor *model.User, raw BackupFilter) (*Pa
 		return nil, err
 	}
 	return out, nil
+}
+
+// EstimateBackup 预估一次备份的规模：GET /api/admin/backup/estimate?tables=
+//
+// 权限与下载同口径（backup.read）：它读的是各表的行数，属于「导出前先看一眼」；
+// 只有 staff 的人不该据此推断库里有多少用户 / 赛事。
+//
+// 空 tables（或只有逗号）= 十四张表全估：这是清空筛选框后最自然的形状，
+// 与「导出零张表」正好相反。未知表名一律 400（文案与导出共用 parseBackupTables），
+// 而不是静默返回一张空表 —— 否则运营会以为那张表本来就是空的。
+//
+// 逐表 COUNT(*) 而不是读 information_schema 的估算值：要回答的是
+// 「这份备份大概多少行」，pg_class.reltuples 在小表 / 未 ANALYZE 时偏差很大，
+// 而十几条 COUNT 在百万行量级也只是几十毫秒。
+func (s *Service) EstimateBackup(actor *model.User, tables string) (*BackupEstimate, error) {
+	if err := s.RequirePermission(roleString(actor), PermBackupRead); err != nil {
+		return nil, err
+	}
+	// 参数先校验再碰数据库：未知表应当在 503 / 慢查询之前就 400。
+	selected, err := backupEstimateTableKeys(tables)
+	if err != nil {
+		return nil, err
+	}
+	if s.DB == nil {
+		return nil, databaseUnavailable()
+	}
+	out := &BackupEstimate{Items: make([]BackupEstimateItem, 0, len(selected))}
+	for _, key := range selected {
+		scope, ok := backupTableModel(key)
+		if !ok {
+			// 白名单与模型映射必须同时认识这张表：只在一处新增的结果是
+			// 「预估 400、导出却正常」这种更难查的错位。
+			return nil, BadRequest("未知的表：%s（可用：%s）", key, strings.Join(backupTableKeys, ", "))
+		}
+		var rows int64
+		if err := s.DB.Model(scope).Count(&rows).Error; err != nil {
+			return nil, ErrFromDB(err, "统计"+backupTableLabels[key]+"失败")
+		}
+		out.Items = append(out.Items, BackupEstimateItem{
+			Table: key,
+			Label: backupTableLabels[key],
+			Rows:  rows,
+		})
+		out.TotalRows += rows
+	}
+	return out, nil
+}
+
+// backupEstimateTableKeys 解析预估的 tables 参数：空 = 十四张表全估。
+//
+// 复用 parseBackupTables 的白名单 / 去重 / 父表优先顺序：
+// 预估与导出必须认同一套表名，否则会出现「预估得到 teams、导出却报未知表」。
+func backupEstimateTableKeys(raw string) ([]string, error) {
+	selected, err := parseBackupTables(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(selected) > 0 {
+		return selected, nil
+	}
+	return backupTableKeys, nil
+}
+
+// backupTableModel 把表键映射到 GORM 计数的模型（与 backupTableKeys 一一对应）。
+//
+// 单独一张映射而不是复用 exportBackupTable 的 switch：那里每个分支都带着
+// 排序与错误文案，users 还要读出密码哈希；预估只需要一个「能 Count 的模型」。
+// 新增一张备份表时漏了这里，会由 TestBackupTableModelCoversEveryKey 直接抓出来
+// （遍历 backupTableKeys 断言每张表都有模型），不会等到线上预估 400 才发现。
+func backupTableModel(key string) (any, bool) {
+	switch key {
+	case backupTableUsers:
+		return &model.User{}, true
+	case backupTableTeams:
+		return &model.Team{}, true
+	case backupTableTeamMembers:
+		return &model.TeamMember{}, true
+	case backupTableTournaments:
+		return &model.Tournament{}, true
+	case backupTableRegistrations:
+		return &model.Registration{}, true
+	case backupTableMatches:
+		return &model.Match{}, true
+	case backupTableMatchResults:
+		return &model.MatchResult{}, true
+	case backupTableNews:
+		return &model.NewsPost{}, true
+	case backupTableFeedback:
+		return &model.Feedback{}, true
+	case backupTablePenalties:
+		return &model.Penalty{}, true
+	case backupTableAppeals:
+		return &model.Appeal{}, true
+	case backupTableSettings:
+		return &model.Setting{}, true
+	case backupTableRolePerms:
+		return &model.RolePermission{}, true
+	case backupTableRoles:
+		return &model.RoleDefinition{}, true
+	default:
+		return nil, false
+	}
 }
 
 // exportTournamentBackup 只导一场赛事及其报名 / 对局 / 成绩 / 队伍（含相关队伍）。

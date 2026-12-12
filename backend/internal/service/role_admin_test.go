@@ -352,3 +352,111 @@ func TestRoleViewJSONContract(t *testing.T) {
 		}
 	}
 }
+
+// TestRoleTemplates 锁死三套只读预设：key / 中文名 / 说明 / 完整权限矩阵。
+//
+// 这三套是「新建角色」的起点，不是库里的角色：
+//   - key 必须能通过自建角色的格式校验（2-32 位小写），且不能是内置角色；
+//   - permissions 必须是完整矩阵（目录里每个键都在），前端按目录渲染复选框；
+//   - 只开预设的那几格（外加别名展开），不多给一格 —— 模板多开一格
+//     就等于「按一下预设顺手提权」。
+func TestRoleTemplates(t *testing.T) {
+	templates := RoleTemplates()
+	if len(templates) != 3 {
+		t.Fatalf("应有 3 套预设，got %d", len(templates))
+	}
+	wantLabels := map[string]string{
+		"partner": "合作方",
+		"caster":  "主播",
+		"referee": "裁判",
+	}
+	wantGrants := map[string][]string{
+		"partner": {PermThemeManage, PermApplicationsReview, PermAnalyticsRead},
+		"caster":  {PermTournamentsCreate, PermTournamentsUpdate, PermAnalyticsRead},
+		"referee": {PermTournamentsCreate, PermTournamentsUpdate, PermFeedbackManage},
+	}
+	seen := make(map[string]bool, len(templates))
+	for _, template := range templates {
+		grants, ok := wantGrants[template.Key]
+		if !ok {
+			t.Fatalf("多出一套未知预设：%q", template.Key)
+		}
+		if seen[template.Key] {
+			t.Fatalf("预设 key 重复：%q", template.Key)
+		}
+		seen[template.Key] = true
+		if err := validateRoleKeyFormat(template.Key); err != nil {
+			t.Fatalf("预设 key 必须能建出来：%v", err)
+		}
+		// 预设 key 不能是内置角色：否则套用它等于「新建一个同名内置角色」。
+		if _, builtin := builtinRoleDefinition(template.Key); builtin {
+			t.Fatalf("预设 key %q 不该占用内置角色", template.Key)
+		}
+		if template.Label != wantLabels[template.Key] {
+			t.Fatalf("预设 %s 的中文名应为 %q，got %q", template.Key, wantLabels[template.Key], template.Label)
+		}
+		if length := len([]rune(template.Label)); length < 2 || length > 32 {
+			t.Fatalf("预设 %s 的名称长度应落 2-32：%d", template.Key, length)
+		}
+		if description := strings.TrimSpace(template.Description); description == "" ||
+			len([]rune(description)) > 160 {
+			t.Fatalf("预设 %s 的说明应非空且不超过 160 字：%q", template.Key, template.Description)
+		}
+		if len(template.Permissions) != len(permissionCatalog) {
+			t.Fatalf("预设 %s 应返回完整矩阵：%d vs %d",
+				template.Key, len(template.Permissions), len(permissionCatalog))
+		}
+		// 期望矩阵 = 全 false + 预设那几格 + 别名展开（manage 含 read）。
+		want := make(map[string]bool, len(permissionCatalog))
+		for _, info := range permissionCatalog {
+			want[info.Key] = false
+		}
+		for _, key := range grants {
+			if _, exists := permissionIndex[key]; !exists {
+				t.Fatalf("预设 %s 给了目录里没有的权限：%q", template.Key, key)
+			}
+			want[key] = true
+		}
+		resolvePermissionAliases(want, nil)
+		for key, allowed := range template.Permissions {
+			if want[key] != allowed {
+				t.Fatalf("预设 %s 的 %s 应为 %v，got %v", template.Key, key, want[key], allowed)
+			}
+		}
+	}
+
+	// 三套都要在：少一套时前端下拉会少一项，而运营根本不知道少的是哪个。
+	for key := range wantGrants {
+		if !seen[key] {
+			t.Fatalf("缺少预设 %q", key)
+		}
+	}
+
+	// 只读：返回的是新 map / 新切片，改一份不能污染下一次请求。
+	first := RoleTemplates()
+	first[0].Permissions[PermBackupRestore] = true
+	first[0].Label = "被改过的名字"
+	again := RoleTemplates()
+	if again[0].Permissions[PermBackupRestore] {
+		t.Fatal("预设的权限 map 不该是全局共享的")
+	}
+	if again[0].Label == "被改过的名字" {
+		t.Fatal("预设的切片 / 字段不该是全局共享的")
+	}
+}
+
+// TestRoleTemplateJSONContract 锁死预设回包的字段名。
+func TestRoleTemplateJSONContract(t *testing.T) {
+	raw, err := json.Marshal(RoleTemplates()[0])
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, field := range []string{
+		`"key":"partner"`, `"label":"合作方"`, `"description":"`,
+		`"permissions":{`, `"theme.manage":true`, `"backup.restore":false`,
+	} {
+		if !strings.Contains(string(raw), field) {
+			t.Fatalf("预设 JSON 缺少 %s：%s", field, raw)
+		}
+	}
+}

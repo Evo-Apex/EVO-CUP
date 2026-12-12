@@ -22,8 +22,24 @@ import (
 // 鉴权是两层：路由组已有 authRequired + adminOnly（adminAccess 的中间件
 // 由 lead 换成 service.AdminAccess 后自建 staff 角色也能进），
 // handler 里再兜一道不重复判 —— 参数与权限校验统一在服务层。
+//
+// 另外一条只读预设挂在同一组下（由 lead 接线）：
+//
+//	GET /api/admin/role-templates → {items:[{key,label,description,permissions}]}
 type roleHandler struct {
 	svc *service.Service
+}
+
+// templates 返回三套「新建角色」的只读预设：GET /api/admin/role-templates
+//
+// 只要 staff（与角色列表同口径）：它只把三组固定的权限键读出来，
+// 不含任何用户 / 站点数据；真正「能建角色」仍由 POST /api/admin/roles
+// 的 roles.manage 把关。这也让「看得见预设、却建不了角色」的角色
+// 不会被预设接口拦住 —— 那是两个不同的能力。
+//
+// 不写库、不分页：预设是代码里的一份常量，三个对象一次全回。
+func (h *roleHandler) templates(c *gin.Context) {
+	respondOK(c, http.StatusOK, gin.H{"items": service.RoleTemplates()})
 }
 
 // list 返回全部角色：GET /api/admin/roles → {items}

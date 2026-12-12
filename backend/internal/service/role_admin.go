@@ -63,6 +63,85 @@ type RoleView struct {
 	UserCount int64 `json:"userCount"`
 }
 
+// RoleTemplate 是「新建角色」的只读预设：只给「勾哪几格」，不写库。
+//
+// Key 是预设自身的 key（partner / caster / referee），不是它要建出来的角色 key：
+// 运营套用后仍可以在新建表单里改成自己的 key，预设只决定权限的起点。
+type RoleTemplate struct {
+	Key         string          `json:"key"`
+	Label       string          `json:"label"`
+	Description string          `json:"description"`
+	Permissions map[string]bool `json:"permissions"`
+}
+
+// roleTemplateSpec 是一套预设的声明：Grants 只列「要打开的格」，
+// 回包时再展开成完整矩阵（见 RoleTemplates）。
+type roleTemplateSpec struct {
+	Key         string
+	Label       string
+	Description string
+	Grants      []string
+}
+
+// roleTemplateSpecs 是三套预设（合作方 / 主播 / 裁判），顺序即后台下拉顺序。
+//
+// 只是「新建角色时的一次勾选」：不写 roles 表、也不写 role_permissions，
+// 运营套用后仍能在权限页逐格改。不预置成 roles 表里的行，是因为预置行
+// 会变成「删不掉 / 改不动」的假内置角色，而且一次升级不知道该不该覆盖
+// 运营已经改过的那一格。
+var roleTemplateSpecs = []roleTemplateSpec{
+	{
+		Key:         "partner",
+		Label:       "合作方",
+		Description: "外部合作方：可改站点域名与主题、审核社区办赛申请，并查看站点分析。",
+		Grants:      []string{PermThemeManage, PermApplicationsReview, PermAnalyticsRead},
+	},
+	{
+		Key:         "caster",
+		Label:       "主播",
+		Description: "赛事主播：可创建与编辑自己提交的赛事，并查看站点分析。",
+		Grants:      []string{PermTournamentsCreate, PermTournamentsUpdate, PermAnalyticsRead},
+	},
+	{
+		Key:         "referee",
+		Label:       "裁判",
+		Description: "赛事裁判：可创建与编辑赛事，并处置反馈（举报与建议的分诊）。",
+		Grants:      []string{PermTournamentsCreate, PermTournamentsUpdate, PermFeedbackManage},
+	},
+}
+
+// RoleTemplates 返回三套只读角色预设（每次都是新的 map / 切片）。
+//
+// permissions 返回完整矩阵而不是只留 true 的键：前端权限页按目录渲染复选框，
+// 直接读布尔即可；只给 true 的键会让「没勾」与「没有这一格」在前端混在一起，
+// 套用模板时还得自己补一遍 false。
+//
+// 每次都新建 map：调用方（handler 序列化 / 测试）改了返回值，不会把下一份
+// 预设一起改掉 —— 一个全局 map 被谁原地写一格，下一次请求看到的模板就脏了。
+func RoleTemplates() []RoleTemplate {
+	out := make([]RoleTemplate, 0, len(roleTemplateSpecs))
+	for _, spec := range roleTemplateSpecs {
+		permissions := make(map[string]bool, len(permissionCatalog))
+		for _, info := range permissionCatalog {
+			permissions[info.Key] = false
+		}
+		for _, key := range spec.Grants {
+			permissions[key] = true
+		}
+		// 旧键 → 新键的单向展开：预设里给了 feedback.manage 时必须连
+		// feedback.read 一起给，否则套用后「能处置、不能看」，与权限矩阵
+		// 里 manage 天然包含 read 的语义对不上（见 permissionAliases）。
+		resolvePermissionAliases(permissions, nil)
+		out = append(out, RoleTemplate{
+			Key:         spec.Key,
+			Label:       spec.Label,
+			Description: spec.Description,
+			Permissions: permissions,
+		})
+	}
+	return out
+}
+
 // normalizeRoleKey 统一角色 key 的大小写与空白。
 func normalizeRoleKey(raw string) string {
 	return strings.ToLower(strings.TrimSpace(raw))

@@ -82,6 +82,30 @@ func (h *backupHandler) export(c *gin.Context) {
 	writeBackupDownload(c, partial, partial.ExportedAt)
 }
 
+// estimate 预估备份规模：GET /api/admin/backup/estimate?tables=
+//
+// 只读统计、不导出内容：运营点「下载」前先看「这次大概多少行」，
+// 再决定整库导出还是按表导出；tables 的语义与导出完全一致
+// （逗号分隔、空 = 十四张表全估、未知表 400，见 service.backupEstimateTableKeys）。
+//
+// 权限与下载同口径（backup.read）：行数本身也是「库里有多少用户 / 赛事」，
+// 只有 staff 的人不该在这里读到它。
+//
+// 回 200 + {items:[{table,label,rows}],totalRows}：每张表给中文名与行数，
+// totalRows 由服务层加好，前端不再自己求和。
+func (h *backupHandler) estimate(c *gin.Context) {
+	if err := h.svc.RequirePermission(currentRole(c), service.PermBackupRead); err != nil {
+		respondError(c, err)
+		return
+	}
+	estimate, err := h.svc.EstimateBackup(currentUser(c), c.Query("tables"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, estimate)
+}
+
 // writeBackupDownload 统一写备份下载的响应头（不缓存、直接存文件）。
 //
 // filename 只由导出时间拼装（服务层 BackupFilename），不含用户输入，
