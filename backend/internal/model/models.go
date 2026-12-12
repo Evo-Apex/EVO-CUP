@@ -239,6 +239,42 @@ func TournamentModes() []TournamentMode {
 	return []TournamentMode{ModeBattleRoyale, ModeCasual, ModeArena}
 }
 
+// ScoringMode 是赛事的计分模式：积分榜按哪套规则滚动。
+//
+//	algs  ALGS 名次分 + 击杀分（默认，与历史行为一致）
+//	elo   Evo Evaluator 的零和 Elo（名次分位，逐局结算）
+//
+// 为什么是赛事级而不是赛制（Format）的一部分：同一个赛点制赛事也可能用 ELO
+// 结算，两者是正交的两件事 —— 赛制决定「什么时候结束」，计分模式决定「分怎么算」。
+type ScoringMode string
+
+const (
+	ScoringModeALGS ScoringMode = "algs"
+	ScoringModeELO  ScoringMode = "elo"
+)
+
+// Valid 判断计分模式取值是否合法。
+func (m ScoringMode) Valid() bool {
+	return m == ScoringModeALGS || m == ScoringModeELO
+}
+
+// Label 是计分模式的中文名，后台列表与赛事详情直接展示。
+func (m ScoringMode) Label() string {
+	switch m {
+	case ScoringModeELO:
+		return "ELO 名次分"
+	case ScoringModeALGS:
+		return "ALGS 积分"
+	default:
+		return string(m)
+	}
+}
+
+// ScoringModes 返回全部计分模式，供校验与前端下拉使用。
+func ScoringModes() []ScoringMode {
+	return []ScoringMode{ScoringModeALGS, ScoringModeELO}
+}
+
 type TournamentStatus string
 
 const (
@@ -514,6 +550,11 @@ type User struct {
 	// LivePlatform 是可选直播平台（douyin / bilibili / douyu）；LiveURL 是直播间或视频链接。
 	LivePlatform string `gorm:"size:16" json:"livePlatform"`
 	LiveURL      string `gorm:"size:512" json:"liveUrl"`
+	// EloRating 是 EVO 计分模式的个人 Elo；EloGames 用于取 K 因子；
+	// EloEverTop 表示到过 2400（到过就不再回调大 K）。
+	EloRating  float64 `gorm:"not null;default:2400" json:"eloRating"`
+	EloGames   int     `gorm:"not null;default:0" json:"eloGames"`
+	EloEverTop bool    `gorm:"not null;default:false" json:"eloEverTop"`
 	// OpenToTransfer 愿意接受转会邀请；MercenaryAvailable 可作雇佣兵补位。
 	OpenToTransfer     bool      `gorm:"not null;default:false" json:"openToTransfer"`
 	MercenaryAvailable bool      `gorm:"not null;default:false" json:"mercenaryAvailable"`
@@ -586,14 +627,17 @@ type Tournament struct {
 	Mode     TournamentMode `gorm:"size:16;not null;default:battle_royale;index" json:"mode"`
 	TeamSize int            `gorm:"not null;default:3" json:"teamSize"`
 	// MercenaryEnabled 是否允许雇佣兵临时补位（每队首发最多 2 名雇佣兵）。
-	MercenaryEnabled    bool     `gorm:"not null;default:false" json:"mercenaryEnabled"`
-	Format              Format   `gorm:"size:16;not null;default:points" json:"format"`
-	Division            Division `gorm:"size:16;not null;default:challenger;index" json:"division"`
-	MatchPointThreshold int      `gorm:"not null;default:50" json:"matchPointThreshold"`
-	KillsCapPerMatch    int      `gorm:"not null;default:0" json:"killsCapPerMatch"`
-	TotalMatches        int      `gorm:"not null;default:6" json:"totalMatches"`
-	CustomPoints        IntList  `gorm:"type:jsonb" json:"customPoints"`
-	RoomCode            string   `gorm:"size:64" json:"roomCode"`
+	MercenaryEnabled bool   `gorm:"not null;default:false" json:"mercenaryEnabled"`
+	Format           Format `gorm:"size:16;not null;default:points" json:"format"`
+	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
+	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。
+	ScoringMode         ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`
+	Division            Division    `gorm:"size:16;not null;default:challenger;index" json:"division"`
+	MatchPointThreshold int         `gorm:"not null;default:50" json:"matchPointThreshold"`
+	KillsCapPerMatch    int         `gorm:"not null;default:0" json:"killsCapPerMatch"`
+	TotalMatches        int         `gorm:"not null;default:6" json:"totalMatches"`
+	CustomPoints        IntList     `gorm:"type:jsonb" json:"customPoints"`
+	RoomCode            string      `gorm:"size:64" json:"roomCode"`
 	// DropMap / DropOrder 是「跳点板」：地图槽位与按模式抽出的选点顺序（teamID 列表）。
 	DropMap string `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
 	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
@@ -1059,6 +1103,51 @@ type MercenaryLoan struct {
 	ReleasedAt   *time.Time `json:"releasedAt,omitempty"`
 	User         *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
 	Team         *Team      `gorm:"foreignKey:TeamID" json:"team,omitempty"`
+}
+
+// AppealStatus 是申诉处理状态。
+type AppealStatus string
+
+const (
+	AppealPending  AppealStatus = "pending"
+	AppealApproved AppealStatus = "approved"
+	AppealRejected AppealStatus = "rejected"
+)
+
+// Appeal 是对一条判罚的申诉。
+//
+// 申诉不改判罚本身：通过了由管理员显式撤销判罚（留撤销人），
+// 这样「谁判的、谁撤的、谁申诉的」三条线都能追溯。
+type Appeal struct {
+	ID          string       `gorm:"type:uuid;primaryKey" json:"id"`
+	PenaltyID   string       `gorm:"type:uuid;index;not null" json:"penaltyId"`
+	UserID      string       `gorm:"type:uuid;index;not null" json:"userId"`
+	TeamID      string       `gorm:"type:uuid;index" json:"teamId"`
+	Reason      string       `gorm:"size:300;not null" json:"reason"`
+	EvidenceURL string       `gorm:"size:512" json:"evidenceUrl"`
+	Status      AppealStatus `gorm:"size:16;not null;default:pending;index" json:"status"`
+	HandledBy   string       `gorm:"type:uuid;default:null" json:"handledBy,omitempty"`
+	HandledAt   *time.Time   `json:"handledAt,omitempty"`
+	CreatedAt   time.Time    `json:"createdAt"`
+	Penalty     *Penalty     `gorm:"foreignKey:PenaltyID" json:"penalty,omitempty"`
+	User        *User        `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+// EloHistory 是一次大厅结算里某位选手的 Elo 变化（只增不改）。
+type EloHistory struct {
+	ID               string    `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID           string    `gorm:"type:uuid;index;not null" json:"userId"`
+	TournamentID     string    `gorm:"type:uuid;index;not null" json:"tournamentId"`
+	MatchID          string    `gorm:"type:uuid;index" json:"matchId"`
+	RatingBefore     float64   `json:"ratingBefore"`
+	RatingAfter      float64   `json:"ratingAfter"`
+	Delta            float64   `json:"delta"`
+	PlacementScore   float64   `json:"placementScore"`
+	ExpectedScore    float64   `json:"expectedScore"`
+	PerformanceScore float64   `json:"performanceScore"`
+	KFactor          float64   `json:"kFactor"`
+	StageWeight      float64   `json:"stageWeight"`
+	CreatedAt        time.Time `json:"createdAt"`
 }
 
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。

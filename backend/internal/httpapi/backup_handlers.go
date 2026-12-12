@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -19,10 +20,19 @@ type backupHandler struct {
 	svc *service.Service
 }
 
-// export 导出整库快照：GET /api/admin/backup
+// export 导出备份快照：GET /api/admin/backup?tournamentId=&from=&to=
+//
+// 三种口径由同一入口分发：
+//  1. 不带任何参数 → 九张表整库快照（{version, exportedAt, tables}）；
+//  2. tournamentId → 只导这场赛事及其报名 / 对局 / 成绩 / 队伍（含相关队伍）；
+//  3. from / to（RFC3339）→ 按各表 created_at 裁剪（team_members 跟随战队）；
+//     tournamentId 同时存在时以它为准（见 service.normalizeBackupFilter）。
+//
+// 裁剪快照的 JSON 形状是「表数组直接放在顶层」（见 service.PartialBackupExport）：
+// 平铺形态正是恢复端支持的第三种导入形态，「下载 → 改几行 → 贴回去」不用再拆一层。
 //
 // 这个接口故意不套统一的 {data: ...} 信封：备份文件要能被原样贴回恢复接口的
-// data 字段，条件就是它顶层就是 {version, exportedAt, tables}。
+// data 字段，条件就是它顶层就是 {version, exportedAt, tables}（或裁剪后的平铺表）。
 // 套一层信封会让「下载 → 改几行 → 恢复」多一次前端解包，而下载场景里
 // 前端通常走的是 raw fetch（把响应直接存成 .json），不是会 unwrap 的 api helper；
 // 恢复端也兼容「整包 {data: ...} 被贴回来」的情况（见 service.unwrapBackupEnvelope）。
@@ -30,19 +40,41 @@ type backupHandler struct {
 // 响应带 Content-Disposition: attachment —— 浏览器会直接存成文件，
 // 而不是把它渲染成一屏 JSON 让人「另存为」。
 func (h *backupHandler) export(c *gin.Context) {
-	backup, err := h.svc.ExportBackup(currentUser(c))
+	actor := currentUser(c)
+	filter := service.BackupFilter{
+		TournamentID: c.Query("tournamentId"),
+		From:         c.Query("from"),
+		To:           c.Query("to"),
+	}
+	if filter.Empty() {
+		backup, err := h.svc.ExportBackup(actor)
+		if err != nil {
+			respondError(c, err)
+			return
+		}
+		writeBackupDownload(c, backup, backup.ExportedAt)
+		return
+	}
+
+	partial, err := h.svc.ExportBackupFiltered(actor, filter)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
+	writeBackupDownload(c, partial, partial.ExportedAt)
+}
+
+// writeBackupDownload 统一写备份下载的响应头（不缓存、直接存文件）。
+//
+// filename 只由导出时间拼装（服务层 BackupFilename），不含用户输入，
+// 因此这里直接拼接不会引入响应头注入；备份含用户邮箱与全部战队关系，
+// 不进任何缓存，也不让代理留存。
+func writeBackupDownload(c *gin.Context, payload any, exportedAt time.Time) {
 	header := c.Writer.Header()
-	// 备份含用户邮箱与全部战队关系：不进任何缓存，也不让代理留存。
 	header.Set("Cache-Control", "no-store")
-	// filename 只由导出时间拼装（服务层 BackupFilename），不含用户输入，
-	// 因此这里直接拼接不会引入响应头注入。
 	header.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`,
-		service.BackupFilename(backup.ExportedAt)))
-	c.JSON(http.StatusOK, backup)
+		service.BackupFilename(exportedAt)))
+	c.JSON(http.StatusOK, payload)
 }
 
 // restoreInput 是 POST /api/admin/restore 的入参。
@@ -57,9 +89,15 @@ func (h *backupHandler) export(c *gin.Context) {
 type restoreInput struct {
 	Mode string          `json:"mode"`
 	Data json.RawMessage `json:"data"`
+	// DryRun 是恢复的试运行：只返回每张表的差异，不写库、不发通知、不写审计。
+	DryRun bool `json:"dryRun"`
 }
 
 // restore 从备份合并恢复：POST /api/admin/restore → {inserted, skipped, note}
+//
+// dryRun=true 时只回 {differences}（见 service.PreviewRestoreBackup）：
+// 运营先在预览里看「会补几条、跳过几条」，确认后再真正恢复。
+// dryRun 不写审计：审计本身也是一次数据库写入，写了就违背「不写库」的承诺。
 //
 // 回 200 + 逐表计数（而不是 204）：恢复最需要确认的就是「每张表补了几条、跳过几条」，
 // 运营据此判断「是不是真的少了一批报名」；note 里会提示「用户需重置密码」。
@@ -73,6 +111,17 @@ func (h *backupHandler) restore(c *gin.Context) {
 		return
 	}
 	actor := currentUser(c)
+
+	if in.DryRun {
+		preview, err := h.svc.PreviewRestoreBackup(actor, in.Mode, in.Data)
+		if err != nil {
+			respondError(c, err)
+			return
+		}
+		respondOK(c, http.StatusOK, preview)
+		return
+	}
+
 	result, err := h.svc.RestoreBackup(actor, in.Mode, in.Data)
 	if err != nil {
 		respondError(c, err)

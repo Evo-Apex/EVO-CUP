@@ -1,0 +1,81 @@
+name: smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # 每天 UTC 18:00（北京时间 02:00）跑一次，夜间发现依赖/镜像漂移
+    - cron: "0 18 * * *"
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 准备 .env（CI 用演示数据 + 联调验证码）
+        run: |
+          cat > .env <<'EOF'
+          PORT=48880
+          API_PORT=48880
+          WEB_PORT=48773
+          POSTGRES_PORT=48532
+          REDIS_PORT=48379
+          DATABASE_URL=postgres://apex:apex@postgres:5432/apexnexus?sslmode=disable
+          REDIS_URL=redis://redis:6379/0
+          JWT_SECRET=ci-smoke-secret-not-for-production-0123456789abcdef
+          CORS_ORIGINS=http://localhost:48773,http://127.0.0.1:48773
+          SEED_DEMO=true
+          SIGNUP_DAILY_LIMIT=200
+          CAPTCHA_DEV_CODE=246810
+          RATE_LIMIT_ENABLED=false
+          BOOTSTRAP_ADMIN_USERNAME=owner
+          BOOTSTRAP_ADMIN_EMAIL=owner@apexnexus.local
+          BOOTSTRAP_ADMIN_PASSWORD=ci-smoke-owner-2026
+          EOF
+
+      - name: 起全栈
+        run: docker compose up -d --build
+
+      - name: 等 API 健康
+        run: |
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:48880/api/health || true)
+            if [ "$code" = "200" ]; then echo "api healthy after ${i}0s"; exit 0; fi
+            sleep 5
+          done
+          echo "api 未在 5 分钟内就绪"; docker compose logs api --tail 120; exit 1
+
+      - name: 冒烟（JSON）
+        run: |
+          cd frontend
+          set +e
+          API_BASE=http://127.0.0.1:48880/api node scripts/api-smoke.mjs --json > ../smoke.json
+          status=$?
+          set -e
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          data = json.load(open("smoke.json"))
+          print("## API 冒烟")
+          print(f"- 通过 **{data['passed']}** / 失败 **{data['failed']}**")
+          for row in data["results"]:
+              mark = "✅" if row["ok"] else "❌"
+              print(f"- {mark} {row['name']}" + (f"：{row['detail']}" if row.get("detail") and not row["ok"] else ""))
+          PY
+          cat smoke.json
+          exit $status
+
+      - name: 失败时收集日志
+        if: failure()
+        run: docker compose logs --tail 200
+
+      - name: 收尾
+        if: always()
+        run: docker compose down -v

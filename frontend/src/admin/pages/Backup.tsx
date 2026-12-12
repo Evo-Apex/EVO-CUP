@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArchiveRestore,
   CheckCircle2,
@@ -7,6 +7,7 @@ import {
   Download,
   FileJson,
   Loader2,
+  RefreshCw,
   ShieldCheck,
   TriangleAlert,
   Upload,
@@ -14,9 +15,10 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/form";
-import { api } from "@/lib/api";
+import { Input, Select } from "@/components/ui/form";
+import { api, qk } from "@/lib/api";
 import { formatFullDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 
 import {
@@ -32,13 +34,17 @@ import {
   THead,
   TR,
   TableWrap,
+  Toolbar,
+  ToolbarField,
 } from "../components/AdminKit";
 
 /* -------------------------------------------------------------------------- */
 /* 数据备份 / 恢复                                                              */
-/*   · 下载：GET  /api/admin/backup   → {data: {version, exportedAt, tables}}      */
-/*   · 恢复：POST /api/admin/restore  → {mode:"merge", data: <整份备份>}            */
-/*       回包：{inserted:{表:条数}, skipped:{表:条数}, note}                        */
+/*   · 下载：GET  /api/admin/backup?tournamentId=&from=&to=                       */
+/*       → {data: {version, exportedAt, tables}}                                  */
+/*   · 预演：POST /api/admin/restore {mode:"merge", dryRun:true, data}             */
+/*       → 逐表 missing / existing 与样例 id                                      */
+/*   · 恢复：同一个接口把 dryRun 置 false，merge 写入                              */
 /*                                                                             */
 /* 为什么恢复固定 merge：这个页面是给运营「换库 / 补数据」用的，不是迁移工具。              */
 /* 后端也只实现了 merge（mode 传别的值直接 400）——覆盖模式会让一份旧备份把线上最新的             */
@@ -50,6 +56,9 @@ const RESTORE_PHRASE = "RESTORE";
 
 /** 后端单次恢复的上限（service.MaxRestoreJSONBytes = 20 MB）。 */
 const MAX_RESTORE_BYTES = 20 << 20;
+
+/** 样例 id 每张表最多展示几个：与后端 RestoreDiff 的 5 条上限一致。 */
+const SAMPLE_ID_LIMIT = 5;
 
 /** 九张表的展示名：与后端 backupTableKeys 一一对应，顺序也按「账号 → 赛事 → 内容」。 */
 const TABLE_LABELS: Record<string, string> = {
@@ -108,6 +117,61 @@ interface RestoreResult {
   detailed: boolean;
   /** 服务端提示（目前是「新用户拿到随机密码，需重置密码」）。 */
   note: string;
+}
+
+/**
+ * 导出筛选。
+ *
+ * 为什么要按赛事与时间收窄：整站备份有 20 MB 上限，大站导一次就超；
+ * 补数据 / 单场对账只需要一场赛事的报名与成绩。
+ * 恢复永远按文件整份合并 —— 筛选只影响「导出什么」，不影响恢复方式。
+ */
+interface BackupFilters {
+  tournamentId: string;
+  /** datetime-local 的值（本地时区），提交前转 ISO。 */
+  from: string;
+  to: string;
+}
+
+/** dry-run 预览里的一行：这张表会新增多少、跳过多少、样例 id 是哪些。 */
+interface DryRunTable {
+  table: string;
+  /** 线上没有、会新增的条数（后端 RestoreDiff.missing）。 */
+  missing: number;
+  /** 线上已有同 ID、会跳过的条数（后端 RestoreDiff.existing）。 */
+  existing: number;
+  /** 新增样例 id（后端最多回 5 条）。 */
+  missingIds: string[];
+  /** 已存在样例 id（后端最多回 5 条）。 */
+  existingIds: string[];
+}
+
+interface DryRunPreview {
+  tables: DryRunTable[];
+  missing: number;
+  existing: number;
+  /** 逐表回数时为 true；只回两个总数时 false（退回本地条数预览）。 */
+  detailed: boolean;
+}
+
+/** 筛选条件里的空值不拼进 query：后端按「没传」= 不筛，传空串可能被当成非法值。 */
+function backupQuery(filters: BackupFilters): string {
+  const params = new URLSearchParams();
+  if (filters.tournamentId) params.set("tournamentId", filters.tournamentId);
+  const from = toIsoOrEmpty(filters.from);
+  const to = toIsoOrEmpty(filters.to);
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+/** datetime-local → ISO；非法值当没填，别让后端收到 "Invalid Date"。 */
+function toIsoOrEmpty(local: string): string {
+  const value = local.trim();
+  if (!value) return "";
+  const ts = new Date(value);
+  return Number.isNaN(ts.getTime()) ? "" : ts.toISOString();
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -199,6 +263,122 @@ function normalizeRestoreResult(raw: unknown): RestoreResult {
   };
 }
 
+/* -------------------------------------------------------------------------- */
+/* dry-run 预览                                                                */
+/* -------------------------------------------------------------------------- */
+
+/** 读第一个有限数字；后端把 missing 写成 inserted / add 时也能认。 */
+function firstCount(record: Record<string, unknown>, keys: readonly string[]): number {
+  for (const key of keys) {
+    const raw = record[key];
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+    if (typeof raw === "string" && raw.trim() !== "" && Number.isFinite(Number(raw))) {
+      return Number(raw);
+    }
+  }
+  return 0;
+}
+
+/** 样例 id 数组：只留非空字符串，并截到 SAMPLE_ID_LIMIT。 */
+function sampleIdsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string" || !item.trim()) continue;
+    ids.push(item.trim());
+    if (ids.length >= SAMPLE_ID_LIMIT) break;
+  }
+  return ids;
+}
+
+/**
+ * dry-run 回包 → 预览表。
+ *
+ * 后端回的是 {differences:[{table, missing, existing, missingIds, existingIds}]}
+ * （service.RestorePreview / RestoreDiff），这里以它为准；同时兼容
+ * tables 命名与 {missing:{表:条数}, existing:{表:条数}} 两张 map 的旧形态，
+ * 避免联调期改字段名时整块预览变空。一张表都没有时 detailed=false，
+ * 页面退回本地条数预览。
+ */
+function normalizeDryRun(raw: unknown): DryRunPreview {
+  const record = isRecord(raw) ? raw : {};
+  const list = Array.isArray(record.differences)
+    ? record.differences
+    : Array.isArray(record.tables)
+      ? record.tables
+      : [];
+
+  const rows: DryRunTable[] = [];
+  for (const entry of list) {
+    if (!isRecord(entry)) continue;
+    const table = String(entry.table ?? entry.key ?? entry.name ?? "").trim();
+    if (!table) continue;
+    rows.push({
+      table,
+      missing: firstCount(entry, ["missing", "inserted", "add", "created"]),
+      existing: firstCount(entry, ["existing", "skipped", "skip", "kept"]),
+      missingIds: sampleIdsOf(entry.missingIds ?? entry.ids),
+      existingIds: sampleIdsOf(entry.existingIds),
+    });
+  }
+
+  // 只回两张 map 的形态：表名 → 条数，样例 id 缺失（列表仍可看差异）
+  if (rows.length === 0) {
+    const missingMap = toCountMap(record.missing ?? record.inserted);
+    const existingMap = toCountMap(record.existing ?? record.skipped);
+    const names = new Set([...Object.keys(missingMap), ...Object.keys(existingMap)]);
+    for (const table of names) {
+      rows.push({
+        table,
+        missing: missingMap[table] ?? 0,
+        existing: existingMap[table] ?? 0,
+        missingIds: [],
+        existingIds: [],
+      });
+    }
+  }
+
+  const tables = rows
+    // 没有变化的表不列：九张表全列出来会把真正要看的那几行淹掉
+    .filter((row) => row.missing + row.existing > 0)
+    .sort((a, b) => b.missing + b.existing - (a.missing + a.existing));
+
+  return {
+    tables,
+    missing: tables.reduce((sum, row) => sum + row.missing, 0),
+    existing: tables.reduce((sum, row) => sum + row.existing, 0),
+    detailed: tables.length > 0,
+  };
+}
+
+/**
+ * 样例 id 小标签。
+ *
+ * 完整 uuid 铺满一列会把表格读花，只显示前 8 位、title 挂完整值：
+ * 需要和工单对号时悬停 / 复制即可，平时看「是哪个前缀」就够了。
+ */
+function SampleIds({ ids, tone }: { ids: string[]; tone: "success" | "ember" }) {
+  if (ids.length === 0) {
+    return <span className="font-mono text-[11px] text-muted/60">——</span>;
+  }
+  return (
+    <span className="flex flex-wrap gap-1">
+      {ids.map((id) => (
+        <code
+          key={id}
+          title={id}
+          className={cn(
+            "border bg-panel px-1 py-0.5 font-mono text-[10px]",
+            tone === "success" ? "border-success/30 text-success" : "border-ember/30 text-ember",
+          )}
+        >
+          {id.slice(0, 8)}
+        </code>
+      ))}
+    </span>
+  );
+}
+
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   if (bytes < 1024) return `${bytes} B`;
@@ -217,13 +397,15 @@ function formatBytes(bytes: number): string {
  * 接口回的是统一信封 {data: {version, exportedAt, tables}}，直接存下来会得到一个
  * 「外面多包了一层 data」的文件；这样的文件再贴回前端也能认（extractBackup 兼容），
  * 但它不是干净的备份格式，拿去给脚本或人工核对都会多一层。所以保存前拆掉信封。
+ *
+ * filters 只收窄「导出什么」：恢复永远按文件整份合并，筛选不影响恢复方式。
  */
-async function downloadBackup(): Promise<void> {
+async function downloadBackup(filters: BackupFilters): Promise<void> {
   const token = useAuthStore.getState().token;
   const headers = new Headers({ Accept: "application/json, */*" });
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const response = await fetch("/api/admin/backup", { headers });
+  const response = await fetch(`/api/admin/backup${backupQuery(filters)}`, { headers });
   if (!response.ok) {
     const raw = await response.text();
     let message = `下载失败（HTTP ${response.status}）`;
@@ -280,9 +462,67 @@ export default function Backup() {
   /** 恢复完成时间只取一次：渲染时现算会让这行字每次重渲染都在变。 */
   const [finishedAt, setFinishedAt] = useState<string | null>(null);
 
+  /*
+   * 导出筛选：只影响 GET /admin/backup 的范围。
+   * 恢复永远按文件整份合并 —— 页面不会「只恢复筛出来的那部分」，
+   * 那需要后端支持按范围覆盖 / 删除，风险远高于收益。
+   */
+  const [filters, setFilters] = useState<BackupFilters>({ tournamentId: "", from: "", to: "" });
+  const filterActive = Boolean(filters.tournamentId || filters.from || filters.to);
+
+  // 赛事下拉：独立缓存键（别复用赛事页的 qk.admin("tournaments")），
+  // 这里只需要 id / title，共用键会把赛事页的整份列表挤成半份。
+  const tournamentsQuery = useQuery({
+    queryKey: qk.admin("tournaments", "backup-options"),
+    queryFn: async () => {
+      const payload = await api.get<
+        { items?: { id: string; title: string }[] } | { id: string; title: string }[]
+      >("/admin/tournaments");
+      return Array.isArray(payload) ? payload : (payload?.items ?? []);
+    },
+    // 下拉只是筛选项：赛事列表拉不到不该挡住「下载 / 恢复」主流程
+    retry: false,
+  });
+  const tournaments = tournamentsQuery.data ?? [];
+
+  /** dry-run 结果：上传后先算一遍「会新增什么」，再让运营决定要不要写。 */
+  const [preview, setPreview] = useState<DryRunPreview | null>(null);
+  const [dryRunError, setDryRunError] = useState<string | null>(null);
+  /*
+   * 预演请求的凭证：连选两个文件时，先发的请求可能后到 ——
+   * 用递增 token 只接收「最后一次选择」的结果，避免把 A 文件的预演
+   * 显示在 B 文件下面，进而让人按错误的 missing / existing 点恢复。
+   */
+  const dryRunTokenRef = useRef(0);
+
+  /*
+   * 预演与恢复走同一个接口，只有 dryRun 不同：
+   * 预演不写库，所以上传后立刻自动跑；恢复需要手输 RESTORE 才执行。
+   */
+  const dryRunMutation = useMutation({
+    mutationFn: (vars: { token: number; payload: unknown }) =>
+      api.post<unknown>("/admin/restore", {
+        mode: "merge",
+        dryRun: true,
+        data: vars.payload,
+      }),
+    onSuccess: (raw, vars) => {
+      if (vars.token !== dryRunTokenRef.current) return;
+      setDryRunError(null);
+      setPreview(normalizeDryRun(raw));
+    },
+    onError: (error, vars) => {
+      if (vars.token !== dryRunTokenRef.current) return;
+      // 预演只是「先算一遍」：接口没挂载（404 / 501）不该挡住恢复本身，
+      // 退回本地条数预览，是否继续由运营自己决定。
+      setPreview(null);
+      setDryRunError((error as Error)?.message || "预演失败");
+    },
+  });
+
   const restoreMutation = useMutation({
     mutationFn: (payload: unknown) =>
-      api.post<unknown>("/admin/restore", { mode: "merge", data: payload }),
+      api.post<unknown>("/admin/restore", { mode: "merge", dryRun: false, data: payload }),
     onSuccess: (raw) => {
       const normalized = normalizeRestoreResult(raw);
       setResult(normalized);
@@ -300,6 +540,7 @@ export default function Backup() {
 
   const confirmed = confirmText.trim() === RESTORE_PHRASE;
   const pending = restoreMutation.isPending;
+  const dryRunning = dryRunMutation.isPending;
   const tooLarge = (file?.size ?? 0) > MAX_RESTORE_BYTES;
 
   const totalPreviewRows = useMemo(
@@ -310,8 +551,10 @@ export default function Backup() {
   const handleDownload = async () => {
     setDownloading(true);
     try {
-      await downloadBackup();
-      toast.success("备份 JSON 已开始下载");
+      await downloadBackup(filters);
+      toast.success(
+        filterActive ? "已按筛选范围导出备份 JSON" : "备份 JSON 已开始下载",
+      );
     } catch (error) {
       toast.error((error as Error)?.message || "备份下载失败");
     } finally {
@@ -320,10 +563,14 @@ export default function Backup() {
   };
 
   const handlePickFile = async (picked: File | null | undefined) => {
+    // 先作废上一次预演：新文件还没解析完时，旧文件的预演结果不该继续覆盖预览
+    dryRunTokenRef.current += 1;
     setParseError(null);
     setResult(null);
     setFinishedAt(null);
     setConfirmText("");
+    setPreview(null);
+    setDryRunError(null);
     if (!picked) return;
     try {
       const text = await picked.text();
@@ -347,7 +594,10 @@ export default function Backup() {
       });
       if (picked.size > MAX_RESTORE_BYTES) {
         toast.error(`文件 ${formatBytes(picked.size)} 超过单次恢复上限 ${formatBytes(MAX_RESTORE_BYTES)}`);
+        return;
       }
+      // 上传后立刻预演：运营先看到「会新增 / 会跳过哪些」，再决定要不要输 RESTORE
+      dryRunMutation.mutate({ token: dryRunTokenRef.current, payload: extracted.payload });
     } catch (error) {
       setFile(null);
       setParseError(
@@ -359,11 +609,15 @@ export default function Backup() {
   };
 
   const resetUpload = () => {
+    // 作废在飞的预演：移除文件后回来的结果不该再往空白面板里写
+    dryRunTokenRef.current += 1;
     setFile(null);
     setParseError(null);
     setConfirmText("");
     setResult(null);
     setFinishedAt(null);
+    setPreview(null);
+    setDryRunError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -372,24 +626,107 @@ export default function Backup() {
       <PageHeader
         eyebrow="admin / backup"
         title="数据备份"
-        description="把整站数据导出成 JSON，或用备份文件把缺失的数据合并回来；恢复前必须预览并输入 RESTORE。"
+        description="按赛事与时间导出 JSON、上传后先预演再合并恢复。恢复固定 merge：已存在跳过、不覆盖、不删除，执行前必须输入 RESTORE。"
         actions={
           <Meta>
-            恢复模式固定 <span className="text-ink">merge</span>
+            恢复模式固定 <span className="text-ink">merge</span> · 预演 dryRun
           </Meta>
+        }
+        meta={
+          <>
+            <Meta>GET /api/admin/backup?tournamentId=&amp;from=&amp;to=</Meta>
+            <Meta>POST /api/admin/restore · dryRun true → false</Meta>
+          </>
         }
       />
 
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Panel>
           <PanelHead title="备份说明" hint="导出范围 / 不含内容" icon={Database} />
+
+          {/* 筛选只收窄导出：恢复永远按文件整份合并，页面不会「只恢复筛出来的那部分」 */}
+          <Toolbar>
+            <ToolbarField label="赛事" htmlFor="backup-tournament" className="min-w-[12rem] flex-1">
+              <Select
+                id="backup-tournament"
+                value={filters.tournamentId}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  // 后端以赛事优先、时间窗直接忽略：选了赛事就把时间清掉，
+                  // 否则页面会同时显示两个筛选条件，看起来像「再按时间裁了一次」。
+                  setFilters({ tournamentId: next, from: "", to: "" });
+                }}
+                className="h-9 text-[13px]"
+              >
+                <option value="">全部赛事</option>
+                {tournaments.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                  </option>
+                ))}
+              </Select>
+            </ToolbarField>
+
+            <ToolbarField label="起始时间" htmlFor="backup-from" className="w-[11.5rem]">
+              <Input
+                id="backup-from"
+                type="datetime-local"
+                value={filters.from}
+                onChange={(event) => setFilters((prev) => ({ ...prev, from: event.target.value }))}
+                disabled={Boolean(filters.tournamentId)}
+                title={filters.tournamentId ? "已按赛事导出：时间窗不生效" : undefined}
+                className="h-9 text-[12px] tabular-nums disabled:opacity-40"
+              />
+            </ToolbarField>
+
+            <ToolbarField label="结束时间" htmlFor="backup-to" className="w-[11.5rem]">
+              <Input
+                id="backup-to"
+                type="datetime-local"
+                value={filters.to}
+                onChange={(event) => setFilters((prev) => ({ ...prev, to: event.target.value }))}
+                disabled={Boolean(filters.tournamentId)}
+                title={filters.tournamentId ? "已按赛事导出：时间窗不生效" : undefined}
+                className="h-9 text-[12px] tabular-nums disabled:opacity-40"
+              />
+            </ToolbarField>
+
+            {filterActive ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setFilters({ tournamentId: "", from: "", to: "" })}
+              >
+                清除筛选
+              </Button>
+            ) : null}
+
+            <Meta className="ml-auto">
+              {tournamentsQuery.isError
+                ? "赛事列表未就绪 · 可按时间筛"
+                : `${tournaments.length} 场赛事可选`}
+            </Meta>
+          </Toolbar>
+
           <div className="space-y-3 px-4 py-3">
             <p className="text-[13px] leading-relaxed text-muted">
-              备份是一个 JSON 文件：<span className="font-mono text-ink">tables</span> 里按表名分数组，
-              共九张表。恢复按 <span className="font-mono text-ink">id</span> 判重 ——
-              已存在的记录跳过，不覆盖、不删除；未知表名会被后端直接拒绝。
-              导出对 staff 开放，恢复只有超级管理员能执行。
+              备份是一个 JSON 文件：整库导出时 <span className="font-mono text-ink">tables</span>{" "}
+              里按表名分数组、共九张表；按赛事 / 时间收窄时只含相关的几张表。
+              恢复按 <span className="font-mono text-ink">id</span> 判重 —— 已存在的记录跳过，
+              不覆盖、不删除；未知表名会被后端直接拒绝。导出对 staff 开放，恢复只有超级管理员能执行。
             </p>
+
+            {filterActive ? (
+              <p className="flex items-start gap-2 border border-flare/40 bg-flare/[0.08] px-3 py-2.5 text-[12px] leading-relaxed text-flare">
+                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  已收窄导出范围：文件只包含筛选命中的赛事 / 时间窗内的记录，
+                  不能当全站快照留档；要留全量请清掉筛选再导一次。
+                  {filters.tournamentId ? "选了赛事时，起止时间不生效（后端按赛事优先）。" : ""}
+                </span>
+              </p>
+            ) : null}
             <ul className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
               {BACKUP_SCOPE.map((item) => (
                 <li key={item.label} className="border-l border-line pl-2.5">
@@ -423,13 +760,16 @@ export default function Backup() {
                 )}
                 {downloading ? "打包中" : "下载备份 JSON"}
               </Button>
-              <Meta>GET /api/admin/backup · 下载走 Bearer 鉴权</Meta>
+              <Meta>
+                GET /api/admin/backup?tournamentId=&amp;from=&amp;to=
+                {filterActive ? " · 已收窄" : " · 全量"} · 下载走 Bearer 鉴权
+              </Meta>
             </div>
           </div>
         </Panel>
 
         <Panel>
-          <PanelHead title="恢复数据" hint="上传 → 预览 → 确认" icon={ArchiveRestore} />
+          <PanelHead title="恢复数据" hint="上传 → 预演 → 确认" icon={ArchiveRestore} />
           <div className="space-y-3 px-4 py-3">
             <input
               ref={fileInputRef}
@@ -457,6 +797,24 @@ export default function Backup() {
               {file ? (
                 <Button variant="ghost" size="sm" onClick={resetUpload} disabled={pending}>
                   移除
+                </Button>
+              ) : null}
+              {/* 预演失败（接口后上线 / 网络抖动）时手重跑一次，不用重新选文件 */}
+              {file && !tooLarge ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={dryRunning || pending}
+                  onClick={() => {
+                    dryRunTokenRef.current += 1;
+                    dryRunMutation.mutate({
+                      token: dryRunTokenRef.current,
+                      payload: file.payload,
+                    });
+                  }}
+                >
+                  <RefreshCw className={cn("h-3.5 w-3.5", dryRunning && "animate-spin")} />
+                  重新预演
                 </Button>
               ) : null}
               <Meta>
@@ -499,12 +857,96 @@ export default function Backup() {
                   </tbody>
                 </TableWrap>
 
+                {/* dry-run：上传后先算一遍「会新增什么」，不写库 */}
+                {dryRunning ? (
+                  <div className="border border-line bg-void/40 px-3 py-2.5">
+                    <div className="flex items-center gap-2 text-[12px] text-muted">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-ember" />
+                      正在预演（dryRun）：只统计会新增 / 会跳过的记录，不写库…
+                    </div>
+                    <SkeletonRows rows={2} className="mt-2 p-0" />
+                  </div>
+                ) : null}
+
+                {dryRunError ? (
+                  <p className="flex items-start gap-2 border border-flare/40 bg-flare/[0.08] px-3 py-2.5 text-[12px] leading-relaxed text-flare">
+                    <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      预演未完成：{dryRunError}。下面只能看到文件里的条数，
+                      执行恢复前请自行核对；后端仍会按 merge 规则逐条跳过重复。
+                    </span>
+                  </p>
+                ) : null}
+
+                {preview ? (
+                  <div className="border border-line bg-void/30">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 px-3 py-2">
+                      <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-ember">
+                        dry-run 预演
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-muted">
+                        新增 <span className="text-success">{preview.missing}</span> · 跳过{" "}
+                        <span className="text-ember">{preview.existing}</span>
+                      </span>
+                    </div>
+
+                    {preview.detailed ? (
+                      <TableWrap minWidth="min-w-[760px]">
+                        <THead>
+                          <TH>表</TH>
+                          <TH className="w-20 text-right">新增</TH>
+                          <TH className="w-20 text-right">已存在</TH>
+                          <TH className="w-[26%]">新增样例 id</TH>
+                          <TH className="w-[26%]">已存在样例 id</TH>
+                        </THead>
+                        <tbody>
+                          {preview.tables.map((row) => (
+                            <TR key={row.table}>
+                              <TD className="max-w-[14rem]">
+                                <span
+                                  className="block truncate text-[13px] text-ink"
+                                  title={row.table}
+                                >
+                                  {tableLabel(row.table)}
+                                </span>
+                                <span className="block truncate font-mono text-[11px] text-muted">
+                                  {row.table}
+                                </span>
+                              </TD>
+                              <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-success">
+                                {row.missing.toLocaleString("en-US")}
+                              </TD>
+                              <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-ember">
+                                {row.existing.toLocaleString("en-US")}
+                              </TD>
+                              <TD>
+                                <SampleIds ids={row.missingIds} tone="success" />
+                              </TD>
+                              <TD>
+                                <SampleIds ids={row.existingIds} tone="ember" />
+                              </TD>
+                            </TR>
+                          ))}
+                        </tbody>
+                      </TableWrap>
+                    ) : (
+                      <p className="px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+                        预演没有逐表回数（多半是线上都已存在、会全部跳过）：
+                        以表里「预览条数」为准即可；执行恢复后下面的结果区会给出逐表新增 / 跳过。
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+
                 <div className="border-t border-line pt-3">
                   <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
                     <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
-                      即将把 <span className="font-mono tabular-nums">{totalPreviewRows}</span> 条记录
-                      合并进线上库：同 ID 跳过，冲突以线上为准，这一步不可撤销；每张表补了几条、
+                      文件共 <span className="font-mono tabular-nums">{totalPreviewRows}</span> 条记录
+                      {preview
+                        ? `；预演会新增 ${preview.missing} 条、跳过 ${preview.existing} 条。`
+                        : "。"}
+                      合并进线上库时同 ID 跳过，冲突以线上为准，这一步不可撤销；每张表补了几条、
                       跳过几条会在下面给出（inserted / skipped）。确认请在下面输入{" "}
                       <span className="font-mono">{RESTORE_PHRASE}</span>。
                     </span>
@@ -537,7 +979,7 @@ export default function Backup() {
                     <Button
                       variant="danger"
                       size="sm"
-                      disabled={!confirmed || pending || tooLarge}
+                      disabled={!confirmed || pending || dryRunning || tooLarge}
                       onClick={() => {
                         if (!file || !confirmed) return;
                         setResult(null);

@@ -86,6 +86,12 @@ docker compose exec -T postgres pg_dump -U apex apexnexus > backup-$(date +%F).s
 docker run --rm -v apexnexus_apexnexus-uploads:/data -v "%cd%":/backup alpine tar czf /backup/uploads.tgz -C /data .
 ```
 
+## 4.5 EVO 域名主题
+
+- 域名首段为 `evo`、`evo-*` 或以 `-evo` 结尾时，站点首开自动切到 EVO 皮肤（本地 localhost / 127.0.0.1 不切）；
+- EVO 皮肤下隐藏「组队大厅 / 聊天 / 工具箱」，hero 为「EVO CUP 玩家社区」，favicon 为 `/assets/evo/evo.svg`；
+- 已有用户皮肤选择不会被域名覆盖；EVO 域下不能切回其它皮肤。
+
 ## 5. 常见排查
 
 | 现象 | 检查 |

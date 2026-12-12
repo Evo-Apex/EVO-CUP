@@ -65,6 +65,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	transfers := &transferHandler{svc: svc}
 	merc := &mercenaryHandler{svc: svc}
 	adminBulk := &adminBulkHandler{svc: svc}
+	appeals := &appealHandler{svc: svc}
 	backups := &backupHandler{svc: svc}
 	penalties := &penaltyHandler{svc: svc}
 	uploads := &uploadHandler{svc: svc, store: uploadStore}
@@ -96,6 +97,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/tournaments/divisions", tournaments.divisions)
 	// 租借名单公开只读：战队页与赛事详情都要显示「本场雇佣兵」
 	api.GET("/tournaments/:id/mercenaries", tournaments.mercenaries)
+	api.GET("/tournaments/:id/elo-standings", tournaments.eloStandings)
 	api.GET("/players/:id", players.profile)
 
 	// 转会：大厅公开只读，池子与报价需要登录
@@ -170,6 +172,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.POST("/verify", adminVerify.submit)
 	me.GET("/transfers", transfers.mine)
 	me.GET("/mercenary-loans", merc.mine)
+	me.GET("/appeals", appeals.mine)
 
 	// 战队
 	api.GET("/teams", teams.list)
@@ -186,6 +189,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.PATCH("/teams/:id/applications/:appId", authRequired(svc), teams.reviewApplication)
 	api.GET("/teams/:id/mercenary-loans", authRequired(svc), merc.teamLoans)
 	api.POST("/teams/:id/leave", authRequired(svc), teams.leave)
+	api.POST("/penalties/:id/appeals", authRequired(svc), appeals.create)
 	api.POST("/teams/:id/dissolve", authRequired(svc), teams.dissolve)
 	api.POST("/teams/:id/invites", authRequired(svc), teams.invite)
 
@@ -252,6 +256,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 后台批量删除与代建账号
 	admin.POST("/bulk-delete", adminBulk.bulkDelete)
 	admin.POST("/bulk-revoke", adminBulk.bulkRevoke)
+	admin.POST("/bulk-approve", adminBulk.bulkApprove)
+	admin.GET("/appeals", appeals.adminList)
+	admin.PATCH("/appeals/:id", appeals.review)
 	admin.GET("/audit/summary", adminBulk.auditSummary)
 	admin.GET("/audit/export.csv", adminBulk.auditExportCSV)
 	admin.GET("/feedback/:id", feedback.adminDetail)

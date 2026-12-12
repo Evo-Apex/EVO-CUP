@@ -33,6 +33,7 @@ import News from "./pages/News";
 import Analytics from "./pages/Analytics";
 import Audit from "./pages/Audit";
 import FeedbackQueue from "./pages/Feedback";
+import Appeals from "./pages/Appeals";
 import Backup from "./pages/Backup";
 import Chat from "./pages/Chat";
 import Penalties from "./pages/Penalties";
@@ -393,6 +394,7 @@ export function AdminApp() {
             <Route path="analytics" element={<Analytics />} />
             <Route path="audit" element={<Audit />} />
             <Route path="feedback" element={<FeedbackQueue />} />
+            <Route path="appeals" element={<Appeals />} />
             <Route path="backup" element={<Backup />} />
             {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 聊天禁言的统一时间线，可撤销 */}
             <Route path="penalties" element={<Penalties />} />

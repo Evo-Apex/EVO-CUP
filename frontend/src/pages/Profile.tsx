@@ -457,7 +457,8 @@ function ProfileForm({ user }: { user: User }) {
     }
     const valid = await form.trigger();
     if (!valid) {
-      toast.error("表单里有不合规的字段（昵称长度 / QQ 位数 / 图片地址 / 直播链接），改好后再提交审核");
+      // 三张图都只能通过上传控件写入，所以这里说「图片上传」，不引导去填图片地址
+      toast.error("表单里有不合规的字段（昵称长度 / QQ 位数 / 图片上传 / 直播链接），改好后再提交审核");
       return;
     }
     verifyMutation.mutate(note);

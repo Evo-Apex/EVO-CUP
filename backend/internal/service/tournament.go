@@ -37,9 +37,12 @@ type CreateTournamentInput struct {
 	TeamSize int    `json:"teamSize"`
 	// MercenaryEnabled 缺省 false：雇佣兵是「要申请才开」的例外通道，
 	// 默认开启会让社区赛的阵容悄悄混进非本队选手。
-	MercenaryEnabled    bool   `json:"mercenaryEnabled"`
-	MaxTeams            int    `json:"maxTeams"`
-	Format              string `json:"format"`
+	MercenaryEnabled bool   `json:"mercenaryEnabled"`
+	MaxTeams         int    `json:"maxTeams"`
+	Format           string `json:"format"`
+	// ScoringMode 是计分模式（algs / elo）：缺省 algs，与历史赛事一致。
+	// 切到 elo 之后，录分会在同一个事务里结算个人 Elo（见 service/elo.go）。
+	ScoringMode         string `json:"scoringMode"`
 	Division            string `json:"division"`
 	MatchPointThreshold int    `json:"matchPointThreshold"`
 	KillsCapPerMatch    int    `json:"killsCapPerMatch"`
@@ -60,9 +63,12 @@ type TournamentPatch struct {
 	TeamSize *int    `json:"teamSize"`
 	// MercenaryEnabled 用 *bool：false 是「关掉雇佣兵」这个明确动作，
 	// 值语义会把「没传」和「传了 false」压成同一件事，运营就永远关不掉。
-	MercenaryEnabled    *bool   `json:"mercenaryEnabled"`
-	MaxTeams            *int    `json:"maxTeams"`
-	Format              *string `json:"format"`
+	MercenaryEnabled *bool   `json:"mercenaryEnabled"`
+	MaxTeams         *int    `json:"maxTeams"`
+	Format           *string `json:"format"`
+	// ScoringMode 只有后台能改：切模式会让录分开始结算个人 Elo，
+	// 已经打完的成绩不会补算，属于运营的显式动作。
+	ScoringMode         *string `json:"scoringMode"`
 	Status              *string `json:"status"`
 	Division            *string `json:"division"`
 	RoomCode            *string `json:"roomCode"`
@@ -118,8 +124,12 @@ type TournamentView struct {
 	ModeLabel       string    `json:"modeLabel"`
 	TeamSize        int       `json:"teamSize"`
 	// MercenaryEnabled 决定本场赛事接不接受雇佣兵报名（阵容条目带 mercenary=true）。
-	MercenaryEnabled    bool              `json:"mercenaryEnabled"`
-	Format              string            `json:"format"`
+	MercenaryEnabled bool   `json:"mercenaryEnabled"`
+	Format           string `json:"format"`
+	// ScoringMode / ScoringModeLabel 是计分模式（algs / elo）与中文名；
+	// 前端据此决定展示 ALGS 积分榜还是 ELO 榜（两者可以同时在页面上）。
+	ScoringMode         string            `json:"scoringMode"`
+	ScoringModeLabel    string            `json:"scoringModeLabel"`
 	Division            string            `json:"division"`
 	MatchPointThreshold int               `json:"matchPointThreshold"`
 	KillsCapPerMatch    int               `json:"killsCapPerMatch"`
@@ -175,6 +185,13 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if format != model.FormatPoints && format != model.FormatMatchPoint {
 		return nil, BadRequest("未知赛制")
 	}
+	// 计分模式决定录分时会不会结算个人 Elo：缺省 algs，只接受 algs / elo。
+	// 与赛制（Format）正交：赛制决定「什么时候结束」，计分模式决定「分怎么算」，
+	// 赛点制的赛事同样可以用 Elo 结算。
+	scoringMode, err := normalizeScoringMode(in.ScoringMode)
+	if err != nil {
+		return nil, err
+	}
 	totalMatches := in.TotalMatches
 	if totalMatches == 0 {
 		totalMatches = 6
@@ -227,6 +244,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		// 是否接受雇佣兵由建赛人显式勾选，缺省关闭（见 CreateTournamentInput 的说明）。
 		MercenaryEnabled:    in.MercenaryEnabled,
 		Format:              format,
+		ScoringMode:         scoringMode,
 		Division:            division,
 		MatchPointThreshold: threshold,
 		KillsCapPerMatch:    in.KillsCapPerMatch,
@@ -718,6 +736,15 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		}
 		updates["format"] = format
 	}
+	if patch.ScoringMode != nil {
+		// 切到 elo 只影响此后的录分：已经打完的局不会回头补算，
+		// 补算要按新的 K 档与队均分重跑整场，属于「重置积分」这类危险动作。
+		scoringMode, err := normalizeScoringMode(*patch.ScoringMode)
+		if err != nil {
+			return nil, err
+		}
+		updates["scoring_mode"] = scoringMode
+	}
 	if patch.KillsCapPerMatch != nil {
 		if *patch.KillsCapPerMatch < 0 || *patch.KillsCapPerMatch > 30 {
 			return nil, BadRequest("单局击杀上限需在 0-30 之间（0 表示不封顶）")
@@ -828,6 +855,11 @@ func (s *Service) DeleteTournament(actor *model.User, tournamentID string) error
 			return err
 		}
 		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.SpectatorApplication{}).Error; err != nil {
+			return err
+		}
+		// ELO 流水随赛事一起删：只有 draft / registering 可以删，理论上还没有流水，
+		// 但手工 SQL 或历史导入可能留下孤儿行（tournament_id 指向已删赛事）。
+		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.EloHistory{}).Error; err != nil {
 			return err
 		}
 		return tx.Where("id = ?", t.ID).Delete(&model.Tournament{}).Error
@@ -1010,6 +1042,8 @@ func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit
 			TeamSize:            teamSizeOrDefault(t.TeamSize),
 			MercenaryEnabled:    t.MercenaryEnabled,
 			Format:              string(t.Format),
+			ScoringMode:         string(scoringModeOrDefault(t.ScoringMode)),
+			ScoringModeLabel:    scoringModeOrDefault(t.ScoringMode).Label(),
 			Division:            divisionOrDefault(t.Division),
 			MatchPointThreshold: t.MatchPointThreshold,
 			KillsCapPerMatch:    t.KillsCapPerMatch,
@@ -1193,6 +1227,8 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		TeamSize:            teamSizeOrDefault(t.TeamSize),
 		MercenaryEnabled:    t.MercenaryEnabled,
 		Format:              string(t.Format),
+		ScoringMode:         string(scoringModeOrDefault(t.ScoringMode)),
+		ScoringModeLabel:    scoringModeOrDefault(t.ScoringMode).Label(),
 		Division:            divisionOrDefault(t.Division),
 		MatchPointThreshold: t.MatchPointThreshold,
 		KillsCapPerMatch:    t.KillsCapPerMatch,
@@ -2153,8 +2189,11 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		TeamSize:        teamSizeOrDefault(src.TeamSize),
 		// 雇佣兵开关属于赛事规则（跟赛制/组别一类），不是「已发生的事实」，
 		// 因此要随副本一起复制；否则复刻一场雇佣兵赛会变回默认关闭。
-		MercenaryEnabled:    src.MercenaryEnabled,
-		Format:              format,
+		MercenaryEnabled: src.MercenaryEnabled,
+		Format:           format,
+		// 计分模式属于赛事规则：副本必须按原规则继续结算，
+		// 复制成 algs 会让「再来一场」的 ELO 赛事突然变成积分榜。
+		ScoringMode:         scoringModeOrDefault(src.ScoringMode),
 		Division:            model.Division(divisionOrDefault(src.Division)),
 		MatchPointThreshold: threshold,
 		KillsCapPerMatch:    src.KillsCapPerMatch,
@@ -2594,12 +2633,29 @@ func (s *Service) ZeroTeamMatchResult(actor *model.User, matchID, teamID string)
 		return nil, NotFound("该战队不在本赛事的已确认名单中")
 	}
 
-	res := s.DB.Where("match_id = ? AND team_id = ?", match.ID, team.ID).Delete(&model.MatchResult{})
-	if res.Error != nil {
-		return nil, ErrFromDB(res.Error, "判负置零失败")
+	// 判负置零会改变本局的名次分布：删除成绩与 ELO 重结算必须同一个事务，
+	// 否则会出现「成绩没了、分还在」—— 被置零的队伍仍占着名次、分数也没退回去。
+	removed := false
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("match_id = ? AND team_id = ?", match.ID, team.ID).Delete(&model.MatchResult{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			// 没有成绩可删，说明这一局本来就是 0 分：再判一次只会往审计里写一条假动作。
+			return nil
+		}
+		removed = true
+		var remaining []model.MatchResult
+		if err := tx.Where("match_id = ?", match.ID).Find(&remaining).Error; err != nil {
+			return err
+		}
+		return s.settleElo(tx, t, &match, remaining)
+	})
+	if err != nil {
+		return nil, ErrFromDB(err, "判负置零失败（ELO 未重算，整场已回滚）")
 	}
-	if res.RowsAffected == 0 {
-		// 没有成绩可删，说明这一局本来就是 0 分：再判一次只会往审计里写一条假动作。
+	if !removed {
 		return nil, NotFound("该战队本局没有成绩记录")
 	}
 

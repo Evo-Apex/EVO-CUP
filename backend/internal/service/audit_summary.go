@@ -45,6 +45,9 @@ const (
 	auditUnknownActorLabel = "未知操作人"
 	// auditUnlabeledLabel 是动作 / 对象类型为空时的占位（同样是历史脏数据的兜底）。
 	auditUnlabeledLabel = "未标注"
+	// auditShortActorRunes 是「用户已删」时回落的 actor_id 前缀长度。
+	// 8 位刚好能在一屏表格里对上是哪个人，又不会把整条 uuid 铺满一列。
+	auditShortActorRunes = 8
 )
 
 // AuditActorRank 是汇总里的一个操作人。
@@ -91,11 +94,16 @@ type AuditExport struct {
 	Truncated bool
 }
 
-// auditActorRow 是「操作人」聚合的一行（actor_id + actor_name 的 group by 结果）。
+// auditActorRow 是「操作人」聚合的一行（actor_id + 现查用户名的 group by 结果）。
+//
+// 为什么不读 audit_logs.actor_name：那个字段是写入当时的用户名快照，
+// 用户改名后历史流水会继续显示旧名字，运营对不上「现在这个人是谁」；
+// LEFT JOIN users 拿到的是当前用户名，用户已删时 username 为 NULL，
+// 由 auditActorName 回落成 actor_id 前 8 位。
 type auditActorRow struct {
-	ActorID   string
-	ActorName string
-	Count     int64
+	ActorID  string
+	Username string
+	Count    int64
 }
 
 // auditKeyRow 是「动作 / 对象类型」聚合的一行。
@@ -145,14 +153,60 @@ func normalizeAuditExportDays(days int) int {
 	return normalizeAuditDays(days, auditExportDefaultDays)
 }
 
+// shortActorID 取 actor_id 的前 8 个字符（按字符而不是字节，uuid 虽是 ASCII，
+// 但历史脏数据里可能混进别的值，按字节切会把中文切成半个字）。
+func shortActorID(raw string) string {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return ""
+	}
+	runes := []rune(id)
+	if len(runes) <= auditShortActorRunes {
+		return id
+	}
+	return string(runes[:auditShortActorRunes])
+}
+
+// auditActorName 把 actor_id 与现查用户名归一成表格里显示的名字。
+//
+// 三级回落，每一级都对应一种真实数据：
+//  1. 用户还在 → 用 users.username（改名后历史流水也跟着新名字）；
+//  2. 用户已删 → 用 actor_id 前 8 位，至少还能对上「是同一个人」；
+//  3. 连 actor_id 都没有（脚本 / 定时任务写的空主体）→ 「未知操作人」。
+//
+// 不回落 audit_logs.actor_name：那是写入时的快照，用户改名后它会和
+// 操作人筛选、用户列表里的名字对不上，正是这次要修的问题。
+func auditActorName(actorID, username string) string {
+	id := strings.TrimSpace(actorID)
+	name := strings.TrimSpace(username)
+	if name != "" {
+		return name
+	}
+	if id != "" {
+		return shortActorID(id)
+	}
+	return auditUnknownActorLabel
+}
+
+// auditActorNameIsFallback 判断一个显示名是不是「没有真用户名时的占位」。
+//
+// 合并同一个 actor_id 的两行时，只有真用户名能盖掉占位；
+// 反过来用 ID 前缀盖掉真名字，就会把改名后的历史流水又打回一串字符。
+func auditActorNameIsFallback(actorID, name string) bool {
+	if name == auditUnknownActorLabel {
+		return true
+	}
+	id := strings.TrimSpace(actorID)
+	return id != "" && name == shortActorID(id)
+}
+
 // buildAuditSummary 把三条聚合结果组装成汇总（纯函数，便于单测）。
 //
 // 合并规则：
-//  1. 同一个 actor_id 出现在不同 actor_name 下（改过用户名 / 历史大小写混用）时
-//     按 id 合并、计数相加，用户名取先出现的那条 —— SQL 已按 count DESC 排序，
-//     先出现的就是「最近更像这个名字」的那个；
-//  2. actor_id 与 actor_name 都为空时用「未知操作人」占位：审计里确实存在
-//     脚本写的无主体记录，空串在表格里会渲染成一整列空白；
+//  1. 同一个 actor_id 出现多行时按 id 合并、计数相加；显示名优先保留真用户名，
+//     而不是先到的「ID 前 8 位」占位（见 auditActorName / auditActorNameIsFallback）；
+//  2. 用户已删（username 为空）时回落 actor_id 前 8 位；连 actor_id 都没有时
+//     用「未知操作人」占位：审计里确实存在脚本写的无主体记录，空串会渲染成一整列空白；
 //  3. 动作 / 对象类型为空时用「未标注」占位；
 //  4. limit 在合并之后再截一次：合并会减少行数，SQL 的 Limit 不能替这一步。
 func buildAuditSummary(
@@ -173,18 +227,17 @@ func buildAuditSummary(
 	actorIndex := make(map[string]int, len(actors))
 	for _, row := range actors {
 		id := strings.TrimSpace(row.ActorID)
-		name := strings.TrimSpace(row.ActorName)
+		username := auditActorName(id, row.Username)
 		if index, ok := actorIndex[id]; ok {
 			out.Actors[index].Count += row.Count
-			// 先到的是「主名字」，只有在它还是空占位时才用后来的补上。
-			if out.Actors[index].Username == auditUnknownActorLabel && name != "" {
-				out.Actors[index].Username = name
+			// 同一个 id 只有一行（SQL 按 username 一起分组）；这条分支只为兜住
+			// 历史数据里同一个 actor_id 仍带着两种名字的情况：优先保留真用户名，
+			// 而不是先到的「ID 前 8 位」占位。
+			if auditActorNameIsFallback(id, out.Actors[index].Username) &&
+				!auditActorNameIsFallback(id, username) {
+				out.Actors[index].Username = username
 			}
 			continue
-		}
-		username := name
-		if username == "" {
-			username = auditUnknownActorLabel
 		}
 		actorIndex[id] = len(out.Actors)
 		out.Actors = append(out.Actors, AuditActorRank{ActorID: id, Username: username, Count: row.Count})
@@ -268,9 +321,14 @@ func (s *Service) AdminAuditSummary(actor *model.User, days, limit int) (*AuditS
 
 	actors := make([]auditActorRow, 0, top)
 	if err := s.DB.Model(&model.AuditLog{}).
-		Select("actor_id, actor_name, COUNT(*) AS count").
-		Where("created_at >= ?", since).
-		Group("actor_id, actor_name").
+		// LEFT JOIN users 取「现查用户名」而不是 audit_logs.actor_name 的历史快照；
+		// actor_id 可能为 NULL（历史脚本写入），先 COALESCE 成空串再扫进 string。
+		Select(`COALESCE(audit_logs.actor_id::text, '') AS actor_id,
+			COALESCE(users.username, '') AS username,
+			COUNT(*) AS count`).
+		Joins("LEFT JOIN users ON users.id = audit_logs.actor_id").
+		Where("audit_logs.created_at >= ?", since).
+		Group("audit_logs.actor_id, users.username").
 		// 用别名 count 排序：Postgres 允许 ORDER BY 输出列别名，
 		// 这样不必把 COUNT(*) 在 ORDER BY 里再写一遍（两处容易不一致）。
 		Order("count DESC").
@@ -304,6 +362,21 @@ func (s *Service) AdminAuditSummary(actor *model.User, days, limit int) (*AuditS
 	return buildAuditSummary(windowDays, top, actors, actions, targets, total), nil
 }
 
+// auditExportRow 是导出 CSV 用的一行：审计本身 + LEFT JOIN 现查的用户名。
+//
+// 为什么不直接导出 model.AuditLog：导出要的是「现在的用户名」，
+// audit_logs.actor_name 是写入当时的快照，用户改名后对不上；
+// 单独一个行结构让 encodeAuditCSV 只依赖「已经拼好的可读名」，便于单测。
+type auditExportRow struct {
+	CreatedAt  time.Time
+	ActorID    string
+	Username   string
+	Action     string
+	TargetType string
+	TargetID   string
+	Detail     string
+}
+
 // AdminAuditExportCSV 导出窗口内的审计流水。
 //
 // 为什么按 created_at 升序：导出的文件是拿去对时间线的（「那天先做了什么、
@@ -319,12 +392,20 @@ func (s *Service) AdminAuditExportCSV(actor *model.User, days int) (*AuditExport
 	since := now.AddDate(0, 0, -windowDays)
 
 	// 多取一行用来判断「是否被截断」：正好 N 行时不该提示截断。
-	rows := make([]model.AuditLog, 0, 256)
+	rows := make([]auditExportRow, 0, 256)
 	if err := s.DB.Model(&model.AuditLog{}).
-		Where("created_at >= ?", since).
-		Order("created_at ASC, id ASC").
+		Select(`audit_logs.created_at,
+			COALESCE(audit_logs.actor_id::text, '') AS actor_id,
+			COALESCE(users.username, '') AS username,
+			audit_logs.action,
+			COALESCE(audit_logs.target_type, '') AS target_type,
+			COALESCE(audit_logs.target_id, '') AS target_id,
+			COALESCE(audit_logs.detail, '') AS detail`).
+		Joins("LEFT JOIN users ON users.id = audit_logs.actor_id").
+		Where("audit_logs.created_at >= ?", since).
+		Order("audit_logs.created_at ASC, audit_logs.id ASC").
 		Limit(auditExportMaxRows + 1).
-		Find(&rows).Error; err != nil {
+		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	truncated := len(rows) > auditExportMaxRows
@@ -350,9 +431,13 @@ func (s *Service) AdminAuditExportCSV(actor *model.User, days int) (*AuditExport
 // （「备注：a, b」「第一行\n第二行」），手拼会把一整行拆成两列或两行，
 // 而运营拿到这种 CSV 只会以为导出坏了。
 //
+// actorUsername 列取「现查用户名」：用户已删时回落到 actor_id 前 8 位，
+// 连 actor_id 都没有时用「未知操作人」占位 —— 与汇总页同一套显示名，
+// 导出的表格和页面上看到的名字不会对不上。
+//
 // 显式关掉 UseCRLF：导出侧统一 \n，Linux/macOS 的脚本与 git 才干净可比
 // （与成绩导出 encodeMatchResultsCSV 同一取舍）。
-func encodeAuditCSV(rows []model.AuditLog) (string, error) {
+func encodeAuditCSV(rows []auditExportRow) (string, error) {
 	var buf strings.Builder
 	writer := csv.NewWriter(&buf)
 	writer.UseCRLF = false
@@ -363,12 +448,13 @@ func encodeAuditCSV(rows []model.AuditLog) (string, error) {
 	}); err != nil {
 		return "", err
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		// createdAt 用 RFC3339（UTC）：Excel 打开会当文本，但脚本解析无需猜时区；
 		// 写成「2026-12-12 20:00」反而会丢掉 UTC 偏移，跨时区对时间线就对不上。
 		record := []string{
 			row.CreatedAt.UTC().Format(time.RFC3339),
-			row.ActorName,
+			auditActorName(row.ActorID, row.Username),
 			row.Action,
 			row.TargetType,
 			row.TargetID,

@@ -72,8 +72,49 @@ import {
   ToolbarField,
 } from "../components/AdminKit";
 
-/** 后端 TournamentView 带 division / mercenaryEnabled，前端 types.ts 还没同步 —— 本地补一层，不改公共类型。 */
-type AdminTournament = TournamentView & { division?: string; mercenaryEnabled?: boolean };
+/** 后端 TournamentView 带 division / mercenaryEnabled / scoringMode，前端 types.ts 还没同步 —— 本地补一层，不改公共类型。 */
+type AdminTournament = TournamentView & {
+  division?: string;
+  mercenaryEnabled?: boolean;
+  scoringMode?: ScoringMode | string;
+  /** 后端给的中文名（ALGS 积分 / ELO 名次分），列表徽章优先用它。 */
+  scoringModeLabel?: string;
+};
+
+/** 计分模式：ALGS 积分 / ELO 名次分（与后端 model.Tournament.ScoringMode 对齐）。 */
+type ScoringMode = "algs" | "elo";
+
+/**
+ * 计分模式的展示与说明。
+ *
+ * 为什么放在页面里而不是 features/applications/meta：那个模块都是「来源 / 模式」的
+ * 建赛元数据，本任务的改动范围只覆盖后台建赛与列表，先在用到的两个页面各放一份，
+ * 等 types.ts 补上 scoringMode 再统一收敛。
+ */
+const SCORING_MODES = [
+  {
+    value: "algs",
+    label: "ALGS 积分",
+    tone: "ion" as const,
+    hint: "名次分 + 击杀分累计；同分按单局最高分等顺位决定名次。",
+  },
+  {
+    value: "elo",
+    label: "ELO 名次分",
+    tone: "flare" as const,
+    hint: "按队伍主力平均 Elo 排序，逐局按名次结算个人评分。",
+  },
+] as const;
+
+/** 未知取值按 ALGS：老赛事落库时没有 scoringMode 字段，不能显示成空徽章。 */
+function normalizeScoringMode(raw: unknown): ScoringMode {
+  return String(raw ?? "").trim().toLowerCase() === "elo" ? "elo" : "algs";
+}
+
+function scoringModeMeta(raw: unknown): (typeof SCORING_MODES)[number] {
+  const mode = normalizeScoringMode(raw);
+  return SCORING_MODES.find((item) => item.value === mode) ?? SCORING_MODES[0];
+}
 
 interface TournamentListPayload {
   items?: AdminTournament[];
@@ -247,6 +288,8 @@ const createSchema = z
       .min(2, "至少 2 支队伍")
       .max(20, "最多 20 支队伍"),
     format: z.enum(["points", "match_point"]),
+    /** 计分模式：ALGS 积分 / ELO 名次分；决定积分榜按总分还是平均 Elo 排。 */
+    scoringMode: z.enum(["algs", "elo"]),
     division: z.enum(DIVISION_SELECT_VALUES),
     customDivision: z.string().trim().max(24, "自定义组别最多 24 个字符"),
     /** 雇佣兵开关：只影响报名校验，建赛时一次定死。 */
@@ -278,6 +321,8 @@ const editSchema = z
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
     format: z.enum(["points", "match_point"]),
+    /** 计分模式只在编辑里可改：建错了还能补救，但已经结算过的赛事改它会让历史口径对不上。 */
+    scoringMode: z.enum(["algs", "elo"]),
     division: z.enum(DIVISION_SELECT_VALUES),
     customDivision: z.string().trim().max(24, "自定义组别最多 24 个字符"),
     mercenaryEnabled: z.boolean(),
@@ -349,6 +394,7 @@ interface EditSnapshot {
   title: string;
   description: string;
   format: string;
+  scoringMode: string;
   division: string;
   kind: string;
   mode: string;
@@ -368,6 +414,8 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
     title: tournament?.title ?? "",
     description: tournament?.description ?? "",
     format: tournament?.format ?? "match_point",
+    // 老赛事没有 scoringMode 字段：按 ALGS 回填，不改就是「没动过」
+    scoringMode: normalizeScoringMode(tournament?.scoringMode),
     division,
     // 老赛事（改造前落库）没有 kind/mode 字段，按接口默认值兜底：
     // 社区 + 大逃杀，和创建接口的默认值一致。
@@ -394,6 +442,8 @@ function buildCreateDefaults(): CreateValues {
     mode: "battle_royale",
     maxTeams: tournamentModeDefaultTeams("battle_royale"),
     format: "match_point",
+    // 默认 ALGS：绝大多数赛事按名次分结算，ELO 要主办方专门选
+    scoringMode: "algs",
     division: "challenger",
     customDivision: "",
     mercenaryEnabled: false,
@@ -410,6 +460,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     title: snapshot.title,
     description: snapshot.description,
     format: snapshot.format === "points" ? "points" : "match_point",
+    scoringMode: normalizeScoringMode(snapshot.scoringMode),
     // 库里是自定义组别时，下拉自动切到「自定义」并把原值回填进输入框。
     division: divisionSelectOf(snapshot.division),
     customDivision: isBuiltinDivision(snapshot.division) ? "" : snapshot.division,
@@ -492,6 +543,7 @@ function NewTournamentDialog({
       mode: TournamentMode;
       maxTeams: number;
       format: CreateValues["format"];
+      scoringMode: CreateValues["scoringMode"];
       division: string;
       mercenaryEnabled: boolean;
       matchPointThreshold: number;
@@ -521,6 +573,8 @@ function NewTournamentDialog({
       mode: values.mode,
       maxTeams: values.maxTeams,
       format: values.format,
+      // 计分模式只在建赛时定：ALGS 按名次分，ELO 按队伍主力平均 Elo
+      scoringMode: values.scoringMode,
       division: resolveDivision(values.division, values.customDivision),
       mercenaryEnabled: values.mercenaryEnabled,
       matchPointThreshold: values.matchPointThreshold,
@@ -534,6 +588,7 @@ function NewTournamentDialog({
   const format = watch("format");
   const mode = watch("mode");
   const division = watch("division");
+  const scoringMode = watch("scoringMode");
   const modeMeta = tournamentModeMeta(mode);
   const pending = mutation.isPending;
 
@@ -702,6 +757,39 @@ function NewTournamentDialog({
           </Field>
         ) : null}
 
+        {/* 计分模式与「赛制」是两件事：赛制决定怎么封盘（赛点 / 积分），
+            计分模式决定积分榜怎么算（名次分 / 平均 Elo）——别混成一个下拉。 */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor="nt-scoring">计分模式</Label>
+            <Select
+              id="nt-scoring"
+              value={scoringMode}
+              onChange={(event) =>
+                setValue("scoringMode", event.target.value as ScoringMode, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+            >
+              {SCORING_MODES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+            <FieldError>{errors.scoringMode?.message}</FieldError>
+          </Field>
+
+          <div className="flex items-start gap-2 self-end border border-line/70 bg-panel-2/40 px-3.5 py-2.5 text-[12px] leading-relaxed text-muted">
+            <Trophy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
+            <span>
+              {scoringModeMeta(scoringMode).hint}
+              建赛后积分榜口径固定，不会再随赛制切换。
+            </span>
+          </div>
+        </div>
+
         <div className={cn("grid gap-4", format === "points" ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
           <Field>
             <Label htmlFor="nt-threshold">赛点门槛</Label>
@@ -861,6 +949,9 @@ function EditTournamentDialog({
       payload.description = values.description.trim();
     }
     if (values.format !== original.format) payload.format = values.format;
+    // 计分模式也只在真改过时才提交：老赛事没有这个字段，回填成 ALGS 后
+    // 不加比较会上来就发一次 scoringMode，等于替运营悄悄改了积分口径。
+    if (values.scoringMode !== original.scoringMode) payload.scoringMode = values.scoringMode;
     if (division !== original.division) payload.division = division;
     if (values.kind !== original.kind) payload.kind = values.kind;
     if (values.mode !== original.mode) payload.mode = values.mode;
@@ -897,6 +988,7 @@ function EditTournamentDialog({
   const kind = watch("kind");
   const format = watch("format");
   const division = watch("division");
+  const scoringMode = watch("scoringMode");
   const modeMeta = tournamentModeMeta(mode);
 
   /** 与新建一致：换模式预填该模式默认队伍上限，越界由 schema 拦住。 */
@@ -1028,6 +1120,41 @@ function EditTournamentDialog({
             <FieldError>{errors.customDivision?.message}</FieldError>
           </Field>
         ) : null}
+
+        {/* 计分模式：与「赛制」并列但含义不同 —— 赛制决定怎么封盘，模式决定积分榜怎么算 */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor="et-scoring">计分模式</Label>
+            <Select
+              id="et-scoring"
+              value={scoringMode}
+              onChange={(event) =>
+                setValue("scoringMode", event.target.value as ScoringMode, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+            >
+              {SCORING_MODES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              改了才会提交 · 已结算的小局不会重算
+            </p>
+            <FieldError>{errors.scoringMode?.message}</FieldError>
+          </Field>
+
+          <div className="flex items-start gap-2 self-end border border-line/70 bg-panel-2/40 px-3.5 py-2.5 text-[12px] leading-relaxed text-muted">
+            <Trophy className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
+            <span>
+              {scoringModeMeta(scoringMode).hint}
+              积分榜与「ELO 榜」都按这个模式展示。
+            </span>
+          </div>
+        </div>
 
         {/* 来源 / 模式：改模式会给队伍上限填默认值，越界由 schema 拦住。
             每队人数固定 3 人，不再作为可编辑项出现。 */}
@@ -1932,7 +2059,7 @@ export default function Tournaments() {
             </TH>
             <TH className="w-[26%]">标题</TH>
             <TH className="w-24">组别</TH>
-            <TH className="w-36">来源 / 模式</TH>
+            <TH className="w-36">来源 / 模式 / 计分</TH>
             <TH className="w-28">状态</TH>
             <TH className="w-28">确认队</TH>
             <TH className="w-36">开赛时间</TH>
@@ -2017,6 +2144,15 @@ export default function Tournaments() {
                           雇佣兵
                         </Badge>
                       ) : null}
+                      {/* 计分模式徽章：ELO 赛事在列表里就要能一眼认出来，
+                          否则运营会按 ALGS 名次分去解释它的积分榜 */}
+                      <Badge
+                        tone={scoringModeMeta(tournament.scoringMode).tone}
+                        title={scoringModeMeta(tournament.scoringMode).hint}
+                      >
+                        {(tournament.scoringModeLabel ?? "").trim() ||
+                          scoringModeMeta(tournament.scoringMode).label}
+                      </Badge>
                     </div>
                   </TD>
                   <TD>

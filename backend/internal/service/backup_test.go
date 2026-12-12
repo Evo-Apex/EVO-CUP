@@ -490,3 +490,243 @@ func TestNormalizeRestorePayload(t *testing.T) {
 		}
 	}
 }
+
+// TestNormalizeBackupFilter 锁死备份筛选的互斥优先级与 RFC3339 口径。
+//
+// 这条判错的两个线上后果：tournamentId 与 from/to 同时传时报 400，
+// 运营只会看到「参数冲突」而不知道该发哪个；而把没有时区的
+// 「2026-12-12T10:00:00」按服务器时区解释，导出的增量会整体偏 8 小时。
+func TestNormalizeBackupFilter(t *testing.T) {
+	// 不带参数：三个字段都空，服务层走整库导出。
+	filter, err := normalizeBackupFilter(BackupFilter{})
+	if err != nil {
+		t.Fatalf("空筛选不该报错：%v", err)
+	}
+	if filter.TournamentID != "" || filter.From != nil || filter.To != nil {
+		t.Fatalf("空筛选应原样为空：%+v", filter)
+	}
+	if !(BackupFilter{}).Empty() {
+		t.Fatal("空筛选应被判成 Empty")
+	}
+	if !(BackupFilter{TournamentID: "  ", From: " ", To: "\t"}).Empty() {
+		t.Fatal("全空白的筛选也应被判成 Empty")
+	}
+	if (BackupFilter{TournamentID: " t-1 "}).Empty() {
+		t.Fatal("带 tournamentId 的筛选不该被判成 Empty")
+	}
+
+	// tournamentId 优先：同时带 from/to（甚至非法的 from）也直接忽略时间窗。
+	filter, err = normalizeBackupFilter(BackupFilter{
+		TournamentID: " t-1 ",
+		From:         "not-a-time",
+		To:           "also-bad",
+	})
+	if err != nil {
+		t.Fatalf("tournamentId 优先时不该校验时间：%v", err)
+	}
+	if filter.TournamentID != "t-1" || filter.From != nil || filter.To != nil {
+		t.Fatalf("tournamentId 应原样保留、时间窗应被忽略：%+v", filter)
+	}
+
+	// RFC3339 单侧 / 双侧：统一折算到 UTC（+08:00 的 20:00 就是 UTC 的 12:00）。
+	filter, err = normalizeBackupFilter(BackupFilter{
+		From: "2026-12-12T20:00:00+08:00",
+		To:   "2026-12-13T00:00:00Z",
+	})
+	if err != nil {
+		t.Fatalf("合法的 RFC3339 不该报错：%v", err)
+	}
+	wantFrom := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	wantTo := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	if filter.From == nil || !filter.From.Equal(wantFrom) {
+		t.Fatalf("from 应折算成 UTC 12:00，got %v", filter.From)
+	}
+	if filter.To == nil || !filter.To.Equal(wantTo) {
+		t.Fatalf("to 应折算成 UTC 00:00，got %v", filter.To)
+	}
+
+	// 只给一侧是合法的（「某天之后 / 之前」）。
+	if _, err := normalizeBackupFilter(BackupFilter{From: "2026-12-12T00:00:00Z"}); err != nil {
+		t.Fatalf("只给 from 应该合法：%v", err)
+	}
+	if _, err := normalizeBackupFilter(BackupFilter{To: "2026-12-12T00:00:00Z"}); err != nil {
+		t.Fatalf("只给 to 应该合法：%v", err)
+	}
+
+	// 非法 RFC3339 / 反向区间一律 400：静默按本地时区解释会让增量整体偏移。
+	for _, raw := range []BackupFilter{
+		{From: "2026-12-12"},                                       // 少了时间部分
+		{From: "2026-12-12 10:00:00"},                              // 少了时区、也不是 T 分隔
+		{To: "2026/12/12 10:00:00Z"},                               // 日期分隔符不对
+		{From: "2026-12-13T00:00:00Z", To: "2026-12-12T00:00:00Z"}, // 反向
+	} {
+		if _, err := normalizeBackupFilter(raw); err == nil {
+			t.Fatalf("非法筛选 %+v 应该 400", raw)
+		} else {
+			assertAppErrorStatus(t, err, http.StatusBadRequest)
+		}
+	}
+}
+
+// TestPartialBackupExportJSON 锁死裁剪快照的形状：表数组在顶层、空表是 []。
+//
+// 这三条都是 e2e 与恢复端直接依赖的形状：
+//  1. 顶层有 tournaments（不是 tables.tournaments）；
+//  2. 不再包 tables 一层（平铺形态本身就在说明「这是裁剪快照」）；
+//  3. 空表是 [] 而不是 null（前端按数组遍历）。
+func TestPartialBackupExportJSON(t *testing.T) {
+	tournamentID := uuid.NewString()
+	out := &PartialBackupExport{
+		Version:      backupVersion,
+		ExportedAt:   time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC),
+		BackupTables: newBackupTables(),
+	}
+	out.Tournaments = []model.Tournament{{ID: tournamentID, Title: "E2E ELO"}}
+	payload, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var flat map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &flat); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if _, ok := flat["tables"]; ok {
+		t.Fatalf("裁剪快照不该再包一层 tables：%s", payload)
+	}
+	var tournaments []model.Tournament
+	if err := json.Unmarshal(flat["tournaments"], &tournaments); err != nil {
+		t.Fatalf("tournaments 应是数组：%v", err)
+	}
+	if len(tournaments) != 1 || tournaments[0].ID != tournamentID {
+		t.Fatalf("只该有 1 场赛事：%+v", tournaments)
+	}
+	for _, key := range backupTableKeys {
+		if string(flat[key]) != "[]" && key != backupTableTournaments {
+			t.Fatalf("空表 %q 应是 [] 而不是 null：%s", key, flat[key])
+		}
+	}
+
+	// 恢复端必须能把这份平铺快照直接当成 data 读回来（下载 → 恢复不用再拆一层）。
+	envelope, err := normalizeRestorePayload(payload)
+	if err != nil {
+		t.Fatalf("裁剪快照应能被恢复端接受：%v", err)
+	}
+	if _, ok := envelope.Tables[backupTableTournaments]; !ok {
+		t.Fatalf("恢复端没读出 tournaments：%+v", envelope.Tables)
+	}
+}
+
+// TestExportBackupFilteredGuards 锁死裁剪导出的权限闸门与参数校验（不碰数据库）。
+func TestExportBackupFilteredGuards(t *testing.T) {
+	svc := &Service{}
+	staff := &model.User{ID: "staff-1", Role: model.RoleMaintainer}
+	player := &model.User{ID: "p-1", Role: model.RolePlayer}
+
+	if _, err := svc.ExportBackupFiltered(nil, BackupFilter{}); err == nil {
+		t.Fatal("未登录应该 401")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusUnauthorized)
+	}
+	if _, err := svc.ExportBackupFiltered(player, BackupFilter{}); err == nil {
+		t.Fatal("普通玩家应该 403")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusForbidden)
+	}
+	// 非法 RFC3339 在权限之后、查库之前就 400（不会带着坏参数去查库）。
+	if _, err := svc.ExportBackupFiltered(staff, BackupFilter{From: "bad"}); err == nil {
+		t.Fatal("非法 from 应该 400")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusBadRequest)
+	}
+}
+
+// TestBuildRestoreDiff 锁死「试运行」的差异计算（纯函数，不碰数据库）。
+//
+// 三个必须钉住的点：
+//  1. missing / existing 与 id 是否已在库里一一对应；
+//  2. 表内重复的 id 也算「会被跳过」，与 restoreStep 的 skipped 口径一致；
+//  3. 样例 id 最多 restorePreviewSamples 条，不能把整份备份塞进预览。
+func TestBuildRestoreDiff(t *testing.T) {
+	existing := map[string]bool{"u-2": true, "u-9": true}
+	items := []model.User{
+		{ID: "u-1"}, {ID: "u-2"}, {ID: "u-3"}, {ID: "u-4"}, {ID: "u-5"}, {ID: "u-6"}, {ID: "u-7"},
+	}
+	batch := restoreBatch[model.User]{items: items, duplicated: 2}
+	diff := buildRestoreDiff(backupTableUsers, batch, existing,
+		func(u *model.User) string { return u.ID })
+
+	if diff.Table != backupTableUsers {
+		t.Fatalf("表名不对：%q", diff.Table)
+	}
+	// 7 条里 1 条已存在 → 6 条缺失；existing 还加上表内重复的 2 条。
+	if diff.Missing != 6 || diff.Existing != 3 {
+		t.Fatalf("missing/existing 不对：%+v", diff)
+	}
+	if len(diff.MissingIDs) != restorePreviewSamples {
+		t.Fatalf("缺失样例应封顶 %d 条，got %d", restorePreviewSamples, len(diff.MissingIDs))
+	}
+	if diff.MissingIDs[0] != "u-1" {
+		t.Fatalf("缺失样例应从第一条缺失开始，got %q", diff.MissingIDs[0])
+	}
+	if len(diff.ExistingIDs) != 1 || diff.ExistingIDs[0] != "u-2" {
+		t.Fatalf("已存在样例应只有 u-2：%+v", diff.ExistingIDs)
+	}
+
+	// 空表：0/0，且不带样例（omitempty 会把它省略掉）。
+	empty := buildRestoreDiff(backupTableNews, restoreBatch[model.NewsPost]{}, nil,
+		func(p *model.NewsPost) string { return p.ID })
+	if empty.Missing != 0 || empty.Existing != 0 || empty.MissingIDs != nil || empty.ExistingIDs != nil {
+		t.Fatalf("空表差异应为零值：%+v", empty)
+	}
+}
+
+// TestPreviewRestoreBackupGuards 锁死试运行的整批级拒绝路径（都在查库之前返回）。
+//
+// dryRun 与真恢复共用同一套校验：预览通过、真恢复 400 的错位比「没有预览」更糟。
+func TestPreviewRestoreBackupGuards(t *testing.T) {
+	svc := &Service{}
+	super := &model.User{ID: "root-1", Role: model.RoleAdmin}
+	staff := &model.User{ID: "staff-1", Role: model.RoleMaintainer}
+	player := &model.User{ID: "p-1", Role: model.RolePlayer}
+
+	valid := restoreEnvelope(t, backupVersion, map[string]any{
+		"users": []map[string]any{{"id": uuid.NewString(), "username": "ace_pro"}},
+	})
+
+	cases := []struct {
+		name   string
+		actor  *model.User
+		mode   string
+		data   []byte
+		status int
+	}{
+		{"未登录", nil, "merge", valid, http.StatusUnauthorized},
+		{"普通玩家", player, "merge", valid, http.StatusForbidden},
+		// dryRun 也是恢复入口：预览整库同样要超管。
+		{"维护员", staff, "merge", valid, http.StatusForbidden},
+		{"覆盖模式", super, "replace", valid, http.StatusBadRequest},
+		{"缺少备份数据", super, "merge", nil, http.StatusBadRequest},
+		{"不是 JSON", super, "merge", []byte("{"), http.StatusBadRequest},
+		{"版本不对", super, "merge", restoreEnvelope(t, "2", map[string]any{"users": []any{}}),
+			http.StatusBadRequest},
+		{"未知表", super, "merge", restoreEnvelope(t, backupVersion, map[string]any{"penalties": []any{}}),
+			http.StatusBadRequest},
+		{"缺 id", super, "merge", restoreEnvelope(t, backupVersion,
+			map[string]any{"users": []map[string]any{{"username": "no-id"}}}), http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		if _, err := svc.PreviewRestoreBackup(tc.actor, tc.mode, tc.data); err == nil {
+			t.Fatalf("%s：应该被拒绝", tc.name)
+		} else {
+			assertAppErrorStatus(t, err, tc.status)
+		}
+	}
+
+	// 20 MB 上限与真恢复共用：多一个字节就 413（且不生成随机密码、不查库）。
+	if _, err := svc.PreviewRestoreBackup(super, "merge", make([]byte, MaxRestoreJSONBytes+1)); err == nil {
+		t.Fatal("超过 20 MB 应该 413")
+	} else {
+		assertAppErrorStatus(t, err, http.StatusRequestEntityTooLarge)
+	}
+}

@@ -47,13 +47,18 @@ export function livePlatformLabel(raw: unknown): string {
   return LIVE_PLATFORMS.find((item) => item.value === value)?.label ?? "不直播";
 }
 
-/** 头像 / 审核截图既可能是上传接口给的站内路径（/uploads/...），也可能是外链。 */
+/**
+ * 头像 / 审核截图 / 段位图：页面上只由 ImageUpload 上传控件写入，不提供手填 URL 的输入框。
+ *
+ * 为什么还允许 http(s) 与站内路径：老数据、后台换图与上传接口回的站内路径都要能回填，
+ * 把格式收得更窄会让一份历史资料整份 PATCH 打回（连头像都存不进去）。
+ */
 export const imageUrlField = z
   .string()
   .trim()
   .refine(
     (value) => value === "" || /^(https?:\/\/|\/)/i.test(value),
-    "请输入 http(s) 开头的图片链接或站内路径",
+    "请重新上传图片（只接受上传接口返回的地址）",
   );
 
 export const profileSchema = z

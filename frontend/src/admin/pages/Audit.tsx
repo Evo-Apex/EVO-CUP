@@ -108,6 +108,20 @@ function actionLabel(action: string): string {
   return ACTION_LABELS[action] ?? action;
 }
 
+/**
+ * 明细行里的操作人昵称。
+ *
+ * 聚合接口这次明确会回 username（AuditActorRank 里的展示名），明细行是老接口的
+ * actorName；两个字段都可能出现，也可能只来一个。统一从这里取，
+ * 表格、本地过滤与「按操作人」反查表都走同一口径，避免一处叫昵称、一处叫 ID。
+ */
+type AuditActorFields = AuditLog & { actorUsername?: string; username?: string };
+
+function actorNameOf(log: AuditLog): string {
+  const raw = log as AuditActorFields;
+  return (raw.actorUsername ?? raw.username ?? raw.actorName ?? "").trim();
+}
+
 function actionTone(action: string): "ion" | "flare" | "ember" {
   if (action.startsWith("news") || action.startsWith("organizer")) return "ion";
   if (action.startsWith("user")) return "flare";
@@ -242,6 +256,10 @@ const UUID_LIKE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}/i;
  * 返回值里的 truncated 来自 X-Audit-Export-Truncated：
  * 后端一次最多导 20000 行，超出会悄悄截断 —— 不提示的话，拿这份文件对账的人
  * 会以为数据就这么多。
+ *
+ * 导出的列与聚合卡同口径：时间 / actorUsername（操作人昵称）/ 动作 / 对象类型 /
+ * 对象 ID / 详情。为什么用 actorUsername 而不是 actorId：拿 CSV 对账的人认的是昵称，
+ * ID 只适合排查程序问题；列名与后端表头保持一致，运维照文档就能找出对应列。
  */
 async function downloadAuditCsv(days: number): Promise<{ truncated: boolean }> {
   const token = useAuthStore.getState().token;
@@ -468,7 +486,7 @@ export default function Audit() {
     const toTs = timeWindow.to ? new Date(timeWindow.to).getTime() : null;
     return page.items.filter((log) => {
       if (needle) {
-        const haystack = `${log.actorName ?? ""} ${log.actorId ?? ""}`.toLowerCase();
+        const haystack = `${actorNameOf(log)} ${log.actorId ?? ""}`.toLowerCase();
         if (!haystack.includes(needle)) return false;
       }
       if (selectedActions.length > 0 && !selectedActions.some((item) => actionMatches(item, log.action))) {
@@ -515,15 +533,18 @@ export default function Audit() {
   const actorNameById = useMemo(() => {
     const map = new Map<string, string>();
     for (const log of page.items) {
-      if (log.actorId && log.actorName) map.set(log.actorId, log.actorName);
+      const name = actorNameOf(log);
+      if (log.actorId && name) map.set(log.actorId, name);
     }
     return map;
   }, [page.items]);
 
   const actorBuckets = useMemo(() => {
     const rows = normalizeBuckets(summary?.actors, [
-      // 后端 AuditActorRank 回的是 {actorId, username, count}：优先用 username。
+      // 后端 AuditActorRank 回的是 {actorId, username, count}：username 是展示名，
+      // actorUsername 是明细导出口径，两个都认，避免后端改字段名时整块聚合空掉。
       "username",
+      "actorUsername",
       "actorName",
       "actor",
       "name",
@@ -617,7 +638,7 @@ export default function Audit() {
               size="sm"
               onClick={() => void handleExport()}
               disabled={exporting}
-              title={`导出近 ${summaryDays} 天的审计流水（CSV）`}
+              title={`导出近 ${summaryDays} 天的审计流水（CSV，含 actorUsername 列）`}
             >
               {exporting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -687,6 +708,9 @@ export default function Audit() {
           聚合只看时间窗口（不受操作人 / 动作 / 对象筛选影响）· GET
           /api/admin/audit/summary?days={summaryDays}&amp;limit={SUMMARY_LIMIT} · 导出
           /api/admin/audit/export.csv?days={summaryDays}
+        </Meta>
+        <Meta>
+          CSV 列：时间 · actorUsername · 动作 · 对象类型 · 对象 ID · 详情 · 与「按操作人」聚合同一份展示名
         </Meta>
       </div>
 
@@ -838,7 +862,9 @@ export default function Audit() {
                     {formatFullDateTime(log.createdAt)}
                   </TD>
                   <TD className="max-w-[9rem]">
-                    <span className="block truncate text-ink">{log.actorName || "系统"}</span>
+                    <span className="block truncate text-ink" title={actorNameOf(log) || "系统"}>
+                      {actorNameOf(log) || "系统"}
+                    </span>
                   </TD>
                   <TD className="max-w-[11rem]">
                     <span className="flex flex-col items-start gap-0.5">

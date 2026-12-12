@@ -1270,13 +1270,17 @@ function EvoHero({ live }: { live: LiveProps }) {
               </div>
 
               <h1 className="mt-6 font-display text-[clamp(2.5rem,8vw,6.8rem)] font-bold uppercase leading-[1.02] tracking-[0.01em]">
-                {t("home.title1")}
+                EVO CUP
                 <br />
-                <span className="text-ember">{t("home.title2")}</span>
+                <span className="text-ember">玩家社区</span>
               </h1>
 
+              {/*
+                EVO 分站的副标题只做中性说明：主皮肤那句「20 支队伍 · 一个指挥中枢」
+                是 ALGS 版式的主张，挂在 EVO 域名上就前后对不上了。
+              */}
               <p className="mt-6 max-w-xl text-[13px] leading-relaxed text-muted sm:text-sm">
-                {t("home.description")}
+                Apex 英雄玩家的社区赛事平台：赛事、战队、积分与日历都在这里。
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-2">
@@ -1294,7 +1298,7 @@ function EvoHero({ live }: { live: LiveProps }) {
               </div>
 
               <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-                <span>{t("home.eyebrow")}</span>
+                <span>EVO CUP · PLAYER COMMUNITY</span>
                 <span className="hidden h-3 w-px bg-line sm:block" />
                 <span>SSE 实时跳分</span>
                 <span className="hidden h-3 w-px bg-line sm:block" />
@@ -1791,16 +1795,27 @@ export default function Home() {
     nextEventAt,
   };
 
+  /*
+    首页 meta：EVO 分站的品牌是 EVO CUP，页签与分享卡不能继续写「20 队 / 指挥中枢」。
+    <Seo /> 会自动补「 · ApexNexus」后缀，这里只传品牌名前半段。
+  */
   const seo = (
     <Seo
-      title="ApexNexus · 20 队社区赛指挥中枢"
-      description="三人小队集结、20 队名额锁定、自动签到递补、ALGS 实时计分与赛点夺冠判定。"
+      title={skin === "evo" ? "EVO CUP 玩家社区" : "ApexNexus · 20 队社区赛指挥中枢"}
+      description={
+        skin === "evo"
+          ? "Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录与积分榜。"
+          : "三人小队集结、20 队名额锁定、自动签到递补、ALGS 实时计分与赛点夺冠判定。"
+      }
       canonicalPath="/"
       jsonLd={{
         "@context": "https://schema.org",
         "@type": "WebSite",
-        name: "ApexNexus",
-        description: "Apex 英雄社区赛报名、战队管理与 ALGS 实时积分平台",
+        name: skin === "evo" ? "EVO CUP" : "ApexNexus",
+        description:
+          skin === "evo"
+            ? "EVO CUP 玩家社区：Apex 英雄社区赛事、战队与积分"
+            : "Apex 英雄社区赛报名、战队管理与 ALGS 实时积分平台",
         inLanguage: "zh-CN",
       }}
     />
@@ -1904,12 +1919,15 @@ export default function Home() {
             title="赛事矩阵暂时空仓"
             description="管理员正在筹备下一场社区赛。"
             icon={<Swords className="h-8 w-8" />}
+            // EVO 下组队大厅是隐藏模块：这里再挂一个「去自由人大厅」只会点回首页
             action={
-              <Link to="/lft">
-                <Button variant="secondary" size="sm">
-                  去自由人大厅
-                </Button>
-              </Link>
+              flat ? undefined : (
+                <Link to="/lft">
+                  <Button variant="secondary" size="sm">
+                    去自由人大厅
+                  </Button>
+                </Link>
+              )
             }
           />
         )}
@@ -2054,12 +2072,15 @@ export default function Home() {
               <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted">
                 三个人上场，五个位置各司其职：突击开团、游击切后、侦察喂信息、控制切圈、支援兜底。
               </p>
-              <Link
-                to="/hall?type=lfg"
-                className="mt-6 inline-flex items-center gap-2 font-display text-xs uppercase tracking-[0.2em] text-ember transition-colors hover:text-ember-soft"
-              >
-                去组队大厅补位 <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              {/* 组队大厅（含「找队友」入口）在 EVO 分站是隐藏模块，链接直接不渲染 */}
+              {flat ? null : (
+                <Link
+                  to="/hall?type=lfg"
+                  className="mt-6 inline-flex items-center gap-2 font-display text-xs uppercase tracking-[0.2em] text-ember transition-colors hover:text-ember-soft"
+                >
+                  去组队大厅补位 <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
             </div>
 
             <div className={cn("col-span-12", magazine ? "lg:col-span-7" : "lg:col-span-8")}>
@@ -2240,11 +2261,14 @@ export default function Home() {
                 <ArrowRight className="h-4 w-4" />
               </Button>
             </Link>
-            <Link to="/lft">
-              <Button size="lg" variant="secondary">
-                找队友
-              </Button>
-            </Link>
+            {/* 「找队友」最终落到组队大厅，EVO 下那个模块不存在，按钮留着只能把人送回首页 */}
+            {flat ? null : (
+              <Link to="/lft">
+                <Button size="lg" variant="secondary">
+                  找队友
+                </Button>
+              </Link>
+            )}
           </div>
         </div>
       </section>

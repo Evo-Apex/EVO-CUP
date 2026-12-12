@@ -425,3 +425,21 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - 恢复请求体上限单独放宽到 20MB（其它 JSON 仍 1MB）。
 - 备份/恢复不包含审计日志、判罚、通知与聊天/大厅/埋点：这些是事实流水，重放会搞乱「谁撤了什么」。
 - 「我的办赛申请」入口已从赛事页移除（接口保留）。
+
+## v26 新增（申诉 / ELO / 备份筛选）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/penalties/:id/appeals` | 登录 | `{reason,evidenceUrl?}` 申诉判罚；本人或该队队长，同一判罚重复申诉 409 |
+| GET | `/api/me/appeals` | 登录 | 我的申诉 |
+| GET | `/api/admin/appeals?status=&limit=&offset=` | staff | 申诉队列 |
+| PATCH | `/api/admin/appeals/:id` | staff | `{action: approve\|reject, note?}`；通过会撤销原判罚 |
+| POST | `/api/admin/bulk-approve` | staff | `{resource:"appeals", ids[]}` → `{results,approved,failed}` |
+| GET | `/api/tournaments/:id/elo-standings` | 公开 | ELO 榜（仅 elo 模式，否则 400） |
+| GET/POST | `/api/admin/backup` | staff | 可带 `tournamentId` / `from` / `to`；筛选时顶层平铺表数组 |
+| POST | `/api/admin/restore` | 超管 | `dryRun:true` 只报差异（differences），否则 merge |
+| POST/PATCH | `/api/admin/tournaments` | staff | 新增 `scoringMode`（algs/elo） |
+
+- 审计 summary/CSV 用现查用户名（actorUsername），用户已删才回落 ID 前 8 位。
+- ELO 本轮是「名次分」零和结算（P=0.5 中性，λ=0）；选手级八列数据接入后按 λ=0.42 启用表现分。
+- 备份不含审计/判罚/通知/聊天/大厅/埋点与 elo 历史；恢复 merge 只补缺失、恢复用户生成随机密码。

@@ -315,6 +315,76 @@ func (s *Service) BulkRevokePenalties(actor *model.User, resource string, ids []
 	return runBulkAction(unique, revoke), nil
 }
 
+// 批量通过目前只支持「申诉」。
+//
+// 与批量撤销同一个取舍：申诉是「逐条写状态 + 通过时撤销判罚」的动作，
+// 它与删除 / 撤销是三种不同语义；单独一个常量 + 单独的归一函数，
+// 一次误传 users 就会在「通过」入口被 400 挡住，而不是走进别的资源路径。
+const BulkApproveResourceAppeals = "appeals"
+
+// normalizeBulkApproveResource 归一「批量通过」的资源名：只接受申诉，其余一律 400。
+//
+// 容错到英文单数与中文「申诉」：后台申诉页的按钮文案是中文，前端拼参数时
+// 写成中文的情况与批量撤销那边一样真实存在；在这里兜住比逐页改前端便宜。
+func normalizeBulkApproveResource(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "appeals", "appeal", "申诉":
+		return BulkApproveResourceAppeals, nil
+	default:
+		return "", BadRequest("resource 只能是 appeals（批量通过目前只支持申诉）")
+	}
+}
+
+// BulkApproveResourceLabel 返回批量通过资源的中文名（审计文案与前端提示共用）。
+//
+// 归一失败时回「记录」而不是空串：非法值反正到不了这里（BulkApprove
+// 先归一、非法就 400），但审计文案是另一条独立路径，回一个能读的名词
+// 总比在「批量通过：成功 0 条」里留一段空白好。
+func BulkApproveResourceLabel(raw string) string {
+	if _, err := normalizeBulkApproveResource(raw); err == nil {
+		return "申诉"
+	}
+	return "记录"
+}
+
+// BulkApprove 批量通过申诉：逐条复用 AdminReviewAppeal。
+//
+// 为什么不是一条 UPDATE ... WHERE id IN (...)：通过申诉不只是改状态，
+// 每一条都要在同一个事务里撤销对应的判罚（见 AdminReviewAppeal）；
+// 批量 SQL 会把「判罚已撤销」「申诉已处理」的条目也一起改掉，
+// 而真正需要的是让它们各自拿到 409 并折成 failed 里的中文原因。
+//
+// 权限：入口要求 staff；单条审核本身也是 staff 权限（见 AdminReviewAppeal）。
+//
+// 返回：results 与 ids 一一对应（顺序一致），单条失败不中断整批。
+// 只有「参数非法 / 没有权限」这类整批都无法执行的情况才回 error。
+func (s *Service) BulkApprove(actor *model.User, resource string, ids []string) ([]BulkResult, error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, err
+	}
+	normalized, err := normalizeBulkApproveResource(resource)
+	if err != nil {
+		return nil, err
+	}
+	unique, err := normalizeBulkIDsFor(ids, "通过")
+	if err != nil {
+		return nil, err
+	}
+
+	approve := func(id string) error {
+		switch normalized {
+		case BulkApproveResourceAppeals:
+			_, err := s.AdminReviewAppeal(actor, id, "approve", "")
+			return err
+		default:
+			// 归一之后理论上到不了这里：走到说明上面漏了一个 case。
+			// 回一条明确原因，比「悄悄通过了别的资源」安全。
+			return BadRequest("不支持批量通过该资源")
+		}
+	}
+	return runBulkAction(unique, approve), nil
+}
+
 // ---------------------------------------------------------------------------
 // 扩展的批量删除资源：报名 / 资讯 / 反馈
 // ---------------------------------------------------------------------------

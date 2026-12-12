@@ -231,13 +231,18 @@ func (s *Service) SubmitResults(adminID, matchID string, inputs []ResultInput) (
 		if err := tx.Create(&results).Error; err != nil {
 			return err
 		}
-		return tx.Model(&model.Match{}).Where("id = ?", match.ID).Updates(map[string]any{
+		if err := tx.Model(&model.Match{}).Where("id = ?", match.ID).Updates(map[string]any{
 			"status":      model.MatchCompleted,
 			"finished_at": now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		// ELO（elo 模式）：与成绩同一个事务，整场回滚时分数一起回滚。
+		// 非 elo 模式在 settleEloHook 里直接返回，algs 赛事的录分路径一行都不变。
+		return s.settleEloHook(tx, &t, &match, results)
 	})
 	if err != nil {
-		return nil, ErrFromDB(err, "录入成绩失败")
+		return nil, ErrFromDB(err, "录入成绩失败（整场已回滚）")
 	}
 	// 成绩变了：单赛事积分榜、组别积分榜与列表（RoundsPlayed）全部失效。
 	s.InvalidateTournaments(t.ID)
@@ -287,6 +292,11 @@ func (s *Service) DeleteMatch(adminID, matchID string) error {
 	}
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("match_id = ?", match.ID).Delete(&model.MatchResult{}).Error; err != nil {
+			return err
+		}
+		// 删掉已录分的单局：该局的 ELO 结算必须一起回滚，
+		// 否则分数会永久挂在「一场不存在的局」上，录分页也再没有入口去纠。
+		if err := revertEloForMatch(tx, match.ID); err != nil {
 			return err
 		}
 		return tx.Delete(&match).Error

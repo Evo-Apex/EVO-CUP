@@ -173,6 +173,9 @@ export interface TournamentView {
   teamSize: number;
   /** 是否允许雇佣兵临时补位（每队首发最多 2 名）。 */
   mercenaryEnabled?: boolean;
+  /** 计分模式：algs / elo（EVO Evaluator）。 */
+  scoringMode?: "algs" | "elo";
+  scoringModeLabel?: string;
   division: Division | string;
   matchPointThreshold: number;
   killsCapPerMatch: number;
@@ -722,3 +725,40 @@ export interface MercenaryLoanView {
 
 /** 后台批量删除可操作资源（v24 扩到报名/资讯/反馈）。 */
 export type BulkResource = "users" | "teams" | "tournaments" | "registrations" | "news" | "feedback";
+
+/* -------------------------------------------------------------------------
+ * v26：申诉 / ELO
+ * ---------------------------------------------------------------------- */
+
+export type AppealStatus = "pending" | "approved" | "rejected";
+
+/** 申诉（对一条判罚）。 */
+export interface AppealView {
+  id: string;
+  penaltyId: string;
+  userId: string;
+  teamId?: string;
+  reason: string;
+  evidenceUrl?: string;
+  status: AppealStatus;
+  handledAt?: string | null;
+  createdAt: string;
+  user?: { id: string; username: string; nickname?: string };
+  penalty?: {
+    id: string;
+    type: string;
+    typeLabel?: string;
+    tournamentTitle?: string;
+    teamName?: string;
+    reason?: string;
+  };
+}
+
+/** ELO 榜（按队伍主力平均 Elo 排序）。 */
+export interface EloStandingView {
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  avgRating: number;
+  players: { userId: string; username: string; nickname?: string; rating: number }[];
+}

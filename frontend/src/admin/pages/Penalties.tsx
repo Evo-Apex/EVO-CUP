@@ -5,11 +5,13 @@ import {
   ChevronRight,
   ExternalLink,
   Gavel,
+  Inbox,
   Loader2,
   RefreshCw,
   ShieldAlert,
   Undo2,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -256,10 +258,21 @@ export default function Penalties() {
         eyebrow="admin / penalties"
         title="判罚记录"
         description="取消资格、移出报名、单局成绩置零、聊天禁言四类处罚的统一时间线。判罚只增不改：撤销会在原记录上补撤销时间与操作人，方便回查「谁在什么时候收回了什么处罚」。"
+        actions={
+          // 申诉是「对判罚的异议」，与判罚是同一条业务链：入口放在判罚页抬头，
+          // 运营看完判罚能直接跳到申诉队列，不必回侧栏再找一次。
+          <Link to="/admin/appeals">
+            <Button variant="secondary" size="sm" title="查看被处罚人提交的申诉">
+              <Inbox className="h-3.5 w-3.5 text-ember" />
+              申诉队列
+            </Button>
+          </Link>
+        }
         meta={
           <>
             <Meta>GET /api/admin/penalties</Meta>
             <Meta>只增不改 · 撤销留痕</Meta>
+            <Meta>申诉单独审批 · /admin/appeals</Meta>
           </>
         }
       />

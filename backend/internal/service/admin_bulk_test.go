@@ -625,14 +625,137 @@ func TestNormalizeAuditWindows(t *testing.T) {
 	}
 }
 
+// TestBuildAuditSummaryActorFallback 锁死「操作人显示名」的三级回落。
+//
+// 这条是审计可读名的根因：用户改名后旧快照对不上、用户删号后整列空白、
+// 脚本写的流水没有主体 —— 三种都必须能在汇总里看出「这是谁 / 这是脚本」。
+func TestBuildAuditSummaryActorFallback(t *testing.T) {
+	actors := []auditActorRow{
+		// 用户已删：username 为空 → actor_id 前 8 位。
+		{ActorID: "0b0f3c1a-1111-2222-3333-444455556666", Username: "", Count: 3},
+		// 用户还在：用现查用户名，不是 8 位前缀。
+		{ActorID: "7e57ab1e-1111-2222-3333-444455556666", Username: "alice", Count: 2},
+		// 脚本写的审计：连 actor_id 都没有 → 未知操作人。
+		{ActorID: "", Username: "", Count: 1},
+	}
+	summary := buildAuditSummary(7, 10, actors, nil, nil, 6)
+	if len(summary.Actors) != 3 {
+		t.Fatalf("应有三行操作人，got %+v", summary.Actors)
+	}
+	if summary.Actors[0].Username != "0b0f3c1a" {
+		t.Fatalf("用户已删时应回落到 actor_id 前 8 位，got %q", summary.Actors[0].Username)
+	}
+	if summary.Actors[1].Username != "alice" {
+		t.Fatalf("用户还在时应使用现查用户名，got %q", summary.Actors[1].Username)
+	}
+	if summary.Actors[2].Username != auditUnknownActorLabel {
+		t.Fatalf("没有 actor_id 时应占位「%s」，got %q",
+			auditUnknownActorLabel, summary.Actors[2].Username)
+	}
+
+	// 同一个 id 出现两行时，真用户名必须盖掉 ID 前缀占位，而不是反过来。
+	merged := buildAuditSummary(7, 10, []auditActorRow{
+		{ActorID: "0b0f3c1a-1111", Username: "", Count: 1},
+		{ActorID: "0b0f3c1a-1111", Username: "alice", Count: 2},
+	}, nil, nil, 3)
+	if len(merged.Actors) != 1 || merged.Actors[0].Count != 3 {
+		t.Fatalf("同一 id 应合并成一行、计数 3：%+v", merged.Actors)
+	}
+	if merged.Actors[0].Username != "alice" {
+		t.Fatalf("合并时应保留真用户名，got %q", merged.Actors[0].Username)
+	}
+
+	// 辅助函数本身的两个边界：空 id 回空串；短 id 原样返回。
+	if got := shortActorID("  "); got != "" {
+		t.Fatalf("空 id 的短名应为空串，got %q", got)
+	}
+	if got := shortActorID("abc"); got != "abc" {
+		t.Fatalf("短 id 应原样返回，got %q", got)
+	}
+}
+
+// TestNormalizeBulkApproveResource 锁死「批量通过只认申诉」这条闸门。
+//
+// 这条判错的两个线上后果：把 users 当成可通过资源 → 运营以为在通过申诉，
+// 实际会走进用户相关路径；而把 appeals 判成非法 → 申诉页的批量通过
+// 永远回 400，运营只能一条一条点。
+func TestNormalizeBulkApproveResource(t *testing.T) {
+	for _, raw := range []string{"appeals", " Appeal ", "申诉"} {
+		got, err := normalizeBulkApproveResource(raw)
+		if err != nil {
+			t.Fatalf("normalizeBulkApproveResource(%q) 不该报错：%v", raw, err)
+		}
+		if got != BulkApproveResourceAppeals {
+			t.Fatalf("normalizeBulkApproveResource(%q) = %q，want %q",
+				raw, got, BulkApproveResourceAppeals)
+		}
+	}
+	// 删除 / 撤销资源与真正的非法值都必须 400：通过 != 删除 / 撤销。
+	for _, raw := range []string{"", "  ", "penalties", "users", "teams", "tournaments", "news"} {
+		if _, err := normalizeBulkApproveResource(raw); err == nil {
+			t.Fatalf("normalizeBulkApproveResource(%q) 应该 400", raw)
+		} else {
+			assertAppErrorStatus(t, err, http.StatusBadRequest)
+		}
+	}
+	if got := BulkApproveResourceLabel(" 申诉 "); got != "申诉" {
+		t.Fatalf("BulkApproveResourceLabel 应为「申诉」，got %q", got)
+	}
+	if got := BulkApproveResourceLabel("penalties"); got != "记录" {
+		t.Fatalf("非法资源的中文名应为「记录」，got %q", got)
+	}
+}
+
+// TestBulkApproveGuards 锁死批量通过的整批级拒绝路径（这些都不碰数据库）。
+func TestBulkApproveGuards(t *testing.T) {
+	svc := &Service{}
+	staff := &model.User{ID: "staff-1", Role: model.RoleMaintainer}
+	player := &model.User{ID: "p-1", Role: model.RolePlayer}
+
+	cases := []struct {
+		name     string
+		actor    *model.User
+		resource string
+		ids      []string
+		status   int
+	}{
+		{"未登录", nil, BulkApproveResourceAppeals, []string{"a1"}, http.StatusUnauthorized},
+		{"普通玩家", player, BulkApproveResourceAppeals, []string{"a1"}, http.StatusForbidden},
+		// 通过只能用于申诉：传 penalties 必须 400，而不是走进批量撤销路径。
+		{"撤销类资源", staff, BulkRevokeResourcePenalties, []string{"a1"}, http.StatusBadRequest},
+		{"空 id 列表", staff, BulkApproveResourceAppeals, []string{"  ", ""}, http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		_, err := svc.BulkApprove(tc.actor, tc.resource, tc.ids)
+		if err == nil {
+			t.Fatalf("%s：应该被拒绝", tc.name)
+		}
+		assertAppErrorStatus(t, err, tc.status)
+	}
+
+	// 101 条（去重后仍超限）：上限与批量删除 / 撤销共用 100。
+	over := make([]string, 0, bulkDeleteMax+1)
+	for i := 0; i <= bulkDeleteMax; i++ {
+		over = append(over, fmt.Sprintf("a-%03d", i))
+	}
+	if _, err := svc.BulkApprove(staff, BulkApproveResourceAppeals, over); err == nil {
+		t.Fatalf("超过 %d 条应 400", bulkDeleteMax)
+	} else {
+		assertAppErrorStatus(t, err, http.StatusBadRequest)
+		if !strings.Contains(err.Error(), "通过") {
+			t.Fatalf("超限文案应说「通过」而不是「删除」：%q", err.Error())
+		}
+	}
+}
+
 // TestBuildAuditSummary 锁死汇总的合并与占位规则（纯函数，不碰数据库）。
 func TestBuildAuditSummary(t *testing.T) {
 	actors := []auditActorRow{
-		{ActorID: "a1", ActorName: "alice", Count: 5},
+		{ActorID: "a1", Username: "alice", Count: 5},
 		// 同一个 id、另一个名字（改过用户名 / 历史大小写混用）：按 id 合并，计数相加。
-		{ActorID: "a1", ActorName: "Alice", Count: 2},
+		{ActorID: "a1", Username: "Alice", Count: 2},
 		// 无主体（脚本写的审计）：必须落成「未知操作人」，而不是一列空白。
-		{ActorID: "", ActorName: "", Count: 1},
+		{ActorID: "", Username: "", Count: 1},
 	}
 	actions := []auditKeyRow{
 		{Key: "user.update", Count: 4},
@@ -696,9 +819,10 @@ func TestBuildAuditSummary(t *testing.T) {
 // TestEncodeAuditCSV 锁死导出列与转义：detail 里的逗号/引号/换行不能把行拆坏。
 func TestEncodeAuditCSV(t *testing.T) {
 	created := time.Date(2026, 12, 12, 12, 30, 0, 0, time.FixedZone("CST", 8*3600))
-	rows := []model.AuditLog{
+	rows := []auditExportRow{
 		{
-			ActorName:  "alice",
+			ActorID:    "0b0f3c1a-1111-2222-3333-444455556666",
+			Username:   "alice",
 			Action:     "user.update",
 			TargetType: "user",
 			TargetID:   "u-1",
@@ -706,9 +830,18 @@ func TestEncodeAuditCSV(t *testing.T) {
 			CreatedAt:  created,
 		},
 		{
-			ActorName: "bob",
+			// 用户已删：用户名是空，CSV 必须回落到 actor_id 前 8 位。
+			ActorID:   "0b0f3c1a-1111-2222-3333-444455556666",
+			Username:  "",
 			Action:    "admin.bulk_delete",
 			Detail:    "第一行\n第二行，带\"引号\"",
+			CreatedAt: created,
+		},
+		{
+			// 脚本写的审计：没有 actor_id，用同一个「未知操作人」占位。
+			ActorID:   "",
+			Username:  "",
+			Action:    "backup.restore",
 			CreatedAt: created,
 		},
 	}
@@ -722,8 +855,8 @@ func TestEncodeAuditCSV(t *testing.T) {
 	if err != nil {
 		t.Fatalf("导出的 CSV 无法被标准解析器读回：%v", err)
 	}
-	if len(records) != 3 {
-		t.Fatalf("应有一行表头 + 两行数据，got %d 行：%q", len(records), text)
+	if len(records) != 4 {
+		t.Fatalf("应有一行表头 + 三行数据，got %d 行：%q", len(records), text)
 	}
 	header := records[0]
 	wantHeader := []string{"createdAt", "actorUsername", "action", "targetType", "targetId", "detail"}
@@ -739,6 +872,16 @@ func TestEncodeAuditCSV(t *testing.T) {
 	// 时间必须归一成 UTC 的 RFC3339：同一份流水在不同时区导出时列值要一致。
 	if records[1][0] != "2026-12-12T04:30:00Z" {
 		t.Fatalf("createdAt 应转 UTC RFC3339，got %q", records[1][0])
+	}
+	// actorUsername 取现查用户名；没有用户名时回落到 actor_id 前 8 位。
+	if records[1][1] != "alice" {
+		t.Fatalf("现查用户名应写入 actorUsername，got %q", records[1][1])
+	}
+	if records[2][1] != "0b0f3c1a" {
+		t.Fatalf("用户已删时应回落到 actor_id 前 8 位，got %q", records[2][1])
+	}
+	if records[3][1] != auditUnknownActorLabel {
+		t.Fatalf("没有 actor_id 时应占位「%s」，got %q", auditUnknownActorLabel, records[3][1])
 	}
 	// detail 必须原样回来（逗号、引号、换行都在同一个字段里）。
 	if records[1][5] != "备注：a, b" {

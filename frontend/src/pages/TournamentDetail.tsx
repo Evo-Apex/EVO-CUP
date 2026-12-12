@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Swords,
+  TrendingUp,
   Trophy,
   Users,
 } from "lucide-react";
@@ -55,14 +56,34 @@ import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime,
 import { cn } from "@/lib/utils";
 import type {
   DropBoard,
+  EloStandingView,
   MatchView,
   StandingsView,
   TournamentDetailResponse,
   TournamentView,
 } from "@/lib/types";
 
+/** scoringMode 还没进 lib/types：本地扩一层，不改公共类型文件（lead 在接线）。 */
+type DetailTournament = TournamentView & {
+  scoringMode?: string;
+  scoringModeLabel?: string;
+};
+
 /** ALGS 名次分表：第 1-20 名，与后端计分引擎一致。 */
 const ALGS_PLACEMENT_POINTS = [12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+
+/**
+ * ELO 榜名次色：与积分榜同一套前三档配色，两页之间来回看不会觉得是两套视觉。
+ */
+const ELO_RANK_ACCENT: Record<number, string> = {
+  0: "text-[#ffd166]",
+  1: "text-ion",
+  2: "text-flare",
+};
+
+function eloRankAccent(index: number): string {
+  return ELO_RANK_ACCENT[index] ?? "text-muted";
+}
 
 /**
  * 赛事雇佣兵名单的一行：GET /tournaments/:id/mercenaries 的回包。
@@ -82,6 +103,104 @@ interface TournamentMercenaryRow {
   releasedAt?: string | null;
 }
 
+
+/**
+ * ELO 榜。
+ *
+ * 只给 ELO 计分模式的赛事展示：ALGS 赛事没有「平均 Elo」这个概念，
+ * 挂一张空表只会让参赛队以为自己的评分丢了。
+ * 排序在前端再做一次（后端按 avgRating 排过）：接口换实现时榜单不会忽然乱序。
+ */
+function EloTable({ rows }: { rows: EloStandingView[] }) {
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        title="暂无 ELO 榜"
+        description="裁判结算首局后，这里按队伍主力平均 Elo 排序；替补不计入平均分。"
+      />
+    );
+  }
+
+  return (
+    <div className="-mx-1 overflow-x-auto px-1">
+      <table className="w-full min-w-[620px] border-collapse text-[13px]">
+        <thead>
+          <tr className="border-b border-line/80">
+            <th className="w-11 px-1.5 py-1.5 text-left font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
+              名次
+            </th>
+            <th className="px-1.5 py-1.5 text-left font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
+              队伍
+            </th>
+            <th className="w-28 px-1.5 py-1.5 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
+              平均 Elo
+            </th>
+            <th className="px-1.5 py-1.5 text-left font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
+              主力评分
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr
+              key={row.teamId}
+              className="border-b border-line/40 transition-colors last:border-b-0 hover:bg-white/[0.03]"
+            >
+              <td className="px-1.5 py-2">
+                <span
+                  className={cn(
+                    "font-display text-base font-bold tabular-nums leading-none",
+                    eloRankAccent(index),
+                  )}
+                >
+                  {index + 1}
+                </span>
+              </td>
+              <td className="px-1.5 py-2">
+                <Link
+                  to={`/teams/${row.teamId}`}
+                  className="block max-w-[16rem] truncate font-display text-[13px] font-semibold tracking-wide text-ink transition-colors hover:text-ember"
+                >
+                  {row.teamName || "未知战队"}
+                </Link>
+                <span className="mt-0.5 block font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
+                  {row.teamTag || "—"}
+                </span>
+              </td>
+              <td className="px-1.5 py-2 text-right">
+                <span className="font-display text-base font-bold tabular-nums text-ember">
+                  {Number.isFinite(row.avgRating) ? row.avgRating.toFixed(1) : "——"}
+                </span>
+              </td>
+              <td className="px-1.5 py-2">
+                {row.players && row.players.length > 0 ? (
+                  <span className="flex flex-wrap gap-1.5">
+                    {row.players.map((player) => (
+                      <span
+                        key={player.userId}
+                        className="inline-flex items-baseline gap-1 border border-line/60 bg-void/50 px-1.5 py-0.5 text-[11px] text-muted"
+                        title={`${player.username} · ${Math.round(player.rating)}`}
+                      >
+                        <span className="max-w-[7rem] truncate">
+                          {(player.nickname ?? "").trim() || player.username || "未命名"}
+                        </span>
+                        <span className="font-mono tabular-nums text-ink">
+                          {Number.isFinite(player.rating) ? Math.round(player.rating) : "——"}
+                        </span>
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="font-mono text-[11px] text-muted/60">——</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function StreamHint({
   status,
@@ -191,6 +310,8 @@ export default function TournamentDetail() {
 
   useSecondTick();
   const [coverOk, setCoverOk] = useState(true);
+  // 页签受控：ELO 榜接口失败时要把「ELO 榜」摘掉，受控才能顺手切回积分榜
+  const [tab, setTab] = useState("standings");
 
   const { connected, lastEventAt } = useTournamentStream(tournamentId);
 
@@ -224,11 +345,51 @@ export default function TournamentDetail() {
   });
 
 
+  /*
+   * 计分模式决定「ELO 榜」显不显示：
+   * 详情接口还没把 scoringMode 写进 lib/types，这里按本地扩展类型读一次；
+   * 缺字段的老赛事一律按 ALGS（与后端默认值一致）。
+   */
+  const scoringMode: "algs" | "elo" =
+    (detailQuery.data?.tournament as DetailTournament | undefined)?.scoringMode === "elo"
+      ? "elo"
+      : "algs";
+
+  /*
+   * ELO 榜：只有 ELO 赛事才请求 —— 非 ELO 赛事后端会回 400，
+   * 提前按 enabled 挡住，比拿到 400 再隐藏少一次报错。
+   * 查询键挂在 tournament 前缀下：SSE 推赛事事件时这份榜单跟着失效重拉。
+   */
+  const eloQuery = useQuery({
+    queryKey: [...qk.tournament(tournamentId), "elo-standings"],
+    queryFn: () => api.get<{ items: EloStandingView[] }>(`/tournaments/${tournamentId}/elo-standings`),
+    enabled: tournamentId.length > 0 && scoringMode === "elo",
+    // 400 就是「这场不是 ELO」，重试三次只会把控制台刷满
+    retry: false,
+  });
+
+  // 接口 400 / 404 时整块降级隐藏（只留积分榜），不留一张空表吓人
+  const eloVisible = scoringMode === "elo" && !eloQuery.isError;
+
+  /** 后端已按 avgRating 排过；这里再排一次，接口换实现时榜单不会忽然乱序。 */
+  const eloRows = useMemo(() => {
+    const rows = [...(eloQuery.data?.items ?? [])];
+    return rows.sort((a, b) => (b.avgRating ?? 0) - (a.avgRating ?? 0));
+  }, [eloQuery.data]);
+
+  // 停在 ELO 页签时接口失败会把页签摘掉：切回积分榜，别让主区变成空白
+  useEffect(() => {
+    if (!eloVisible && tab === "elo") setTab("standings");
+  }, [eloVisible, tab]);
+
   const refetchAll = () => {
     void detailQuery.refetch();
     void standingsQuery.refetch();
     void matchesQuery.refetch();
     void mercenaryQuery.refetch();
+    // 非 ELO 赛事不触发这次请求：上面已按 enabled 挡住，
+    // 手点刷新也不该让一个「注定 400」的请求打到后端
+    if (scoringMode === "elo") void eloQuery.refetch();
   };
 
   if (!tournamentId) {
@@ -287,7 +448,9 @@ export default function TournamentDetail() {
     );
   }
 
-  const { tournament, registrations } = detailQuery.data;
+  const { tournament: baseTournament, registrations } = detailQuery.data;
+  // scoringMode 还没进 lib/types：本地扩展类型上读，具体字段仍是后端回的原对象
+  const tournament = baseTournament as DetailTournament;
   const registrationList = registrations ?? [];
   const standings = standingsQuery.data ?? null;
   const matches = matchesQuery.data?.items ?? [];
@@ -302,6 +465,10 @@ export default function TournamentDetail() {
   const kindLabel = tournamentKindLabel(tournament.kind, tournament.kindLabel);
   const modeMeta = tournamentModeMeta(tournament.mode);
   const modeSummary = tournamentModeSummary(tournament.mode, tournament.maxTeams, tournament.teamSize);
+  // 计分模式的中文名同样以后端为上（ALGS 积分 / ELO 名次分）
+  const scoringModeLabel =
+    (tournament.scoringModeLabel ?? "").trim() ||
+    (scoringMode === "elo" ? "ELO 名次分" : "ALGS 积分");
 
   const live = tournament.status === "ongoing" || tournament.status === "checkin";
   const frozen = standings?.frozen ?? false;
@@ -315,7 +482,8 @@ export default function TournamentDetail() {
     detailQuery.isFetching ||
     standingsQuery.isFetching ||
     matchesQuery.isFetching ||
-    mercenaryQuery.isFetching;
+    mercenaryQuery.isFetching ||
+    eloQuery.isFetching;
   const myTeamId = tournament.myRegistration?.team?.id ?? null;
   const myRow = myTeamId
     ? (standings?.rows.find((row) => row.teamId === myTeamId) ?? null)
@@ -388,6 +556,12 @@ export default function TournamentDetail() {
               <Badge tone={tournament.format === "match_point" ? "flare" : "ion"}>
                 {formatLabel(tournament.format)}
               </Badge>
+              {/* ELO 赛事单独亮一下计分口径：同一场次的「积分榜」含义与 ALGS 不同 */}
+              {scoringMode === "elo" ? (
+                <Badge tone="flare" title="按队伍主力平均 Elo 排序，非名次分">
+                  {scoringModeLabel}
+                </Badge>
+              ) : null}
               {live ? <LiveDot label={tournament.status === "checkin" ? "签到中" : "LIVE"} /> : null}
               {frozen ? <Badge tone="muted">积分榜冻结</Badge> : null}
               {tournament.roomCodeUnlocked ? <Badge tone="ion">房间码已解锁</Badge> : null}
@@ -552,10 +726,12 @@ export default function TournamentDetail() {
       {/* 12 栏主体：主列 8 + 侧栏 4 */}
       <div className="grid items-start gap-5 lg:grid-cols-12">
         <div className="min-w-0 lg:col-span-8">
-          <Tabs defaultValue="standings">
+          <Tabs value={tab} onValueChange={setTab} defaultValue="standings">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <TabsList>
                 <TabsTrigger value="standings">积分榜</TabsTrigger>
+                {/* ELO 榜只在 ELO 赛事出现；接口 400 降级时这个页签整块消失 */}
+                {eloVisible ? <TabsTrigger value="elo">ELO 榜</TabsTrigger> : null}
                 <TabsTrigger value="matches">对局战绩</TabsTrigger>
                 <TabsTrigger value="teams">报名队伍</TabsTrigger>
                 <TabsTrigger value="rules">规则说明</TabsTrigger>
@@ -605,6 +781,30 @@ export default function TournamentDetail() {
                 )}
               </Card>
             </TabsContent>
+
+            {eloVisible ? (
+              <TabsContent value="elo" className="mt-3">
+                <Card className="p-3.5 sm:p-4">
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-line/70 pb-2">
+                    <h2 className="flex items-center gap-2 font-display text-base font-semibold uppercase tracking-[0.14em] text-ink">
+                      <TrendingUp className="h-3.5 w-3.5 text-ember" />
+                      ELO 榜
+                    </h2>
+                    <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                      {eloQuery.isFetching ? "结算刷新中" : `${eloRows.length} 支队伍`}
+                    </span>
+                  </div>
+                  {eloQuery.isLoading ? (
+                    <Skeleton className="h-60 w-full" />
+                  ) : (
+                    <EloTable rows={eloRows} />
+                  )}
+                  <p className="mt-3 border-t border-line/60 pt-3 font-mono text-[12px] leading-relaxed tracking-[0.12em] text-muted">
+                    平均 Elo 取本队主力（不含替补）；逐局按预期胜率与名次结算，赛点封盘后本榜同样冻结。
+                  </p>
+                </Card>
+              </TabsContent>
+            ) : null}
 
             <TabsContent value="matches" className="mt-3">
               {matchesQuery.isLoading ? (

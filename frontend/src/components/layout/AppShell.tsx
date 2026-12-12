@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
@@ -30,9 +30,65 @@ import { formatUnreadBadge, useUnread } from "@/features/chat/useUnread";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { isAdmin, useAuthStore } from "@/store/auth";
-import { usePreferencesStore } from "@/store/preferences";
+import { usePreferencesStore, type Skin } from "@/store/preferences";
 import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+
+/* --------------------------------------------------------------------------
+ * 品牌资源：EVO 分站用自己的三平面图标，apex / ember 仍用品牌 app 图标
+ * -------------------------------------------------------------------------- */
+
+const BRAND_ICON = "/assets/brand/app-icon-512.png";
+const EVO_LOGO = "/assets/evo/evo.svg";
+const EVO_ICON_PNG = "/assets/evo/evo.png";
+/** 复用 index.css 里 EVO 的 --accent（#2f7bff），不新造色值。 */
+const EVO_MASK_COLOR = "#2f7bff";
+
+/**
+ * EVO 分站不做的模块：组队大厅（办赛申请）、聊天、工具箱。
+ *
+ * 导航里直接不渲染，路由层再兜一层（见 AppShell 的 EVO 重定向）：
+ * 老收藏夹、分享出去的链接点进来也只会落到首页，不会停在一个没有入口的空壳页面上。
+ */
+const EVO_HIDDEN_ROUTES = new Set(["/hall", "/chat", "/tools"]);
+
+/** 只比路径，忽略 query：页脚里 /hall?type=lfg 这种带筛选的链接也要一起藏。 */
+function isEvoHidden(to: string): boolean {
+  return EVO_HIDDEN_ROUTES.has(to.split("?")[0].replace(/\/+$/, "") || "/");
+}
+
+/**
+ * 页签图标跟着皮肤走。
+ *
+ * index.html 里的 <link rel="icon"> 是静态标签，浏览器只认 DOM 不认 React state，
+ * 所以只能在这里按皮肤改 href；原始 href / color 记在 dataset 上，
+ * 切回 apex / ember 时原样还原，免得页签停在上一套皮肤。
+ */
+function useSkinIcon(skin: Skin) {
+  useEffect(() => {
+    const icons = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]'),
+    );
+    for (const link of icons) {
+      const original = link.dataset.skinHref ?? link.getAttribute("href") ?? "";
+      link.dataset.skinHref = original;
+      // PNG 兜底那条要跟着换成 evo.png：href 换成 SVG、type 还写 image/png，浏览器会直接忽略
+      const evoHref = link.type === "image/png" ? EVO_ICON_PNG : EVO_LOGO;
+      link.setAttribute("href", skin === "evo" ? evoHref : original);
+    }
+
+    // Safari 固定标签页读 mask-icon，颜色写死在 index.html 里是品牌红，EVO 下要一起换
+    const mask = document.head.querySelector<HTMLLinkElement>('link[rel="mask-icon"]');
+    if (mask) {
+      const originalHref = mask.dataset.skinHref ?? mask.getAttribute("href") ?? "";
+      const originalColor = mask.dataset.skinColor ?? mask.getAttribute("color") ?? "";
+      mask.dataset.skinHref = originalHref;
+      mask.dataset.skinColor = originalColor;
+      mask.setAttribute("href", skin === "evo" ? EVO_LOGO : originalHref);
+      mask.setAttribute("color", skin === "evo" ? EVO_MASK_COLOR : originalColor);
+    }
+  }, [skin]);
+}
 
 interface NavEntry {
   to: string;
@@ -145,6 +201,15 @@ const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] 
     ],
   },
 ];
+
+/**
+ * EVO 页脚链接：同一份清单去掉已隐藏的模块。
+ * 不滤掉的话，页脚里的「组队大厅 / 工具箱」点下去只会被重定向回首页，链接等于摆设。
+ */
+const EVO_FOOTER_LINKS = FOOTER_LINKS.map((group) => ({
+  ...group,
+  links: group.links.filter((link) => !isEvoHidden(link.to)),
+})).filter((group) => group.links.length > 0);
 
 /* --------------------------------------------------------------------------
  * 顶部 ticker · 36px 红黑分段（窄屏横向滚动，不做循环滚动动画）
@@ -334,9 +399,9 @@ function EvoFooter() {
           {/* 平面一 · 黑（亮色模式下自动反转为白底黑字） */}
           <div className="evo-plane-ink col-span-12 border-b border-line/60 px-4 py-10 sm:px-6 lg:col-span-5 lg:border-b-0 lg:border-r lg:px-10">
             <div className="flex items-center gap-3">
-              <img src="/assets/brand/app-icon-512.png" alt="" className="h-9 w-9" loading="lazy" decoding="async" />
+              <img src={EVO_LOGO} alt="" className="h-9 w-9" loading="lazy" decoding="async" />
               <div className="font-display text-3xl font-bold uppercase leading-none tracking-[0.08em] sm:text-4xl">
-                ApexNexus
+                EVO CUP
               </div>
             </div>
             <p className="mt-5 max-w-md text-[13px] leading-relaxed opacity-75">
@@ -351,7 +416,7 @@ function EvoFooter() {
           {/* 平面二 · 白（0 圆角纸面，链接与状态左对齐） */}
           <div className="evo-plane-paper col-span-12 px-4 py-10 sm:px-6 lg:col-span-4 lg:px-8">
             <div className="grid grid-cols-2 gap-6">
-              {FOOTER_LINKS.map((group) => (
+              {EVO_FOOTER_LINKS.map((group) => (
                 <div key={group.title}>
                   <div className="font-mono text-[12px] uppercase tracking-[0.28em] opacity-70">
                     {group.title}
@@ -542,6 +607,8 @@ export function AppShell() {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const skin = usePreferencesStore((state) => state.skin);
+  // 页签图标跟皮肤走（apex / ember 还原品牌图标，EVO 换三平面图标）
+  useSkinIcon(skin);
   // AppShell 是常驻外壳：未读轮询只在它这里挂一次（useUnread 内部是进程级单例，不按组件数翻倍）。
   const chatUnreadState = useUnread();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -566,9 +633,19 @@ export function AppShell() {
   // 顶部导航与侧栏共用同一个口径：能办赛的人才看到「我的赛事」。
   const organizer = admin || user?.role === "organizer";
   const isApex = skin === "apex";
+  const isEvo = skin === "evo";
+
+  // EVO 分站不做的模块没有导航入口，直接手输地址 / 点旧链接进来就回首页，
+  // 别让人停在一个「导航里根本没有这一项」的页面上。
+  if (isEvo && EVO_HIDDEN_ROUTES.has(location.pathname.replace(/\/+$/, "") || "/")) {
+    return <Navigate to="/" replace />;
+  }
 
   // 进入 /chat 就清零：用户已经在频道页了，红点还亮着只会让人以为「还有没看的」。
   const chatUnread = location.pathname.startsWith("/chat") ? 0 : chatUnreadState.total;
+
+  // EVO 下先滤掉隐藏模块，顶部导航与移动端抽屉共用这一份（后面 /organizer 另外追加）。
+  const nav = isEvo ? NAV.filter((item) => !isEvoHidden(item.to)) : NAV;
 
   return (
     <div className={cn("relative min-h-screen", isApex && "algs-shell")}>
@@ -676,24 +753,37 @@ export function AppShell() {
               <Link
                 to="/"
                 className={cn("group flex shrink-0 items-center gap-3", isApex && "lg:hidden")}
-                aria-label="ApexNexus 首页"
+                aria-label={isEvo ? "EVO CUP 玩家社区首页" : "ApexNexus 首页"}
               >
                 <span className="relative flex h-10 w-10 items-center justify-center">
                   <span className="absolute inset-0 bg-ember/25 blur-lg opacity-60 transition-opacity duration-300 group-hover:opacity-100" />
-                  <img src="/assets/brand/app-icon-512.png" alt="" className="relative h-9 w-9" loading="lazy" decoding="async" />
+                  <img
+                    // EVO 分站换三平面图标；这里不给 alt，旁边的字标已经把品牌念出来了
+                    src={isEvo ? EVO_LOGO : BRAND_ICON}
+                    alt=""
+                    className="relative h-9 w-9"
+                    loading="lazy"
+                    decoding="async"
+                  />
                 </span>
                 <span className="leading-none">
                   <span className="block font-display text-lg font-bold uppercase tracking-[0.18em] text-white">
-                    Apex<span className="text-ember">Nexus</span>
+                    {isEvo ? (
+                      "EVO CUP"
+                    ) : (
+                      <>
+                        Apex<span className="text-ember">Nexus</span>
+                      </>
+                    )}
                   </span>
                   <span className="mt-1 hidden font-mono text-[11px] uppercase tracking-[0.32em] text-muted sm:block">
-                    指挥中枢 · community ops
+                    {isEvo ? "玩家社区 · player community" : "指挥中枢 · community ops"}
                   </span>
                 </span>
               </Link>
 
               <nav className={cn("hidden h-16 flex-1 items-center justify-center", !isApex && "lg:flex")}>
-                {NAV.map((item) => (
+                {nav.map((item) => (
                   <NavItem
                     key={item.to}
                     to={item.to}
@@ -733,12 +823,17 @@ export function AppShell() {
                 </div>
               ) : (
                 <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
+                  {/* 「20 队 / ALGS」是主皮肤的口径；EVO 分站只留实时通道状态，别把 ALGS 挂到 EVO 头上 */}
                   <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[12px] uppercase tracking-[0.2em] text-muted 2xl:flex">
                     <LiveDot label="SSE LIVE" />
-                    <span className="text-line">/</span>
-                    <span>20 队</span>
-                    <span className="text-line">/</span>
-                    <span>ALGS</span>
+                    {isEvo ? null : (
+                      <>
+                        <span className="text-line">/</span>
+                        <span>20 队</span>
+                        <span className="text-line">/</span>
+                        <span>ALGS</span>
+                      </>
+                    )}
                   </div>
 
                   <NotificationBell />
@@ -841,7 +936,7 @@ export function AppShell() {
                     </div>
                   ) : (
                     <nav className="space-y-1 px-4 py-4">
-                      {NAV.map((item) => {
+                      {nav.map((item) => {
                         const Icon = item.icon;
                         return (
                           <NavLink

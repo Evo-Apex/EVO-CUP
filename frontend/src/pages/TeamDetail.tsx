@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -7,6 +7,7 @@ import {
   Clock4,
   Crown,
   Handshake,
+  History,
   IdCard,
   ListOrdered,
   Loader2,
@@ -22,7 +23,7 @@ import {
   UserRoundPlus,
   X,
 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -52,7 +53,7 @@ import {
   TeamSlotGrid,
 } from "@/features/team/shared";
 import { ApiError, api, qk } from "@/lib/api";
-import { formatFullDateTime, fromNow } from "@/lib/format";
+import { formatDateTime, formatFullDateTime, fromNow } from "@/lib/format";
 import type {
   MercenaryLoanView,
   RankTier,
@@ -141,6 +142,47 @@ const TEAM_NAME_MAX = 24;
 const TEAM_NAME_RE = /^[A-Za-z]{3,24}$/;
 const TEAM_TAG_RE = /^[A-Z0-9]{2,5}$/;
 const TEAM_DESC_MAX = 280;
+
+/* -------------------------------------------------------------------------- */
+/* 雇佣兵租借的时间估算                                                          */
+/*   · 后端 MercenaryLoanView 只有 tournamentId / tournamentTitle，没有结束时间；      */
+/*     赛事详情才有 startsAt / totalMatches，按「开赛 + 总局数 × 40 分钟」估算。         */
+/*   · 为什么是 40 分钟：一局含跳伞 / 准备 / 结算的约定时长，只用于倒计时展示；           */
+/*     真正的归还以服务端在赛事结束时的处理为准，所以文案一律写「估算」。                 */
+/* -------------------------------------------------------------------------- */
+
+const MATCH_MINUTES = 40;
+
+interface LoanTournamentEstimate {
+  startsAt?: string;
+  totalMatches?: number;
+  /** 后端以后给了真实结束时间就直接用，不再估算。 */
+  endsAt?: string | null;
+}
+
+/** 估算结束时间（毫秒）；拿不到开赛时间时返回 null，调用方显示「租借中」。 */
+function loanEndAt(estimate: LoanTournamentEstimate | null | undefined): number | null {
+  if (!estimate) return null;
+  if (estimate.endsAt) {
+    const direct = new Date(estimate.endsAt).getTime();
+    if (!Number.isNaN(direct)) return direct;
+  }
+  if (!estimate.startsAt) return null;
+  const start = new Date(estimate.startsAt).getTime();
+  if (Number.isNaN(start)) return null;
+  const matches = Math.max(1, estimate.totalMatches ?? 1);
+  return start + matches * MATCH_MINUTES * 60_000;
+}
+
+/** 剩余时长的人话：不足 1 小时按「不足 1 小时」说，别显示「0 小时」。 */
+function formatLoanRemaining(ms: number): string {
+  const hours = ms / 3_600_000;
+  if (hours < 1) return "不足 1 小时";
+  if (hours < 24) return `${Math.ceil(hours)} 小时`;
+  const days = Math.floor(hours / 24);
+  const rest = Math.ceil(hours - days * 24);
+  return rest > 0 ? `${days} 天 ${rest} 小时` : `${days} 天`;
+}
 
 const PATCH_FIELD_LABELS: Record<keyof TeamPatchPayload, string> = {
   name: "队名",
@@ -482,6 +524,76 @@ export default function TeamDetail() {
   const activeMercenaries = (mercenaryLoansQuery.data?.items ?? []).filter(
     (loan) => !loan.releasedAt,
   );
+
+  /*
+   * 已归还的历史单独一组：队长要回查「这赛季借过谁、什么时候还的」，
+   * 和在借名单混在一起会把「现在挂了几个雇佣兵」冲掉。
+   */
+  const releasedMercenaries = useMemo(
+    () =>
+      [...(mercenaryLoansQuery.data?.items ?? [])]
+        .filter((loan) => Boolean(loan.releasedAt))
+        .sort(
+          (a, b) =>
+            new Date(b.releasedAt ?? 0).getTime() - new Date(a.releasedAt ?? 0).getTime(),
+        ),
+    [mercenaryLoansQuery.data],
+  );
+
+  /*
+   * 倒计时需要赛事的开赛时间与总局数，而租借记录只有 tournamentId：
+   * 按去重后的赛事 id 各拉一次详情（通常 1-3 场），只取估算要用的三个字段。
+   */
+  const loanTournamentIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          activeMercenaries
+            .map((loan) => (loan.tournamentId ?? "").trim())
+            .filter((id) => id.length > 0),
+        ),
+      ),
+    [activeMercenaries],
+  );
+
+  const loanTournamentQueries = useQueries({
+    queries: loanTournamentIds.map((tournamentId) => ({
+      // 独立键：详情页的 qk.tournament 存的是完整 {tournament,registrations}，
+      // 这里只缓存估算字段，不能和那边共用同一份缓存
+      queryKey: [...qk.tournament(tournamentId), "loan-estimate"] as const,
+      queryFn: async (): Promise<LoanTournamentEstimate> => {
+        const payload = await api.get<{ tournament: LoanTournamentEstimate }>(
+          `/tournaments/${tournamentId}`,
+        );
+        return {
+          startsAt: payload.tournament.startsAt,
+          totalMatches: payload.tournament.totalMatches,
+          endsAt: payload.tournament.endsAt ?? null,
+        };
+      },
+      // 倒计时只是辅助信息：赛事详情拉不到时退回「租借中」，不该让整块面板报错
+      retry: false,
+    })),
+  });
+
+  const loanEstimates = useMemo(() => {
+    const map = new Map<string, LoanTournamentEstimate>();
+    loanTournamentIds.forEach((tournamentId, index) => {
+      const data = loanTournamentQueries[index]?.data;
+      if (data) map.set(tournamentId, data);
+    });
+    return map;
+  }, [loanTournamentIds, loanTournamentQueries]);
+
+  /*
+   * 每分钟重算一次剩余时长：倒计时不是「渲染时算一次就够」，
+   * 页面开着不动时它会停在旧数字上，队长会以为租借还没到期。
+   */
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // 队长审批面板：只有队长会请求，免得普通玩家每开一次详情页就吃一条 403。
   const applicationsQuery = useQuery({
@@ -1104,9 +1216,16 @@ export default function TeamDetail() {
                     雇佣兵租借
                   </h2>
                 </div>
-                <Badge tone={activeMercenaries.length > 0 ? "ember" : "muted"}>
-                  在借 {activeMercenaries.length} 人
-                </Badge>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {releasedMercenaries.length > 0 ? (
+                    <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                      已归还 {releasedMercenaries.length}
+                    </span>
+                  ) : null}
+                  <Badge tone={activeMercenaries.length > 0 ? "ember" : "muted"}>
+                    在借 {activeMercenaries.length} 人
+                  </Badge>
+                </div>
               </div>
 
               {mercenaryLoansQuery.isLoading ? (
@@ -1129,58 +1248,148 @@ export default function TeamDetail() {
                     </Button>
                   }
                 />
-              ) : activeMercenaries.length === 0 ? (
+              ) : activeMercenaries.length === 0 && releasedMercenaries.length === 0 ? (
                 <EmptyState
                   title="暂无雇佣兵"
-                  description="报名阵容里出现雇佣兵补位后，租借记录会在这里列出人物、赛事与开始时间。"
+                  description="报名阵容里出现雇佣兵补位后，租借记录会在这里列出人物、赛事与开始时间；归还后的记录会进入「历史租借」。"
                   icon={<Handshake className="h-6 w-6" />}
                 />
               ) : (
-                <Card className="divide-y divide-line/60 p-0">
-                  {activeMercenaries.map((loan) => {
-                    const name = (loan.nickname ?? "").trim() || loan.username || "雇佣兵";
-                    const eaId = (loan.eaId ?? "").trim();
-                    return (
-                      <div
-                        key={loan.id}
-                        className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <MemberAvatar name={name} className="h-9 w-9 text-xs" />
-                          <div className="min-w-0">
-                            <div className="truncate font-display text-sm font-semibold tracking-[0.06em] text-ink">
-                              {name}
+                <div className="space-y-3">
+                  {activeMercenaries.length > 0 ? (
+                    <Card className="divide-y divide-line/60 p-0">
+                      {activeMercenaries.map((loan) => {
+                        const name = (loan.nickname ?? "").trim() || loan.username || "雇佣兵";
+                        const eaId = (loan.eaId ?? "").trim();
+                        // 结束时间按「赛事开赛 + 总局数 × 40 分钟」估算；没拿到赛事详情就退回「在借」
+                        const endAt = loanEndAt(
+                          loanEstimates.get((loan.tournamentId ?? "").trim()),
+                        );
+                        const remaining = endAt === null ? null : endAt - nowTick;
+                        const overdue = remaining !== null && remaining <= 0;
+                        return (
+                          <div
+                            key={loan.id}
+                            className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <MemberAvatar name={name} className="h-9 w-9 text-xs" />
+                              <div className="min-w-0">
+                                <div className="truncate font-display text-sm font-semibold tracking-[0.06em] text-ink">
+                                  {name}
+                                </div>
+                                <div className="mt-0.5 truncate font-mono text-[11px] text-muted">
+                                  EA ID：{eaId.length > 0 ? eaId : "未填写"}
+                                  {loan.username && loan.username !== name ? ` · ${loan.username}` : ""}
+                                </div>
+                              </div>
                             </div>
-                            <div className="mt-0.5 truncate font-mono text-[11px] text-muted">
-                              EA ID：{eaId.length > 0 ? eaId : "未填写"}
-                              {loan.username && loan.username !== name ? ` · ${loan.username}` : ""}
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+                              <span
+                                className="min-w-0 truncate text-[12px] text-ink"
+                                title={loan.tournamentTitle}
+                              >
+                                {loan.tournamentTitle || "赛事待定"}
+                              </span>
+                              <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                                <Clock4 className="h-3 w-3 text-ember" />
+                                开始
+                                <span
+                                  className="text-ink"
+                                  title={loan.createdAt ? formatFullDateTime(loan.createdAt) : undefined}
+                                >
+                                  {loan.createdAt ? fromNow(loan.createdAt) : "——"}
+                                </span>
+                              </span>
+                              {/* 倒计时是估算：真正的归还由服务端在赛事结束时处理，所以「待释放」不代表已经还了 */}
+                              {overdue ? (
+                                <Badge
+                                  tone="warning"
+                                  title="按赛事开赛时间与总局数估算已结束，等待服务端释放席位"
+                                >
+                                  待释放
+                                </Badge>
+                              ) : remaining !== null ? (
+                                <Badge
+                                  tone="ember"
+                                  title={`按赛事开赛时间 + 总局数 × ${MATCH_MINUTES} 分钟估算；实际以服务端归还为准`}
+                                >
+                                  距结束 {formatLoanRemaining(remaining)}
+                                </Badge>
+                              ) : (
+                                <Badge tone="ember">在借</Badge>
+                              )}
                             </div>
                           </div>
-                        </div>
+                        );
+                      })}
+                    </Card>
+                  ) : null}
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
-                          <span
-                            className="min-w-0 truncate text-[12px] text-ink"
-                            title={loan.tournamentTitle}
-                          >
-                            {loan.tournamentTitle || "赛事待定"}
-                          </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-                            <Clock4 className="h-3 w-3 text-ember" />
-                            开始
-                            <span
-                              className="text-ink"
-                              title={loan.createdAt ? formatFullDateTime(loan.createdAt) : undefined}
-                            >
-                              {loan.createdAt ? fromNow(loan.createdAt) : "——"}
-                            </span>
-                          </span>
-                          <Badge tone="ember">在借</Badge>
-                        </div>
+                  {/* 已归还的历史租借：与在借分开两张表，回查「借过谁、什么时候还的」 */}
+                  {releasedMercenaries.length > 0 ? (
+                    <Card className="p-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 px-3.5 py-2.5">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.24em] text-muted">
+                          <History className="h-3.5 w-3.5 text-muted" />
+                          历史租借
+                        </span>
+                        <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                          已归还 {releasedMercenaries.length} 人
+                        </span>
                       </div>
-                    );
-                  })}
-                </Card>
+                      <div className="divide-y divide-line/60">
+                        {releasedMercenaries.map((loan) => {
+                          const name = (loan.nickname ?? "").trim() || loan.username || "雇佣兵";
+                          const eaId = (loan.eaId ?? "").trim();
+                          return (
+                            <div
+                              key={loan.id}
+                              className="flex flex-col gap-2 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <div className="flex min-w-0 items-center gap-3">
+                                <MemberAvatar
+                                  name={name}
+                                  className="h-8 w-8 text-[11px] opacity-70"
+                                />
+                                <div className="min-w-0">
+                                  <div className="truncate font-display text-sm font-semibold tracking-[0.06em] text-muted">
+                                    {name}
+                                  </div>
+                                  <div className="mt-0.5 truncate font-mono text-[11px] text-muted/80">
+                                    EA ID：{eaId.length > 0 ? eaId : "未填写"}
+                                    {loan.username && loan.username !== name ? ` · ${loan.username}` : ""}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+                                <span
+                                  className="min-w-0 truncate text-[12px] text-muted"
+                                  title={loan.tournamentTitle}
+                                >
+                                  {loan.tournamentTitle || "赛事待定"}
+                                </span>
+                                <span className="font-mono text-[11px] text-muted">
+                                  借入 {loan.createdAt ? formatDateTime(loan.createdAt) : "——"}
+                                </span>
+                                <span
+                                  className="font-mono text-[11px] text-muted"
+                                  title={loan.releasedAt ? formatFullDateTime(loan.releasedAt) : undefined}
+                                >
+                                  归还{" "}
+                                  {loan.releasedAt ? formatDateTime(loan.releasedAt) : "——"}
+                                </span>
+                                <Badge tone="muted">已归还</Badge>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </Card>
+                  ) : null}
+                </div>
               )}
             </section>
           ) : null}

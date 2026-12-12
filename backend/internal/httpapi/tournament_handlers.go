@@ -137,6 +137,26 @@ func (h *tournamentHandler) standings(c *gin.Context) {
 	respondPublicJSON(c, http.StatusOK, standings)
 }
 
+// eloStandings 是 ELO 榜：GET /api/tournaments/:id/elo-standings
+//
+// 公开只读，与 ALGS 积分榜同一口径：榜上的分数、队名与选手昵称在报名名单里
+// 早已可见，不额外暴露 QQ / 段位截图。
+//
+// 非 ELO 模式由服务层回 400「该赛事不是 ELO 模式」：这一层不预判模式，
+// 少一处判断就少一处「榜单说没开、赛事说开了」的分歧。
+func (h *tournamentHandler) eloStandings(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	rows, err := h.svc.EloStandings(id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": rows})
+}
+
 func (h *tournamentHandler) matches(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {
@@ -532,6 +552,11 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	}
 	if in.MercenaryEnabled != nil {
 		parts = append(parts, "雇佣兵→"+map[bool]string{true: "开启", false: "关闭"}[*in.MercenaryEnabled])
+	}
+	if in.ScoringMode != nil {
+		// 切计分模式是「此后怎么算分」的分水岭，必须在审计里留一句：
+		// 事后看到某个人的 elo 分变了，得能对上是哪一次切换开始的。
+		parts = append(parts, "计分模式→"+*in.ScoringMode)
 	}
 	if in.RoomCode != nil {
 		parts = append(parts, "房间码已更新")

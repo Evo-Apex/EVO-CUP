@@ -175,6 +175,60 @@ func describeBulkRevoke(resource string, revoked, failed int) string {
 		service.BulkRevokeResourceLabel(resource), revoked, failed)
 }
 
+// bulkApproveInput 是 POST /api/admin/bulk-approve 的入参。
+//
+// resource 用字符串而不是枚举：非法值要回一句「只能是 appeals」，
+// 让前端能把这句原样提示给运营，而不是 "bind error"。
+type bulkApproveInput struct {
+	Resource string   `json:"resource"`
+	IDs      []string `json:"ids"`
+}
+
+// bulkApprove 批量通过申诉：POST /api/admin/bulk-approve → {results, approved, failed}
+//
+// 回包固定 200 + {results, approved, failed}，哪怕全部失败：
+// 与批量删除 / 批量撤销同一取舍 —— 批量动作的语义是「逐条尽量处理」，
+// failed 里每条都带中文原因（「该申诉已处理」「该判罚已经撤销」也在其中）。
+// 若整批失败还回 4xx，前端只能把整批当错误重试，而已经通过的条目
+// 第二次会全部变成 409。
+func (h *adminBulkHandler) bulkApprove(c *gin.Context) {
+	actor := currentUser(c)
+	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+		respondError(c, err)
+		return
+	}
+	var in bulkApproveInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	results, err := h.svc.BulkApprove(actor, in.Resource, in.IDs)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	approved, failed := countBulkResults(results)
+	// 整批只写一条审计：100 条逐条写会把审计表刷成噪声，
+	// 运营反而找不到「谁在什么时候批量通过了 37 条申诉」这条线索。
+	// targetType 用 "appeal"（单数）：单条审核写的就是单数（见 appealHandler.review），
+	// 两者落在同一个筛选维度下，才能在申诉详情里看到它的处理史。
+	h.svc.RecordAudit(actor, "admin.bulk_approve", "appeal", "",
+		describeBulkApprove(in.Resource, approved, failed))
+	respondOK(c, http.StatusOK, gin.H{
+		"results":  results,
+		"approved": approved,
+		"failed":   failed,
+	})
+}
+
+// describeBulkApprove 把一次批量通过写成一句人话：资源中文名 + 成功/失败条数。
+//
+// 不把失败条目的 id 塞进 detail：detail 有长度上限，100 个 uuid 会把
+// 「通过了什么 + 几条失败」这条真正有用的信息挤掉；要查是哪些条失败，看响应体即可。
+func describeBulkApprove(resource string, approved, failed int) string {
+	return fmt.Sprintf("批量通过%s：成功 %d 条，失败 %d 条",
+		service.BulkApproveResourceLabel(resource), approved, failed)
+}
+
 // auditSummary 返回审计汇总：GET /api/admin/audit/summary?days=7&limit=10
 //
 // 回包里的 days / limit 是「真正生效的值」（服务层归一后的结果），

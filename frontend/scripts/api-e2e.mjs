@@ -545,6 +545,45 @@ async function main() {
     check("批量撤销（无在生效判罚时跳过）", true, true);
   }
 
+  section("9.78 v26 申诉队列 / 备份 dry-run / ELO 榜");
+  const appeals = await call("GET", "/admin/appeals?status=pending&limit=20", undefined, adminToken);
+  check("后台申诉队列", appeals.status, 200);
+  check("申诉队列是数组", Array.isArray(appeals.data?.data?.items), true);
+
+  const eloStarts = new Date(Date.now() + 6 * 3600 * 1000).toISOString();
+  const eloTour = await call("POST", "/admin/tournaments", {
+    title: `E2E ELO ${stamp}`,
+    kind: "community",
+    mode: "battle_royale",
+    format: "points",
+    division: "rookie",
+    totalMatches: 6,
+    scoringMode: "elo",
+    startsAt: eloStarts,
+  }, adminToken);
+  check("建 ELO 赛事", eloTour.status, 201);
+  const eloTourId = eloTour.data?.data?.id ?? "";
+  check("计分模式已保存", eloTour.data?.data?.scoringMode, "elo");
+  const eloBoard = await call("GET", `/tournaments/${eloTourId}/elo-standings`);
+  check("ELO 榜", eloBoard.status, 200);
+  check("ELO 榜是数组", Array.isArray(eloBoard.data?.data?.items), true);
+
+  const backupFiltered = await call("GET", `/admin/backup?tournamentId=${eloTourId}`, undefined, adminToken);
+  check("备份按赛事筛选", backupFiltered.status, 200);
+  check("筛选后只剩 1 场赛事", (backupFiltered.data?.tournaments ?? []).length, 1);
+  const dry = await call("POST", "/admin/restore", {
+    mode: "merge",
+    dryRun: true,
+    data: backupFiltered.data,
+  }, adminToken);
+  check("恢复 dry-run", dry.status, 200);
+  check("dry-run 返回差异", typeof dry.data?.data?.differences, "object");
+  await call("DELETE", `/admin/tournaments/${eloTourId}`, undefined, adminToken);
+
+  const auditNames = await call("GET", "/admin/audit/summary?days=7", undefined, adminToken);
+  const firstActor = (auditNames.data?.data?.actors ?? [])[0];
+  check("审计聚合含用户名", firstActor ? typeof firstActor.username === "string" : true, true);
+
   section("9.8 回归巡检：公开 + 登录 + 后台只读接口");
   const publicPaths = [
     "/tournaments",
@@ -588,6 +627,7 @@ async function main() {
     "/admin/chat/word-suggestions?limit=5",
     "/admin/chat/reports?limit=5",
     "/admin/penalties?limit=5",
+    "/admin/appeals?limit=5",
     "/admin/player-verifications?limit=5",
     "/admin/team-applications?limit=5",
     "/admin/transfers?limit=5",

@@ -106,6 +106,78 @@ type BackupExport struct {
 	Tables     BackupTables `json:"tables"`
 }
 
+// BackupFilter 是 GET /api/admin/backup 的三个筛选参数（原样字符串，服务层归一）。
+//
+// 为什么用字符串而不是先解析成时间：handler 只负责把 query 转交，
+// 「RFC3339 写错 / from 晚于 to」这类校验要在服务层做 —— 内部脚本
+// 直接调用时也不会绕过；错误文案才能统一成 400。
+type BackupFilter struct {
+	TournamentID string
+	From         string
+	To           string
+}
+
+// Empty 判断请求里是否真的带了筛选参数（全是空白等于「整库导出」）。
+func (f BackupFilter) Empty() bool {
+	return strings.TrimSpace(f.TournamentID) == "" &&
+		strings.TrimSpace(f.From) == "" &&
+		strings.TrimSpace(f.To) == ""
+}
+
+// PartialBackupExport 是「按赛事 / 时间窗裁剪」的备份快照。
+//
+// 为什么表数组直接放在顶层、不再包一层 tables：
+//  1. 平铺形态正是恢复端支持的第三种导入形态（见 flatBackupEnvelope），
+//     「下载 → 改几行 → 贴回去恢复」不需要前端再拆一层；
+//  2. 文件本身就是「这是一份裁剪快照」的说明 —— 还包着 tables 的话，
+//     运营在文件里分不清它是整库还是某场赛事。
+//
+// 整库导出（BackupExport）保持 {version, exportedAt, tables} 不变：
+// 它的形状已经被下载脚本、文档和既往备份文件依赖，不能为了统一而改。
+type PartialBackupExport struct {
+	Version    string    `json:"version"`
+	ExportedAt time.Time `json:"exportedAt"`
+	BackupTables
+}
+
+// newBackupTables 造一份「九张表都是空数组而不是 nil」的表集合。
+//
+// 为什么必须预初始化：nil 切片 marshal 出来是 null，前端按数组遍历会直接崩；
+// 整库导出与裁剪快照都走这里，两边的空表表达保持一致（[] 而不是 null）。
+func newBackupTables() BackupTables {
+	return BackupTables{
+		Users:         []model.User{},
+		Teams:         []model.Team{},
+		TeamMembers:   []model.TeamMember{},
+		Tournaments:   []model.Tournament{},
+		Registrations: []model.Registration{},
+		Matches:       []model.Match{},
+		MatchResults:  []model.MatchResult{},
+		News:          []model.NewsPost{},
+		Feedback:      []model.Feedback{},
+	}
+}
+
+// RestoreDiff 是「试运行」里一张表的差异：多少条会被新建、多少条已经存在。
+//
+// Existing 同时收进「备份文件里同一个 id 出现两次」的条数：
+// 恢复时那几条也会被跳过（见 decodeRestoreTable 的 duplicated），
+// 预览要回答的是「这次恢复会发生什么」，不是「库里原本有几条」。
+type RestoreDiff struct {
+	Table    string `json:"table"`
+	Missing  int    `json:"missing"`
+	Existing int    `json:"existing"`
+	// MissingIDs / ExistingIDs 是给运营核对用的样例 id（最多 5 条）：
+	// 整表 id 塞进预览会把它变成第二份备份，没人会去逐条读。
+	MissingIDs  []string `json:"missingIds,omitempty"`
+	ExistingIDs []string `json:"existingIds,omitempty"`
+}
+
+// RestorePreview 是 POST /api/admin/restore {dryRun:true} 的回包。
+type RestorePreview struct {
+	Differences []RestoreDiff `json:"differences"`
+}
+
 // RestoreResult 是 POST /api/admin/restore 的回包。
 //
 // inserted / skipped 两张表都固定带上九个键（没有数据的表是 0）：
@@ -176,7 +248,7 @@ func (s *Service) ExportBackup(actor *model.User) (*BackupExport, error) {
 	if err := AuthorizeTournamentAdmin(actor); err != nil {
 		return nil, err
 	}
-	out := &BackupExport{Version: backupVersion, ExportedAt: time.Now().UTC()}
+	out := &BackupExport{Version: backupVersion, ExportedAt: time.Now().UTC(), Tables: newBackupTables()}
 	if err := s.DB.Order("id").Find(&out.Tables.Users).Error; err != nil {
 		return nil, ErrFromDB(err, "导出用户失败")
 	}
@@ -207,6 +279,239 @@ func (s *Service) ExportBackup(actor *model.User) (*BackupExport, error) {
 	return out, nil
 }
 
+// normalizedBackupFilter 是校验之后的备份筛选条件：tournamentId 优先，时间统一成 UTC。
+type normalizedBackupFilter struct {
+	TournamentID string
+	From, To     *time.Time
+}
+
+// normalizeBackupFilter 校验并归一备份筛选参数（纯函数，便于单测）。
+//
+// 互斥优先级：tournamentId 一旦给了，from/to 一律忽略。
+// 两者同时传时如果报 400，运营只会看到「参数冲突」而不知道前端到底该发哪个；
+// 契约里写明的优先级就是「以赛事为准，时间窗不起作用」。
+func normalizeBackupFilter(raw BackupFilter) (normalizedBackupFilter, error) {
+	tournamentID := strings.TrimSpace(raw.TournamentID)
+	if tournamentID != "" {
+		return normalizedBackupFilter{TournamentID: tournamentID}, nil
+	}
+	from, err := parseBackupTime(raw.From, "from")
+	if err != nil {
+		return normalizedBackupFilter{}, err
+	}
+	to, err := parseBackupTime(raw.To, "to")
+	if err != nil {
+		return normalizedBackupFilter{}, err
+	}
+	if from != nil && to != nil && from.After(*to) {
+		return normalizedBackupFilter{}, BadRequest("from 不能晚于 to")
+	}
+	return normalizedBackupFilter{From: from, To: to}, nil
+}
+
+// parseBackupTime 解析 RFC3339 时间并折算到 UTC；空串表示该侧无界。
+//
+// 不用 time.ParseInLocation 猜本地时区：备份会被跨机器、跨时区地下载与恢复，
+// 没有偏移的「2026-12-12 20:00」在两边会差 8 小时；契约要求 RFC3339，
+// 写错的参数必须 400，而不是悄悄按服务器时区解释。
+func parseBackupTime(raw, field string) (*time.Time, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil, BadRequest("%s 需为 RFC3339 时间（如 2026-12-12T12:00:00Z）", field)
+	}
+	utc := parsed.UTC()
+	return &utc, nil
+}
+
+// applyBackupWindow 给一条查询套上 created_at 的闭区间（from / to 可为单侧）。
+func applyBackupWindow(db *gorm.DB, column string, from, to *time.Time) *gorm.DB {
+	if from != nil {
+		db = db.Where(column+" >= ?", *from)
+	}
+	if to != nil {
+		db = db.Where(column+" <= ?", *to)
+	}
+	return db
+}
+
+// ExportBackupFiltered 导出「按赛事 / 时间窗裁剪」的备份快照。
+//
+// 与整库导出共用一个权限口径（staff）：它只是把整库拆成更小的一份，
+// 读到的东西不会超过整库导出；真正危险的是恢复（超管，见 RestoreBackup）。
+func (s *Service) ExportBackupFiltered(actor *model.User, raw BackupFilter) (*PartialBackupExport, error) {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return nil, err
+	}
+	filter, err := normalizeBackupFilter(raw)
+	if err != nil {
+		return nil, err
+	}
+	out := &PartialBackupExport{
+		Version:      backupVersion,
+		ExportedAt:   time.Now().UTC(),
+		BackupTables: newBackupTables(),
+	}
+	if filter.TournamentID != "" {
+		if err := s.exportTournamentBackup(out, filter.TournamentID); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	if err := s.exportWindowBackup(out, filter.From, filter.To); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// exportTournamentBackup 只导一场赛事及其报名 / 对局 / 成绩 / 队伍（含相关队伍）。
+//
+// 「相关队伍」必须一起导：报名与成绩都挂着 team_id，只导赛事不导队伍的话，
+// 恢复时每一条报名都会被外键拦下（见 restoreStep 的 isMissingReferenceError）。
+// 队伍定下来以后，队长 / 队员与赛事创建人也要一起导 —— 否则 teams.captain_id
+// 与 team_members.user_id 会指向备份里不存在的用户，恢复同样会被逐条拒绝。
+//
+// 资讯与反馈没有赛事归属（news_posts / feedbacks 上没有 tournament_id），
+// 因此在这个筛选下保持空数组；硬塞进整库的资讯只会让「这只是一场赛事」的文件
+// 变得又大又不相关。
+func (s *Service) exportTournamentBackup(out *PartialBackupExport, tournamentID string) error {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return err
+	}
+	out.Tournaments = []model.Tournament{*t}
+
+	if err := s.DB.Where("tournament_id = ?", t.ID).
+		Order("id").Find(&out.Registrations).Error; err != nil {
+		return ErrFromDB(err, "导出报名失败")
+	}
+	if err := s.DB.Where("tournament_id = ?", t.ID).
+		Order("id").Find(&out.Matches).Error; err != nil {
+		return ErrFromDB(err, "导出单局失败")
+	}
+	if err := s.DB.Where("tournament_id = ?", t.ID).
+		Order("id").Find(&out.MatchResults).Error; err != nil {
+		return ErrFromDB(err, "导出成绩失败")
+	}
+
+	teamIDs := make([]string, 0, len(out.Registrations)+len(out.MatchResults)+1)
+	teamSeen := make(map[string]bool, len(teamIDs))
+	addTeam := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || teamSeen[id] {
+			return
+		}
+		teamSeen[id] = true
+		teamIDs = append(teamIDs, id)
+	}
+	for i := range out.Registrations {
+		addTeam(out.Registrations[i].TeamID)
+	}
+	for i := range out.MatchResults {
+		addTeam(out.MatchResults[i].TeamID)
+	}
+	// 冠军队伍不一定是当前报名里的队伍（赛事结束后可能已退赛 / 解散），
+	// 但 tournament.champion_team_id 仍然指向它，必须一起导，否则恢复会被外键拦住。
+	addTeam(t.ChampionTeamID)
+
+	if len(teamIDs) > 0 {
+		if err := s.DB.Where("id IN ?", teamIDs).
+			Order("id").Find(&out.Teams).Error; err != nil {
+			return ErrFromDB(err, "导出战队失败")
+		}
+		if err := s.DB.Where("team_id IN ?", teamIDs).
+			Order("id").Find(&out.TeamMembers).Error; err != nil {
+			return ErrFromDB(err, "导出战队成员失败")
+		}
+	}
+
+	userIDs := make([]string, 0, len(out.Teams)+len(out.TeamMembers)+1)
+	userSeen := make(map[string]bool, len(userIDs))
+	addUser := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || userSeen[id] {
+			return
+		}
+		userSeen[id] = true
+		userIDs = append(userIDs, id)
+	}
+	for i := range out.Teams {
+		addUser(out.Teams[i].CaptainID)
+	}
+	for i := range out.TeamMembers {
+		addUser(out.TeamMembers[i].UserID)
+	}
+	addUser(t.CreatedBy)
+	if len(userIDs) > 0 {
+		if err := s.DB.Where("id IN ?", userIDs).
+			Order("id").Find(&out.Users).Error; err != nil {
+			return ErrFromDB(err, "导出用户失败")
+		}
+	}
+	return nil
+}
+
+// exportWindowBackup 按 created_at 的时间窗裁剪九张表。
+//
+// team_members 没有 created_at：跟随「所属战队」的时间窗导出（见下）。
+// 为什么不是按「关联赛事」：from/to 是跨赛事的增量窗口，没有单场赛事可挂；
+// 按队伍走才能保证「导出的成员一定有对应的队伍」，否则恢复时
+// team_members.user_id / team_id 会指向备份里不存在的行。
+//
+// 严格按各表自身 created_at 裁剪：窗口之前建的队伍 / 用户 / 赛事不会为了
+// 引用完整性被额外补进来。这是与 tournamentId 模式的区别 ——
+// tournamentId 明确承诺「含相关队伍」，from/to 只承诺时间窗；
+// 如果恢复报「引用了备份中不存在的用户 / 战队 / 赛事」，
+// 应改用整库导出或按赛事导出（见 restoreStep 的 isMissingReferenceError）。
+func (s *Service) exportWindowBackup(out *PartialBackupExport, from, to *time.Time) error {
+	if err := applyBackupWindow(s.DB.Model(&model.User{}), "users.created_at", from, to).
+		Order("id").Find(&out.Users).Error; err != nil {
+		return ErrFromDB(err, "导出用户失败")
+	}
+	if err := applyBackupWindow(s.DB.Model(&model.Team{}), "teams.created_at", from, to).
+		Order("id").Find(&out.Teams).Error; err != nil {
+		return ErrFromDB(err, "导出战队失败")
+	}
+	teamIDs := make([]string, 0, len(out.Teams))
+	for i := range out.Teams {
+		teamIDs = append(teamIDs, out.Teams[i].ID)
+	}
+	if len(teamIDs) > 0 {
+		if err := s.DB.Where("team_id IN ?", teamIDs).
+			Order("id").Find(&out.TeamMembers).Error; err != nil {
+			return ErrFromDB(err, "导出战队成员失败")
+		}
+	}
+	if err := applyBackupWindow(s.DB.Model(&model.Tournament{}), "tournaments.created_at", from, to).
+		Order("id").Find(&out.Tournaments).Error; err != nil {
+		return ErrFromDB(err, "导出赛事失败")
+	}
+	if err := applyBackupWindow(s.DB.Model(&model.Registration{}), "registrations.created_at", from, to).
+		Order("id").Find(&out.Registrations).Error; err != nil {
+		return ErrFromDB(err, "导出报名失败")
+	}
+	if err := applyBackupWindow(s.DB.Model(&model.Match{}), "matches.created_at", from, to).
+		Order("id").Find(&out.Matches).Error; err != nil {
+		return ErrFromDB(err, "导出单局失败")
+	}
+	if err := applyBackupWindow(s.DB.Model(&model.MatchResult{}), "match_results.created_at", from, to).
+		Order("id").Find(&out.MatchResults).Error; err != nil {
+		return ErrFromDB(err, "导出成绩失败")
+	}
+	if err := applyBackupWindow(s.DB.Model(&model.NewsPost{}), "news_posts.created_at", from, to).
+		Order("id").Find(&out.News).Error; err != nil {
+		return ErrFromDB(err, "导出资讯失败")
+	}
+	if err := applyBackupWindow(s.DB.Model(&model.Feedback{}), "feedbacks.created_at", from, to).
+		Order("id").Find(&out.Feedback).Error; err != nil {
+		return ErrFromDB(err, "导出反馈失败")
+	}
+	return nil
+}
+
 // RestoreBackup 从备份合并恢复（mode=merge）：按 id 只插入不存在的记录。
 //
 // 三个硬约束，缺一个都会把线上数据毁掉：
@@ -218,31 +523,7 @@ func (s *Service) ExportBackup(actor *model.User) (*BackupExport, error) {
 // 权限：超管。恢复会新建账号与赛事，属于「能改结构」的运维动作，
 // 与「批量删用户」同级别；导出（只读）只要求 staff。
 func (s *Service) RestoreBackup(actor *model.User, mode string, data []byte) (*RestoreResult, error) {
-	if err := AuthorizeSuperAdmin(actor); err != nil {
-		return nil, err
-	}
-	if _, err := normalizeRestoreMode(mode); err != nil {
-		return nil, err
-	}
-	if len(data) == 0 {
-		return nil, BadRequest("缺少备份数据（data）")
-	}
-	if int64(len(data)) > MaxRestoreJSONBytes {
-		return nil, E(http.StatusRequestEntityTooLarge, "payload_too_large",
-			"备份数据超过 %d MB，请拆分成多份后再恢复", MaxRestoreJSONBytes>>20)
-	}
-
-	// 三种文件形态都认：后台导出的文件、被包了一层的整包响应、手写的平铺快照。
-	// 只认一种会让「前端放行、后端 400」—— 运营只会以为自己的文件坏了。
-	envelope, err := normalizeRestorePayload(data)
-	if err != nil {
-		return nil, err
-	}
-	if version := strings.TrimSpace(envelope.Version); version != "" && version != backupVersion {
-		return nil, BadRequest("不支持的备份版本：%s（当前只认 %s）", version, backupVersion)
-	}
-
-	plan, err := decodeBackupTables(envelope.Tables)
+	plan, err := s.decodeRestoreInput(actor, mode, data)
 	if err != nil {
 		return nil, err
 	}
@@ -266,6 +547,185 @@ func (s *Service) RestoreBackup(actor *model.User, mode string, data []byte) (*R
 		result.Note = fmt.Sprintf("已为 %d 个用户生成随机密码：用户需重置密码后才能登录", inserted)
 	}
 	return result, nil
+}
+
+// PreviewRestoreBackup 是恢复的「试运行」：只算差异，不写库、不发通知、不写审计。
+//
+// 与 RestoreBackup 共用同一套校验（decodeRestoreInput），因此预览能拦下
+// 版本不对 / 未知表 / 缺 id / 超过 20 MB 这些整批级错误 —— 不会出现
+// 「预览通过、真恢复 400」的错位。
+//
+// 为什么不生成随机密码：预览不插入用户，bcrypt 只是白白烧 CPU；
+// 这也是「dryRun 不写库」的一部分（不产生任何副作用）。
+func (s *Service) PreviewRestoreBackup(actor *model.User, mode string, data []byte) (*RestorePreview, error) {
+	plan, err := s.decodeRestoreInput(actor, mode, data)
+	if err != nil {
+		return nil, err
+	}
+	differences, err := s.restoreDifferences(plan)
+	if err != nil {
+		return nil, err
+	}
+	return &RestorePreview{Differences: differences}, nil
+}
+
+// decodeRestoreInput 是恢复 / 试运行共用的校验 + 解码入口。
+//
+// 顺序就是用户会依次撞上的顺序：权限 → 模式 → 体积 → JSON 形态 → 版本 → 表。
+// 所有整批级拒绝都在这里返回，真正落库前不再有「这条数据可能不合法」的悬念。
+func (s *Service) decodeRestoreInput(actor *model.User, mode string, data []byte) (*restorePlan, error) {
+	if err := AuthorizeSuperAdmin(actor); err != nil {
+		return nil, err
+	}
+	if _, err := normalizeRestoreMode(mode); err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, BadRequest("缺少备份数据（data）")
+	}
+	if int64(len(data)) > MaxRestoreJSONBytes {
+		return nil, E(http.StatusRequestEntityTooLarge, "payload_too_large",
+			"备份数据超过 %d MB，请拆分成多份后再恢复", MaxRestoreJSONBytes>>20)
+	}
+
+	// 三种文件形态都认：后台导出的文件、被包了一层的整包响应、手写的平铺快照。
+	// 只认一种会让「前端放行、后端 400」—— 运营只会以为自己的文件坏了。
+	envelope, err := normalizeRestorePayload(data)
+	if err != nil {
+		return nil, err
+	}
+	if version := strings.TrimSpace(envelope.Version); version != "" && version != backupVersion {
+		return nil, BadRequest("不支持的备份版本：%s（当前只认 %s）", version, backupVersion)
+	}
+	return decodeBackupTables(envelope.Tables)
+}
+
+// restorePreviewSamples 是差异里每张表最多带几个样例 id。
+const restorePreviewSamples = 5
+
+// restoreDifferences 逐表算出「会插入几条 / 会跳过几条」。
+//
+// 只回答 id 是否已存在，不模拟外键：真正的恢复可能因为「报名引用了
+// 备份里没有的队伍」而整份 409，但那需要逐条试插才能知道；
+// 预览保持只读，把「哪些 id 已经有了」先说清楚，别让运营以为预览能替代恢复。
+func (s *Service) restoreDifferences(plan *restorePlan) ([]RestoreDiff, error) {
+	out := make([]RestoreDiff, 0, len(backupTableKeys))
+	userDiff, err := previewRestoreTable(s.DB, backupTableUsers, "用户", plan.Users,
+		func(u *model.User) string { return u.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, userDiff)
+	teamDiff, err := previewRestoreTable(s.DB, backupTableTeams, "战队", plan.Teams,
+		func(t *model.Team) string { return t.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, teamDiff)
+	memberDiff, err := previewRestoreTable(s.DB, backupTableTeamMembers, "战队成员", plan.TeamMembers,
+		func(m *model.TeamMember) string { return m.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, memberDiff)
+	tournamentDiff, err := previewRestoreTable(s.DB, backupTableTournaments, "赛事", plan.Tournaments,
+		func(t *model.Tournament) string { return t.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, tournamentDiff)
+	registrationDiff, err := previewRestoreTable(s.DB, backupTableRegistrations, "报名", plan.Registrations,
+		func(r *model.Registration) string { return r.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, registrationDiff)
+	matchDiff, err := previewRestoreTable(s.DB, backupTableMatches, "单局", plan.Matches,
+		func(m *model.Match) string { return m.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, matchDiff)
+	resultDiff, err := previewRestoreTable(s.DB, backupTableMatchResults, "成绩", plan.MatchResults,
+		func(r *model.MatchResult) string { return r.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, resultDiff)
+	newsDiff, err := previewRestoreTable(s.DB, backupTableNews, "资讯", plan.News,
+		func(p *model.NewsPost) string { return p.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, newsDiff)
+	feedbackDiff, err := previewRestoreTable(s.DB, backupTableFeedback, "反馈", plan.Feedback,
+		func(f *model.Feedback) string { return f.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, feedbackDiff)
+	return out, nil
+}
+
+// appendRestoreDiff 只把真正有差异的表放进预览：九张表全列一遍、
+// 每行都是 0/0，只会让运营在一屏零里找那一行真正相关的差异。
+func appendRestoreDiff(out []RestoreDiff, diff RestoreDiff) []RestoreDiff {
+	if diff.Missing == 0 && diff.Existing == 0 {
+		return out
+	}
+	return append(out, diff)
+}
+
+// previewRestoreTable 查一张表的 id 是否已存在，再交给 buildRestoreDiff 组装。
+//
+// 与 restoreStep 同一套「一次 IN 查完」：1000 条报名逐条 First 就是 1000 次往返，
+// 而预览只需要知道哪些 id 已经有了。
+func previewRestoreTable[T any](
+	db *gorm.DB,
+	table, label string,
+	batch restoreBatch[T],
+	id func(*T) string,
+) (RestoreDiff, error) {
+	if len(batch.items) == 0 {
+		return buildRestoreDiff(table, batch, nil, id), nil
+	}
+	ids := make([]string, 0, len(batch.items))
+	for i := range batch.items {
+		ids = append(ids, id(&batch.items[i]))
+	}
+	existing, err := existingRestoreIDs[T](db, ids)
+	if err != nil {
+		return RestoreDiff{}, ErrFromDB(err, fmt.Sprintf("读取「%s」已有记录失败", label))
+	}
+	return buildRestoreDiff(table, batch, existing, id), nil
+}
+
+// buildRestoreDiff 把「备份里有哪些 id、库里已有哪些 id」折成差异行（纯函数）。
+//
+// 表内重复的 id 也计入 existing：恢复时那几条同样会被跳过，
+// 预览要回答的是「这次恢复会发生什么」，不是「库里原本有几条」。
+func buildRestoreDiff[T any](
+	table string,
+	batch restoreBatch[T],
+	existing map[string]bool,
+	id func(*T) string,
+) RestoreDiff {
+	diff := RestoreDiff{Table: table, Existing: batch.duplicated}
+	for i := range batch.items {
+		itemID := id(&batch.items[i])
+		if existing[itemID] {
+			diff.Existing++
+			if len(diff.ExistingIDs) < restorePreviewSamples {
+				diff.ExistingIDs = append(diff.ExistingIDs, itemID)
+			}
+			continue
+		}
+		diff.Missing++
+		if len(diff.MissingIDs) < restorePreviewSamples {
+			diff.MissingIDs = append(diff.MissingIDs, itemID)
+		}
+	}
+	return diff
 }
 
 // normalizeRestoreMode 归一恢复模式：目前只支持 merge（只补缺失、不覆盖线上）。
