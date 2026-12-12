@@ -1331,25 +1331,21 @@ export default function Analytics() {
           loading={loading}
           emptyHint="从外链进来的访问才会记下 host；直接访问不会出现在这里。"
         />
-        <DistributionPanel
-          title={summary?.ipRawVisible ? "来访 IP（完整）" : "来访 IP 段（脱敏）"}
-          hint={
-            summary?.ipRawVisible
-              ? `ip_raw · ${ipRows.length} 个来源 · 超管可见 · 90 天保留`
-              : `ip · ${ipRows.length} 个来源`
-          }
-          column={summary?.ipRawVisible ? "IP（完整）" : "IP（已脱敏）"}
-          icon={Fingerprint}
-          rows={ipRows}
-          tone={summary?.ipRawVisible ? "ember" : "muted"}
-          mono
-          loading={loading}
-          emptyHint={
-            summary?.ipRawVisible
-              ? "原始 IP 只保留最近 90 天（保留任务收缩）；超管专属，维护员看到的是脱敏段。"
-              : "只保留打了码的 IP，用于排查异常来源；完整地址只有超管可见。"
-          }
-        />
+        {/* IP 榜超管专属（v33 部署修补）：非超管回包不再带 IP 数据，
+            脱敏段对维护员没有排查价值，整块删掉——这里直接不渲染面板。 */}
+        {summary?.ipRawVisible ? (
+          <DistributionPanel
+            title="来访 IP（完整）"
+            hint={`ip_raw · ${ipRows.length} 个来源 · 超管可见 · 90 天保留`}
+            column="IP（完整）"
+            icon={Fingerprint}
+            rows={ipRows}
+            tone="ember"
+            mono
+            loading={loading}
+            emptyHint="原始 IP 只保留最近 90 天（保留任务收缩）；面板超管专属，维护员不再下发脱敏段。"
+          />
+        ) : null}
       </div>
     </div>
   );

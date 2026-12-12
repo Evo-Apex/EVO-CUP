@@ -238,8 +238,9 @@ type AnalyticsReport struct {
 	// Retention 是全站两格留存；RegionRetention 是同一口径按首日地区的 top 8。
 	Retention       AnalyticsRetention         `json:"retention"`
 	RegionRetention []AnalyticsRegionRetention `json:"regionRetention"`
-	// IpRawVisible 是「IP 榜按原始 IP 还是脱敏段」的开关（v33 · C10）：
-	// 超管 true —— IPs 榜单换 ip_raw 分组；其余 maintainer 维持脱敏口径。
+	// IpRawVisible 是「IP 榜超管专属」的开关（v33 部署修补，此前是 C10 双口径）：
+	// true = 超管，随包下发原始 IP 榜（ip_raw 分组），前端渲染面板；
+	// false = 回包不带 IP 数据——脱敏段对维护员没有排查价值，不再下发兜底榜。
 	IpRawVisible bool `json:"ipRawVisible"`
 }
 
@@ -648,7 +649,6 @@ func (s *Service) AnalyticsReport(days int, actor *model.User) (*AnalyticsReport
 		Regions:         make([]AnalyticsRegionCount, 0, analyticsTopLimit),
 		Devices:         make([]AnalyticsDeviceCount, 0, analyticsTopLimit),
 		Referrers:       make([]AnalyticsReferrerHostCount, 0, analyticsTopLimit),
-		IPs:             make([]AnalyticsIPCount, 0, analyticsTopLimit),
 		RegionPages:     make([]AnalyticsRegionPage, 0, analyticsTopLimit),
 		RegionRetention: make([]AnalyticsRegionRetention, 0, analyticsRegionRetentionLimit),
 	}
@@ -758,22 +758,15 @@ func (s *Service) AnalyticsReport(days int, actor *model.User) (*AnalyticsReport
 	}
 	report.Sources = sources
 
-	// IP 榜双口径（v33 · C10）：超管按 ip_raw 分组（榜位仍是 {ip, count} 形状，
-	// 只是 ip 变成完整地址），其余按脱敏段——同一张卡两种数据源。
+	// IP 榜超管专属（v33 部署修补）：脱敏段对维护员没有排查价值，
+	// 整块删掉 else 分支——非超管回包不带任何 IP 数据，IPs 保持 nil；
+	// IpRawVisible 同时驱动前端面板显隐，超管这半边按 ip_raw 分组原样保留。
 	if report.IpRawVisible {
 		rawIPs, err := s.analyticsTopGroups(start, "ip_raw")
 		if err != nil {
 			return nil, err
 		}
 		for _, row := range rawIPs {
-			report.IPs = append(report.IPs, AnalyticsIPCount{IP: row.Key, Count: row.Count})
-		}
-	} else {
-		ips, err := s.analyticsTopGroups(start, "ip")
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range ips {
 			report.IPs = append(report.IPs, AnalyticsIPCount{IP: row.Key, Count: row.Count})
 		}
 	}

@@ -517,7 +517,7 @@ export interface AnalyticsSummary {
   regions?: { region: string; count: number }[];
   devices?: { device: string; count: number }[];
   referrers?: { host: string; count: number }[];
-  /** IP 榜：超管时 ip 是完整原始地址（v33 · C10），其余是脱敏段。 */
+  /** IP 榜超管专属（v33 部署修补）：ip 是完整原始地址；非超管回包不带 IP 数据。 */
   ips?: { ip: string; count: number }[];
   /** 注册转化漏斗（v24 · 四段版 v33 · C10）：UV → PV → 会话 → 报名。 */
   funnel?: { uniqueVisitors?: number; pageviews: number; sessions: number; registrations: number; rate?: number };
@@ -525,7 +525,7 @@ export interface AnalyticsSummary {
   regionPages?: { region: string; path: string; count: number }[];
   /** 来源五桶（v33 · C4）：按会话入口归桶，direct/search/social/referral/internal。 */
   sources?: { source: string; count: number }[];
-  /** true = IP 榜按原始 ip_raw 分组（超管）；缺省/false = 脱敏段（v33 · C10）。 */
+  /** true = 超管，随包下发原始 IP 榜，前端渲染面板；缺省/false = 回包不带 IP 数据（v33 部署修补）。 */
   ipRawVisible?: boolean;
 }
 
