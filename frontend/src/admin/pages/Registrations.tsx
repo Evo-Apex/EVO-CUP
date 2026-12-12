@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Search,
   ShieldX,
+  Trash2,
   TriangleAlert,
   UserMinus,
   UsersRound,
@@ -23,7 +24,7 @@ import { Field, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { TeamBrief, TournamentView } from "@/lib/types";
+import type { BulkDeleteResult, TeamBrief, TournamentView } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -394,6 +395,227 @@ function ActionDialog({
 }
 
 /* -------------------------------------------------------------------------- */
+/* 批量删除                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 底部批量条：固定贴底，长名单翻到哪儿都能直接执行。
+ * z-40 压在页面内容上、低于弹窗 z-50，二次确认层不会被这条挡在后面。
+ *
+ * 三个状态动作（取消资格 / 移出 / 恢复）和批量删除放在同一条上：
+ * 勾选只有一份，再分两条浮条会出现「勾了这行、两条都在数它」的错位感。
+ */
+function BulkSelectionBar({
+  count,
+  busy,
+  onDisqualify,
+  onWithdraw,
+  onRestore,
+  onDelete,
+  onCancel,
+}: {
+  count: number;
+  busy: boolean;
+  onDisqualify: () => void;
+  onWithdraw: () => void;
+  onRestore: () => void;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 border border-ember/40 bg-panel/95 px-3.5 py-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] backdrop-blur">
+      <Meta className="flex items-center gap-1.5">
+        <ListChecks className="h-3.5 w-3.5 text-ember" />
+        已选 <span className="text-ink tabular-nums">{count}</span> 条
+      </Meta>
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-ember hover:bg-ember/10"
+          onClick={onDisqualify}
+          disabled={busy}
+          title={`批量取消资格（${count} 条）`}
+        >
+          <ShieldX className="h-3.5 w-3.5" />
+          取消资格
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-muted hover:bg-white/5 hover:text-ink"
+          onClick={onWithdraw}
+          disabled={busy}
+          title={`批量移出报名（${count} 条）`}
+        >
+          <UserMinus className="h-3.5 w-3.5" />
+          移出报名
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-ion hover:bg-ion/10"
+          onClick={onRestore}
+          disabled={busy}
+          title={`批量恢复报名（${count} 条）`}
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          恢复
+        </Button>
+        <Button
+          variant="danger"
+          size="sm"
+          className="h-7 gap-1 px-2 text-[12px]"
+          onClick={onDelete}
+          disabled={busy}
+          title={`批量删除报名记录（${count} 条）`}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          批量删除
+        </Button>
+        <Button variant="ghost" size="sm" className="h-7 px-2" onClick={onCancel} disabled={busy}>
+          <X className="h-3.5 w-3.5" />
+          取消
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function BulkDeleteDialog({
+  rows,
+  open,
+  onOpenChange,
+  onResult,
+}: {
+  rows: AdminRegistrationRow[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** 把逐条结果交回页面：成功项从选中集合移除，失败项留下可重试。 */
+  onResult: (result: BulkDeleteResult) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [outcome, setOutcome] = useState<BulkDeleteResult | null>(null);
+
+  useEffect(() => {
+    if (open) setOutcome(null);
+  }, [open]);
+
+  const mutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      api.post<BulkDeleteResult>("/admin/bulk-delete", { resource: "registrations", ids }),
+    onSuccess: (result) => {
+      setOutcome(result);
+      onResult(result);
+      // 删掉一条报名会重算名额 / 候补顺位，赛事的已确认数与分析里的报名数都会变。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
+      if (result.failed === 0) {
+        toast.success(`成功 ${result.deleted}，失败 0`);
+        onOpenChange(false);
+        return;
+      }
+      const reasons = result.results
+        .filter((item) => !item.ok)
+        .slice(0, 10)
+        .map((item) => `${item.id.slice(0, 8)} · ${item.error || "未知原因"}`)
+        .join("；");
+      toast.error(`成功 ${result.deleted}，失败 ${result.failed}`, {
+        description: reasons,
+        duration: 15_000,
+      });
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "批量删除失败");
+    },
+  });
+
+  const pending = mutation.isPending;
+  const count = rows.length;
+  const failures = outcome?.results.filter((item) => !item.ok) ?? [];
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // 请求进行中不许关窗，否则运营看不到逐条结果。
+        if (!next && pending) return;
+        onOpenChange(next);
+      }}
+      title={`批量删除报名（${count} 条）`}
+      description="不可撤销；服务端逐条判定，被拒绝的报名会原样保留。"
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            {failures.length > 0 ? "关闭" : "取消"}
+          </Button>
+          <Button
+            variant="danger"
+            type="button"
+            disabled={pending || count === 0}
+            onClick={() => mutation.mutate(rows.map((row) => row.id))}
+          >
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            {pending ? "删除中" : `确认删除 ${count} 条`}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="border border-line bg-void/40 px-3 py-2.5">
+          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">批量目标</div>
+          <p className="mt-1 text-[13px] text-ink">
+            将对 <span className="font-mono tabular-nums">{count}</span> 条报名执行删除
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-1">
+            {rows.slice(0, 6).map((row) => (
+              <li
+                key={row.id}
+                className="border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-muted"
+              >
+                {row.team?.name ?? "未知战队"}
+                {row.tournamentTitle ? ` · ${row.tournamentTitle}` : ""}
+              </li>
+            ))}
+            {count > 6 ? (
+              <li className="px-1.5 py-0.5 font-mono text-[11px] text-muted">…等 {count} 条</li>
+            ) : null}
+          </ul>
+        </div>
+
+        <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            删除后报名从名单上消失，正选名额与候补顺位立即重算；队长不会收到站内通知，
+            要说明原因请先用「移出报名」。
+          </span>
+        </p>
+
+        {outcome && failures.length > 0 ? (
+          <div className="space-y-1.5 border border-ember/40 bg-ember/10 px-3 py-2.5">
+            <div className="font-display text-[13px] font-semibold text-ink">
+              成功 {outcome.deleted}，失败 {outcome.failed}
+            </div>
+            <ul className="max-h-40 space-y-1 overflow-y-auto">
+              {failures.map((item) => (
+                <li
+                  key={item.id}
+                  className="break-words font-mono text-[11px] leading-relaxed text-ember"
+                >
+                  {item.id} · {item.error || "未知原因"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* 列表页                                                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -408,6 +630,7 @@ export default function Registrations() {
   // 多选集合只存 id：行的数据会随刷新变化，id 才是稳定标识。
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const headerCheckboxRef = useRef<HTMLInputElement>(null);
 
   // 关键词只在本地过滤，等 300ms 再算，避免每敲一个字就重排整张表。
@@ -609,60 +832,7 @@ export default function Registrations() {
           </Meta>
         </Toolbar>
 
-        {/* 批量操作条：只在有选中行时出现，动作与单条一致，文案改挂批量弹窗 */}
-        {selectedRows.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-ember/[0.05] px-4 py-2">
-            <Meta className="flex items-center gap-1.5">
-              <ListChecks className="h-3.5 w-3.5 text-ember" />
-              已选 <span className="text-ink tabular-nums">{selectedRows.length}</span> 条
-            </Meta>
-            <div className="ml-auto flex flex-wrap items-center gap-1.5">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-ember hover:bg-ember/10"
-                onClick={() => openBatchAction("disqualify")}
-                disabled={batchBusy}
-                title={`批量取消资格（${selectedRows.length} 条）`}
-              >
-                <ShieldX className="h-3.5 w-3.5" />
-                取消资格
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-muted hover:bg-white/5 hover:text-ink"
-                onClick={() => openBatchAction("withdraw")}
-                disabled={batchBusy}
-                title={`批量移出报名（${selectedRows.length} 条）`}
-              >
-                <UserMinus className="h-3.5 w-3.5" />
-                移出报名
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-ion hover:bg-ion/10"
-                onClick={() => openBatchAction("restore")}
-                disabled={batchBusy}
-                title={`批量恢复报名（${selectedRows.length} 条）`}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                恢复
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-muted hover:bg-white/5 hover:text-ink"
-                onClick={clearSelection}
-                disabled={batchBusy}
-              >
-                <X className="h-3.5 w-3.5" />
-                清除选择
-              </Button>
-            </div>
-          </div>
-        ) : null}
+        {/* 批量动作条改到页面底部固定浮条（见 BulkSelectionBar）：长名单翻到第 N 屏也能直接执行 */}
 
         {registrationsQuery.isError ? (
           <div className="p-2">
@@ -848,6 +1018,28 @@ export default function Registrations() {
         onClose={closeAction}
         onBatchComplete={clearSelection}
         onBusyChange={setBatchBusy}
+      />
+
+      {selectedRows.length > 0 ? (
+        <BulkSelectionBar
+          count={selectedRows.length}
+          busy={batchBusy}
+          onDisqualify={() => openBatchAction("disqualify")}
+          onWithdraw={() => openBatchAction("withdraw")}
+          onRestore={() => openBatchAction("restore")}
+          onDelete={() => setBulkDeleteOpen(true)}
+          onCancel={clearSelection}
+        />
+      ) : null}
+
+      <BulkDeleteDialog
+        rows={selectedRows}
+        open={bulkDeleteOpen}
+        onOpenChange={setBulkDeleteOpen}
+        onResult={(result) => {
+          // 只把失败的留在选中集合：成功的已经删掉，再勾着只会报「不存在」。
+          setSelectedIds(new Set(result.results.filter((item) => !item.ok).map((item) => item.id)));
+        }}
       />
     </div>
   );

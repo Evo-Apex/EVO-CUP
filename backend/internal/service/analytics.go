@@ -130,11 +130,36 @@ type AnalyticsIPCount struct {
 	Count int64  `json:"count"`
 }
 
+// AnalyticsFunnel 是「浏览 → 会话 → 注册」三段转化漏斗。
+//
+// 为什么单独成一块，而不是让前端从 totals 里各取一个：漏斗图是一次读三段、
+// 中间还要算段间转化率，散在 totals 里前端就得自己拼三个字段名 ——
+// 一旦有人改了 totals 里的键名，漏斗会静默画成 0。三个数与 totals 完全同源
+// （同一次窗口查询、同一个起点），这里只是把它们摆在一起，不多查一次库。
+//
+// 为什么 registrations 仍按 users.created_at 计数：这是「新注册账号数」，
+// 不是「报名赛事数」（后者在 totals 里没有、也不该混进漏斗：一个人可以报名 3 场）。
+type AnalyticsFunnel struct {
+	Pageviews     int64 `json:"pageviews"`
+	Sessions      int64 `json:"sessions"`
+	Registrations int64 `json:"registrations"`
+}
+
+// AnalyticsRegionPage 是「地区 × 路径」的一行：某个国家码下最热的页面。
+//
+// 为什么两个维度合在一行而不是两张表：看板要回答的是「某个地区的人在看什么」，
+// 拆成「地区榜 + 路径榜」只能各自回答一半，前端还得在页面里做笛卡尔积。
+type AnalyticsRegionPage struct {
+	Region string `json:"region"`
+	Path   string `json:"path"`
+	Count  int64  `json:"count"`
+}
+
 // AnalyticsReport 是后台流量看板的完整响应。
 //
-// 新增的 Regions / Devices / Referrers / IPs 是「在原汇总上加的四个榜」，
-// 原有的 Totals / Daily / TopPages / TopReferrers 一个字段都没动：
-// 老前端的图表读的还是旧字段，新增的四张榜只是多出来给新卡片用。
+// 新增的 Regions / Devices / Referrers / IPs / Funnel / RegionPages 是
+// 「在原汇总上追加的榜单与漏斗」，原有的 Totals / Daily / TopPages / TopReferrers
+// 一个字段都没动：老前端的图表读的还是旧字段，新增的只是多出来给新卡片用。
 type AnalyticsReport struct {
 	Days         int                          `json:"days"`
 	Totals       AnalyticsTotals              `json:"totals"`
@@ -145,6 +170,8 @@ type AnalyticsReport struct {
 	Devices      []AnalyticsDeviceCount       `json:"devices"`
 	Referrers    []AnalyticsReferrerHostCount `json:"referrers"`
 	IPs          []AnalyticsIPCount           `json:"ips"`
+	Funnel       AnalyticsFunnel              `json:"funnel"`
+	RegionPages  []AnalyticsRegionPage        `json:"regionPages"`
 }
 
 // TrackAnalytics 记录一次浏览事件；user 为 nil 表示匿名。
@@ -377,6 +404,7 @@ func (s *Service) AnalyticsReport(days int) (*AnalyticsReport, error) {
 		Devices:      make([]AnalyticsDeviceCount, 0, analyticsTopLimit),
 		Referrers:    make([]AnalyticsReferrerHostCount, 0, analyticsTopLimit),
 		IPs:          make([]AnalyticsIPCount, 0, analyticsTopLimit),
+		RegionPages:  make([]AnalyticsRegionPage, 0, analyticsTopLimit),
 	}
 
 	if err := s.DB.Model(&model.AnalyticsEvent{}).
@@ -398,6 +426,13 @@ func (s *Service) AnalyticsReport(days int) (*AnalyticsReport, error) {
 	if err := s.DB.Model(&model.User{}).
 		Where("created_at >= ?", start).Count(&report.Totals.Registrations).Error; err != nil {
 		return nil, err
+	}
+	// 漏斗三段与 totals 同源：三个数刚刚都查过了，这里只是摆到一起，
+	// 不再各查一次 —— 多查一次就有「漏斗和计数卡对不上」的机会。
+	report.Funnel = AnalyticsFunnel{
+		Pageviews:     report.Totals.Pageviews,
+		Sessions:      report.Totals.Sessions,
+		Registrations: report.Totals.Registrations,
 	}
 	counters := []struct {
 		target *int64
@@ -462,6 +497,12 @@ func (s *Service) AnalyticsReport(days int) (*AnalyticsReport, error) {
 	for _, row := range ips {
 		report.IPs = append(report.IPs, AnalyticsIPCount{IP: row.Key, Count: row.Count})
 	}
+
+	regionPages, err := s.analyticsTopRegionPages(start)
+	if err != nil {
+		return nil, err
+	}
+	report.RegionPages = regionPages
 
 	return report, nil
 }
@@ -573,4 +614,45 @@ func (s *Service) analyticsTopGroups(since time.Time, column string) ([]analytic
 		return nil, err
 	}
 	return rows, nil
+}
+
+// analyticsRegionPageRow 是「地区 × 路径」聚合的原始行。
+//
+// 别名沿用 grp_ 前缀（与 analyticsGroupRow 同一取舍）：
+// count 是聚合函数名，直接拿来当别名在 ORDER BY 里会与函数名撞车；
+// 用带前缀的别名能让这条 SQL 在 Postgres 各版本上都成立。
+type analyticsRegionPageRow struct {
+	Region string `gorm:"column:grp_region"`
+	Path   string `gorm:"column:grp_path"`
+	Count  int64  `gorm:"column:grp_count"`
+}
+
+// analyticsTopRegionPages 按「地区 × 路径」聚合出 top 10。
+//
+// 两个维度都排除空值：没采到地区（历史埋点）或没带上路径的行，
+// 不能占这种「某个地区最热页面」的榜位 —— 那只会挤掉真实条目，
+// 而且「unknown 地区」与「空路径」凑成的一行没有任何可读信息。
+//
+// 排序是 count 降序 + region/path 升序：同数时按取值排，保证每次响应顺序稳定
+// （前端用 item.id 之外的 key 渲染列表时，翻页不会跳来跳去）。
+func (s *Service) analyticsTopRegionPages(since time.Time) ([]AnalyticsRegionPage, error) {
+	rows := make([]analyticsRegionPageRow, 0, analyticsTopLimit)
+	if err := s.DB.Model(&model.AnalyticsEvent{}).
+		Select("region AS grp_region, path AS grp_path, COUNT(*) AS grp_count").
+		Where("created_at >= ? AND region <> '' AND path <> ''", since).
+		Group("region, path").
+		Order("grp_count DESC, grp_region ASC, grp_path ASC").
+		Limit(analyticsTopLimit).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]AnalyticsRegionPage, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, AnalyticsRegionPage{
+			Region: row.Region,
+			Path:   row.Path,
+			Count:  row.Count,
+		})
+	}
+	return out, nil
 }

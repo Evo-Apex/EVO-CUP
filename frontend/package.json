@@ -12,7 +12,8 @@
         "test:e2e": "node scripts/e2e-smoke.mjs",
         "audit:themes": "node scripts/theme-audit.mjs",
         "typecheck": "tsc -p tsconfig.json --noEmit",
-        "test:api": "node scripts/api-e2e.mjs"
+        "test:api": "node scripts/api-e2e.mjs",
+    "test:smoke": "node scripts/api-smoke.mjs"
     },
     "dependencies": {
         "@hookform/resolvers": "^3.9.1",

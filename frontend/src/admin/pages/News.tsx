@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArchiveRestore,
   FileText,
+  ListChecks,
   Loader2,
   Pencil,
   Pin,
@@ -12,6 +13,7 @@ import {
   Send,
   Trash2,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -22,7 +24,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import type { NewsPost } from "@/lib/types";
+import type { BulkDeleteResult, NewsPost } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import {
@@ -66,6 +68,176 @@ function StatusBadge({ status }: { status: NewsPost["status"] }) {
   );
 }
 
+/* -------------------------------------------------------------------------- */
+/* 批量删除                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 底部批量条：固定贴底，长表格翻到哪儿都能直接删。
+ * z-40 压在页面内容上、低于弹窗的 z-50，二次确认层不会被这条挡住。
+ */
+function BulkSelectionBar({
+  count,
+  onDelete,
+  onCancel,
+}: {
+  count: number;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2 border border-ember/40 bg-panel/95 px-3.5 py-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] backdrop-blur">
+      <Meta className="flex items-center gap-1.5">
+        <ListChecks className="h-3.5 w-3.5 text-ember" />
+        已选 <span className="text-ink tabular-nums">{count}</span> 篇
+      </Meta>
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <Button variant="danger" size="sm" onClick={onDelete}>
+          <Trash2 className="h-3.5 w-3.5" />
+          批量删除
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          <X className="h-3.5 w-3.5" />
+          取消
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 批量删除资讯：服务端逐条判定，成功项从选中集合里移掉，失败项留着可以重试。
+ *
+ * 为什么与「删除单篇」的弹窗分开：单篇用的是 DELETE /admin/news/:id（带整篇内容预览），
+ * 批量走 /admin/bulk-delete 的资源名分发；两条路径的回包也不一样（后者逐条给结果）。
+ */
+function BulkDeleteDialog({
+  posts,
+  open,
+  onOpenChange,
+  onResult,
+}: {
+  posts: NewsPost[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onResult: (result: BulkDeleteResult) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [outcome, setOutcome] = useState<BulkDeleteResult | null>(null);
+
+  useEffect(() => {
+    if (open) setOutcome(null);
+  }, [open]);
+
+  const mutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      api.post<BulkDeleteResult>("/admin/bulk-delete", { resource: "news", ids }),
+    onSuccess: (result) => {
+      setOutcome(result);
+      onResult(result);
+      // 前台资讯页与首页精选读的是同一批数据，两处都刷。
+      void queryClient.invalidateQueries({ queryKey: qk.admin("news") });
+      void queryClient.invalidateQueries({ queryKey: qk.news() });
+      if (result.failed === 0) {
+        toast.success(`成功 ${result.deleted}，失败 0`);
+        onOpenChange(false);
+        return;
+      }
+      const reasons = result.results
+        .filter((item) => !item.ok)
+        .slice(0, 10)
+        .map((item) => `${item.id.slice(0, 8)} · ${item.error || "未知原因"}`)
+        .join("；");
+      toast.error(`成功 ${result.deleted}，失败 ${result.failed}`, {
+        description: reasons,
+        duration: 15_000,
+      });
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "批量删除失败");
+    },
+  });
+
+  const pending = mutation.isPending;
+  const count = posts.length;
+  const failures = outcome?.results.filter((item) => !item.ok) ?? [];
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // 请求进行中不许关窗，否则运营看不到逐条结果。
+        if (!next && pending) return;
+        onOpenChange(next);
+      }}
+      title={`批量删除资讯（${count} 篇）`}
+      description="不可撤销；服务端逐条判定，被拒绝的条目会原样保留。"
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            {failures.length > 0 ? "关闭" : "取消"}
+          </Button>
+          <Button
+            variant="danger"
+            type="button"
+            disabled={pending || count === 0}
+            onClick={() => mutation.mutate(posts.map((post) => post.id))}
+          >
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            {pending ? "删除中" : `确认删除 ${count} 篇`}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="border border-line bg-void/40 px-3 py-2.5">
+          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">批量目标</div>
+          <p className="mt-1 text-[13px] text-ink">
+            将对 <span className="font-mono tabular-nums">{count}</span> 篇资讯执行删除
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-1">
+            {posts.slice(0, 6).map((post) => (
+              <li
+                key={post.id}
+                className="max-w-[16rem] truncate border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-muted"
+              >
+                {post.title || "（无标题）"}
+              </li>
+            ))}
+            {count > 6 ? (
+              <li className="px-1.5 py-0.5 font-mono text-[11px] text-muted">…等 {count} 篇</li>
+            ) : null}
+          </ul>
+        </div>
+
+        <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>删除后前台链接与首页精选立即失效；已经发布过的条目也一样，无法恢复。</span>
+        </p>
+
+        {outcome && failures.length > 0 ? (
+          <div className="space-y-1.5 border border-ember/40 bg-ember/10 px-3 py-2.5">
+            <div className="font-display text-[13px] font-semibold text-ink">
+              成功 {outcome.deleted}，失败 {outcome.failed}
+            </div>
+            <ul className="max-h-40 space-y-1 overflow-y-auto">
+              {failures.map((item) => (
+                <li
+                  key={item.id}
+                  className="break-words font-mono text-[11px] leading-relaxed text-ember"
+                >
+                  {item.id} · {item.error || "未知原因"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
 export default function News() {
   const queryClient = useQueryClient();
 
@@ -76,6 +248,10 @@ export default function News() {
   const [editing, setEditing] = useState<NewsPost | null>(null);
   const [deleting, setDeleting] = useState<NewsPost | null>(null);
   const [pendingRow, setPendingRow] = useState("");
+  // 多选集合只存 id：列表刷新会换掉行对象，id 才是稳定标识。
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const headerCheckboxRef = useRef<HTMLInputElement>(null);
 
   const newsQuery = useQuery({
     queryKey: qk.admin("news"),
@@ -116,6 +292,56 @@ export default function News() {
       );
     });
   }, [posts, keyword, statusFilter, pinnedOnly]);
+
+  /**
+   * 可选集合 = 当前可见行：筛选一变就把看不见的条目剔掉，
+   * 免得批量删除作用到运营已经看不到的资讯上。
+   */
+  const selectedPosts = useMemo(
+    () => filtered.filter((post) => selectedIds.has(post.id)),
+    [filtered, selectedIds],
+  );
+  const allSelected = filtered.length > 0 && selectedPosts.length === filtered.length;
+  const someSelected = selectedPosts.length > 0 && !allSelected;
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visible = new Set(filtered.map((post) => post.id));
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (visible.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [filtered]);
+
+  // checkbox 的 indeterminate 只能走 DOM 属性，React 没有对应 prop。
+  useEffect(() => {
+    if (headerCheckboxRef.current) headerCheckboxRef.current.indeterminate = someSelected;
+  }, [someSelected]);
+
+  const togglePost = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) filtered.forEach((post) => next.delete(post.id));
+      else filtered.forEach((post) => next.add(post.id));
+      return next;
+    });
+  };
+
+  const clearSelection = () => setSelectedIds(new Set());
 
   const statusMutation = useMutation({
     mutationFn: (vars: { id: string; status: NewsPost["status"] }) =>
@@ -257,9 +483,20 @@ export default function News() {
           </div>
         ) : null}
 
-        <TableWrap minWidth="min-w-[880px]">
+        <TableWrap minWidth="min-w-[940px]">
           <THead>
-            <TH className="w-[46%]">标题</TH>
+            <TH className="w-10">
+              <input
+                ref={headerCheckboxRef}
+                type="checkbox"
+                checked={allSelected}
+                disabled={loading || filtered.length === 0}
+                onChange={toggleAll}
+                aria-label="全选当前资讯列表"
+                className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
+              />
+            </TH>
+            <TH className="w-[44%]">标题</TH>
             <TH className="w-24">状态</TH>
             <TH className="w-40">发布时间</TH>
             <TH className="w-32">作者</TH>
@@ -268,7 +505,7 @@ export default function News() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={5}>
+                <td colSpan={6}>
                   <SkeletonRows rows={6} />
                 </td>
               </tr>
@@ -278,6 +515,15 @@ export default function News() {
                 const published = post.status === "published";
                 return (
                   <TR key={post.id}>
+                    <TD>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(post.id)}
+                        onChange={() => togglePost(post.id)}
+                        aria-label={`选择《${post.title}》`}
+                        className="h-3.5 w-3.5 cursor-pointer accent-ember"
+                      />
+                    </TD>
                     <TD>
                       <div className="flex items-start gap-2">
                         {post.pinned ? (
@@ -472,6 +718,25 @@ export default function News() {
           </div>
         ) : null}
       </Dialog>
+
+      {/* 批量条只在有勾选时出现：没有选择就没有可删的目标 */}
+      {selectedPosts.length > 0 ? (
+        <BulkSelectionBar
+          count={selectedPosts.length}
+          onDelete={() => setBulkOpen(true)}
+          onCancel={clearSelection}
+        />
+      ) : null}
+
+      <BulkDeleteDialog
+        posts={selectedPosts}
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        onResult={(result) => {
+          // 只把失败的留在选中集合：成功的已经删掉，再勾着只会报「不存在」。
+          setSelectedIds(new Set(result.results.filter((item) => !item.ok).map((item) => item.id)));
+        }}
+      />
     </div>
   );
 }

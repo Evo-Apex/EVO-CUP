@@ -397,3 +397,13 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - 雇佣兵生命周期：报名/签到成功后为「非本队成员的雇佣兵」建租借；赛事 finished/cancelled 时自动释放并通知；租借不写成员表、不占主力名额。
 - 聊天词库：空表启动时写入 20 个默认敏感词（外挂/代练/炸鱼等）。
 - 分析：track 采集脱敏 IP、地区码、设备、来源 host、UA；后台 report 增加 `regions/devices/referrers/ips`。
+
+## v24 新增
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/tournaments/:id/mercenaries` | 公开 | 本场雇佣兵租借名单（在借优先、按队伍分组）；赛事不存在 404 |
+| POST | `/api/admin/bulk-delete` | staff | `resource` 扩到 `registrations` / `news` / `feedback`（报名仅 draft/registering 且无成绩可硬删） |
+| GET | `/api/admin/analytics?days=` | staff | 新增 `funnel{pageviews,sessions,registrations,rate}` 与 `regionPages[{region,path,count}]` |
+
+- 快速冒烟：`cd frontend && API_BASE=http://127.0.0.1:48880/api npm run test:smoke`（只读 12 项，发布后先跑它）。

@@ -407,6 +407,9 @@ async function main() {
   }, adminToken);
   check("建 CSV 测试赛事", csvTour.status, 201);
   const csvTourId = csvTour.data?.data?.id ?? "";
+  const mercenaries = await call("GET", `/tournaments/${csvTourId}/mercenaries`);
+  check("赛事雇佣兵列表", mercenaries.status, 200);
+  check("雇佣兵是数组", Array.isArray(mercenaries.data?.data?.items), true);
   await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "registering" }, adminToken);
   const csvReg = await call("POST", `/tournaments/${csvTourId}/register`, { teamId, contactQq: "123456789", lastRankScreenshotUrl: "https://example.com/rank.png" }, tokenA);
   check("测试队伍报名", csvReg.status, 201);
@@ -505,6 +508,7 @@ async function main() {
   const analytics = await call("GET", "/admin/analytics?days=7", undefined, adminToken);
   check("分析含地区分布", Array.isArray(analytics.data?.data?.regions), true);
   check("分析含设备分布", Array.isArray(analytics.data?.data?.devices), true);
+  check("分析含转化漏斗", typeof analytics.data?.data?.funnel, "object");
 
   section("9.8 回归巡检：公开 + 登录 + 后台只读接口");
   const publicPaths = [

@@ -11,15 +11,21 @@ import {
   BarChart3,
   ClipboardCheck,
   Eye,
+  Filter,
   Fingerprint,
   Globe2,
   Inbox,
   Link2,
+  ListChecks,
+  Loader2,
   MessageSquareWarning,
   MonitorSmartphone,
   RefreshCw,
+  Trash2,
+  TriangleAlert,
   UserPlus,
   Users,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,6 +33,7 @@ import { toast } from "sonner";
 import { CountUp } from "@/components/fx/CountUp";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import {
@@ -37,7 +44,7 @@ import {
 import { api, qk } from "@/lib/api";
 import { formatDateTime, fromNow } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { AnalyticsSummary, FeedbackItem } from "@/lib/types";
+import type { AnalyticsSummary, BulkDeleteResult, FeedbackItem } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -73,6 +80,11 @@ type AdminFeedbackItem = Omit<FeedbackItem, "type"> & {
 type FeedbackTypeFilter = "all" | AdminFeedbackType;
 type ChartMode = "line" | "bar";
 type BadgeTone = "default" | "ember" | "flare" | "ion" | "success" | "muted";
+
+/*
+ * 转化漏斗与地区页面直接吃 lib/types 里的 AnalyticsSummary（v24 已加字段）。
+ * 两块都写成可选字段，老后端不回时落成空态，而不是把整张看板变成错误页。
+ */
 
 const RANGES = [7, 14, 30] as const;
 type RangeDays = (typeof RANGES)[number];
@@ -636,6 +648,175 @@ function TableSkeleton({ rows = 5 }: { rows?: number }) {
   return <SkeletonRows rows={rows} />;
 }
 
+/* -------------------------------------------------------------------------- */
+/* 反馈批量删除                                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 底部批量条：固定贴底，收件箱翻到哪儿都能直接删。
+ * z-40 压在页面内容上、低于弹窗的 z-50，二次确认层不会被这条挡住。
+ */
+function BulkSelectionBar({
+  count,
+  onDelete,
+  onCancel,
+}: {
+  count: number;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2 border border-ember/40 bg-panel/95 px-3.5 py-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] backdrop-blur">
+      <Meta className="flex items-center gap-1.5">
+        <ListChecks className="h-3.5 w-3.5 text-ember" />
+        已选 <span className="text-ink tabular-nums">{count}</span> 条
+      </Meta>
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <Button variant="danger" size="sm" onClick={onDelete}>
+          <Trash2 className="h-3.5 w-3.5" />
+          批量删除
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          <X className="h-3.5 w-3.5" />
+          取消
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 批量删除反馈：服务端逐条判定，成功项从选中集合里移掉，失败项留着可以重试。
+ *
+ * 为什么与单条「状态流转」分开：那条改的是 status（new → triaged → resolved），
+ * 这条是把收件箱里的条目整个删掉；删完分析里的反馈总数会变小，两个都要刷。
+ */
+function BulkDeleteDialog({
+  items,
+  open,
+  onOpenChange,
+  onResult,
+}: {
+  items: AdminFeedbackItem[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onResult: (result: BulkDeleteResult) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [outcome, setOutcome] = useState<BulkDeleteResult | null>(null);
+
+  useEffect(() => {
+    if (open) setOutcome(null);
+  }, [open]);
+
+  const mutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      api.post<BulkDeleteResult>("/admin/bulk-delete", { resource: "feedback", ids }),
+    onSuccess: (result) => {
+      setOutcome(result);
+      onResult(result);
+      void queryClient.invalidateQueries({ queryKey: ["admin", "feedback"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
+      if (result.failed === 0) {
+        toast.success(`成功 ${result.deleted}，失败 0`);
+        onOpenChange(false);
+        return;
+      }
+      const reasons = result.results
+        .filter((item) => !item.ok)
+        .slice(0, 10)
+        .map((item) => `${item.id.slice(0, 8)} · ${item.error || "未知原因"}`)
+        .join("；");
+      toast.error(`成功 ${result.deleted}，失败 ${result.failed}`, {
+        description: reasons,
+        duration: 15_000,
+      });
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "批量删除失败");
+    },
+  });
+
+  const pending = mutation.isPending;
+  const count = items.length;
+  const failures = outcome?.results.filter((item) => !item.ok) ?? [];
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // 请求进行中不许关窗，否则运营看不到逐条结果。
+        if (!next && pending) return;
+        onOpenChange(next);
+      }}
+      title={`批量删除反馈（${count} 条）`}
+      description="不可撤销；服务端逐条判定，被拒绝的条目会原样保留。"
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            {failures.length > 0 ? "关闭" : "取消"}
+          </Button>
+          <Button
+            variant="danger"
+            type="button"
+            disabled={pending || count === 0}
+            onClick={() => mutation.mutate(items.map((item) => item.id))}
+          >
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            {pending ? "删除中" : `确认删除 ${count} 条`}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="border border-line bg-void/40 px-3 py-2.5">
+          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">批量目标</div>
+          <p className="mt-1 text-[13px] text-ink">
+            将对 <span className="font-mono tabular-nums">{count}</span> 条反馈执行删除
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-1">
+            {items.slice(0, 6).map((item) => (
+              <li
+                key={item.id}
+                className="max-w-[15rem] truncate border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-muted"
+              >
+                {item.title || "（无标题）"}
+              </li>
+            ))}
+            {count > 6 ? (
+              <li className="px-1.5 py-0.5 font-mono text-[11px] text-muted">…等 {count} 条</li>
+            ) : null}
+          </ul>
+        </div>
+
+        <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>删除后无法恢复，提交人也不会收到回复；要留答复请先把状态流转到「已解决」。</span>
+        </p>
+
+        {outcome && failures.length > 0 ? (
+          <div className="space-y-1.5 border border-ember/40 bg-ember/10 px-3 py-2.5">
+            <div className="font-display text-[13px] font-semibold text-ink">
+              成功 {outcome.deleted}，失败 {outcome.failed}
+            </div>
+            <ul className="max-h-40 space-y-1 overflow-y-auto">
+              {failures.map((item) => (
+                <li
+                  key={item.id}
+                  className="break-words font-mono text-[11px] leading-relaxed text-ember"
+                >
+                  {item.id} · {item.error || "未知原因"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
 export default function Analytics() {
   const queryClient = useQueryClient();
   const [days, setDays] = useState<RangeDays>(14);
@@ -643,6 +824,10 @@ export default function Analytics() {
   const [statusFilter, setStatusFilter] = useState<FeedbackFilter>("all");
   const [typeFilter, setTypeFilter] = useState<FeedbackTypeFilter>("all");
   const [pendingId, setPendingId] = useState<string | null>(null);
+  // 多选集合只存 id：状态筛选会整批换掉列表内容，id 才是稳定标识。
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const headerCheckboxRef = useRef<HTMLInputElement>(null);
   /** 同一条错误只弹一次 toast（react-query 会重试）。 */
   const lastErrorRef = useRef<string | null>(null);
 
@@ -769,6 +954,91 @@ export default function Analytics() {
   );
   const loading = analyticsQuery.isLoading;
   const feedbackLoading = feedbackQuery.isLoading;
+
+  /**
+   * 可选集合 = 当前可见行：状态 / 类型筛选一变就剔掉看不见的条目，
+   * 免得批量删除作用到运营已经看不到的反馈上。
+   */
+  const selectedFeedback = useMemo(
+    () => filteredFeedback.filter((item) => selectedIds.has(item.id)),
+    [filteredFeedback, selectedIds],
+  );
+  const allSelected = filteredFeedback.length > 0 && selectedFeedback.length === filteredFeedback.length;
+  const someSelected = selectedFeedback.length > 0 && !allSelected;
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visible = new Set(filteredFeedback.map((item) => item.id));
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (visible.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [filteredFeedback]);
+
+  // checkbox 的 indeterminate 只能走 DOM 属性，React 没有对应 prop。
+  useEffect(() => {
+    if (headerCheckboxRef.current) headerCheckboxRef.current.indeterminate = someSelected;
+  }, [someSelected]);
+
+  const toggleFeedback = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllFeedback = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) filteredFeedback.forEach((item) => next.delete(item.id));
+      else filteredFeedback.forEach((item) => next.add(item.id));
+      return next;
+    });
+  };
+
+  const clearSelection = () => setSelectedIds(new Set());
+
+  /*
+   * 转化漏斗：浏览 → 会话 → 报名。
+   * 条宽按「占浏览」算而不是按最大值算 —— 漏斗的每一步都在回答「还剩多少人」，
+   * 按最大值归一的话第三步永远会画成满条，那就不叫漏斗了。
+   */
+  const funnel = summary?.funnel ?? null;
+  const funnelSteps = funnel
+    ? [
+        { key: "pageviews", label: "浏览", unit: "PV", value: funnel.pageviews },
+        { key: "sessions", label: "会话", unit: "会话", value: funnel.sessions },
+        { key: "registrations", label: "报名", unit: "报名", value: funnel.registrations },
+      ]
+    : [];
+  const funnelBase = funnel?.pageviews ?? 0;
+  const sessionRate = funnel && funnelBase > 0 ? (funnel.sessions / funnelBase) * 100 : 0;
+  const registerRate = funnel && funnel.sessions > 0 ? (funnel.registrations / funnel.sessions) * 100 : 0;
+  const overallRate = funnel && funnelBase > 0 ? (funnel.registrations / funnelBase) * 100 : 0;
+
+  /** 地区页面：地区码走中文名，路径原样（运营要拿它去 grep 日志）。 */
+  const regionPageRows = useMemo(
+    () =>
+      (summary?.regionPages ?? []).map((row, index) => {
+        const region = (row.region ?? "").trim();
+        const path = (row.path ?? "").trim();
+        return {
+          id: `region-page:${index}:${region}:${path}`,
+          region,
+          path,
+          count: row.count,
+        };
+      }),
+    [summary],
+  );
+  const regionPagesMax = regionPageRows.reduce((max, row) => Math.max(max, row.count), 0);
 
   const cards: StatCardDef[] = summary
     ? [
@@ -998,6 +1268,139 @@ export default function Analytics() {
           </div>
         ) : null}
       </Panel>
+
+      {/* 转化漏斗 + 地区页面：两块都来自同一个 /admin/analytics 回包，缺字段各自落空态 */}
+      <div className="grid gap-2.5 lg:grid-cols-2">
+        <Panel>
+          <PanelHead
+            title="转化漏斗"
+            hint={`浏览 → 会话 → 报名 · 近 ${summary?.days ?? days} 天`}
+            icon={Filter}
+            actions={
+              funnel && funnelBase > 0 ? (
+                <Badge tone="ember">整体 {overallRate.toFixed(1)}%</Badge>
+              ) : null
+            }
+          />
+          {loading ? (
+            <SkeletonRows rows={4} />
+          ) : !funnel || funnelBase === 0 ? (
+            <div className="p-3">
+              <EmptyState
+                icon={Filter}
+                title="这个区间还没有漏斗数据"
+                hint="等有访问与报名后，浏览 / 会话 / 报名会连成一条漏斗。"
+              />
+            </div>
+          ) : (
+            <div className="space-y-3 px-4 py-3">
+              {funnelSteps.map((step) => {
+                // 条宽按「占浏览」算：漏斗的每一步都在回答「还剩多少人」，
+                // 按最大值归一的话报名那一步会永远画成满条。
+                const width = funnelBase > 0 ? Math.max(3, (step.value / funnelBase) * 100) : 0;
+                return (
+                  <div key={step.key}>
+                    <div className="flex items-center justify-between gap-3 text-[12px]">
+                      <span className="text-muted">{step.label}</span>
+                      <span className="font-mono tabular-nums text-ink">
+                        {step.value.toLocaleString("en-US")}
+                        <span className="ml-1 text-muted">{step.unit}</span>
+                      </span>
+                    </div>
+                    <MiniBar
+                      value={width}
+                      tone={
+                        step.key === "registrations"
+                          ? "ember"
+                          : step.key === "sessions"
+                            ? "flare"
+                            : "muted"
+                      }
+                      className="mt-1.5 h-1.5"
+                    />
+                  </div>
+                );
+              })}
+
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line pt-2.5">
+                <div>
+                  <dt className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                    浏览 → 会话
+                  </dt>
+                  <dd className="mt-0.5 font-display text-base font-semibold tabular-nums text-ion">
+                    {sessionRate.toFixed(1)}%
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                    会话 → 报名
+                  </dt>
+                  <dd className="mt-0.5 font-display text-base font-semibold tabular-nums text-ember">
+                    {registerRate.toFixed(1)}%
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          )}
+        </Panel>
+
+        <Panel>
+          <PanelHead
+            title="地区页面"
+            hint={`region × path · ${regionPageRows.length} 条`}
+            icon={Globe2}
+          />
+          {loading ? (
+            <SkeletonRows rows={5} />
+          ) : regionPageRows.length === 0 ? (
+            <div className="p-3">
+              <EmptyState
+                icon={Globe2}
+                title="暂无地区页面数据"
+                hint="埋点带上地区与路径后，这里按「哪个地区看了哪些页面」汇总。"
+              />
+            </div>
+          ) : (
+            <TableWrap minWidth="min-w-[420px]">
+              <THead>
+                <TH className="w-24">地区</TH>
+                <TH>路径</TH>
+                <TH className="w-16 text-right">次数</TH>
+                <TH className="w-[26%]">占比</TH>
+              </THead>
+              <tbody>
+                {regionPageRows.map((row) => (
+                  <TR key={row.id}>
+                    <TD className="whitespace-nowrap">
+                      <span className="text-[12px] text-ink" title={row.region || undefined}>
+                        {regionLabel(row.region)}
+                      </span>
+                    </TD>
+                    <TD className="max-w-[16rem]">
+                      <span className="block truncate font-mono text-[12px] text-ink" title={row.path}>
+                        {row.path || "/"}
+                      </span>
+                    </TD>
+                    <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-ink">
+                      {row.count.toLocaleString("en-US")}
+                    </TD>
+                    <TD>
+                      <MiniBar
+                        value={
+                          regionPagesMax > 0
+                            ? Math.max(3, (row.count / regionPagesMax) * 100)
+                            : 0
+                        }
+                        tone="flare"
+                      />
+                    </TD>
+                  </TR>
+                ))}
+              </tbody>
+            </TableWrap>
+          )}
+        </Panel>
+      </div>
 
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Panel>
@@ -1241,8 +1644,19 @@ export default function Analytics() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[1040px]">
+          <TableWrap minWidth="min-w-[1100px]">
             <THead>
+              <TH className="w-10">
+                <input
+                  ref={headerCheckboxRef}
+                  type="checkbox"
+                  checked={allSelected}
+                  disabled={feedbackLoading || filteredFeedback.length === 0}
+                  onChange={toggleAllFeedback}
+                  aria-label="全选当前反馈列表"
+                  className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
+                />
+              </TH>
               <TH className="w-20">类型</TH>
               <TH>标题</TH>
               <TH className="w-[16%]">对象</TH>
@@ -1257,6 +1671,15 @@ export default function Analytics() {
                 const rowPending = pendingId === item.id && statusMutation.isPending;
                 return (
                   <TR key={item.id}>
+                    <TD>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(item.id)}
+                        onChange={() => toggleFeedback(item.id)}
+                        aria-label={`选择反馈「${item.title || "无标题"}」`}
+                        className="h-3.5 w-3.5 cursor-pointer accent-ember"
+                      />
+                    </TD>
                     <TD className="whitespace-nowrap">
                       <Badge tone={FEEDBACK_TYPE_TONE[item.type] ?? "muted"}>
                         {FEEDBACK_TYPE_BADGE[item.type] ?? item.type}
@@ -1346,6 +1769,25 @@ export default function Analytics() {
         {statusFilter === "all" ? "" : statusFilter} · 类型 {typeFilter === "all" ? "全部" : typeFilter}
         在前端筛 · 状态流转 new → triaged → resolved
       </p>
+
+      {/* 批量条只在有勾选时出现；勾选集合收敛到当前可见行，见上面的 useEffect */}
+      {selectedFeedback.length > 0 ? (
+        <BulkSelectionBar
+          count={selectedFeedback.length}
+          onDelete={() => setBulkOpen(true)}
+          onCancel={clearSelection}
+        />
+      ) : null}
+
+      <BulkDeleteDialog
+        items={selectedFeedback}
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        onResult={(result) => {
+          // 只把失败的留在选中集合：成功的已经删掉，再勾着只会报「不存在」。
+          setSelectedIds(new Set(result.results.filter((item) => !item.ok).map((item) => item.id)));
+        }}
+      />
     </div>
   );
 }

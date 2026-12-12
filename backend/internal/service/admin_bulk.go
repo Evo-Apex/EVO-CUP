@@ -1,23 +1,28 @@
 package service
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/YtMour/ApexNexus/backend/internal/lobby"
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 // 本文件是后台的两个「批量 / 代建」入口：
 //
-//	BulkDelete       —— 一次删多条用户 / 战队 / 赛事（逐条复用现有删除路径）
+//	BulkDelete        —— 一次删多条用户 / 战队 / 赛事 / 报名 / 资讯 / 反馈（逐条复用现有删除路径）
 //	CreateUserByAdmin —— 运营代建账号（线下报名表收上来的选手）
 //
 // 为什么逐条调用现有的删除函数，而不是拼 DELETE ... WHERE id IN (...)：
-// 三种资源的删除各有一堆副作用（用户要清外键、战队要清报名与成绩、赛事要清名额系统
-// 与 SSE 广播），批量 SQL 会把这些副作用全部跳过，留下「库里删了、Redis 还占着」的脏状态。
-// 100 条逐条删多花的几秒，比事后手工修数据便宜得多。
+// 这几类资源的删除各有一堆副作用（用户要清外键、战队要清报名与成绩、赛事要清名额系统
+// 与 SSE 广播、报名要还名额并递补候补），批量 SQL 会把这些副作用全部跳过，
+// 留下「库里删了、Redis 还占着」的脏状态。100 条逐条删多花的几秒，
+// 比事后手工修数据便宜得多。
 
 const (
 	// bulkDeleteMax 是一次批量删除允许的最大条数。
@@ -36,9 +41,12 @@ const (
 // 批量删除支持的资源名。用常量而不是散在 switch 里的字面量，
 // 是为了让 handler 的审计文案与这里的校验共用同一份取值。
 const (
-	BulkResourceUsers       = "users"
-	BulkResourceTeams       = "teams"
-	BulkResourceTournaments = "tournaments"
+	BulkResourceUsers         = "users"
+	BulkResourceTeams         = "teams"
+	BulkResourceTournaments   = "tournaments"
+	BulkResourceRegistrations = "registrations"
+	BulkResourceNews          = "news"
+	BulkResourceFeedback      = "feedback"
 )
 
 // BulkResourceLabel 返回资源的中文名，审计与前端提示共用。
@@ -57,13 +65,19 @@ func BulkResourceLabel(resource string) string {
 		return "战队"
 	case BulkResourceTournaments:
 		return "赛事"
+	case BulkResourceRegistrations:
+		return "报名"
+	case BulkResourceNews:
+		return "资讯"
+	case BulkResourceFeedback:
+		return "反馈"
 	default:
 		return "记录"
 	}
 }
 
-// BulkResourceName 返回归一后的资源名（users / teams / tournaments），供审计的
-// targetType 使用：审计按 targetType 筛选，存 "user" 和 "users" 会被拆成两个维度。
+// BulkResourceName 返回归一后的资源名（users / teams / tournaments / registrations / news / feedback），
+// 供审计的 targetType 使用：审计按 targetType 筛选，存 "user" 和 "users" 会被拆成两个维度。
 // 非法值原样返回（去空白后），至少能看出运营传了什么。
 func BulkResourceName(raw string) string {
 	if normalized, err := normalizeBulkResource(raw); err == nil {
@@ -95,8 +109,18 @@ func normalizeBulkResource(raw string) (string, error) {
 		return BulkResourceTeams, nil
 	case "tournaments", "tournament", "赛事", "比赛":
 		return BulkResourceTournaments, nil
+	// 报名与赛事分开：它要清的是报名自己的关联（跳点、雇佣兵占位、名额），
+	// 而不是整场赛事；两者混在一个取值里会让「删 3 条报名」变成「删 3 场赛事」。
+	case "registrations", "registration", "报名", "报名记录":
+		return BulkResourceRegistrations, nil
+	// 资讯与反馈都只是「删掉一行内容」：不牵涉名额系统、队伍关系与赛事状态，
+	// 因此不需要像上面三类那样再走一遍复杂的清理链。
+	case "news", "news_posts", "newspost", "资讯", "公告":
+		return BulkResourceNews, nil
+	case "feedback", "feedbacks", "反馈", "意见反馈":
+		return BulkResourceFeedback, nil
 	default:
-		return "", BadRequest("resource 只能是 users / teams / tournaments")
+		return "", BadRequest("resource 只能是 users / teams / tournaments / registrations / news / feedback")
 	}
 }
 
@@ -142,12 +166,15 @@ func runBulkDelete(ids []string, remove func(id string) error) []BulkResult {
 	return results
 }
 
-// BulkDelete 批量删除 users / teams / tournaments，逐条复用现有删除路径。
+// BulkDelete 批量删除 users / teams / tournaments / registrations / news / feedback，
+// 逐条复用现有删除路径。
 //
 // 权限：
 //   - 入口统一要求 staff（admin / maintainer）；
 //   - 删用户是超管专属（AdminDeleteUser 自己也会拦），这里提前整体拦一次 ——
-//     否则 maintainer 会拿到 100 条「仅超级管理员」的失败行，看起来像系统坏了。
+//     否则 maintainer 会拿到 100 条「仅超级管理员」的失败行，看起来像系统坏了；
+//   - 报名 / 资讯 / 反馈只要求 staff：它们各自都是「删一行内容」，
+//     与单条接口的权限口径一致（见 AdminDeleteRegistration 等）。
 //
 // 返回：results 与 ids 一一对应（顺序一致），单条失败不中断整批，也不返回 error。
 // 只有「参数非法 / 没有权限」这类整批都无法执行的情况才回 error。
@@ -175,11 +202,294 @@ func (s *Service) BulkDelete(actor *model.User, resource string, ids []string) (
 			return s.AdminDeleteUser(actor, id)
 		case BulkResourceTeams:
 			return s.DeleteTeamByAdmin(actor, id)
-		default:
+		case BulkResourceTournaments:
 			return s.DeleteTournament(actor, id)
+		// 报名要还名额并递补候补，资讯 / 反馈只是删内容：
+		// 三者都各自复用一条单条删除路径，批量才不会与此后的单条接口长出两套规则。
+		case BulkResourceRegistrations:
+			return s.AdminDeleteRegistration(actor, id)
+		case BulkResourceNews:
+			return s.AdminDeleteNews(actor, id)
+		case BulkResourceFeedback:
+			return s.AdminDeleteFeedback(actor, id)
+		default:
+			// 归一之后理论上到不了这里：走到说明上面漏了一个 case，
+			// 返回一条明确原因，比「悄悄删了别的资源」安全。
+			return BadRequest("不支持批量删除该资源")
 		}
 	}
 	return runBulkDelete(unique, remove), nil
+}
+
+// ---------------------------------------------------------------------------
+// 扩展的批量删除资源：报名 / 资讯 / 反馈
+// ---------------------------------------------------------------------------
+
+// notifyRegistrationDeleted 是「报名被后台硬删」的通知类型。
+//
+// 就近定义在本文件而不是 notification.go 的常量块：那个文件属于通知模块，
+// 这个类型只被本文件写入（与 registration_admin.go 的两个 registration_* 同一约定）。
+// 前端铃铛对未知类型会原样回显，不会错标成其它语义。
+const notifyRegistrationDeleted = "registration_deleted"
+
+// bulkIDIsUUID 判断一个 id 是不是 uuid 形状（含无连字符的 32 位写法）。
+//
+// 为什么要在删之前判：这几张表的主键是 uuid 列，拿 "abc" 去拼
+// WHERE id = 'abc' 会被 Postgres 以 22P02 顶回来，运营看到的是一句「服务器开小差」；
+// 先判一下就能给出「记录不存在」这种能看懂、也能在批量结果里逐条展示的原因。
+func bulkIDIsUUID(id string) bool {
+	_, err := uuid.Parse(id)
+	return err == nil
+}
+
+// bulkTournamentStatusLabel 把赛事状态翻成中文，只用在「这条报名不能硬删」的文案里。
+//
+// 为什么不复用别处：service 里没有赛事状态的中文映射，而「赛事已进入 checkin 阶段」
+// 这种英文枚举运营既看不懂，也不知道下一步该改成哪个动作。
+func bulkTournamentStatusLabel(status model.TournamentStatus) string {
+	switch status {
+	case model.TStatusDraft:
+		return "草稿"
+	case model.TStatusRegistering:
+		return "报名中"
+	case model.TStatusCheckin:
+		return "签到中"
+	case model.TStatusOngoing:
+		return "进行中"
+	case model.TStatusFinished:
+		return "已结束"
+	case model.TStatusCancelled:
+		return "已取消"
+	default:
+		return string(status)
+	}
+}
+
+// registrationDeleteBlocked 判断「这条报名能不能硬删」，不能删时给出中文原因。
+//
+// 为什么单独抽成纯函数：这是本次新增里唯一一条「会删掉别人历史」的规则，
+// 用表驱动单测就能钉死全部组合（见 admin_bulk_test.go），不必为它起一个 Postgres。
+//
+// 两条规则：
+//  1. 队伍在本场已有单局成绩时一律不删 —— 成绩没有报名就不再有任何归属主体，
+//     积分榜会算出一支幽灵队。哪怕赛事状态被回滚成了 registering，这一条也先拦住。
+//  2. 只有 draft / registering 可以硬删。签到之后队伍已经签到、选过点、甚至打过局，
+//     删掉报名会让积分榜、房间码与跳点板各说各话；那个阶段的正确动作是
+//     「移出报名」（保留行与历史，见 AdminRegistrationAction 的 withdraw）。
+func registrationDeleteBlocked(status model.TournamentStatus, matchResults int64) error {
+	if matchResults > 0 {
+		return Conflict("该队伍在本场已有 %d 条单局成绩，只能改用「移出报名」保留积分与历史", matchResults)
+	}
+	switch status {
+	case model.TStatusDraft, model.TStatusRegistering:
+		return nil
+	default:
+		return Conflict("赛事已进入「%s」阶段，只能改用「移出报名」保留历史",
+			bulkTournamentStatusLabel(status))
+	}
+}
+
+// AdminDeleteRegistration 后台硬删一条报名（维护员+）。
+//
+// 与 AdminRegistrationAction 的 withdraw 有什么区别：
+// withdraw 把报名改成「已退赛」，行与历史都留下；这里是「这条报名本来就不该存在」
+// （运营误批、测试数据、队伍重复提交），连行带关联一起清掉。
+// 因此只允许在 draft / registering 阶段、且该队没有任何单局成绩时执行
+// （见 registrationDeleteBlocked），其它阶段一律引导去用「移出报名」。
+//
+// 时序与 WithdrawFromTournament / AdminRegistrationAction 一致：
+// 先动名额系统、再落数据库、最后补副作用 —— 名额系统（Redis Lua）才是容量的唯一裁判，
+// 如果先改数据库再发现名额系统不可用，就会留下「库里说删了、Redis 里还占着」的脏状态。
+func (s *Service) AdminDeleteRegistration(actor *model.User, registrationID string) error {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return err
+	}
+	id := strings.TrimSpace(registrationID)
+	if id == "" {
+		return NotFound("报名不存在")
+	}
+	if !bulkIDIsUUID(id) {
+		return NotFound("报名不存在")
+	}
+	var reg model.Registration
+	err := s.DB.Select("id, tournament_id, team_id, status").First(&reg, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return NotFound("报名不存在")
+	}
+	if err != nil {
+		return err
+	}
+	t, err := s.loadTournament(reg.TournamentID)
+	if err != nil {
+		return err
+	}
+
+	// 已有成绩的在 registrationDeleteBlocked 里被拦下：这条查询同时兜住
+	// 「赛事状态被手工回滚成 registering、但成绩已经录了指」的历史脏数据。
+	var matchResults int64
+	if err := s.DB.Model(&model.MatchResult{}).
+		Where("tournament_id = ? AND team_id = ?", t.ID, reg.TeamID).
+		Count(&matchResults).Error; err != nil {
+		return err
+	}
+	if err := registrationDeleteBlocked(t.Status, matchResults); err != nil {
+		return err
+	}
+
+	// 正选与候补都占着分配器里的位置：删行之前必须先还回去，
+	// 否则库里删了、Redis 还占着，下一支队永远递补不上来。
+	occupied := reg.Status == model.RegConfirmed || reg.Status == model.RegWaitlist
+	promoted := ""
+	if occupied && s.Alloc != nil {
+		teamID, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
+		if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
+			return E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+		}
+		promoted = teamID
+	}
+
+	// 这条报名可能带着雇佣兵占位（阵容里 mercenary=true 的条目，见 registerMercenaryLoans）。
+	// 报名没了这些占位就没有主体：留着的话，雇佣兵在「我的租借」里会一直看到一条在借，
+	// 而那个「借」对应的报名早已不存在 —— 只有赛事结束才会被归还。
+	// 先读出要通知谁，事务里把占位一并删掉。
+	var loanUserIDs []string
+	if err := s.DB.Model(&model.MercenaryLoan{}).
+		Where("tournament_id = ? AND team_id = ?", t.ID, reg.TeamID).
+		Pluck("user_id", &loanUserIDs).Error; err != nil {
+		return err
+	}
+
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		// 跳点：这支队为本场选定的点位属于这条报名的产物，一起删。
+		// 不删的话，跳点板上会留下一个「没有报名」的占位，下一支补位进来的队伍
+		// 反而会看到点位已被选走。
+		if err := tx.Where("tournament_id = ? AND team_id = ?", t.ID, reg.TeamID).
+			Delete(&model.DropPick{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("tournament_id = ? AND team_id = ?", t.ID, reg.TeamID).
+			Delete(&model.MercenaryLoan{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", reg.ID).Delete(&model.Registration{}).Error
+	})
+	if err != nil {
+		// 事务失败就把刚才对名额系统的改动倒回去，尽量不留半截状态。
+		// 补偿本身也只尽力而为：真正的一致性由下次 HydrateFromDB 兜底。
+		if occupied && s.Alloc != nil {
+			_, _ = s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
+		}
+		return ErrFromDB(err, "删除报名失败")
+	}
+
+	// 事务提交后再补副作用：递补、候补重排、缓存失效、通知、SSE 广播。
+	// 任何一项失败都不该把已经落库的删除回滚，所以全部走「尽力而为 + 内部记日志」。
+	if promoted != "" {
+		s.markPromoted(t.ID, promoted, time.Now().UTC())
+	}
+	// 候补位次是队列的镜面：删掉的不管是正选还是候补，队列都动过，
+	// 不重排就会出现两个「第 2 位」（与 AdminRegistrationAction 同一取舍）。
+	// syncWaitlistPositions 自己没有判空 Alloc，这里补一层。
+	if occupied && s.Alloc != nil {
+		s.syncWaitlistPositions(t.ID)
+	}
+	s.InvalidateTournaments(t.ID)
+
+	var team model.Team
+	// 读队伍只为了通知里的队名与队长：读失败（队伍在删报名之后又被解散）
+	// 不该把已经成功的删除变成失败，空模型会让通知回落到「原队伍」这段文案。
+	if err := s.DB.Select("id, name, captain_id").First(&team, "id = ?", reg.TeamID).Error; err != nil {
+		team = model.Team{}
+	}
+	s.notifyRegistrationHardDeleted(t, &team, loanUserIDs)
+	s.publishTournament(t.ID)
+	return nil
+}
+
+// notifyRegistrationHardDeleted 给队长与随报名一起解除的雇佣兵各发一条站内通知。
+//
+// 为什么不复用 registration_admin.go 的 notifyRegistrationAction：那是「状态迁移」
+// 的通知（取消资格 / 移出 / 恢复），文案都在讲「你的报名变成了什么」；
+// 这一条讲的是「这行报名已经不存在了」，混进去会让一个 switch 同时管两件事。
+//
+// 为什么硬删也要通知：报名是队长提交的，队伍从公开名单里消失而一句都不说，
+// 队长只会在开赛前才发现自己不见了；雇佣兵同理 ——「我的租借」里那条在借
+// 被悄悄清掉，他们只会以为是系统坏了。
+//
+// 失败只记日志（notify 的语义），绝不影响已经提交的删除。
+func (s *Service) notifyRegistrationHardDeleted(
+	t *model.Tournament,
+	team *model.Team,
+	loanUserIDs []string,
+) {
+	if t == nil {
+		return
+	}
+	teamName := "原队伍"
+	captainID := ""
+	if team != nil && strings.TrimSpace(team.ID) != "" {
+		if strings.TrimSpace(team.Name) != "" {
+			teamName = team.Name
+		}
+		captainID = team.CaptainID
+	}
+	link := "/tournaments/" + t.ID
+	if captainID != "" {
+		s.notify(captainID, notifyRegistrationDeleted, "报名已被删除",
+			fmt.Sprintf("「%s」中「%s」的报名已被工作人员删除，名额已释放，候补队伍将依次递补。",
+				t.Title, teamName),
+			link)
+	}
+	for _, userID := range loanUserIDs {
+		// 队长就是雇佣兵本人时只发一条：同一个人不需要收到两条同义通知
+		// （与 ReleaseMercenaryLoans 的同一取舍）。
+		if userID == "" || userID == captainID {
+			continue
+		}
+		s.notify(userID, notifyRegistrationDeleted, "雇佣兵补位已解除",
+			fmt.Sprintf("「%s」中你在「%s」的临时补位随该队报名一起被删除。", t.Title, teamName),
+			link)
+	}
+}
+
+// AdminDeleteNews 后台删除一条资讯（维护员+）。
+//
+// 为什么还要在这里判一次 staff：批量删除的入口只判了一次，而这条路径
+// 也可能被将来的单条接口复用（与 AdminDeleteUser / DeleteTeamByAdmin 同一约定）。
+// 真正的删除仍走 DeleteNews：它是资讯模块里唯一的删除实现，
+// 在这里另写一条 DELETE 只会让「slug 被占用了怎么办」这类规则长出两版。
+func (s *Service) AdminDeleteNews(actor *model.User, newsID string) error {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return err
+	}
+	id := strings.TrimSpace(newsID)
+	if id == "" || !bulkIDIsUUID(id) {
+		return NotFound("资讯不存在")
+	}
+	return s.DeleteNews(id)
+}
+
+// AdminDeleteFeedback 后台删除一条反馈（维护员+）。
+//
+// 反馈在模型层没有独立的删除用例（后台此前只能改状态），所以这里直接落一条 DELETE：
+// 它只是一行内容，没有名额、没有队伍关系、也没有 SSE 广播要补，
+// 抽一条服务方法比让 handler 自己拼 SQL 更容易被复用与审计。
+func (s *Service) AdminDeleteFeedback(actor *model.User, feedbackID string) error {
+	if err := AuthorizeTournamentAdmin(actor); err != nil {
+		return err
+	}
+	id := strings.TrimSpace(feedbackID)
+	if id == "" || !bulkIDIsUUID(id) {
+		return NotFound("反馈不存在")
+	}
+	res := s.DB.Where("id = ?", id).Delete(&model.Feedback{})
+	if res.Error != nil {
+		return ErrFromDB(res.Error, "删除反馈失败")
+	}
+	if res.RowsAffected == 0 {
+		return NotFound("反馈不存在")
+	}
+	return nil
 }
 
 // AdminCreateUserInput 是 POST /api/admin/users 的入参：staff 代建账号。

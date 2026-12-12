@@ -503,6 +503,10 @@ export interface AnalyticsSummary {
   devices?: { device: string; count: number }[];
   referrers?: { host: string; count: number }[];
   ips?: { ip: string; count: number }[];
+  /** 注册转化漏斗（v24）：浏览 → 会话 → 报名 + 转化率。 */
+  funnel?: { pageviews: number; sessions: number; registrations: number; rate: number };
+  /** 地区 × 页面浏览量（v24）。 */
+  regionPages?: { region: string; path: string; count: number }[];
 }
 
 /* -------------------------------------------------------------------------
@@ -695,3 +699,26 @@ export interface AdminUserCreateInput {
   eaId?: string;
   nickname?: string;
 }
+
+/* -------------------------------------------------------------------------
+ * v24：租借可视化 / 批量资源
+ * ---------------------------------------------------------------------- */
+
+/** 雇佣兵租借记录（赛事详情 / 战队页展示）。 */
+export interface MercenaryLoanView {
+  id: string;
+  tournamentId?: string;
+  tournamentTitle?: string;
+  teamId: string;
+  teamName?: string;
+  teamTag?: string;
+  userId: string;
+  username?: string;
+  nickname?: string;
+  eaId?: string;
+  createdAt: string;
+  releasedAt?: string | null;
+}
+
+/** 后台批量删除可操作资源（v24 扩到报名/资讯/反馈）。 */
+export type BulkResource = "users" | "teams" | "tournaments" | "registrations" | "news" | "feedback";

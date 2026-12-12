@@ -521,6 +521,81 @@ func (s *Service) TournamentDivisions() ([]*DivisionCountView, error) {
 	return views, nil
 }
 
+// TournamentMercenaries 返回某场赛事名下的雇佣兵租借（公开只读）。
+//
+// 视图与排序都在 mercenary.go（mercenaryTournamentViews）：这里只负责
+// 「找出该说的行、批量补齐队名与人名」，把那部分逻辑留在租借模块里，
+// 避免同一套折叠规则在本文件长出一个第二版。
+//
+// 为什么公开：报名名单本身就是公开的，名单上的「雇佣兵」标记也是，
+// 队名与选手昵称在公开报名列表里早已可见 —— 这个接口只是把「本场谁在补位」
+// 从阵容里拼好的快照整理成一张表，不额外暴露 QQ、段位截图或邮箱。
+//
+// 赛事不存在时 404（与 TournamentDetail 同一口径：slug 也能命中）。
+func (s *Service) TournamentMercenaries(tournamentID string) ([]*TournamentMercenaryView, error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	// 赛事已到终点却还没归还过：先按「赛事已结束」这条事实补偿一次再读。
+	//
+	// 为什么在一个公开只读接口里写库：租借不归还的后果是「雇佣兵永远挂在
+	// 别人的队里」，而赛事详情是唯一会有人来看这一幕的地方；
+	// ReleaseMercenaryLoans 幂等（只更新 released_at IS NULL 的行），
+	// 第二次调用一条都影响不到，也不会重复发通知。
+	if shouldReleaseMercenaryLoans(t.Status) {
+		s.ReleaseMercenaryLoans(t.ID)
+	}
+
+	var loans []model.MercenaryLoan
+	if err := s.DB.
+		Select("id, tournament_id, team_id, user_id, created_at, released_at").
+		Where("tournament_id = ?", t.ID).
+		// SQL 里先按「在借优先」取前 N 条：最终顺序（按队伍分组、组内按补位先后）
+		// 在纯函数里定 —— 队名在另一张表上，想在这里排开就得先 JOIN 再回内存排一次，
+		// 两头都排反而会给「取哪 200 条」和「怎么排」留下两份规则。
+		// 但截断的优先级必须留在 SQL：一条赛事被反复退赛重报时会有上百条历史，
+		// 按纯 created_at 截断会把「现在还在借的那 40 条」挤出窗口。
+		Order("CASE WHEN released_at IS NULL THEN 0 ELSE 1 END, created_at ASC").
+		Limit(mercenaryTournamentLimit).
+		Find(&loans).Error; err != nil {
+		return nil, err
+	}
+	if len(loans) == 0 {
+		// 空列表不查队伍与用户：赛事刚建时这两趟空 IN 查询是纯浪费。
+		return []*TournamentMercenaryView{}, nil
+	}
+
+	teamIDs := make([]string, 0, len(loans))
+	userIDs := make([]string, 0, len(loans))
+	for i := range loans {
+		teamIDs = append(teamIDs, loans[i].TeamID)
+		userIDs = append(userIDs, loans[i].UserID)
+	}
+	// 只取 id / name / tag 三列：loadTeamsByIDs 会把每支队的全部成员与用户
+	// 一并预载，而这个公开列表只要队名与队标 —— 多载 20 支队的成员名单
+	// 等于把一次公开查询放大成几十次关联查询。
+	var teams []model.Team
+	if err := s.DB.Select("id, name, tag").Where("id IN ?", teamIDs).Find(&teams).Error; err != nil {
+		return nil, err
+	}
+	teamByID := make(map[string]*model.Team, len(teams))
+	for i := range teams {
+		teamByID[teams[i].ID] = &teams[i]
+	}
+
+	// 同样只取展示需要的四列：邮箱、QQ、段位截图这类私人资料不能进公开响应。
+	var users []model.User
+	if err := s.DB.Select("id, username, nickname, ea_id").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	userByID := make(map[string]*model.User, len(users))
+	for i := range users {
+		userByID[users[i].ID] = &users[i]
+	}
+	return mercenaryTournamentViews(loans, teamByID, userByID), nil
+}
+
 // UpdateTournament 管理员更新赛事：状态 / 组别 / 局数 / 房间码 / 基本信息 / 跳点参数。
 //
 // 所有字段都是可选的，只有出现了才写库；startsAt 变化会按同一套规则重算签到窗口，

@@ -4,7 +4,9 @@ import {
   ArrowLeftRight,
   Check,
   ChevronRight,
+  Clock4,
   Crown,
+  Handshake,
   IdCard,
   ListOrdered,
   Loader2,
@@ -52,6 +54,7 @@ import {
 import { ApiError, api, qk } from "@/lib/api";
 import { formatFullDateTime, fromNow } from "@/lib/format";
 import type {
+  MercenaryLoanView,
   RankTier,
   TeamApplicationView,
   TeamMemberView,
@@ -355,6 +358,23 @@ export default function TeamDetail() {
   const team = teamQuery.data;
   const isCaptain = Boolean(user && team && team.captainId === user.id);
   const isMember = Boolean(user && team && team.members.some((item) => item.userId === user.id));
+
+  /*
+   * 本队雇佣兵租借：只有队长能看（后端 TeamMercenaryLoans 对非队长回 403）。
+   * 行类型直接用 lib/types 的 MercenaryLoanView（与后端同口径），
+   * 「还在借」只由 releasedAt 判定 —— 后端的 status 也是这么推导的。
+   * 查询键挂在 myTeams 前缀下，refresh() 刷战队时这片租借会跟着一起刷。
+   */
+  const mercenaryLoansQuery = useQuery({
+    queryKey: [...qk.myTeams(), "team", id ?? "", "mercenary-loans"],
+    queryFn: () => api.get<{ items: MercenaryLoanView[] }>(`/teams/${id}/mercenary-loans`),
+    enabled: Boolean(id) && isCaptain,
+  });
+
+  // 只留「还在借」的租借（releasedAt 为空）：已归还的历史回答不了「本队现在挂了几个雇佣兵」。
+  const activeMercenaries = (mercenaryLoansQuery.data?.items ?? []).filter(
+    (loan) => !loan.releasedAt,
+  );
 
   // 队长审批面板：只有队长会请求，免得普通玩家每开一次详情页就吃一条 403。
   const applicationsQuery = useQuery({
@@ -940,6 +960,102 @@ export default function TeamDetail() {
                             <X className="h-3.5 w-3.5" />
                             拒绝
                           </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </Card>
+              )}
+            </section>
+          ) : null}
+
+          {/* 队长专属：本队雇佣兵 — 谁在为哪场赛事临时补位，以及从什么时候开始占用席位 */}
+          {isCaptain ? (
+            <section>
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">
+                      04 / MERCENARIES
+                    </span>
+                    <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
+                  </div>
+                  <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
+                    雇佣兵租借
+                  </h2>
+                </div>
+                <Badge tone={activeMercenaries.length > 0 ? "ember" : "muted"}>
+                  在借 {activeMercenaries.length} 人
+                </Badge>
+              </div>
+
+              {mercenaryLoansQuery.isLoading ? (
+                <Card className="space-y-2 p-4">
+                  <Skeleton className="h-4 w-1/3" />
+                  <Skeleton className="h-4 w-1/2" />
+                </Card>
+              ) : mercenaryLoansQuery.isError ? (
+                <EmptyState
+                  title="租借记录读取失败"
+                  description={(mercenaryLoansQuery.error as Error).message}
+                  icon={<ShieldAlert className="h-6 w-6" />}
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void mercenaryLoansQuery.refetch()}
+                    >
+                      重新加载
+                    </Button>
+                  }
+                />
+              ) : activeMercenaries.length === 0 ? (
+                <EmptyState
+                  title="暂无雇佣兵"
+                  description="报名阵容里出现雇佣兵补位后，租借记录会在这里列出人物、赛事与开始时间。"
+                  icon={<Handshake className="h-6 w-6" />}
+                />
+              ) : (
+                <Card className="divide-y divide-line/60 p-0">
+                  {activeMercenaries.map((loan) => {
+                    const name = (loan.nickname ?? "").trim() || loan.username || "雇佣兵";
+                    const eaId = (loan.eaId ?? "").trim();
+                    return (
+                      <div
+                        key={loan.id}
+                        className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <MemberAvatar name={name} className="h-9 w-9 text-xs" />
+                          <div className="min-w-0">
+                            <div className="truncate font-display text-sm font-semibold tracking-[0.06em] text-ink">
+                              {name}
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-muted">
+                              EA ID：{eaId.length > 0 ? eaId : "未填写"}
+                              {loan.username && loan.username !== name ? ` · ${loan.username}` : ""}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+                          <span
+                            className="min-w-0 truncate text-[12px] text-ink"
+                            title={loan.tournamentTitle}
+                          >
+                            {loan.tournamentTitle || "赛事待定"}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                            <Clock4 className="h-3 w-3 text-ember" />
+                            开始
+                            <span
+                              className="text-ink"
+                              title={loan.createdAt ? formatFullDateTime(loan.createdAt) : undefined}
+                            >
+                              {loan.createdAt ? fromNow(loan.createdAt) : "——"}
+                            </span>
+                          </span>
+                          <Badge tone="ember">在借</Badge>
                         </div>
                       </div>
                     );

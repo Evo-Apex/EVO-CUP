@@ -18,16 +18,27 @@ import (
 
 func TestNormalizeBulkResource(t *testing.T) {
 	valid := map[string]string{
-		"users":       BulkResourceUsers,
-		" Users ":     BulkResourceUsers,
-		"user":        BulkResourceUsers,
-		"用户":          BulkResourceUsers,
-		"teams":       BulkResourceTeams,
-		"team":        BulkResourceTeams,
-		"战队":          BulkResourceTeams,
-		"tournaments": BulkResourceTournaments,
-		"tournament":  BulkResourceTournaments,
-		"赛事":          BulkResourceTournaments,
+		"users":         BulkResourceUsers,
+		" Users ":       BulkResourceUsers,
+		"user":          BulkResourceUsers,
+		"用户":            BulkResourceUsers,
+		"teams":         BulkResourceTeams,
+		"team":          BulkResourceTeams,
+		"战队":            BulkResourceTeams,
+		"tournaments":   BulkResourceTournaments,
+		"tournament":    BulkResourceTournaments,
+		"赛事":            BulkResourceTournaments,
+		"registrations": BulkResourceRegistrations,
+		" Registration": BulkResourceRegistrations,
+		"报名":            BulkResourceRegistrations,
+		"报名记录":          BulkResourceRegistrations,
+		"news":          BulkResourceNews,
+		"news_posts":    BulkResourceNews,
+		"资讯":            BulkResourceNews,
+		" 公告 ":          BulkResourceNews,
+		"feedback":      BulkResourceFeedback,
+		"feedbackS":     BulkResourceFeedback,
+		"反馈":            BulkResourceFeedback,
 	}
 	for raw, want := range valid {
 		got, err := normalizeBulkResource(raw)
@@ -39,12 +50,118 @@ func TestNormalizeBulkResource(t *testing.T) {
 		}
 	}
 
-	for _, raw := range []string{"", "  ", "player", "matches", "registrations"} {
+	// 报名 / 资讯 / 反馈是这次新加的三类：它们不该再落进「未知资源」，
+	// 而 matches / player 这类真正越界的取值仍然必须 400。
+	for _, raw := range []string{"", "  ", "player", "matches", "newsroom", "tournament_applications"} {
 		if _, err := normalizeBulkResource(raw); err == nil {
 			t.Fatalf("normalizeBulkResource(%q) 应该 400", raw)
 		} else {
 			assertAppErrorStatus(t, err, http.StatusBadRequest)
 		}
+	}
+}
+
+// TestBulkResourceLabelAndName 锁死审计口径：targetType 必须是归一后的资源名，
+// 中文名必须与资源一一对应。
+//
+// 为什么单独测：审计按 targetType 筛选，存 "user" 与 "users" 会被拆成两个维度，
+// 运营在「批量删了 37 条报名」这条记录上永远筛不出来；而中文名一错，
+// 失败提示会变成「批量删除记录：成功 0 条」这种没人看得懂的话。
+func TestBulkResourceLabelAndName(t *testing.T) {
+	cases := []struct {
+		raw   string
+		name  string
+		label string
+	}{
+		{"users", BulkResourceUsers, "用户"},
+		{"user", BulkResourceUsers, "用户"},
+		{" 用户 ", BulkResourceUsers, "用户"},
+		{"team", BulkResourceTeams, "战队"},
+		{"赛事", BulkResourceTournaments, "赛事"},
+		{"registration", BulkResourceRegistrations, "报名"},
+		{" 报名 ", BulkResourceRegistrations, "报名"},
+		{"报名记录", BulkResourceRegistrations, "报名"},
+		{"news", BulkResourceNews, "资讯"},
+		{"公告", BulkResourceNews, "资讯"},
+		{"feedbacks", BulkResourceFeedback, "反馈"},
+		{"反馈", BulkResourceFeedback, "反馈"},
+	}
+	for _, tc := range cases {
+		if got := BulkResourceName(tc.raw); got != tc.name {
+			t.Fatalf("BulkResourceName(%q) = %q，want %q", tc.raw, got, tc.name)
+		}
+		if got := BulkResourceLabel(tc.raw); got != tc.label {
+			t.Fatalf("BulkResourceLabel(%q) = %q，want %q", tc.raw, got, tc.label)
+		}
+	}
+
+	// 非法值：targetType 原样返回（去空白后），中文名回落到「记录」，
+	// 至少能看出运营传了什么，而不是把非法值错标成某个真实资源。
+	if got := BulkResourceName("  matches  "); got != "matches" {
+		t.Fatalf("非法资源名应原样返回去空白后的值，got %q", got)
+	}
+	if got := BulkResourceLabel("matches"); got != "记录" {
+		t.Fatalf("非法资源的中文名应为「记录」，got %q", got)
+	}
+}
+
+// TestRegistrationDeleteBlocked 锁死「报名能不能硬删」的两条规则（纯函数，不碰数据库）。
+//
+// 这条判错的两个线上后果：把打过局的报名删了 → 积分榜算出幽灵队；
+// 在签到之后删了 → 房间码、跳点板与名单各说各话，而且没有任何行能解释。
+func TestRegistrationDeleteBlocked(t *testing.T) {
+	// 可删：草稿 / 报名中，且该队没有任何单局成绩。
+	for _, status := range []model.TournamentStatus{model.TStatusDraft, model.TStatusRegistering} {
+		if err := registrationDeleteBlocked(status, 0); err != nil {
+			t.Fatalf("状态 %q 且无成绩时应放行，got %v", status, err)
+		}
+	}
+
+	// 已有单局成绩时一律拒绝 —— 哪怕赛事状态被手工回滚成了报名中。
+	err := registrationDeleteBlocked(model.TStatusRegistering, 2)
+	if err == nil {
+		t.Fatal("已有单局成绩时应拒绝硬删")
+	}
+	assertAppErrorStatus(t, err, http.StatusConflict)
+	if !strings.Contains(err.Error(), "2") {
+		t.Fatalf("拒绝文案要带上成绩条数，方便运营判断：%q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "移出报名") {
+		t.Fatalf("拒绝文案要指出去用「移出报名」：%q", err.Error())
+	}
+
+	// 签到之后只能「移出报名」：文案必须带中文阶段名，运营照着它去改动作。
+	for _, status := range []model.TournamentStatus{
+		model.TStatusCheckin, model.TStatusOngoing,
+		model.TStatusFinished, model.TStatusCancelled,
+	} {
+		err := registrationDeleteBlocked(status, 0)
+		if err == nil {
+			t.Fatalf("状态 %q 应拒绝硬删", status)
+		}
+		assertAppErrorStatus(t, err, http.StatusConflict)
+		label := bulkTournamentStatusLabel(status)
+		if label == string(status) {
+			t.Fatalf("状态 %q 缺少中文名（拒绝文案里会出现英文枚举）", status)
+		}
+		if !strings.Contains(err.Error(), label) {
+			t.Fatalf("状态 %q 的拒绝文案应带中文阶段名 %q，got %q", status, label, err.Error())
+		}
+	}
+
+	// 新资源也要参与「失败聚合」：单条的业务拒绝不能中断整批，
+	// 且拒绝原因要原样出现在失败行里（bulkFailureMessage 只对 AppError 透传文案）。
+	results := runBulkDelete([]string{"r1", "r2"}, func(id string) error {
+		if id == "r1" {
+			return registrationDeleteBlocked(model.TStatusOngoing, 0)
+		}
+		return nil
+	})
+	if len(results) != 2 || results[0].OK || !results[1].OK {
+		t.Fatalf("失败不应中断整批：%+v", results)
+	}
+	if !strings.Contains(results[0].Error, "移出报名") {
+		t.Fatalf("失败行要原样透出业务原因，got %q", results[0].Error)
 	}
 }
 
@@ -169,6 +286,12 @@ func TestBulkDeleteGuards(t *testing.T) {
 		{"非法资源", staff, "matches", []string{"m1"}, http.StatusBadRequest},
 		{"空 id 列表", staff, BulkResourceTeams, nil, http.StatusBadRequest},
 		{"维护员不能批量删用户", staff, BulkResourceUsers, []string{"u1"}, http.StatusForbidden},
+		// 新加的三类只要求维护员：资源名与权限闸门都过了，只被「空 id 列表」拦下。
+		// 这条同时锁死「报名 / 资讯 / 反馈 不会被误判成非法资源」——
+		// 否则前端把 resource 换成 registrations 时只会拿到一句「resource 只能是 …」。
+		{"报名：空 id 列表", staff, BulkResourceRegistrations, []string{"  "}, http.StatusBadRequest},
+		{"资讯：空 id 列表", staff, BulkResourceNews, nil, http.StatusBadRequest},
+		{"反馈：空 id 列表", staff, " 反馈 ", []string{""}, http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		_, err := svc.BulkDelete(tc.actor, tc.resource, tc.ids)

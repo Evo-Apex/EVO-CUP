@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
@@ -578,5 +579,104 @@ func mercenaryLoanViews(loans []model.MercenaryLoan, titles map[string]string) [
 		}
 		views = append(views, view)
 	}
+	return views
+}
+
+// mercenaryTournamentLimit 是「某场赛事的租借」最多返回的条数。
+//
+// 一场赛事在借最多 2 名雇佣兵 × 20 队 = 40 条；但退赛重报、同一支队多次补位
+// 都会留下历史行，200 与其它两个租借列表（我的 / 后台流水）同口径，
+// 再往上翻也没有人看，只是把一次公开查询的响应撑大。
+const mercenaryTournamentLimit = 200
+
+// TournamentMercenaryView 是「某场赛事的雇佣兵租借」的一行。
+//
+// 为什么不复用 MercenaryLoanView：那一份是「我的租借 / 后台流水」，带着
+// tournamentTitle 与 status —— 这个列表天然只属于一场赛事，赛事标题是重复信息；
+// 状态也不再单独给，前端判 releasedAt 是否为空与别处同一口径（见 mercenaryLoanStatus），
+// 多一个 status 字段就多一个会和 releasedAt 对不上的地方。
+//
+// 字段名仍与 MercenaryLoanView 保持一致（teamId / userId / eaId），前端才能同一套渲染。
+type TournamentMercenaryView struct {
+	ID         string     `json:"id"`
+	TeamID     string     `json:"teamId"`
+	TeamName   string     `json:"teamName,omitempty"`
+	TeamTag    string     `json:"teamTag,omitempty"`
+	UserID     string     `json:"userId"`
+	Username   string     `json:"username,omitempty"`
+	Nickname   string     `json:"nickname,omitempty"`
+	EAID       string     `json:"eaId,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	ReleasedAt *time.Time `json:"releasedAt,omitempty"`
+}
+
+// mercenaryTournamentLess 是「某场赛事的租借列表」的排序规则，按重要性三级：
+//
+//  1. 未释放的排前面：这个页面要回答的是「本场现在挂了几个雇佣兵」，
+//     已归还的是历史，压下去才符合这个诉求（与 TeamMercenaryLoans 同一取舍）；
+//  2. 按队伍分组：同一支队的补位记录挨在一起，队长才看得出「这支队补了几个人」；
+//     队名 → 队标 → teamId 逐级兜底，队名可以重复、队标也可以重复；
+//  3. 组内按补位先后：先补的在前面，同毫秒时用 id 兜底，保证每次响应顺序稳定。
+//
+// 队伍或用户已被删除时队名为空串，会排在同组最前面：这些是脏数据（见
+// AdminDeleteTeam 清理不到的历史），宁可显眼地露在顶部由运营发现，也不要藏。
+func mercenaryTournamentLess(a, b *TournamentMercenaryView) bool {
+	if (a.ReleasedAt == nil) != (b.ReleasedAt == nil) {
+		return a.ReleasedAt == nil
+	}
+	if a.TeamName != b.TeamName {
+		return a.TeamName < b.TeamName
+	}
+	if a.TeamTag != b.TeamTag {
+		return a.TeamTag < b.TeamTag
+	}
+	if a.TeamID != b.TeamID {
+		return a.TeamID < b.TeamID
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.Before(b.CreatedAt)
+	}
+	return a.ID < b.ID
+}
+
+// mercenaryTournamentViews 把租借行折叠成赛事视图并按 mercenaryTournamentLess 排好。
+//
+// 抽成纯函数的原因与 mercenaryLoanTargets 一致：这段「折叠 + 排序」是赛事详情页
+// 唯一会算错的地方，而它完全不需要数据库 —— 用两张 map 就能把「在借优先、
+// 按队伍分组、队伍/用户被删过」三个矩阵在几毫秒内跑完（见 mercenary_test.go）。
+//
+// teams / users 里查不到的行一律按空值折叠，绝不在这里报错：
+// 队伍被解散、账号被删除后，历史租借行仍然存在，列表不该整页 500。
+func mercenaryTournamentViews(
+	loans []model.MercenaryLoan,
+	teams map[string]*model.Team,
+	users map[string]*model.User,
+) []*TournamentMercenaryView {
+	views := make([]*TournamentMercenaryView, 0, len(loans))
+	for i := range loans {
+		loan := &loans[i]
+		view := &TournamentMercenaryView{
+			ID:         loan.ID,
+			TeamID:     loan.TeamID,
+			UserID:     loan.UserID,
+			CreatedAt:  loan.CreatedAt,
+			ReleasedAt: loan.ReleasedAt,
+		}
+		if team := teams[loan.TeamID]; team != nil {
+			view.TeamName = team.Name
+			view.TeamTag = team.Tag
+		}
+		if user := users[loan.UserID]; user != nil {
+			view.Username = user.Username
+			// 昵称留空时回落用户名：报名名单读的是 nickname，
+			// 历史账号全是空串，直接渲染会出现一整列空白。
+			view.Nickname = displayNickname(user)
+			view.EAID = user.EAID
+		}
+		views = append(views, view)
+	}
+	sort.SliceStable(views, func(i, j int) bool {
+		return mercenaryTournamentLess(views[i], views[j])
+	})
 	return views
 }

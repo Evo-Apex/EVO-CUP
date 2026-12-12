@@ -277,3 +277,91 @@ func TestMercenaryLoanStatus(t *testing.T) {
 		t.Fatalf("有归还时间应为已归还，got %q", got)
 	}
 }
+
+// TestMercenaryTournamentViews 覆盖「某场赛事的租借列表」的折叠与排序。
+//
+// 这是赛事详情页里唯一的展示逻辑，而它完全不需要数据库：两张 map 就能把
+// 「在借优先 / 按队伍分组 / 队伍或用户被删过」三个矩阵跑完（见 mercenaryTournamentViews）。
+// 排错的两个线上后果都很直观：已归还的排在在借前面 → 队长以为队里还挂着人；
+// 同一支队的两条被拆开 → 看不出「这支队补了几个人」。
+func TestMercenaryTournamentViews(t *testing.T) {
+	now := time.Now().UTC()
+	earlier := now.Add(-time.Hour)
+	teams := map[string]*model.Team{
+		"t-alpha": {ID: "t-alpha", Name: "Alpha", Tag: "ALP"},
+		"t-beta":  {ID: "t-beta", Name: "Beta", Tag: "BET"},
+	}
+	users := map[string]*model.User{
+		"u-ace":  {ID: "u-ace", Username: "ace", Nickname: "王牌", EAID: "Apex#1"},
+		"u-solo": {ID: "u-solo", Username: "solo"},
+	}
+	loans := []model.MercenaryLoan{
+		{ID: "l-beta", TeamID: "t-beta", UserID: "u-ace", CreatedAt: now},
+		// 同一支队的两条：先补的在前面，用来验「组内按补位先后」。
+		{ID: "l-alpha-old", TeamID: "t-alpha", UserID: "u-ace", CreatedAt: earlier},
+		// 已归还的一条：必须排在所有在借条目之后。
+		{ID: "l-alpha-released", TeamID: "t-alpha", UserID: "u-solo", CreatedAt: earlier, ReleasedAt: &now},
+		// 队伍与账号都被删过的历史行：不能整页报错，队名/昵称留空。
+		{ID: "l-orphan", TeamID: "t-deleted", UserID: "u-deleted", CreatedAt: now},
+	}
+	views := mercenaryTournamentViews(loans, teams, users)
+	if len(views) != len(loans) {
+		t.Fatalf("每条租借都要出一行，got %d want %d", len(views), len(loans))
+	}
+
+	// 期望顺序：在借组（队名升序，空队名最前）→ 已归还组。
+	wantOrder := []string{"l-orphan", "l-alpha-old", "l-beta", "l-alpha-released"}
+	for i, want := range wantOrder {
+		if views[i].ID != want {
+			t.Fatalf("第 %d 条应为 %q，got %q（在借优先 + 按队伍分组）", i, want, views[i].ID)
+		}
+	}
+
+	// 字段折叠：队名/队标来自 teams，昵称/EA ID 来自 users，昵称空时回落用户名。
+	byID := map[string]*TournamentMercenaryView{}
+	for _, view := range views {
+		byID[view.ID] = view
+	}
+	beta := byID["l-beta"]
+	if beta.TeamName != "Beta" || beta.TeamTag != "BET" {
+		t.Fatalf("队名/队标折叠不对：%+v", beta)
+	}
+	if beta.Nickname != "王牌" || beta.Username != "ace" || beta.EAID != "Apex#1" {
+		t.Fatalf("选手资料折叠不对：%+v", beta)
+	}
+	if beta.ReleasedAt != nil {
+		t.Fatalf("在借行不该带 releasedAt：%+v", beta)
+	}
+	// 昵称留空的历史账号要回落到用户名，否则名单里是一整列空白。
+	if solo := byID["l-alpha-released"]; solo.Nickname != "solo" || solo.EAID != "" {
+		t.Fatalf("昵称应回落用户名：%+v", solo)
+	}
+	if released := byID["l-alpha-released"]; released.ReleasedAt == nil {
+		t.Fatal("已归还行必须带 releasedAt")
+	}
+	// 队伍与账号都查不到时只留空字段，绝不能整页报错。
+	orphan := byID["l-orphan"]
+	if orphan.TeamName != "" || orphan.TeamTag != "" || orphan.Username != "" || orphan.Nickname != "" {
+		t.Fatalf("被删过的队伍/账号应留空：%+v", orphan)
+	}
+
+	// 空输入回空切片（不是 nil）：前端会把 null 当成「接口没返回列表」。
+	if got := mercenaryTournamentViews(nil, nil, nil); got == nil || len(got) != 0 {
+		t.Fatalf("空输入应回空切片，got %v", got)
+	}
+}
+
+// TestMercenaryTournamentLess 锁死排序的最后两级兜底：
+// 同一支队、同一时刻补位的两个人不能因为 map 遍历顺序而每次换位置。
+func TestMercenaryTournamentLess(t *testing.T) {
+	now := time.Now().UTC()
+	a := &TournamentMercenaryView{ID: "l-a", TeamID: "t-1", TeamName: "同一队", CreatedAt: now}
+	b := &TournamentMercenaryView{ID: "l-b", TeamID: "t-1", TeamName: "同一队", CreatedAt: now}
+	if !mercenaryTournamentLess(a, b) || mercenaryTournamentLess(b, a) {
+		t.Fatal("同队同时刻应按 id 兜底，且严格有序")
+	}
+	released := &TournamentMercenaryView{ID: "l-0", TeamID: "t-0", ReleasedAt: &now}
+	if !mercenaryTournamentLess(a, released) {
+		t.Fatal("在借必须排在已归还之前")
+	}
+}

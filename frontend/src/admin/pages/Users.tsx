@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -20,6 +21,7 @@ import {
   UserPlus,
   UsersRound,
   X,
+  ZoomIn,
 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -882,47 +884,169 @@ function ScreenshotThumb({
   );
 }
 
-/** 大图预览：点缩略图后看原图，顺带给一条「新标签打开」的出口（长图缩略图里看不出段位）。 */
-function ScreenshotPreviewDialog({
-  image,
-  onOpenChange,
-}: {
-  image: { src: string; title: string } | null;
-  onOpenChange: (open: boolean) => void;
-}) {
-  return (
-    <Dialog
-      open={image !== null}
-      onOpenChange={onOpenChange}
-      title={image?.title ?? "截图预览"}
-      description="看不清的话可以在新标签里打开原图"
-      className="max-w-3xl"
-      footer={
-        <>
-          {image ? (
-            <a
-              href={image.src}
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-9 items-center border border-line px-3.5 font-display text-[13px] font-semibold uppercase tracking-[0.16em] text-ink transition-colors hover:border-ember/60 hover:text-ember"
-            >
-              打开原图
-            </a>
-          ) : null}
-          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)}>
+/** 打开大图时看的是一张哪来的截图（列表缩略图与审核弹窗共用这一份形状）。 */
+interface ShotPreview {
+  src: string;
+  title: string;
+}
+
+/**
+ * 缩放档位：1x 看整张，2x 看段位数字。只给三档 —— 手机截图再放大就只剩马赛克。
+ * 循环切换（1 → 1.5 → 2 → 1），一个按钮就能满足「看得清」这个唯一目的。
+ */
+const ZOOM_STEPS = [1, 1.5, 2] as const;
+type ZoomStep = (typeof ZOOM_STEPS)[number];
+
+/**
+ * 截图放大层：点开一张后可在 1x / 1.5x / 2x 之间切换。
+ *
+ * 为什么要 createPortal：审核弹窗自带 animate-rise（transform）动画，
+ * 直接写 fixed 会被那个 transform 关进弹窗里裁掉，大图就看不全了。
+ * Esc 走 capture 阶段并 stopPropagation：否则按下 Esc 会把下面的审核弹窗一起关掉，
+ * 运营刚放大的那张图连「关掉大图」这一步都没有就消失了。
+ */
+function ScreenshotZoom({ image, onClose }: { image: ShotPreview | null; onClose: () => void }) {
+  const [scale, setScale] = useState<ZoomStep>(1);
+
+  // 换图重置缩放：上一张调到 2x，换一张仍放大着就看不到新图的整体。
+  useEffect(() => {
+    if (image) setScale(1);
+  }, [image?.src]);
+
+  useEffect(() => {
+    if (!image) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [image, onClose]);
+
+  if (!image) return null;
+
+  const cycleZoom = () =>
+    setScale((prev) => ZOOM_STEPS[(ZOOM_STEPS.indexOf(prev) + 1) % ZOOM_STEPS.length]);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex flex-col bg-void/92 backdrop-blur-sm [[data-mode=light]_&]:bg-ink/80">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-panel/95 px-3 py-2">
+        <span className="min-w-0 truncate font-display text-[13px] font-semibold tracking-[0.06em] text-ink">
+          {image.title}
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-8 gap-1 px-2.5"
+            onClick={cycleZoom}
+            title="切换缩放 1x / 1.5x / 2x"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+            {scale}x
+          </Button>
+          <a
+            href={image.src}
+            target="_blank"
+            rel="noreferrer"
+            className="flex h-8 items-center border border-line px-2.5 font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-ink transition-colors hover:border-ember/60 hover:text-ember"
+          >
+            打开原图
+          </a>
+          <Button variant="ghost" size="sm" className="h-8 px-2.5" onClick={onClose}>
+            <X className="h-3.5 w-3.5" />
             关闭
           </Button>
-        </>
-      }
-    >
-      {image ? (
+        </div>
+      </div>
+
+      {/* 点空白处关闭；点图片本身不关，放大后还要能对着图看 */}
+      <div
+        role="presentation"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
+        className="min-h-0 flex-1 overflow-auto p-3"
+      >
+        {/* 用宽度而不是 transform 放大：变换不会撑开布局，滚动条就不会出现，放大后看不到边角 */}
         <img
           src={image.src}
           alt={image.title}
-          className="max-h-[62vh] w-full border border-line bg-void/60 object-contain"
+          style={{ width: `${scale * 100}%` }}
+          className="block h-auto max-w-none border border-line/60 bg-void/60"
         />
-      ) : null}
-    </Dialog>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * 两张截图并排对比：上赛季排位 vs 历史段位，一屏就能看出段位是否对得上。
+ *
+ * 小屏（<sm）改成上下堆叠：并排时每张只剩半屏宽，手机截图里的段位字直接糊成一片。
+ * 缺图的那一格给「未上传」占位，而不是留一块空白让人以为是加载失败。
+ */
+function ScreenshotCompare({
+  row,
+  name,
+  onZoom,
+}: {
+  row: PlayerVerificationRow;
+  name: string;
+  onZoom: (image: ShotPreview) => void;
+}) {
+  const shots: { src: string; title: string; label: string }[] = [
+    {
+      src: (row.rankScreenshotUrl ?? "").trim(),
+      title: `${name} · 上赛季排位截图`,
+      label: "上赛季排位",
+    },
+    {
+      src: (row.historyRankScreenshotUrl ?? "").trim(),
+      title: `${name} · 历史段位截图`,
+      label: "历史段位",
+    },
+  ];
+
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      {shots.map((shot) => (
+        <figure key={shot.label} className="border border-line bg-void/40">
+          <div className="flex items-center justify-between gap-2 border-b border-line/60 px-2.5 py-1.5">
+            <figcaption className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+              {shot.label}
+            </figcaption>
+            {shot.src ? (
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted/60">
+                点击放大
+              </span>
+            ) : null}
+          </div>
+          {shot.src ? (
+            <button
+              type="button"
+              onClick={() => onZoom({ src: shot.src, title: shot.title })}
+              aria-label={`放大${shot.label}截图`}
+              className="group block w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40"
+            >
+              <img
+                src={shot.src}
+                alt={shot.title}
+                loading="lazy"
+                className="h-44 w-full bg-void/60 object-contain transition-opacity group-hover:opacity-90 sm:h-52"
+              />
+            </button>
+          ) : (
+            <div className="flex h-44 w-full flex-col items-center justify-center gap-1 text-[11px] text-muted/70 sm:h-52">
+              <ImageOff className="h-4 w-4" />
+              未上传
+            </div>
+          )}
+        </figure>
+      ))}
+    </div>
   );
 }
 
@@ -938,12 +1062,16 @@ function ReviewPlayerDialog({
 }) {
   const queryClient = useQueryClient();
   const [note, setNote] = useState("");
+  // 点开大图的那一张；与备注一起在每次打开时清空，免得把上一个人的截图带到下一个人身上。
+  const [shot, setShot] = useState<ShotPreview | null>(null);
 
   const approve = decision === "approved";
   const open = Boolean(row && decision);
 
   useEffect(() => {
-    if (open) setNote("");
+    if (!open) return;
+    setNote("");
+    setShot(null);
   }, [open, row?.id, decision]);
 
   const mutation = useMutation({
@@ -978,7 +1106,7 @@ function ReviewPlayerDialog({
       onOpenChange={onOpenChange}
       title={approve ? "通过选手资料" : "驳回选手资料"}
       description={row ? `${displayNameOf(row)} · ${row.username}` : undefined}
-      className="max-w-lg"
+      className="max-w-2xl"
       footer={
         <>
           <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
@@ -1022,13 +1150,18 @@ function ReviewPlayerDialog({
           </div>
         </div>
 
+        {/* 两张截图并排：审核的实质就是「申报段位和截图里的段位是否一致」，放一起才能一眼比出来 */}
+        {row ? (
+          <ScreenshotCompare row={row} name={displayNameOf(row)} onZoom={setShot} />
+        ) : null}
+
         {approve ? (
           <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
             通过后这名选手可以建队并报名社区赛，他会收到一条通过通知。
           </p>
         ) : (
           <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
-            驳回后选手仍可改资料重新提交，但看不到你的理由就只会反复提交同一份不合格资料。
+            驳回后选手仍可改资料重新提交，但看不到驳回理由就只会反复提交同一份不合格资料。
           </p>
         )}
 
@@ -1059,6 +1192,9 @@ function ReviewPlayerDialog({
           </div>
         </Field>
       </div>
+
+      {/* 大图挂在审核弹窗之上（portal + z-60）：先看细节，关掉再回到这条资料 */}
+      <ScreenshotZoom image={shot} onClose={() => setShot(null)} />
     </Dialog>
   );
 }
@@ -1078,7 +1214,7 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
     row: PlayerVerificationRow;
     decision: "approved" | "rejected";
   } | null>(null);
-  const [preview, setPreview] = useState<{ src: string; title: string } | null>(null);
+  const [preview, setPreview] = useState<ShotPreview | null>(null);
 
   // 关键词只在本页过滤：队列接口没有 q 参数，硬塞关键词会被忽略 —— 那比不筛更糟。
   useEffect(() => {
@@ -1377,12 +1513,8 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
         }}
       />
 
-      <ScreenshotPreviewDialog
-        image={preview}
-        onOpenChange={(open) => {
-          if (!open) setPreview(null);
-        }}
-      />
+      {/* 列表缩略图与审核弹窗共用同一个放大层：两处看到的都是同一套 1x / 1.5x / 2x */}
+      <ScreenshotZoom image={preview} onClose={() => setPreview(null)} />
     </>
   );
 }

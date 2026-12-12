@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Handshake,
   KeyRound,
   MapPin,
   MessagesSquare,
@@ -62,6 +63,24 @@ import type {
 
 /** ALGS 名次分表：第 1-20 名，与后端计分引擎一致。 */
 const ALGS_PLACEMENT_POINTS = [12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+
+/**
+ * 赛事雇佣兵名单的一行：GET /tournaments/:id/mercenaries 的回包。
+ *
+ * 字段全部可选（与 service.MercenaryLoanView 同口径）：一条租借缺 EA ID
+ * 或用户名不该让整块渲染失败。releasedAt 为空 = 仍在借。
+ */
+interface TournamentMercenaryRow {
+  id: string;
+  teamName?: string;
+  teamTag?: string;
+  username?: string;
+  nickname?: string;
+  eaId?: string;
+  status?: string;
+  createdAt?: string;
+  releasedAt?: string | null;
+}
 
 
 function StreamHint({
@@ -193,11 +212,23 @@ export default function TournamentDetail() {
     enabled: tournamentId.length > 0,
   });
 
+  /*
+   * 雇佣兵名单：公开只读（赛事页任何访客都能看谁在临时补位）。
+   * 查询键挂在 tournament 前缀下，SSE 推赛事事件时这份名单会跟着失效重拉。
+   */
+  const mercenaryQuery = useQuery({
+    queryKey: [...qk.tournament(tournamentId), "mercenaries"],
+    queryFn: () =>
+      api.get<{ items: TournamentMercenaryRow[] }>(`/tournaments/${tournamentId}/mercenaries`),
+    enabled: tournamentId.length > 0,
+  });
+
 
   const refetchAll = () => {
     void detailQuery.refetch();
     void standingsQuery.refetch();
     void matchesQuery.refetch();
+    void mercenaryQuery.refetch();
   };
 
   if (!tournamentId) {
@@ -260,6 +291,7 @@ export default function TournamentDetail() {
   const registrationList = registrations ?? [];
   const standings = standingsQuery.data ?? null;
   const matches = matchesQuery.data?.items ?? [];
+  const mercenaryRows = mercenaryQuery.data?.items ?? [];
 
   // 跳点信息直接取赛事详情里的 dropMap/dropMode：不再单独请求 drop-board，
   // 因为那个接口首次访问会生成并落库顺位，详情页每次浏览都请求等于一次写放大。
@@ -280,7 +312,10 @@ export default function TournamentDetail() {
         ? "已开赛"
         : countdown(tournament.startsAt);
   const refreshing =
-    detailQuery.isFetching || standingsQuery.isFetching || matchesQuery.isFetching;
+    detailQuery.isFetching ||
+    standingsQuery.isFetching ||
+    matchesQuery.isFetching ||
+    mercenaryQuery.isFetching;
   const myTeamId = tournament.myRegistration?.team?.id ?? null;
   const myRow = myTeamId
     ? (standings?.rows.find((row) => row.teamId === myTeamId) ?? null)
@@ -607,6 +642,54 @@ export default function TournamentDetail() {
               <RulesPanel tournament={tournament} />
             </TabsContent>
           </Tabs>
+
+          {/* 雇佣兵：本场租借名单；一条都没有时整块不渲染，不给没有补位的赛事留一块空表 */}
+          {mercenaryRows.length > 0 ? (
+            <Card className="mt-4 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-2">
+                <div className="flex items-center gap-2">
+                  <Handshake className="h-3.5 w-3.5 text-ember" />
+                  <span className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-ink">
+                    雇佣兵
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                  MERCENARY · {mercenaryRows.length} 人
+                </span>
+              </div>
+              <div className="divide-y divide-line/40">
+                {mercenaryRows.map((row) => {
+                  const active = row.status === "active" || !row.releasedAt;
+                  const name = (row.nickname ?? "").trim() || row.username || "雇佣兵";
+                  return (
+                    <div
+                      key={row.id}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs"
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-display text-[13px] font-semibold text-ink">
+                          {row.teamName || "未知战队"}
+                        </span>
+                        {row.teamTag ? (
+                          <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                            {row.teamTag}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-line">|</span>
+                      <span className="min-w-0 truncate text-muted">{name}</span>
+                      <span className="truncate font-mono text-[11px] text-muted" title={row.eaId}>
+                        EA {row.eaId || "——"}
+                      </span>
+                      <Badge tone={active ? "ember" : "muted"} className="ml-auto">
+                        {active ? "在借" : "已归还"}
+                      </Badge>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          ) : null}
 
           {/* 填充主列下半区：对局时间线 + 顺位速查，避免右侧栏拉高后左侧留白 */}
           <div className="cv-auto mt-4 grid gap-4 sm:grid-cols-2">
