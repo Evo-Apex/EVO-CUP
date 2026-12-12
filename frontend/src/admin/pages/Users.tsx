@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   ImageOff,
+  ListChecks,
   Loader2,
   Pencil,
   RefreshCw,
@@ -16,7 +17,9 @@ import {
   ShieldX,
   Trash2,
   TriangleAlert,
+  UserPlus,
   UsersRound,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -30,7 +33,13 @@ import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { RANK_TIERS, normalizeRank, rankLabel } from "@/lib/ranks";
 import { cn } from "@/lib/utils";
-import type { RankTier, TeamView, VerifyStatus } from "@/lib/types";
+import type {
+  AdminUserCreateInput,
+  BulkDeleteResult,
+  RankTier,
+  TeamView,
+  VerifyStatus,
+} from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
 import {
@@ -281,6 +290,245 @@ function EditUserDialog({
 }
 
 /* -------------------------------------------------------------------------- */
+/* 新建用户（后台代建）                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 建号口径照抄后端 RegisterUser：用户名 3-20 位字母/数字/下划线、邮箱 ≤160、
+ * 密码至少 8 位、昵称 2-24 个字符（可留空）。前台两套说法的时候，
+ * 运营看到「密码太短」却只收到「密码至少 8 位」，只会以为自己填错地方。
+ */
+const createUserSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9_]{3,20}$/, "用户名需为 3-20 位字母 / 数字 / 下划线"),
+  email: z
+    .string()
+    .trim()
+    .min(3, "请填写邮箱")
+    .max(160, "邮箱最多 160 个字符")
+    .refine((value) => value.includes("@"), "请输入有效邮箱"),
+  // bcrypt 只吃前 72 字节，超了会直接报错 —— 先在表单里按字节挡住。
+  // 中文一个字符 3 字节，所以不能只看字符数。
+  password: z
+    .string()
+    .min(8, "密码至少 8 位")
+    .refine(
+      (value) => new TextEncoder().encode(value).length <= 72,
+      "密码过长：按字节算不能超过 72（一个汉字通常占 3 字节）",
+    ),
+  // 角色由后端二次校验：维护员可建非超管账号，但建 admin 仍只留给超管。
+  role: z.enum(ADMIN_ROLES).optional(),
+  eaId: z.string().trim().max(64, "EA ID 最多 64 个字符"),
+  nickname: z
+    .string()
+    .trim()
+    .max(24, "昵称最多 24 个字符")
+    .refine((value) => value === "" || Array.from(value).length >= 2, "昵称至少 2 个字符"),
+});
+
+type CreateUserValues = z.infer<typeof createUserSchema>;
+
+/** 建号默认值：角色给「玩家」，超管再按需往上调。 */
+const EMPTY_CREATE_USER: CreateUserValues = {
+  username: "",
+  email: "",
+  password: "",
+  role: "player",
+  eaId: "",
+  nickname: "",
+};
+
+function CreateUserDialog({
+  open,
+  onOpenChange,
+  canAssignAdmin,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** 仅超级管理员可建超管账号；维护员能建其它四种角色。 */
+  canAssignAdmin: boolean;
+}) {
+  const queryClient = useQueryClient();
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    formState: { errors },
+  } = useForm<CreateUserValues>({
+    resolver: zodResolver(createUserSchema),
+    defaultValues: EMPTY_CREATE_USER,
+    mode: "onSubmit",
+  });
+
+  useEffect(() => {
+    if (open) reset(EMPTY_CREATE_USER);
+    // 只在打开时重置，后台刷新不该冲掉正在填的账号。
+  }, [open, reset]);
+
+  const mutation = useMutation({
+    mutationFn: (payload: AdminUserCreateInput) =>
+      api.post<{ id: string; username: string }>("/admin/users", payload),
+    onSuccess: (created) => {
+      toast.success(`用户 ${created.username || "新账号"} 已创建，可以用这组账号密码登录`);
+      // 用户总数与筛选计数都从列表回包现算，前缀失效一次刷全部分页。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      // 站点分析的「注册用户」总数也会变，顺手刷掉。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "创建用户失败");
+    },
+  });
+
+  const onSubmit = handleSubmit((values) => {
+    // 维护员选不到超管这一项；万一表单里残留了旧值，也在这里拦下并说清原因。
+    const role = values.role ?? "player";
+    if (role === "admin" && !canAssignAdmin) {
+      toast.error("仅超级管理员可创建超级管理员账号");
+      return;
+    }
+    const eaId = values.eaId.trim();
+    const nickname = values.nickname.trim();
+    mutation.mutate({
+      username: values.username.trim(),
+      email: values.email.trim(),
+      password: values.password,
+      role,
+      // 空串不提交：后端会按「没填」落库，传空串没有额外含义。
+      ...(eaId ? { eaId } : {}),
+      ...(nickname ? { nickname } : {}),
+    });
+  });
+
+  const pending = mutation.isPending;
+  const role = (watch("role") ?? "player") as AdminRole;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="新建用户"
+      description="后台代建账号：创建后对方即可用这组账号密码登录。"
+      className="max-w-xl"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            取消
+          </Button>
+          <Button type="submit" form="create-user-form" disabled={pending}>
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+            {pending ? "创建中" : "创建用户"}
+          </Button>
+        </>
+      }
+    >
+      <form id="create-user-form" className="space-y-4" onSubmit={onSubmit} noValidate>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor="cu-username">
+              用户名 <span className="text-ember">*</span>
+            </Label>
+            <Input
+              id="cu-username"
+              maxLength={20}
+              autoComplete="off"
+              placeholder="3-20 位字母 / 数字 / 下划线"
+              {...register("username")}
+            />
+            <FieldError>{errors.username?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="cu-ea">EA ID</Label>
+            <Input
+              id="cu-ea"
+              maxLength={64}
+              autoComplete="off"
+              placeholder="可留空，之后再补"
+              className="font-mono text-[13px]"
+              {...register("eaId")}
+            />
+            <FieldError>{errors.eaId?.message}</FieldError>
+          </Field>
+        </div>
+
+        <Field>
+          <Label htmlFor="cu-email">
+            邮箱 <span className="text-ember">*</span>
+          </Label>
+          <Input
+            id="cu-email"
+            type="email"
+            maxLength={160}
+            autoComplete="off"
+            placeholder="登录账号之一，必须是唯一邮箱"
+            {...register("email")}
+          />
+          <FieldError>{errors.email?.message}</FieldError>
+        </Field>
+
+        <Field>
+          <Label htmlFor="cu-password">
+            初始密码 <span className="text-ember">*</span>
+          </Label>
+          <Input
+            id="cu-password"
+            type="password"
+            maxLength={72}
+            autoComplete="new-password"
+            placeholder="至少 8 位；请线下交给本人"
+            {...register("password")}
+          />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+            创建后无法在此查看，请当场记下
+          </p>
+          <FieldError>{errors.password?.message}</FieldError>
+        </Field>
+
+        <Field>
+          <Label htmlFor="cu-role">角色</Label>
+          <Select id="cu-role" {...register("role")}>
+            {ADMIN_ROLES.map((value) => (
+              // 超管账号等于权限升级：维护员能建其它四种角色，但这一项只能由超管建。
+              <option key={value} value={value} disabled={value === "admin" && !canAssignAdmin}>
+                {ROLE_LABELS[value]} · {value}
+                {value === "admin" && !canAssignAdmin ? "（仅超管）" : ""}
+              </option>
+            ))}
+          </Select>
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            {canAssignAdmin
+              ? ROLE_HINTS[role]
+              : `${ROLE_HINTS[role]}；维护员可建非超管账号，超管账号只能由超管创建`}
+          </p>
+          <FieldError>{errors.role?.message}</FieldError>
+        </Field>
+
+        <Field>
+          <Label htmlFor="cu-nickname">昵称</Label>
+          <Input
+            id="cu-nickname"
+            maxLength={24}
+            autoComplete="off"
+            placeholder="对外展示名，可留空"
+            {...register("nickname")}
+          />
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+            2-24 个字符；不填就用用户名兜底
+          </p>
+          <FieldError>{errors.nickname?.message}</FieldError>
+        </Field>
+      </form>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* 删除用户                                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -369,6 +617,185 @@ function DeleteUserDialog({
           <div className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
             <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span className="break-words">{reason}</span>
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 批量删除                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 底部批量条：固定贴底，长表格翻到哪儿都能直接删。
+ * z-40 压在页面内容上、低于弹窗的 z-50，二次确认层不会被这条挡住。
+ */
+function BulkSelectionBar({
+  count,
+  onDelete,
+  onCancel,
+}: {
+  count: number;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2 border border-ember/40 bg-panel/95 px-3.5 py-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] backdrop-blur">
+      <Meta className="flex items-center gap-1.5">
+        <ListChecks className="h-3.5 w-3.5 text-ember" />
+        已选 <span className="text-ink tabular-nums">{count}</span> 项
+      </Meta>
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <Button variant="danger" size="sm" onClick={onDelete}>
+          <Trash2 className="h-3.5 w-3.5" />
+          批量删除
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          <X className="h-3.5 w-3.5" />
+          取消
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function BulkDeleteUsersDialog({
+  users,
+  open,
+  onOpenChange,
+  onResult,
+}: {
+  users: AdminUserRow[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** 把成功/失败结果交回页面：成功项从选中集合移除，失败项留下可重试。 */
+  onResult: (result: BulkDeleteResult) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [outcome, setOutcome] = useState<BulkDeleteResult | null>(null);
+
+  useEffect(() => {
+    if (open) setOutcome(null);
+  }, [open]);
+
+  const mutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      api.post<BulkDeleteResult>("/admin/bulk-delete", { resource: "users", ids }),
+    onSuccess: (result) => {
+      setOutcome(result);
+      onResult(result);
+      // 删除会连带战队/报名与审核队列，相关列表的筛选计数一起刷新。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "teams"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "player-verifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
+      if (result.failed === 0) {
+        toast.success(`成功 ${result.deleted}，失败 0`);
+        onOpenChange(false);
+        return;
+      }
+      const failures = result.results.filter((item) => !item.ok);
+      // toast 只列前 12 条完整 id；更多失败项在弹窗结果区里逐条列出，避免 toast 撑爆。
+      const listed = failures
+        .slice(0, 12)
+        .map((item) => `${item.id} · ${item.error || "未知原因"}`)
+        .join("；");
+      const more = failures.length > 12 ? `；…等 ${failures.length} 项，完整列表见弹窗` : "";
+      toast.error(`成功 ${result.deleted}，失败 ${result.failed}`, {
+        description: `${listed}${more}`,
+        duration: 15_000,
+      });
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "批量删除失败");
+    },
+  });
+
+  const pending = mutation.isPending;
+  const count = users.length;
+  const failures = outcome?.results.filter((item) => !item.ok) ?? [];
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // 请求进行中不许关窗，否则运营看不到逐条结果。
+        if (!next && pending) return;
+        onOpenChange(next);
+      }}
+      title={`批量删除用户（${count} 个）`}
+      description="不可撤销；服务端逐条判定，被拒绝的账号会原样保留。"
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            {failures.length > 0 ? "关闭" : "取消"}
+          </Button>
+          <Button
+            variant="danger"
+            type="button"
+            disabled={pending || count === 0}
+            onClick={() => mutation.mutate(users.map((user) => user.id))}
+          >
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            {pending ? "删除中" : `确认删除 ${count} 个`}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="border border-line bg-void/40 px-3 py-2.5">
+          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">批量目标</div>
+          <p className="mt-1 text-[13px] text-ink">
+            将对 <span className="font-mono tabular-nums">{count}</span> 个账号执行删除
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-1">
+            {users.slice(0, 8).map((user) => (
+              <li
+                key={user.id}
+                className="border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-muted"
+              >
+                {user.username}
+              </li>
+            ))}
+            {count > 8 ? (
+              <li className="px-1.5 py-0.5 font-mono text-[11px] text-muted">…等 {count} 个</li>
+            ) : null}
+          </ul>
+        </div>
+
+        <p className="text-[13px] leading-relaxed text-muted">删除账号会连带清理这些数据：</p>
+        <ul className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
+          <li>· 战队成员关系；他作为队长且队内只有自己时，战队与赛事报名一并删除</li>
+          <li>· 入队申请、转会报价与记录、求组队（LFT）与观战申请</li>
+          <li>· 站内通知、聊天消息 / 禁言 / 拦截记录、大厅帖子与点赞评论</li>
+          <li>· 反馈与埋点保留内容，但会把账号脱敏成匿名</li>
+        </ul>
+        <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            最后一名超级管理员、仍是战队队长且队内还有别人的账号会被服务端拒绝，失败项会在结果里列出原因。
+          </span>
+        </p>
+
+        {outcome && failures.length > 0 ? (
+          <div className="space-y-1.5 border border-ember/40 bg-ember/10 px-3 py-2.5">
+            <div className="font-display text-[13px] font-semibold text-ink">
+              成功 {outcome.deleted}，失败 {outcome.failed}
+            </div>
+            <ul className="max-h-40 space-y-1 overflow-y-auto">
+              {failures.map((item) => (
+                <li
+                  key={item.id}
+                  className="break-words font-mono text-[11px] leading-relaxed text-ember"
+                >
+                  {item.id} · {item.error || "未知原因"}
+                </li>
+              ))}
+            </ul>
           </div>
         ) : null}
       </div>
@@ -1003,6 +1430,11 @@ export default function Users() {
   const [editing, setEditing] = useState<AdminUserRow | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminUserRow | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  // 多选集合只存 id：列表刷新会换掉行对象，id 才是稳定标识。
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const headerCheckboxRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setKeyword(search.trim()), 300);
@@ -1057,6 +1489,64 @@ export default function Users() {
   const staff = users.filter((user) => normalizeRole(user.role) === "maintainer").length;
   const filtersActive = keyword !== "" || roleFilter !== "all";
 
+  /**
+   * 可选行：仅超管能删用户，且不能删自己。
+   * 过滤掉自己是为了让「全选当前页」不会把本人勾进去，点删除才不会被服务端拒绝。
+   */
+  const selectableUsers = useMemo(
+    () => (superAdmin ? filtered.filter((user) => user.id !== me?.id) : []),
+    [filtered, superAdmin, me?.id],
+  );
+
+  const selectedUsers = useMemo(
+    () => selectableUsers.filter((user) => selectedIds.has(user.id)),
+    [selectableUsers, selectedIds],
+  );
+  const allSelected = selectableUsers.length > 0 && selectedUsers.length === selectableUsers.length;
+  const someSelected = selectedUsers.length > 0 && !allSelected;
+
+  // 选中集合始终收敛到当前可见行：筛选一变就剔掉看不见的人，
+  // 免得批量删除作用到运营已经看不到的账号上。
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visible = new Set(selectableUsers.map((user) => user.id));
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (visible.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [selectableUsers]);
+
+  // checkbox 的 indeterminate 只能走 DOM 属性，React 没有对应 prop。
+  // 依赖里带上 tab：切到审核队列再切回来时表头会重新挂载，indeterminate 不会自己保留。
+  useEffect(() => {
+    if (headerCheckboxRef.current) headerCheckboxRef.current.indeterminate = someSelected;
+  }, [someSelected, tab]);
+
+  const toggleUser = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllUsers = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) selectableUsers.forEach((user) => next.delete(user.id));
+      else selectableUsers.forEach((user) => next.add(user.id));
+      return next;
+    });
+  };
+
+  const clearSelection = () => setSelectedIds(new Set());
+
   const resetFilters = () => {
     setSearch("");
     setRoleFilter("all");
@@ -1080,6 +1570,10 @@ export default function Users() {
               <span className="text-ink">{admins}</span> · 维护{" "}
               <span className="text-ink">{staff}</span>
             </Meta>
+            <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+              <UserPlus className="h-3.5 w-3.5" />
+              新建用户
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -1212,6 +1706,19 @@ export default function Users() {
             ) : (
               <TableWrap minWidth="min-w-[1080px]">
                 <THead>
+                  {superAdmin ? (
+                    <TH className="w-10">
+                      <input
+                        ref={headerCheckboxRef}
+                        type="checkbox"
+                        checked={allSelected}
+                        disabled={usersQuery.isFetching || selectableUsers.length === 0}
+                        onChange={toggleAllUsers}
+                        aria-label="全选当前用户列表"
+                        className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
+                      />
+                    </TH>
+                  ) : null}
                   <TH className="w-[18%]">用户名</TH>
                   <TH className="w-[16%]">邮箱</TH>
                   <TH className="w-[8rem]">角色</TH>
@@ -1230,6 +1737,19 @@ export default function Users() {
                     const teamTag = user.teamTag || team?.tag || "";
                     return (
                       <TR key={user.id}>
+                        {superAdmin ? (
+                          <TD>
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(user.id)}
+                              disabled={isSelf}
+                              onChange={() => toggleUser(user.id)}
+                              title={isSelf ? "不能删除自己" : undefined}
+                              aria-label={isSelf ? "不能删除自己" : `选择 ${user.username}`}
+                              className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
+                            />
+                          </TD>
+                        ) : null}
                         <TD>
                           <div className="flex items-center gap-2">
                             <TeamLogo src={user.avatarUrl} name={user.username} size="xs" />
@@ -1306,7 +1826,7 @@ export default function Users() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
               <Meta>
                 PATCH /api/admin/users/:id · 超级管理员 {admins} 人
-                {superAdmin ? " · 删除仅超管可见" : " · 维护员只读角色"}
+                {superAdmin ? " · 删除与批量走 /admin/bulk-delete" : " · 维护员只读角色"}
               </Meta>
               <Meta className="tabular-nums">
                 显示 {filtered.length} / {users.length} 人
@@ -1334,6 +1854,31 @@ export default function Users() {
           />
         </>
       )}
+
+      {/* 批量条只在用户列表页签出现：审核队列有自己的多选口径，别把两套勾选混在一起 */}
+      {tab === "users" && superAdmin && selectedUsers.length > 0 ? (
+        <BulkSelectionBar
+          count={selectedUsers.length}
+          onDelete={() => setBulkOpen(true)}
+          onCancel={clearSelection}
+        />
+      ) : null}
+
+      <CreateUserDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        canAssignAdmin={superAdmin}
+      />
+
+      <BulkDeleteUsersDialog
+        users={selectedUsers}
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        onResult={(result) => {
+          // 只把失败的留在选中集合里：成功的账号已经删掉，再勾着只会报「不存在」。
+          setSelectedIds(new Set(result.results.filter((item) => !item.ok).map((item) => item.id)));
+        }}
+      />
     </div>
   );
 }

@@ -471,6 +471,41 @@ async function main() {
     check("撤销判罚（无判罚可撤销时跳过）", true, true);
   }
 
+  section("9.75 v23 组别汇总 / 直播资料 / 后台批量");
+  const divisions = await call("GET", "/tournaments/divisions");
+  check("组别汇总", divisions.status, 200);
+  check("汇总含内置组别", (divisions.data?.data?.items ?? []).length >= 1, true);
+
+  const live = await call("PATCH", "/me", {
+    livePlatform: "bilibili",
+    liveUrl: "https://live.bilibili.com/123456",
+  }, tokenA);
+  check("保存直播资料", live.status, 200);
+  check("直播平台已保存", live.data?.data?.livePlatform, "bilibili");
+
+  const adminOne = await call("POST", "/admin/users", {
+    username: `bulk_one_${stamp}`,
+    email: `bulk_one_${stamp}@apexnexus.gg`,
+    password: "ApexNexus2026!",
+    role: "player",
+  }, adminToken);
+  check("后台建用户 1", adminOne.status, 201);
+  const adminTwo = await call("POST", "/admin/users", {
+    username: `bulk_two_${stamp}`,
+    email: `bulk_two_${stamp}@apexnexus.gg`,
+    password: "ApexNexus2026!",
+    role: "player",
+  }, adminToken);
+  check("后台建用户 2", adminTwo.status, 201);
+  const bulkIds = [adminOne.data?.data?.id, adminTwo.data?.data?.id].filter(Boolean);
+  const bulkDelete = await call("POST", "/admin/bulk-delete", { resource: "users", ids: bulkIds }, adminToken);
+  check("批量删除用户", bulkDelete.status, 200);
+  check("批量删除成功 2 个", bulkDelete.data?.data?.deleted, 2);
+
+  const analytics = await call("GET", "/admin/analytics?days=7", undefined, adminToken);
+  check("分析含地区分布", Array.isArray(analytics.data?.data?.regions), true);
+  check("分析含设备分布", Array.isArray(analytics.data?.data?.devices), true);
+
   section("9.8 回归巡检：公开 + 登录 + 后台只读接口");
   const publicPaths = [
     "/tournaments",

@@ -63,6 +63,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	adminTeam := &adminTeamHandler{svc: svc}
 	adminVerify := &adminVerifyHandler{svc: svc}
 	transfers := &transferHandler{svc: svc}
+	merc := &mercenaryHandler{svc: svc}
+	adminBulk := &adminBulkHandler{svc: svc}
 	penalties := &penaltyHandler{svc: svc}
 	uploads := &uploadHandler{svc: svc, store: uploadStore}
 	chats := &chatHandler{svc: svc}
@@ -90,6 +92,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/lft", lft.list)
 	api.GET("/invite-codes/:code", teams.lookup)
 	// 选手卡片：公开只读（只暴露公开资料，邮箱/Steam/密码一律不出网）。
+	api.GET("/tournaments/divisions", tournaments.divisions)
 	api.GET("/players/:id", players.profile)
 
 	// 转会：大厅公开只读，池子与报价需要登录
@@ -163,6 +166,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.GET("/team-applications", teams.myApplications)
 	me.POST("/verify", adminVerify.submit)
 	me.GET("/transfers", transfers.mine)
+	me.GET("/mercenary-loans", merc.mine)
 
 	// 战队
 	api.GET("/teams", teams.list)
@@ -177,6 +181,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/teams/:id/applications", authRequired(svc), teams.apply)
 	api.GET("/teams/:id/applications", authRequired(svc), teams.applications)
 	api.PATCH("/teams/:id/applications/:appId", authRequired(svc), teams.reviewApplication)
+	api.GET("/teams/:id/mercenary-loans", authRequired(svc), merc.teamLoans)
 	api.POST("/teams/:id/invites", authRequired(svc), teams.invite)
 
 	// 求组队邀请
@@ -238,6 +243,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/player-verifications", adminVerify.list)
 	admin.PATCH("/player-verifications/:id", adminVerify.review)
 	admin.GET("/transfers", transfers.adminList)
+	admin.GET("/mercenary-loans", merc.adminList)
+	// 后台批量删除与代建账号
+	admin.POST("/bulk-delete", adminBulk.bulkDelete)
+	admin.POST("/users", adminBulk.createUser)
 	admin.GET("/registrations", adminMgr.registrations)
 	// 批量判罚 / 审计检索 / 今日待办：后台运营三件套
 	admin.POST("/registrations/actions", adminExtra.registrationBulkAction)

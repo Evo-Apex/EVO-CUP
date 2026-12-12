@@ -7,6 +7,7 @@ import {
   ImageOff,
   Loader2,
   Megaphone,
+  Radio,
   RotateCcw,
   Save,
   ShieldCheck,
@@ -18,7 +19,6 @@ import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { z } from "zod";
 
 import { Aurora } from "@/components/fx/Aurora";
 import { CountUp } from "@/components/fx/CountUp";
@@ -33,10 +33,18 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { Separator } from "@/components/ui/misc";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
+import {
+  LIVE_PLATFORMS,
+  LIVE_URL_MAX_LENGTH,
+  livePlatformLabel,
+  missingVerifyFields,
+  profileSchema,
+  toFormValues,
+  type ProfileFormValues,
+} from "@/features/profile/schema";
 import { useFreshMe } from "@/features/profile/useFreshMe";
 import {
   MemberAvatar,
-  POSITION_VALUES,
   PositionBadge,
   PositionPicker,
   RankTag,
@@ -44,47 +52,9 @@ import {
 import { api, qk } from "@/lib/api";
 import { fromNow } from "@/lib/format";
 import { RANK_TIERS, normalizeRank, rankLabel } from "@/lib/ranks";
-import type { RankTier, TeamView, User, VerifyStatus } from "@/lib/types";
+import type { TeamView, User, VerifyStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { isAdmin, useAuthStore } from "@/store/auth";
-
-/** z.enum 需要字面量元组，而 RANK_TIERS 是普通数组，这里收窄一次即可。 */
-const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
-
-/** 头像既可能是上传接口给的站内路径（/uploads/...），也可能是外链。 */
-const imageUrlField = z
-  .string()
-  .trim()
-  .refine(
-    (value) => value === "" || /^(https?:\/\/|\/)/i.test(value),
-    "请输入 http(s) 开头的图片链接或站内路径",
-  );
-
-const profileSchema = z.object({
-  // 昵称是提交赛事组审核的必填项：报名名单、选手卡片、转会池展示的都是它。
-  nickname: z.string().trim().min(2, "昵称至少 2 个字").max(24, "昵称最多 24 个字"),
-  // QQ 平时选填（审核时必填），但一旦填了就必须是 5-16 位数字，
-  // 否则后端会把整份 PATCH 打回，连头像都存不进去。
-  qq: z
-    .string()
-    .trim()
-    .refine((value) => value === "" || /^[0-9]{5,16}$/.test(value), "QQ 号需为 5-16 位数字"),
-  eaId: z.string().trim().max(32, "EA ID 最多 32 个字符"),
-  steamId: z.string().trim().max(64, "Steam ID 最多 64 个字符"),
-  rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
-  preferredRoles: z.array(z.enum(POSITION_VALUES)).max(3, "最多选择 3 个常用定位"),
-  rankScreenshotUrl: imageUrlField,
-  // 历史段位图与上赛季排位图分开存：赛事组要看的是长期水平。
-  historyRankScreenshotUrl: imageUrlField,
-  avatarUrl: imageUrlField,
-  bio: z.string().trim().max(200, "简介最多 200 个字符"),
-  // 两个开关始终随表单提交：后端用指针区分「没传」与「传 false」，
-  // 不传等于玩家永远关不掉它。
-  openToTransfer: z.boolean(),
-  mercenaryAvailable: z.boolean(),
-});
-
-type ProfileFormValues = z.infer<typeof profileSchema>;
 
 const QUICK_LINKS: { to: string; title: string; text: string; icon: typeof Users }[] = [
   { to: "/teams", title: "我的战队", text: "编制、入队审批与席位管理", icon: ShieldHalf },
@@ -92,24 +62,6 @@ const QUICK_LINKS: { to: string; title: string; text: string; icon: typeof Users
   { to: "/lft", title: "自由人市场", text: "挂牌求组队或招募队员", icon: Megaphone },
   { to: "/tournaments", title: "赛事大厅", text: "报名、签到与实时积分", icon: Trophy },
 ];
-
-function toFormValues(user: User): ProfileFormValues {
-  return {
-    nickname: user.nickname ?? "",
-    qq: user.qq ?? "",
-    eaId: user.eaId ?? "",
-    steamId: user.steamId ?? "",
-    // 兼容老数据里的中文 / 英文全称，统一收敛成 8 档枚举，Select 才不会空选。
-    rankTier: normalizeRank(user.rankTier),
-    preferredRoles: user.preferredRoles ?? [],
-    rankScreenshotUrl: user.rankScreenshotUrl ?? "",
-    historyRankScreenshotUrl: user.historyRankScreenshotUrl ?? "",
-    avatarUrl: user.avatarUrl ?? "",
-    bio: user.bio ?? "",
-    openToTransfer: Boolean(user.openToTransfer),
-    mercenaryAvailable: Boolean(user.mercenaryAvailable),
-  };
-}
 
 /* -------------------------------------------------------------------------- */
 /* 赛事组审核                                                                   */
@@ -137,25 +89,6 @@ const VERIFY_META: Record<VerifyStatus, { label: string; tone: BadgeProps["tone"
     hint: "按驳回理由改完资料后可以重新提交。",
   },
 };
-
-/**
- * 本地计算「提交审核还缺什么」。
- *
- * 为什么前端自己算而不是等后端 400：后端 missingFields 只在审核列表里下发，
- * 玩家侧拿不到；等点了提交才被告知缺 QQ，等于让人多跑一趟。
- * 顺序与后端 missingPlayerVerifyFields 一致，两处文案能对上。
- */
-function missingVerifyFields(values: ProfileFormValues): string[] {
-  const required: [string, string][] = [
-    ["昵称", values.nickname],
-    ["EA ID", values.eaId],
-    ["QQ", values.qq],
-    ["当前段位", values.rankTier],
-    ["上赛季排位截图", values.rankScreenshotUrl],
-    ["历史段位图", values.historyRankScreenshotUrl],
-  ];
-  return required.filter(([, value]) => String(value ?? "").trim() === "").map(([label]) => label);
-}
 
 /** 一个开关卡片：整块可点，role=switch 让读屏也能读出开 / 关状态。 */
 function ToggleSetting({
@@ -205,6 +138,33 @@ function ToggleSetting({
         <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">{hint}</span>
       </span>
     </button>
+  );
+}
+
+/**
+ * 段位凭证缩略图。
+ *
+ * 上赛季排位与历史段位两张图长得一样，只有标题和空态文案要换，
+ * 抽出来免得把 img / 兜底块复制两遍——以后改样式只需改一处。
+ */
+function RankShot({ title, url }: { title: string; url: string }) {
+  return (
+    <div>
+      <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">{title}</div>
+      {url ? (
+        <img
+          src={url}
+          alt={title}
+          className="mt-1.5 w-full border border-line/80 object-cover"
+          loading="lazy"
+        />
+      ) : (
+        <div className="mt-1.5 flex h-24 flex-col items-center justify-center border border-dashed border-line/80 bg-void/40 text-center">
+          <ImageOff className="h-5 w-5 text-muted/60" />
+          <span className="mt-1.5 text-[12px] text-muted/70">还没有上传</span>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -429,23 +389,33 @@ function ProfileForm({ user }: { user: User }) {
     defaultValues: toFormValues(user),
   });
 
-  // 头像预览由 ImageUpload 自己负责，这里只给段位截图做即时回显。
-  const screenshotPreview = form.watch("rankScreenshotUrl");
   // 审核必填项提示要在输入过程中实时变化：字段一共六个，整份 watch 的代价可以忽略。
   const watched = form.watch();
   const missing = missingVerifyFields(watched);
+  // 没选平台时藏起链接输入：后端允许空平台，界面上也不该留一个填了也会被忽略的框。
+  const livePlatform = form.watch("livePlatform");
 
   const mutation = useMutation({
     mutationFn: (values: ProfileFormValues) => api.patch<User>("/me", values),
-    onSuccess: (updated: User | null | undefined) => {
+    onSuccess: (updated: User | null | undefined, values: ProfileFormValues) => {
       if (updated && typeof updated === "object") {
-        updateUser(updated);
-        form.reset(toFormValues(updated));
+        // 老后端回的 user 里可能还没有 livePlatform / liveUrl：用本次提交的值兜底，
+        // 否则一保存就把刚选的平台与链接清空，玩家会以为保存没生效。
+        const merged: User = {
+          ...updated,
+          livePlatform: updated.livePlatform ?? values.livePlatform,
+          liveUrl: updated.liveUrl ?? values.liveUrl,
+        };
+        updateUser(merged);
+        form.reset(toFormValues(merged));
       } else {
         const fallback = { ...user, ...form.getValues() };
         updateUser(fallback);
       }
       void queryClient.invalidateQueries({ queryKey: qk.me() });
+      // 档案页顶部状态来自 GET /auth/me（useFreshMe 的 ["auth-me"]），
+      // 只失效 qk.me() 不会让它重拉；直播链接与审核截图都要靠这次刷新落到页头。
+      void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
       void queryClient.invalidateQueries({ queryKey: qk.myLft() });
       toast.success("档案已更新");
     },
@@ -463,8 +433,14 @@ function ProfileForm({ user }: { user: User }) {
     },
     onSuccess: (updated: User | null | undefined) => {
       if (updated && typeof updated === "object") {
-        updateUser(updated);
-        form.reset(toFormValues(updated));
+        const values = form.getValues();
+        const merged: User = {
+          ...updated,
+          livePlatform: updated.livePlatform ?? values.livePlatform,
+          liveUrl: updated.liveUrl ?? values.liveUrl,
+        };
+        updateUser(merged);
+        form.reset(toFormValues(merged));
       }
       void queryClient.invalidateQueries({ queryKey: qk.me() });
       toast.success("资料已提交赛事组审核");
@@ -481,7 +457,7 @@ function ProfileForm({ user }: { user: User }) {
     }
     const valid = await form.trigger();
     if (!valid) {
-      toast.error("表单里有不合规的字段（昵称长度 / QQ 位数 / 图片地址），改好后再提交审核");
+      toast.error("表单里有不合规的字段（昵称长度 / QQ 位数 / 图片地址 / 直播链接），改好后再提交审核");
       return;
     }
     verifyMutation.mutate(note);
@@ -576,14 +552,14 @@ function ProfileForm({ user }: { user: User }) {
             <FieldError>{form.formState.errors.avatarUrl?.message}</FieldError>
           </Field>
           <Field>
-            {/* 上传接口的 kind 目前只认 avatar / team-logo / news-cover，
-                所以历史段位图先借用 avatar 目录，等后端加了专用 kind 再换 */}
+            {/* 审核材料按目录分开存：history-rank 与上赛季的 rank-proof 各归各的，
+                赛事组在后台能按目录比对，以后清理某一类也不会误删另一类 */}
             <Controller
               control={form.control}
               name="historyRankScreenshotUrl"
               render={({ field }) => (
                 <ImageUpload
-                  kind="avatar"
+                  kind="history-rank"
                   label="历史段位图（审核必填）"
                   value={field.value}
                   onChange={field.onChange}
@@ -597,8 +573,20 @@ function ProfileForm({ user }: { user: User }) {
         </div>
 
         <Field>
-          <Label htmlFor="profile-shot">上赛季排位截图链接（已上传则保留原图）</Label>
-          <Input id="profile-shot" placeholder="https://..." {...form.register("rankScreenshotUrl")} />
+          <Controller
+            control={form.control}
+            name="rankScreenshotUrl"
+            render={({ field }) => (
+              <ImageUpload
+                kind="rank-proof"
+                label="上赛季排位截图（审核必填）"
+                value={field.value}
+                onChange={field.onChange}
+                disabled={mutation.isPending}
+                hint="上赛季结算的排位截图，赛事组据此核对当前水平；单张不超过 2MB"
+              />
+            )}
+          />
           <FieldError>{form.formState.errors.rankScreenshotUrl?.message}</FieldError>
         </Field>
 
@@ -612,17 +600,6 @@ function ProfileForm({ user }: { user: User }) {
           <FieldError>{form.formState.errors.preferredRoles?.message}</FieldError>
         </Field>
 
-        {screenshotPreview ? (
-          <div className="clip-notch-sm flex items-center gap-3 border border-line/80 bg-void/50 p-2.5">
-            <img
-              src={screenshotPreview}
-              alt="段位截图预览"
-              className="h-10 w-16 border border-line/60 object-cover"
-            />
-            <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">段位截图预览</span>
-          </div>
-        ) : null}
-
         <Field>
           <Label htmlFor="profile-bio">个人简介</Label>
           <Textarea
@@ -633,6 +610,68 @@ function ProfileForm({ user }: { user: User }) {
           />
           <FieldError>{form.formState.errors.bio?.message}</FieldError>
         </Field>
+
+        <div className="space-y-3 border-t border-line/70 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">直播信息</div>
+            <Badge tone={livePlatform ? "ion" : "muted"}>
+              {livePlatform ? livePlatformLabel(livePlatform) : "不直播"}
+            </Badge>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field>
+              <Label htmlFor="profile-live-platform">直播平台</Label>
+              <Controller
+                control={form.control}
+                name="livePlatform"
+                render={({ field }) => (
+                  <Select
+                    id="profile-live-platform"
+                    value={field.value}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      field.onChange(next);
+                      // 切回「不直播」时顺手清掉链接：否则会留下一条没有平台归属的链接，
+                      // 下次再选平台时它又冒出来，玩家会以为之前清空没保存成功。
+                      if (!next) form.setValue("liveUrl", "");
+                    }}
+                    onBlur={field.onBlur}
+                    disabled={mutation.isPending}
+                  >
+                    {LIVE_PLATFORMS.map((item) => (
+                      <option key={item.value || "none"} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              />
+              <FieldError>{form.formState.errors.livePlatform?.message}</FieldError>
+            </Field>
+
+            {livePlatform ? (
+              <Field>
+                <Label htmlFor="profile-live-url">直播间 / 视频链接</Label>
+                <Input
+                  id="profile-live-url"
+                  placeholder="https://live.douyin.com/..."
+                  inputMode="url"
+                  autoComplete="url"
+                  maxLength={LIVE_URL_MAX_LENGTH}
+                  {...form.register("liveUrl")}
+                />
+                <FieldError>{form.formState.errors.liveUrl?.message}</FieldError>
+              </Field>
+            ) : (
+              <p className="text-[12px] leading-relaxed text-muted sm:pt-6">
+                选择平台后填写直播间或视频链接，比赛日会展示在选手卡片上。
+              </p>
+            )}
+          </div>
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+            链接只支持 http(s)，最多 {LIVE_URL_MAX_LENGTH} 个字符，随「保存档案」一起提交
+          </p>
+        </div>
 
         <div className="space-y-2 border-t border-line/70 pt-4">
           <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">转会与雇佣兵</div>
@@ -717,6 +756,9 @@ export default function Profile() {
     (sum, team) => sum + team.members.filter((member) => member.role !== "sub").length,
     0,
   );
+  // 只给 http(s) 链接渲染直播入口：老数据 / 手工改库可能塞进 javascript: 这类伪协议，
+  // 直接放进 <a href> 等于给自己留一个点击即执行的洞。
+  const liveHref = /^https?:\/\//i.test(user.liveUrl ?? "") ? (user.liveUrl ?? "") : "";
 
   return (
     <div className="space-y-8">
@@ -743,8 +785,8 @@ export default function Profile() {
                 <Badge tone={VERIFY_META[user.verifyStatus ?? "none"].tone}>
                   资料{VERIFY_META[user.verifyStatus ?? "none"].label}
                 </Badge>
-                <Badge tone={user.rankScreenshotUrl ? "success" : "muted"}>
-                  {user.rankScreenshotUrl ? "段位凭证已上传" : "段位凭证待上传"}
+                <Badge tone={user.rankScreenshotUrl && user.historyRankScreenshotUrl ? "success" : "muted"}>
+                  {user.rankScreenshotUrl && user.historyRankScreenshotUrl ? "段位凭证已上传" : "段位凭证待补齐"}
                 </Badge>
               </div>
             </div>
@@ -816,6 +858,18 @@ export default function Profile() {
                 <RankTag tier={user.rankTier} />
                 <Badge tone={isAdmin(user) ? "ember" : "muted"}>{isAdmin(user) ? "裁判" : "玩家"}</Badge>
               </div>
+
+              {liveHref && user.livePlatform ? (
+                <a
+                  href={liveHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="clip-notch-sm mt-2 inline-flex items-center gap-1.5 border border-ion/40 bg-ion/10 px-2 py-1 font-mono text-[11px] uppercase tracking-[0.16em] text-ion transition-colors hover:border-ion/70"
+                >
+                  <Radio className="h-3 w-3" />
+                  {livePlatformLabel(user.livePlatform)}
+                </a>
+              ) : null}
 
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {user.preferredRoles && user.preferredRoles.length > 0 ? (
@@ -889,23 +943,17 @@ export default function Profile() {
           <Card className="p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-ember">段位凭证</span>
-              <Badge tone={user.rankScreenshotUrl ? "success" : "muted"}>
-                {user.rankScreenshotUrl ? "已上传" : "未上传"}
+              <Badge tone={user.rankScreenshotUrl && user.historyRankScreenshotUrl ? "success" : "muted"}>
+                {user.rankScreenshotUrl && user.historyRankScreenshotUrl ? "已上传" : "待补齐"}
               </Badge>
             </div>
-            {user.rankScreenshotUrl ? (
-              <img
-                src={user.rankScreenshotUrl}
-                alt="段位截图"
-                className="mt-3 w-full border border-line/80 object-cover"
-                loading="lazy"
-              />
-            ) : (
-              <div className="mt-3 flex h-28 flex-col items-center justify-center border border-dashed border-line/80 bg-void/40 text-center">
-                <ImageOff className="h-5 w-5 text-muted/60" />
-                <span className="mt-2 text-[12px] text-muted/70">还没有上传段位截图</span>
-              </div>
-            )}
+            <div className="mt-3 space-y-3">
+              <RankShot title="上赛季排位" url={user.rankScreenshotUrl} />
+              <RankShot title="历史段位" url={user.historyRankScreenshotUrl ?? ""} />
+            </div>
+            <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+              两张图随「保存档案」写入资料
+            </p>
           </Card>
 
           <FavoriteLegendsCard user={user} />

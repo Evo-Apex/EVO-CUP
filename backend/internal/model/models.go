@@ -511,6 +511,9 @@ type User struct {
 	VerifyNote   string       `gorm:"size:300" json:"verifyNote"`
 	VerifiedAt   *time.Time   `json:"verifiedAt,omitempty"`
 	VerifiedBy   string       `gorm:"type:uuid;default:null" json:"verifiedBy,omitempty"`
+	// LivePlatform 是可选直播平台（douyin / bilibili / douyu）；LiveURL 是直播间或视频链接。
+	LivePlatform string `gorm:"size:16" json:"livePlatform"`
+	LiveURL      string `gorm:"size:512" json:"liveUrl"`
 	// OpenToTransfer 愿意接受转会邀请；MercenaryAvailable 可作雇佣兵补位。
 	OpenToTransfer     bool      `gorm:"not null;default:false" json:"openToTransfer"`
 	MercenaryAvailable bool      `gorm:"not null;default:false" json:"mercenaryAvailable"`
@@ -756,12 +759,19 @@ type DropPick struct {
 
 // AnalyticsEvent 是匿名/登录都可上报的浏览事件，用于后台流量看板。
 type AnalyticsEvent struct {
-	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
-	Path      string    `gorm:"size:256;not null" json:"path"`
-	Referrer  string    `gorm:"size:256" json:"referrer"`
-	SessionID string    `gorm:"size:64;index" json:"sessionId"`
-	UserID    *string   `gorm:"type:uuid;index" json:"userId"`
-	CreatedAt time.Time `gorm:"index" json:"createdAt"`
+	ID        string  `gorm:"type:uuid;primaryKey" json:"id"`
+	Path      string  `gorm:"size:256;not null" json:"path"`
+	Referrer  string  `gorm:"size:256" json:"referrer"`
+	SessionID string  `gorm:"size:64;index" json:"sessionId"`
+	UserID    *string `gorm:"type:uuid;index" json:"userId"`
+	// IP 只存脱敏值（1.2.\*.\*），够看地区分布又不至于把完整地址落库。
+	IP string `gorm:"size:48;index" json:"ip"`
+	// Region 来自 CDN 的 CF-IPCountry / X-Vercel-IP-Country，没有就走语言推断。
+	Region       string    `gorm:"size:16;index" json:"region"`
+	ReferrerHost string    `gorm:"size:120" json:"referrerHost"`
+	UserAgent    string    `gorm:"size:280" json:"userAgent"`
+	Device       string    `gorm:"size:16;index" json:"device"`
+	CreatedAt    time.Time `gorm:"index" json:"createdAt"`
 }
 
 // ApplicationStatus 是社区办赛申请的审核状态。
@@ -1034,6 +1044,21 @@ type Transfer struct {
 	User       *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
 	FromTeam   *Team     `gorm:"foreignKey:FromTeamID" json:"fromTeam,omitempty"`
 	ToTeam     *Team     `gorm:"foreignKey:ToTeamID" json:"toTeam,omitempty"`
+}
+
+// MercenaryLoan 是「雇佣兵临时入队」的租借记录。
+//
+// 报名名单上只标 mercenary 不够：租借必须知道「为哪场赛事、进了哪支队伍、
+// 什么时候该归还」。赛事结束（或取消）时按这张表把雇佣兵移出队伍、发通知。
+type MercenaryLoan struct {
+	ID           string     `gorm:"type:uuid;primaryKey" json:"id"`
+	TournamentID string     `gorm:"type:uuid;index;not null" json:"tournamentId"`
+	TeamID       string     `gorm:"type:uuid;index;not null" json:"teamId"`
+	UserID       string     `gorm:"type:uuid;index;not null" json:"userId"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	ReleasedAt   *time.Time `json:"releasedAt,omitempty"`
+	User         *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	Team         *Team      `gorm:"foreignKey:TeamID" json:"team,omitempty"`
 }
 
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。

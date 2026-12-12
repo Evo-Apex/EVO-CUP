@@ -39,6 +39,9 @@ export interface User {
   openToTransfer?: boolean;
   /** 可接受雇佣兵邀请（临时补位，不改变所属战队）。 */
   mercenaryAvailable?: boolean;
+  /** 可选直播平台；liveUrl 是直播间或视频链接。 */
+  livePlatform?: "" | "douyin" | "bilibili" | "douyu";
+  liveUrl?: string;
   rankTier: RankTier | "";
   /** 后端给的中文段位名，前端不自己拼。 */
   rankTierLabel?: string;
@@ -495,6 +498,11 @@ export interface AnalyticsSummary {
   daily: { date: string; pageviews: number; sessions: number }[];
   topPages: { path: string; views: number }[];
   topReferrers: { referrer: string; views: number }[];
+  /** 地区 / 设备 / 来源 host / 脱敏 IP 的分布（v23）。 */
+  regions?: { region: string; count: number }[];
+  devices?: { device: string; count: number }[];
+  referrers?: { host: string; count: number }[];
+  ips?: { ip: string; count: number }[];
 }
 
 /* -------------------------------------------------------------------------
@@ -658,4 +666,32 @@ export interface TransferView {
   user?: Pick<TeamMemberView, "userId" | "username" | "eaId" | "avatarUrl">;
   fromTeam?: TeamBrief | null;
   toTeam?: TeamBrief | null;
+}
+
+/* -------------------------------------------------------------------------
+ * v23：组别汇总 / 后台批量 / 后台建用户
+ * ---------------------------------------------------------------------- */
+
+/** 赛事列表筛选用：库里出现过的组别及数量（含自定义组别）。 */
+export interface DivisionSummary {
+  division: string;
+  label: string;
+  count: number;
+}
+
+/** 后台批量删除结果（逐项成功/失败，失败项带原因）。 */
+export interface BulkDeleteResult {
+  results: { id: string; ok: boolean; error?: string }[];
+  deleted: number;
+  failed: number;
+}
+
+/** 后台代建用户入参。 */
+export interface AdminUserCreateInput {
+  username: string;
+  email: string;
+  password: string;
+  role: UserRole;
+  eaId?: string;
+  nickname?: string;
 }

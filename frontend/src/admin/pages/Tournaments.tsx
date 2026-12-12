@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -8,6 +8,7 @@ import {
   Copy,
   Crown,
   ExternalLink,
+  ListChecks,
   Loader2,
   MapPin,
   Pencil,
@@ -20,6 +21,7 @@ import {
   Trash2,
   TriangleAlert,
   Trophy,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -45,6 +47,7 @@ import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
 import { APEX_MAPS } from "@/lib/maps";
 import type {
+  BulkDeleteResult,
   DropMode,
   TournamentKind,
   TournamentMode,
@@ -1483,6 +1486,197 @@ function DeleteTournamentDialog({
   );
 }
 
+/* -------------------------------------------------------------------------- */
+/* 批量删除                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 底部批量条：固定贴底，长列表翻到哪儿都能直接删。
+ * z-40 压在页面内容上、低于弹窗的 z-50，二次确认层不会被这条挡住。
+ */
+function BulkSelectionBar({
+  count,
+  onDelete,
+  onCancel,
+}: {
+  count: number;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2 border border-ember/40 bg-panel/95 px-3.5 py-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] backdrop-blur">
+      <Meta className="flex items-center gap-1.5">
+        <ListChecks className="h-3.5 w-3.5 text-ember" />
+        已选 <span className="text-ink tabular-nums">{count}</span> 项
+      </Meta>
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <Button variant="danger" size="sm" onClick={onDelete}>
+          <Trash2 className="h-3.5 w-3.5" />
+          批量删除
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          <X className="h-3.5 w-3.5" />
+          取消
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** 可删状态：与单条删除一致，其它状态服务端会拒绝（失败项会带原因回来）。 */
+const BULK_DELETABLE_STATUSES: TournamentStatus[] = ["draft", "registering"];
+
+function BulkDeleteTournamentsDialog({
+  tournaments,
+  open,
+  onOpenChange,
+  onResult,
+}: {
+  tournaments: AdminTournament[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** 把成功/失败结果交回页面：成功项从选中集合移除，失败项留下可重试。 */
+  onResult: (result: BulkDeleteResult) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [outcome, setOutcome] = useState<BulkDeleteResult | null>(null);
+
+  useEffect(() => {
+    if (open) setOutcome(null);
+  }, [open]);
+
+  const mutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      api.post<BulkDeleteResult>("/admin/bulk-delete", { resource: "tournaments", ids }),
+    onSuccess: (result) => {
+      setOutcome(result);
+      onResult(result);
+      // 删赛会连带报名、对局与积分，后台报名页、前台赛事列表都要刷。
+      void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
+      void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
+      if (result.failed === 0) {
+        toast.success(`成功 ${result.deleted}，失败 0`);
+        onOpenChange(false);
+        return;
+      }
+      const failures = result.results.filter((item) => !item.ok);
+      // toast 只列前 12 条完整 id；更多失败项在弹窗结果区里逐条列出，避免 toast 撑爆。
+      const listed = failures
+        .slice(0, 12)
+        .map((item) => `${item.id} · ${item.error || "未知原因"}`)
+        .join("；");
+      const more = failures.length > 12 ? `；…等 ${failures.length} 项，完整列表见弹窗` : "";
+      toast.error(`成功 ${result.deleted}，失败 ${result.failed}`, {
+        description: `${listed}${more}`,
+        duration: 15_000,
+      });
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "批量删除失败");
+    },
+  });
+
+  const pending = mutation.isPending;
+  const count = tournaments.length;
+  const failures = outcome?.results.filter((item) => !item.ok) ?? [];
+  // 不在可删状态的目标提前说清楚：服务端会逐条拒绝，这里先给运营一个预警。
+  const blocked = tournaments.filter((item) => !BULK_DELETABLE_STATUSES.includes(item.status)).length;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // 请求进行中不许关窗，否则运营看不到逐条结果。
+        if (!next && pending) return;
+        onOpenChange(next);
+      }}
+      title={`批量删除赛事（${count} 场）`}
+      description="不可撤销；服务端逐条判定，失败项会原样保留。"
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            {failures.length > 0 ? "关闭" : "取消"}
+          </Button>
+          <Button
+            variant="danger"
+            type="button"
+            disabled={pending || count === 0}
+            onClick={() => mutation.mutate(tournaments.map((item) => item.id))}
+          >
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            {pending ? "删除中" : `确认删除 ${count} 场`}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="border border-line bg-void/40 px-3 py-2.5">
+          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">批量目标</div>
+          <p className="mt-1 text-[13px] text-ink">
+            将对 <span className="font-mono tabular-nums">{count}</span> 场赛事执行删除
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-1">
+            {tournaments.slice(0, 6).map((item) => (
+              <li
+                key={item.id}
+                className="border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-muted"
+              >
+                {item.title}
+              </li>
+            ))}
+            {count > 6 ? (
+              <li className="px-1.5 py-0.5 font-mono text-[11px] text-muted">…等 {count} 场</li>
+            ) : null}
+          </ul>
+        </div>
+
+        <p className="text-[13px] leading-relaxed text-muted">删除赛事会连同这些数据一起清掉：</p>
+        <ul className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
+          <li>· 报名名单、候补顺位与签到记录</li>
+          <li>· 对局、单局名次 / 击杀与积分记录</li>
+          <li>· 跳点选点与顺位</li>
+        </ul>
+
+        <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            只有筹备中（draft）与报名中（registering）的赛事可以删除；其它状态的赛事会被服务端拒绝，
+            失败项会在结果里列出原因。
+          </span>
+        </p>
+
+        {blocked > 0 ? (
+          <p className="text-[12px] leading-relaxed text-warning">
+            选中项里有 <span className="font-mono tabular-nums">{blocked}</span> 场不在可删状态，
+            提交后会逐条失败；想保留它们请先取消勾选。
+          </p>
+        ) : null}
+
+        {outcome && failures.length > 0 ? (
+          <div className="space-y-1.5 border border-ember/40 bg-ember/10 px-3 py-2.5">
+            <div className="font-display text-[13px] font-semibold text-ink">
+              成功 {outcome.deleted}，失败 {outcome.failed}
+            </div>
+            <ul className="max-h-40 space-y-1 overflow-y-auto">
+              {failures.map((item) => (
+                <li
+                  key={item.id}
+                  className="break-words font-mono text-[11px] leading-relaxed text-ember"
+                >
+                  {item.id} · {item.error || "未知原因"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
 export default function Tournaments() {
   const queryClient = useQueryClient();
 
@@ -1496,6 +1690,10 @@ export default function Tournaments() {
   const [deleting, setDeleting] = useState<AdminTournament | null>(null);
   const [cloning, setCloning] = useState<AdminTournament | null>(null);
   const [scoreTarget, setScoreTarget] = useState<AdminTournament | null>(null);
+  // 多选集合只存 id：列表刷新会换掉赛事对象，id 才是稳定标识。
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const headerCheckboxRef = useRef<HTMLInputElement>(null);
 
   const tournamentsQuery = useQuery({
     queryKey: qk.admin("tournaments"),
@@ -1555,6 +1753,54 @@ export default function Tournaments() {
     keyword.trim() !== "" || statusFilter !== "all" || divisionFilter !== "all" || kindFilter !== "all";
   const loading = tournamentsQuery.isLoading;
   const error = tournamentsQuery.isError ? (tournamentsQuery.error as Error) : null;
+
+  const selectedTournaments = useMemo(
+    () => filtered.filter((item) => selectedIds.has(item.id)),
+    [filtered, selectedIds],
+  );
+  const allSelected = filtered.length > 0 && selectedTournaments.length === filtered.length;
+  const someSelected = selectedTournaments.length > 0 && !allSelected;
+
+  // 选中集合始终收敛到当前可见行：筛选一变就剔掉看不见的赛事，
+  // 免得批量删除作用到运营已经看不到的赛程上。
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visible = new Set(filtered.map((item) => item.id));
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (visible.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [filtered]);
+
+  // checkbox 的 indeterminate 只能走 DOM 属性，React 没有对应 prop。
+  useEffect(() => {
+    if (headerCheckboxRef.current) headerCheckboxRef.current.indeterminate = someSelected;
+  }, [someSelected]);
+
+  const toggleTournament = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllTournaments = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) filtered.forEach((item) => next.delete(item.id));
+      else filtered.forEach((item) => next.add(item.id));
+      return next;
+    });
+  };
+
+  const clearSelection = () => setSelectedIds(new Set());
 
   return (
     <div className="space-y-4">
@@ -1671,8 +1917,19 @@ export default function Tournaments() {
           </div>
         ) : null}
 
-        <TableWrap minWidth="min-w-[1000px]">
+        <TableWrap minWidth="min-w-[1080px]">
           <THead>
+            <TH className="w-10">
+              <input
+                ref={headerCheckboxRef}
+                type="checkbox"
+                checked={allSelected}
+                disabled={loading || tournamentsQuery.isFetching || filtered.length === 0}
+                onChange={toggleAllTournaments}
+                aria-label="全选当前赛事列表"
+                className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
+              />
+            </TH>
             <TH className="w-[26%]">标题</TH>
             <TH className="w-24">组别</TH>
             <TH className="w-36">来源 / 模式</TH>
@@ -1684,13 +1941,22 @@ export default function Tournaments() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={7}>
+                <td colSpan={8}>
                   <SkeletonRows rows={5} />
                 </td>
               </tr>
             ) : (
               filtered.map((tournament) => (
                 <TR key={tournament.id}>
+                  <TD>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(tournament.id)}
+                      onChange={() => toggleTournament(tournament.id)}
+                      aria-label={`选择《${tournament.title}》`}
+                      className="h-3.5 w-3.5 cursor-pointer accent-ember"
+                    />
+                  </TD>
                   <TD>
                     <div className="flex items-center gap-2">
                       <span className="max-w-[20rem] truncate font-display text-[13px] font-semibold text-ink">
@@ -1859,7 +2125,7 @@ export default function Tournaments() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>
             显示 {filtered.length} 条 · 共 {tournaments.length} 条（含草稿与已取消）· 删除仅
-            draft / registering
+            draft / registering · 批量走 /admin/bulk-delete
           </Meta>
           <Meta className="tabular-nums">
             进行中 {counts.ongoing} · 筹备 {counts.draft} · 已结束 {counts.finished}
@@ -1868,6 +2134,24 @@ export default function Tournaments() {
       </Panel>
 
       <NewTournamentDialog open={createOpen} onOpenChange={setCreateOpen} />
+
+      {selectedTournaments.length > 0 ? (
+        <BulkSelectionBar
+          count={selectedTournaments.length}
+          onDelete={() => setBulkOpen(true)}
+          onCancel={clearSelection}
+        />
+      ) : null}
+
+      <BulkDeleteTournamentsDialog
+        tournaments={selectedTournaments}
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        onResult={(result) => {
+          // 只把失败的留在选中集合里：成功的赛事已经删掉，再勾着只会报「不存在」。
+          setSelectedIds(new Set(result.results.filter((item) => !item.ok).map((item) => item.id)));
+        }}
+      />
 
       <EditTournamentDialog
         open={editOpen}

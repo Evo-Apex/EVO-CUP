@@ -45,6 +45,14 @@ const (
 	// transferRecentHandled 是收件箱里保留的「已处理」条数：
 	// 选手要能回看刚拒绝过谁，但没必要把全部历史都拉给前端。
 	transferRecentHandled = 10
+	// transferWindowDays / transferLimitPerWindow 是转会冷却口径：30 天内最多 2 次。
+	//
+	// 为什么要冷却：社区赛的战队只有 3 个主力位，没有冷却时「赛前临时换血」
+	// 就是一套现成打法 —— 一个队长把人挖走、对方队长再把别人挖回来，
+	// 同一批人一晚上能换三支队，报名名单与积分归属全部变成赛前博弈工具。
+	// 30 天 / 2 次是「允许换一次环境、但不允许反复横跳」的最低门槛。
+	transferWindowDays     = 30
+	transferLimitPerWindow = 2
 )
 
 // TransferOfferInput 是 POST /api/transfers/offers 的入参。
@@ -250,6 +258,38 @@ func (s *Service) hasPendingTransferOffer(targetID, toTeamID string) (bool, erro
 		return false, err
 	}
 	return count > 0, nil
+}
+
+// transferWindowStart 是冷却窗口的起点：现在往前 30 天。
+//
+// 单抽一个纯函数而不是在两处各写一次 now.Add(-30*24h)：统计（recentTransferCount）
+// 与单测的边界断言必须用同一个表达式，否则「正好 30 天前那次算不算」会各说各话。
+func transferWindowStart(now time.Time) time.Time {
+	return now.Add(-transferWindowDays * 24 * time.Hour)
+}
+
+// transferCooldownError 把「窗口内的成功转会次数」翻译成业务错误。
+//
+// 抽成纯函数是为了能不起数据库就跑完整矩阵（0 / 1 / 2 / 3 次，见 transfer_test.go）：
+// 这个阈值是「接受转会」唯一的频率闸门，判成 > 还是 >= 只差一次，线上却是
+// 「能换第二次」与「第二次就换不了」的区别。
+func transferCooldownError(recent int) error {
+	if recent < transferLimitPerWindow {
+		return nil
+	}
+	return Conflict("30 天内最多转会 %d 次，请稍后再试", transferLimitPerWindow)
+}
+
+// recentTransferCount 统计该用户在上一次转会窗口内的成功转会条数。
+//
+// 只数 transfers（成功换队的流水），不数 transfer_offers：被拒绝、被作废的报价
+// 没有真的换队，把它们算进冷却会让「被十个人挖过、一次都没去」的人反而被锁住。
+func (s *Service) recentTransferCount(userID string, now time.Time) (int64, error) {
+	var count int64
+	err := s.DB.Model(&model.Transfer{}).
+		Where("user_id = ? AND created_at >= ?", userID, transferWindowStart(now)).
+		Count(&count).Error
+	return count, err
 }
 
 // TransferPool 列出「已开放转会、且不在我队」的选手。
@@ -494,6 +534,16 @@ func (s *Service) AcceptTransferOffer(userID, offerID string) (*TransferView, er
 	if offer.Status != TransferStatusPending {
 		return nil, Conflict("该转会邀请已处理")
 	}
+	// 冷却在事务之前判：30 天最多 2 次是「接受转会」的频率闸门，
+	// 放在事务里判断行不通 —— 它要读的是本表的历史行，而本事务马上就会往里写一行，
+	// 锁住 team 行也挡不住「同一个人同时接受两份报价」（那是两条不同的 team 行）。
+	recent, err := s.recentTransferCount(userID, time.Now().UTC())
+	if err != nil {
+		return nil, ErrFromDB(err, "检查转会冷却失败")
+	}
+	if err := transferCooldownError(int(recent)); err != nil {
+		return nil, err
+	}
 
 	now := time.Now().UTC()
 	transfer := &model.Transfer{
@@ -510,7 +560,7 @@ func (s *Service) AcceptTransferOffer(userID, offerID string) (*TransferView, er
 		toTeamName    string
 	)
 
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		teamIDs := []string{offer.ToTeamID}
 		if offer.FromTeamID != "" && offer.FromTeamID != offer.ToTeamID {
 			teamIDs = append(teamIDs, offer.FromTeamID)

@@ -1,0 +1,140 @@
+import { z } from "zod";
+
+import { POSITION_VALUES } from "@/features/team/shared";
+import { RANK_TIERS, normalizeRank } from "@/lib/ranks";
+import type { RankTier, User } from "@/lib/types";
+
+/**
+ * 个人档案的表单契约。
+ *
+ * 为什么从 Profile.tsx 里抽出来：同一份校验要给「保存档案 / 提交审核 / 还原」
+ * 三处复用，直播平台和审核截图又各自新增了字段，留在组件里只会越改越乱。
+ */
+
+/** z.enum 需要字面量元组，而 RANK_TIERS 是普通数组，这里收窄一次即可。 */
+const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
+
+/**
+ * 直播平台选项。
+ *
+ * 空串是「不直播」的真实取值，不是占位符：后端 PATCH /me 用空串清空平台，
+ * 下拉必须能提交出这个值，否则玩家选了平台就再也回不到不直播。
+ */
+export const LIVE_PLATFORMS = [
+  { value: "", label: "不直播" },
+  { value: "douyin", label: "抖音" },
+  { value: "bilibili", label: "B站" },
+  { value: "douyu", label: "斗鱼" },
+] as const;
+
+export type LivePlatform = (typeof LIVE_PLATFORMS)[number]["value"];
+
+/** 与后端 PATCH /me 的枚举对齐：除空串外只认这三家。 */
+const LIVE_PLATFORM_VALUES = ["douyin", "bilibili", "douyu"] as const;
+
+/** 后端 liveUrl 长度上限 512：超长会整份 PATCH 打回，前端先拦一道。 */
+export const LIVE_URL_MAX_LENGTH = 512;
+
+/** 把后端 / 本地存储里的任意值收敛成合法平台，识别不了就当没选。 */
+export function normalizeLivePlatform(raw: unknown): LivePlatform {
+  const value = String(raw ?? "").trim().toLowerCase();
+  return LIVE_PLATFORMS.some((item) => item.value === value) ? (value as LivePlatform) : "";
+}
+
+/** 直播平台的展示名；列表 / 徽章共用，避免各处再写一套中文。 */
+export function livePlatformLabel(raw: unknown): string {
+  const value = normalizeLivePlatform(raw);
+  return LIVE_PLATFORMS.find((item) => item.value === value)?.label ?? "不直播";
+}
+
+/** 头像 / 审核截图既可能是上传接口给的站内路径（/uploads/...），也可能是外链。 */
+export const imageUrlField = z
+  .string()
+  .trim()
+  .refine(
+    (value) => value === "" || /^(https?:\/\/|\/)/i.test(value),
+    "请输入 http(s) 开头的图片链接或站内路径",
+  );
+
+export const profileSchema = z
+  .object({
+    // 昵称是提交赛事组审核的必填项：报名名单、选手卡片、转会池展示的都是它。
+    nickname: z.string().trim().min(2, "昵称至少 2 个字").max(24, "昵称最多 24 个字"),
+    // QQ 平时选填（审核时必填），但一旦填了就必须是 5-16 位数字，
+    // 否则后端会把整份 PATCH 打回，连头像都存不进去。
+    qq: z
+      .string()
+      .trim()
+      .refine((value) => value === "" || /^[0-9]{5,16}$/.test(value), "QQ 号需为 5-16 位数字"),
+    eaId: z.string().trim().max(32, "EA ID 最多 32 个字符"),
+    steamId: z.string().trim().max(64, "Steam ID 最多 64 个字符"),
+    rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
+    preferredRoles: z.array(z.enum(POSITION_VALUES)).max(3, "最多选择 3 个常用定位"),
+    // 上赛季排位图与历史段位图分开存：赛事组要看的是长期水平。
+    rankScreenshotUrl: imageUrlField,
+    historyRankScreenshotUrl: imageUrlField,
+    avatarUrl: imageUrlField,
+    bio: z.string().trim().max(200, "简介最多 200 个字符"),
+    // 两个开关始终随表单提交：后端用指针区分「没传」与「传 false」，
+    // 不传等于玩家永远关不掉它。
+    openToTransfer: z.boolean(),
+    mercenaryAvailable: z.boolean(),
+    livePlatform: z.union([z.literal(""), z.enum(LIVE_PLATFORM_VALUES)]),
+    // 只放行 http(s)：后端会拒绝 javascript: / data: 这类伪协议，
+    // 而链接会渲染成 <a href>，前端不挡就等于给自己留一个 XSS 入口。
+    liveUrl: z
+      .string()
+      .trim()
+      .max(LIVE_URL_MAX_LENGTH, `直播链接最多 ${LIVE_URL_MAX_LENGTH} 个字符`)
+      .refine(
+        (value) => value === "" || /^https?:\/\//i.test(value),
+        "直播链接需以 http:// 或 https:// 开头",
+      ),
+  })
+  .refine((values) => values.livePlatform === "" || values.liveUrl.trim() !== "", {
+    // path 必须指到链接输入框：根节点的错误 react-hook-form 渲染不出来，
+    // 玩家只会看到「保存没反应」却不知道缺什么。
+    path: ["liveUrl"],
+    message: "选了直播平台就要填直播间或视频链接",
+  });
+
+export type ProfileFormValues = z.infer<typeof profileSchema>;
+
+/** 把服务端 user 映射成表单初值；兼容老数据里的中文 / 英文段位全称。 */
+export function toFormValues(user: User): ProfileFormValues {
+  return {
+    nickname: user.nickname ?? "",
+    qq: user.qq ?? "",
+    eaId: user.eaId ?? "",
+    steamId: user.steamId ?? "",
+    rankTier: normalizeRank(user.rankTier),
+    preferredRoles: user.preferredRoles ?? [],
+    rankScreenshotUrl: user.rankScreenshotUrl ?? "",
+    historyRankScreenshotUrl: user.historyRankScreenshotUrl ?? "",
+    avatarUrl: user.avatarUrl ?? "",
+    bio: user.bio ?? "",
+    openToTransfer: Boolean(user.openToTransfer),
+    mercenaryAvailable: Boolean(user.mercenaryAvailable),
+    livePlatform: normalizeLivePlatform(user.livePlatform),
+    liveUrl: user.liveUrl ?? "",
+  };
+}
+
+/**
+ * 本地计算「提交审核还缺什么」。
+ *
+ * 为什么前端自己算而不是等后端 400：后端 missingFields 只在审核列表里下发，
+ * 玩家侧拿不到；等点了提交才被告知缺 QQ，等于让人多跑一趟。
+ * 顺序与后端 missingPlayerVerifyFields 一致，两处文案能对上。
+ */
+export function missingVerifyFields(values: ProfileFormValues): string[] {
+  const required: [string, string][] = [
+    ["昵称", values.nickname],
+    ["EA ID", values.eaId],
+    ["QQ", values.qq],
+    ["当前段位", values.rankTier],
+    ["上赛季排位截图", values.rankScreenshotUrl],
+    ["历史段位图", values.historyRankScreenshotUrl],
+  ];
+  return required.filter(([, value]) => String(value ?? "").trim() === "").map(([label]) => label);
+}

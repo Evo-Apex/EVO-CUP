@@ -197,6 +197,9 @@ type ProfileInput struct {
 	// 与「传了 false」都是 false，玩家就永远关不掉这两个开关。
 	OpenToTransfer     *bool `json:"openToTransfer"`
 	MercenaryAvailable *bool `json:"mercenaryAvailable"`
+	// 可选直播平台（douyin / bilibili / douyu，空串表示不直播）与直播间/视频链接。
+	LivePlatform *string `json:"livePlatform"`
+	LiveURL      *string `json:"liveUrl"`
 }
 
 // 昵称与 QQ 的边界。
@@ -406,6 +409,25 @@ func (s *Service) UpdateProfile(userID string, in ProfileInput) (*model.User, er
 	}
 	if in.OpenToTransfer != nil {
 		updates["open_to_transfer"] = *in.OpenToTransfer
+	}
+	if in.LivePlatform != nil {
+		platform := strings.ToLower(strings.TrimSpace(*in.LivePlatform))
+		switch platform {
+		case "", "douyin", "bilibili", "douyu":
+		default:
+			return nil, BadRequest("未知直播平台：%s（可选 douyin / bilibili / douyu）", *in.LivePlatform)
+		}
+		updates["live_platform"] = platform
+	}
+	if in.LiveURL != nil {
+		link := strings.TrimSpace(*in.LiveURL)
+		if len(link) > 512 {
+			return nil, BadRequest("直播链接过长（最多 512 字符）")
+		}
+		if link != "" && !strings.HasPrefix(link, "http://") && !strings.HasPrefix(link, "https://") {
+			return nil, BadRequest("直播链接需以 http:// 或 https:// 开头")
+		}
+		updates["live_url"] = link
 	}
 	if in.MercenaryAvailable != nil {
 		updates["mercenary_available"] = *in.MercenaryAvailable

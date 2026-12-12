@@ -15,7 +15,7 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/form";
+import { Input, Select } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import { TournamentCard } from "@/components/TournamentCard";
 import { EmptyState, SectionTitle } from "@/components/hud";
@@ -32,7 +32,7 @@ import { api, qk } from "@/lib/api";
 import { TOURNAMENT_STATUS_LABELS, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import type { TournamentKind, TournamentView } from "@/lib/types";
+import type { DivisionSummary, TournamentKind, TournamentView } from "@/lib/types";
 
 const FILTERS = [
   { key: "", label: "全部" },
@@ -48,10 +48,31 @@ const KIND_FILTERS: { key: TournamentKind | ""; label: string }[] = [
   ...TOURNAMENT_KINDS.map((item) => ({ key: item.value, label: item.label })),
 ];
 
+/** 组别是后端库里的取值：只接受 2-24 位小写字母 / 数字 / 中划线，其余当没筛。 */
+function readDivisionParam(raw: string | null): string {
+  const value = String(raw ?? "").trim().toLowerCase();
+  // all 是后端的「不筛选」别名；落到 state 里会变成筛一个不存在的组别。
+  if (value === "all") return "";
+  return /^[a-z0-9][a-z0-9-]{1,23}$/.test(value) ? value : "";
+}
+
 /** `?kind=` 只认官方 / 社区，其它值（包括空）都当「全部」。 */
 function readKindParam(raw: string | null): TournamentKind | "" {
   return raw === "official" || raw === "community" ? raw : "";
 }
+
+/**
+ * 组别字典的本地兜底。
+ *
+ * 为什么要有：GET /tournaments/divisions 是公开接口，但反向代理 / 后端重启时
+ * 仍可能 502；筛选条不能因此变成空下拉，否则玩家会以为组别筛选被砍了。
+ * 只给内置三档，后台自定义组别等接口恢复后自然会出现。
+ */
+const DIVISION_FALLBACK: DivisionSummary[] = [
+  { division: "elite", label: "精英组", count: 0 },
+  { division: "challenger", label: "挑战者组", count: 0 },
+  { division: "rookie", label: "新人组", count: 0 },
+];
 
 const HERO_COVERS = [
   "/assets/covers/community-cup.webp",
@@ -72,6 +93,8 @@ export default function Tournaments() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState(() => searchParams.get("status") ?? "");
   const [kind, setKind] = useState<TournamentKind | "">(() => readKindParam(searchParams.get("kind")));
+  // 组别是后端库里的动态值（含自定义组别），所以按普通字符串存，不做枚举收窄。
+  const [division, setDivision] = useState(() => readDivisionParam(searchParams.get("division")));
   const [keyword, setKeyword] = useState("");
   const [applyOpen, setApplyOpen] = useState(false);
   const token = useAuthStore((state) => state.token);
@@ -80,6 +103,7 @@ export default function Tournaments() {
   useEffect(() => {
     setStatus(searchParams.get("status") ?? "");
     setKind(readKindParam(searchParams.get("kind")));
+    setDivision(readDivisionParam(searchParams.get("division")));
   }, [searchParams]);
 
   const changeStatus = (key: string) => {
@@ -104,6 +128,18 @@ export default function Tournaments() {
     }, { replace: true });
   };
 
+  // 组别筛选写进 URL：分享 /tournaments?division=elite 打开就是精英组，
+  // 同时把 division 传给列表接口（后端已支持按组别过滤）。
+  const changeDivision = (key: string) => {
+    setDivision(key);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (key) next.set("division", key);
+      else next.delete("division");
+      return next;
+    }, { replace: true });
+  };
+
   // 未登录先引导去登录，登录后才弹办赛申请表。
   const openApply = () => {
     if (!token) {
@@ -114,13 +150,28 @@ export default function Tournaments() {
     setApplyOpen(true);
   };
 
+  // 组别字典：库里真实出现过的组别（含后台自定义组别）由后端汇总，这里不再写死三档。
+  // 不给 staleTime：后台随时会新建自定义组别，缓存太久会出现「库里明明有、下拉里没有」。
+  const divisionsQuery = useQuery({
+    // qk 里还没有 divisions 键（api.ts 不在本次改动范围），先用固定字面量键。
+    queryKey: ["tournament-divisions"],
+    queryFn: () => api.get<{ items: DivisionSummary[] }>("/tournaments/divisions"),
+    staleTime: 0,
+  });
+  const divisionOptions = divisionsQuery.data?.items?.length
+    ? divisionsQuery.data.items
+    : DIVISION_FALLBACK;
+  // 没在字典里的旧链接（例如组别已改名）退回原始 key，至少能看出筛的是哪一组。
+  const divisionLabel = divisionOptions.find((item) => item.division === division)?.label ?? division;
+
   const listQuery = [
     status ? `status=${status}` : "",
     kind ? `kind=${kind}` : "",
+    division ? `division=${encodeURIComponent(division)}` : "",
   ]
     .filter(Boolean)
     .join("&");
-  const filtersActive = status !== "" || kind !== "";
+  const filtersActive = status !== "" || kind !== "" || division !== "";
 
   const { data, isLoading, isFetching, refetch, error } = useQuery({
     // 键仍然以 ["tournaments", …] 开头：后台保存赛事后用这个前缀失效，
@@ -148,9 +199,12 @@ export default function Tournaments() {
     kindCounts[item.kind] = (kindCounts[item.kind] ?? 0) + 1;
   }
 
-  // 后端 ?kind= 是并行改造的：这里再兜一层客户端过滤。
+  // 后端 ?kind= / ?division= 是并行改造的：这里再兜一层客户端过滤。
   // 参数被忽略时页签也不会列错内容；后端支持后这层等于无操作（幂等）。
-  const scopedItems = kind ? items.filter((item) => item.kind === kind) : items;
+  const kindScoped = kind ? items.filter((item) => item.kind === kind) : items;
+  const scopedItems = division
+    ? kindScoped.filter((item) => item.division === division)
+    : kindScoped;
 
   const normalizedKeyword = keyword.trim().toLowerCase();
   const filtered = normalizedKeyword
@@ -250,7 +304,7 @@ export default function Tournaments() {
                     作战日历
                   </Button>
                 </Link>
-                <Button size="sm" variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
+                <Button size="sm" variant="secondary" onClick={() => { void refetch(); void divisionsQuery.refetch(); }} disabled={isFetching}>
                   <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
                   刷新榜单
                 </Button>
@@ -336,6 +390,28 @@ export default function Tournaments() {
             ))}
           </div>
 
+          {/* 组别筛选：下拉来自库里真实出现过的组别（含自定义），失败时回落内置三档 */}
+          <Select
+            value={division}
+            onChange={(event) => changeDivision(event.target.value)}
+            className="h-8 w-40 text-xs"
+            aria-label="按组别筛选"
+            title="按组别筛选"
+          >
+            <option value="">全组别</option>
+            {/* 字典里没有当前组别（接口失败回落 / 组别刚被改名）时补一条，
+                否则下拉会显示空白，玩家看不出自己筛了哪一组 */}
+            {division && !divisionOptions.some((item) => item.division === division) ? (
+              <option value={division}>{division}</option>
+            ) : null}
+            {divisionOptions.map((item) => (
+              <option key={item.division} value={item.division}>
+                {item.label}
+                {item.count > 0 ? ` · ${item.count}` : ""}
+              </option>
+            ))}
+          </Select>
+
           <div className="relative w-full sm:ml-auto sm:w-52">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <Input
@@ -350,6 +426,7 @@ export default function Tournaments() {
           <div className="hidden items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.18em] text-muted lg:flex">
             <Filter className="h-3 w-3" />
             {kind === "official" ? "官方赛事" : kind === "community" ? "社区赛事" : "全部来源"} ·{" "}
+            {division ? divisionLabel : "全组别"} ·{" "}
             {status ? TOURNAMENT_STATUS_LABELS[status] ?? statusLabel(status) : "全部状态"} ·{" "}
             <span className="tabular-nums text-ink">{filtered.length}</span> 场
           </div>
@@ -386,24 +463,32 @@ export default function Tournaments() {
           title={
             keyword
               ? "没有匹配的赛事"
-              : kind === "official"
-                ? "官方赛事正在筹备"
-                : kind === "community"
-                  ? "暂无社区赛事"
-                  : "暂无此状态的赛事"
+              : division
+                ? `${divisionLabel}暂无赛事`
+                : kind === "official"
+                  ? "官方赛事正在筹备"
+                  : kind === "community"
+                    ? "暂无社区赛事"
+                    : "暂无此状态的赛事"
           }
           description={
             keyword
               ? "换个关键词，或清空搜索后查看全部赛事。"
-              : kind
-                ? "这个来源下暂时没有比赛。切回「全部来源」，或去自由人大厅找队友。"
-                : "换一个筛选条件，或去自由人大厅找队友。"
+              : division
+                ? "这个组别下暂时没有比赛。切回「全组别」，或去自由人大厅找队友。"
+                : kind
+                  ? "这个来源下暂时没有比赛。切回「全部来源」，或去自由人大厅找队友。"
+                  : "换一个筛选条件，或去自由人大厅找队友。"
           }
           icon={<Trophy className="h-8 w-8" />}
           action={
             keyword ? (
               <Button variant="secondary" size="sm" onClick={() => setKeyword("")}>
                 清空搜索
+              </Button>
+            ) : division ? (
+              <Button variant="secondary" size="sm" onClick={() => changeDivision("")}>
+                看全部组别
               </Button>
             ) : kind ? (
               <Button variant="secondary" size="sm" onClick={() => changeKind("")}>

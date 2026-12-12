@@ -11,8 +11,12 @@ import {
   BarChart3,
   ClipboardCheck,
   Eye,
+  Fingerprint,
+  Globe2,
   Inbox,
+  Link2,
   MessageSquareWarning,
+  MonitorSmartphone,
   RefreshCw,
   UserPlus,
   Users,
@@ -51,6 +55,7 @@ import {
   THead,
   TR,
   TableWrap,
+  type AdminTone,
 } from "../components/AdminKit";
 
 type FeedbackStatus = FeedbackItem["status"];
@@ -439,6 +444,180 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
   );
 }
 
+/* -------------------------------------------------------------------------- */
+/* 分布面板：地区 / 设备 / 来源 host / 脱敏 IP                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 地区码的展示名：后端落库的是两位国家码（CN / US / unknown），
+ * 后台是中文界面，直接把代码摊给运营看不出是哪儿。
+ * 没收录的代码原样展示 —— 长尾国家宁可给代码，也不能硬猜成「其他」。
+ */
+const REGION_LABELS: Record<string, string> = {
+  CN: "中国",
+  HK: "中国香港",
+  TW: "中国台湾",
+  MO: "中国澳门",
+  US: "美国",
+  JP: "日本",
+  KR: "韩国",
+  RU: "俄罗斯",
+  SG: "新加坡",
+  MY: "马来西亚",
+  TH: "泰国",
+  VN: "越南",
+  PH: "菲律宾",
+  ID: "印度尼西亚",
+  IN: "印度",
+  AU: "澳大利亚",
+  NZ: "新西兰",
+  GB: "英国",
+  DE: "德国",
+  FR: "法国",
+  ES: "西班牙",
+  IT: "意大利",
+  NL: "荷兰",
+  SE: "瑞典",
+  NO: "挪威",
+  DK: "丹麦",
+  FI: "芬兰",
+  PL: "波兰",
+  PT: "葡萄牙",
+  CZ: "捷克",
+  AT: "奥地利",
+  CH: "瑞士",
+  BE: "比利时",
+  IE: "爱尔兰",
+  GR: "希腊",
+  RO: "罗马尼亚",
+  HU: "匈牙利",
+  TR: "土耳其",
+  UA: "乌克兰",
+  AE: "阿联酋",
+  SA: "沙特阿拉伯",
+  IL: "以色列",
+  EG: "埃及",
+  ZA: "南非",
+  BR: "巴西",
+  CA: "加拿大",
+  MX: "墨西哥",
+  AR: "阿根廷",
+  CL: "智利",
+  CO: "哥伦比亚",
+  PE: "秘鲁",
+};
+
+function regionLabel(value: string): string {
+  const raw = (value ?? "").trim();
+  if (!raw) return "未知地区";
+  const code = raw.toUpperCase();
+  if (code === "UNKNOWN") return "未知地区";
+  return REGION_LABELS[code] ?? raw;
+}
+
+/**
+ * 设备枚举的展示名：后端给英文枚举时翻成中文，已经是中文或未知取值时原样展示。
+ * 为什么保留原值而不是统一成「其他」：运营排查时看到陌生长尾比看到「其他」有用。
+ */
+const DEVICE_LABELS: Record<string, string> = {
+  desktop: "桌面端",
+  mobile: "移动端",
+  tablet: "平板",
+  bot: "机器人",
+  crawler: "爬虫",
+  other: "其他",
+  unknown: "未知",
+};
+
+function deviceLabel(value: string): string {
+  const raw = (value ?? "").trim();
+  if (!raw) return "未知设备";
+  return DEVICE_LABELS[raw.toLowerCase()] ?? raw;
+}
+
+/** 分布面板的通用一行：id 只作 React key，label 是展示名。 */
+interface DistributionRow {
+  id: string;
+  label: string;
+  count: number;
+  title?: string;
+}
+
+/**
+ * 分布块：一套表格同时给地区 / 设备 / 来源 host / 脱敏 IP 用。
+ * 为什么不各写一份：四块的列、占比条与空态口径必须完全一致，
+ * 复制四遍后只要有人改了一处，看板就会出现四种「占比」算法。
+ */
+function DistributionPanel({
+  title,
+  hint,
+  column,
+  icon: Icon,
+  rows,
+  tone,
+  loading,
+  mono = false,
+  emptyHint,
+}: {
+  title: string;
+  hint: string;
+  column: string;
+  icon: LucideIcon;
+  rows: DistributionRow[];
+  tone: AdminTone;
+  loading: boolean;
+  /** IP / host 这类标识走等宽字体，中文地区名不走。 */
+  mono?: boolean;
+  emptyHint: string;
+}) {
+  const max = rows.reduce((top, row) => Math.max(top, row.count), 0);
+
+  return (
+    <Panel>
+      <PanelHead title={title} hint={hint} icon={Icon} />
+      {loading ? (
+        <SkeletonRows rows={5} />
+      ) : rows.length === 0 ? (
+        <div className="p-3">
+          <EmptyState icon={Icon} title="暂无数据" hint={emptyHint} />
+        </div>
+      ) : (
+        <TableWrap minWidth="min-w-[360px]">
+          <THead>
+            <TH>{column}</TH>
+            <TH className="w-20 text-right">次数</TH>
+            <TH className="w-[34%]">占比</TH>
+          </THead>
+          <tbody>
+            {rows.map((row) => (
+              <TR key={row.id}>
+                <TD className="max-w-[16rem]">
+                  <span
+                    className={cn(
+                      "block truncate text-ink",
+                      mono ? "font-mono text-[12px]" : "text-[13px]",
+                    )}
+                    title={row.title ?? row.label}
+                  >
+                    {row.label}
+                  </span>
+                </TD>
+                <TD className="whitespace-nowrap text-right font-mono text-[12px] tabular-nums text-ink">
+                  {row.count.toLocaleString("en-US")}
+                </TD>
+                <TD>
+                  {/* 与 Top 页面 / Top 来源同一口径：条长按本块最大值归一，不是全站占比 */}
+                  <MiniBar value={max > 0 ? Math.max(3, (row.count / max) * 100) : 0} tone={tone} />
+                </TD>
+              </TR>
+            ))}
+          </tbody>
+        </TableWrap>
+      )}
+    </Panel>
+  );
+}
+
 interface StatCardDef {
   key: string;
   label: string;
@@ -525,6 +704,60 @@ export default function Analytics() {
   const daily = summary?.daily ?? [];
   const topPages = summary?.topPages ?? [];
   const topReferrers = summary?.topReferrers ?? [];
+
+  /**
+   * 四块分布都从同一个 /admin/analytics 回包里取：
+   * 老后端没有这些字段时按空数组兜底，页面显示「暂无数据」而不是崩掉。
+   * 地区可能是空串（IP 归属没解析出来），统一标成「未知地区」，别留一格空白。
+   */
+  const regionRows = useMemo<DistributionRow[]>(
+    () =>
+      (summary?.regions ?? []).map((row, index) => {
+        const code = (row.region ?? "").trim();
+        return {
+          id: `region:${index}:${code}`,
+          label: regionLabel(code),
+          // 中文名只是展示，悬停时保留原始代码，排查时能对上日志。
+          title: code ? `地区码 ${code.toUpperCase()}` : undefined,
+          count: row.count,
+        };
+      }),
+    [summary],
+  );
+
+  const deviceRows = useMemo<DistributionRow[]>(
+    () =>
+      (summary?.devices ?? []).map((row, index) => ({
+        id: `device:${index}:${row.device ?? ""}`,
+        label: deviceLabel(row.device),
+        title: row.device,
+        count: row.count,
+      })),
+    [summary],
+  );
+
+  const referrerRows = useMemo<DistributionRow[]>(
+    () =>
+      (summary?.referrers ?? []).map((row, index) => {
+        const host = (row.host ?? "").trim();
+        return {
+          id: `host:${index}:${host}`,
+          label: host || "（直接访问）",
+          count: row.count,
+        };
+      }),
+    [summary],
+  );
+
+  const ipRows = useMemo<DistributionRow[]>(
+    () =>
+      (summary?.ips ?? []).map((row, index) => {
+        const ip = (row.ip ?? "").trim();
+        return { id: `ip:${index}:${ip}`, label: ip || "——", count: row.count };
+      }),
+    [summary],
+  );
+
   const feedbackItems = useMemo(() => feedbackQuery.data?.items ?? [], [feedbackQuery.data]);
   /**
    * 类型筛选走前端：/admin/feedback 只接受 status 参数，
@@ -855,6 +1088,55 @@ export default function Analytics() {
             </TableWrap>
           )}
         </Panel>
+      </div>
+
+      {/* v23 新增的分布块：地区 / 设备 / 来源 host / 脱敏 IP 全来自同一个 /admin/analytics 回包 */}
+      <div className="grid gap-2.5 lg:grid-cols-2">
+        <DistributionPanel
+          title="地区分布"
+          hint={`region · ${regionRows.length} 个地区`}
+          column="地区"
+          icon={Globe2}
+          rows={regionRows}
+          tone="ember"
+          loading={loading}
+          emptyHint="埋点带上地区后，这里会按地区汇总访问次数。"
+        />
+        <DistributionPanel
+          title="设备分布"
+          hint={`device · ${deviceRows.length} 种设备`}
+          column="设备"
+          icon={MonitorSmartphone}
+          rows={deviceRows}
+          tone="flare"
+          loading={loading}
+          emptyHint="埋点带上设备信息后，这里会按桌面 / 移动等分类汇总。"
+        />
+      </div>
+
+      <div className="grid gap-2.5 lg:grid-cols-2">
+        <DistributionPanel
+          title="来源 host"
+          hint={`referrer host · ${referrerRows.length} 个域名`}
+          column="来源 host"
+          icon={Link2}
+          rows={referrerRows}
+          tone="ink"
+          mono
+          loading={loading}
+          emptyHint="从外链进来的访问才会记下 host；直接访问不会出现在这里。"
+        />
+        <DistributionPanel
+          title="脱敏 IP"
+          hint={`ip · ${ipRows.length} 个来源`}
+          column="IP（已脱敏）"
+          icon={Fingerprint}
+          rows={ipRows}
+          tone="muted"
+          mono
+          loading={loading}
+          emptyHint="只保留打了码的 IP，用于排查异常来源；这里不会出现完整地址。"
+        />
       </div>
 
       <Panel>

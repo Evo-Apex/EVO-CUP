@@ -378,3 +378,22 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 赛事创建/更新：`teamSize` 不再作为可配项（固定 3 人）；`division` 支持自定义（`all` 仅用于列表筛选）；`mercenaryEnabled` 控制雇佣兵。
 反馈：`type=cheat` 时 `target` 必填。
+
+---
+
+## v23 新增接口（直播资料 / 雇佣兵 / 转会冷却 / 分析扩展 / 后台批量）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| PATCH | `/api/me` | 登录 | 新增 `livePlatform`（douyin/bilibili/douyu/空）与 `liveUrl`（http(s)，≤512） |
+| GET | `/api/tournaments/divisions` | 公开 | 库里出现过的组别汇总 `{items:[{division,label,count}]}` |
+| GET | `/api/teams/:id/mercenary-loans` | 队长 | 本队雇佣兵租借记录 |
+| GET | `/api/me/mercenary-loans` | 登录 | 我的雇佣兵租借 |
+| GET | `/api/admin/mercenary-loans` | staff | 后台租借流水 |
+| POST | `/api/admin/bulk-delete` | staff | `{resource: users\|teams\|tournaments, ids[]}`（≤100）→ `{results,deleted,failed}` |
+| POST | `/api/admin/users` | 维护员+ | 后台代建用户（默认 approved，建 admin 需超管） |
+
+- 转会冷却：同一用户 30 天内最多 2 次成功转会，第 3 次 409。
+- 雇佣兵生命周期：报名/签到成功后为「非本队成员的雇佣兵」建租借；赛事 finished/cancelled 时自动释放并通知；租借不写成员表、不占主力名额。
+- 聊天词库：空表启动时写入 20 个默认敏感词（外挂/代练/炸鱼等）。
+- 分析：track 采集脱敏 IP、地区码、设备、来源 host、UA；后台 report 增加 `regions/devices/referrers/ips`。

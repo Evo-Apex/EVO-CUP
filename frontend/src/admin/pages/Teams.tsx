@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import {
   Check,
   ExternalLink,
+  ListChecks,
   Loader2,
   Pencil,
   Plus,
@@ -16,6 +17,7 @@ import {
   Trash2,
   TriangleAlert,
   UsersRound,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -28,7 +30,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { TeamView, VerifyStatus } from "@/lib/types";
+import type { BulkDeleteResult, TeamView, VerifyStatus } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -860,6 +862,182 @@ function DeleteTeamDialog({
 }
 
 /* -------------------------------------------------------------------------- */
+/* 批量删除                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 底部批量条：固定贴底，长列表翻到哪儿都能直接删。
+ * z-40 压在页面内容上、低于弹窗的 z-50，二次确认层不会被这条挡住。
+ */
+function BulkSelectionBar({
+  count,
+  onDelete,
+  onCancel,
+}: {
+  count: number;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2 border border-ember/40 bg-panel/95 px-3.5 py-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] backdrop-blur">
+      <Meta className="flex items-center gap-1.5">
+        <ListChecks className="h-3.5 w-3.5 text-ember" />
+        已选 <span className="text-ink tabular-nums">{count}</span> 项
+      </Meta>
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <Button variant="danger" size="sm" onClick={onDelete}>
+          <Trash2 className="h-3.5 w-3.5" />
+          批量删除
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          <X className="h-3.5 w-3.5" />
+          取消
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function BulkDeleteTeamsDialog({
+  teams,
+  open,
+  onOpenChange,
+  onResult,
+}: {
+  teams: TeamView[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** 把成功/失败结果交回页面：成功项从选中集合移除，失败项留下可重试。 */
+  onResult: (result: BulkDeleteResult) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [outcome, setOutcome] = useState<BulkDeleteResult | null>(null);
+
+  useEffect(() => {
+    if (open) setOutcome(null);
+  }, [open]);
+
+  const mutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      api.post<BulkDeleteResult>("/admin/bulk-delete", { resource: "teams", ids }),
+    onSuccess: (result) => {
+      setOutcome(result);
+      onResult(result);
+      // 删队会连带成员、报名与用户页的「战队」列，相关列表一起刷新。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "teams"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
+      if (result.failed === 0) {
+        toast.success(`成功 ${result.deleted}，失败 0`);
+        onOpenChange(false);
+        return;
+      }
+      const failures = result.results.filter((item) => !item.ok);
+      // toast 只列前 12 条完整 id；更多失败项在弹窗结果区里逐条列出，避免 toast 撑爆。
+      const listed = failures
+        .slice(0, 12)
+        .map((item) => `${item.id} · ${item.error || "未知原因"}`)
+        .join("；");
+      const more = failures.length > 12 ? `；…等 ${failures.length} 项，完整列表见弹窗` : "";
+      toast.error(`成功 ${result.deleted}，失败 ${result.failed}`, {
+        description: `${listed}${more}`,
+        duration: 15_000,
+      });
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "批量删除失败");
+    },
+  });
+
+  const pending = mutation.isPending;
+  const count = teams.length;
+  const failures = outcome?.results.filter((item) => !item.ok) ?? [];
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // 请求进行中不许关窗，否则运营看不到逐条结果。
+        if (!next && pending) return;
+        onOpenChange(next);
+      }}
+      title={`批量删除战队（${count} 支）`}
+      description="不可撤销；服务端逐条判定，失败项会原样保留。"
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            {failures.length > 0 ? "关闭" : "取消"}
+          </Button>
+          <Button
+            variant="danger"
+            type="button"
+            disabled={pending || count === 0}
+            onClick={() => mutation.mutate(teams.map((team) => team.id))}
+          >
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            {pending ? "删除中" : `确认删除 ${count} 支`}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="border border-line bg-void/40 px-3 py-2.5">
+          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">批量目标</div>
+          <p className="mt-1 text-[13px] text-ink">
+            将对 <span className="font-mono tabular-nums">{count}</span> 支战队执行删除
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-1">
+            {teams.slice(0, 8).map((team) => (
+              <li
+                key={team.id}
+                className="border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-muted"
+              >
+                {team.name}
+              </li>
+            ))}
+            {count > 8 ? (
+              <li className="px-1.5 py-0.5 font-mono text-[11px] text-muted">…等 {count} 支</li>
+            ) : null}
+          </ul>
+        </div>
+
+        <p className="text-[13px] leading-relaxed text-muted">删除战队会连同这些数据一起清掉：</p>
+        <ul className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
+          <li>· 全部战队成员（队长与队员都恢复自由身）</li>
+          <li>· 全站入队申请、转会报价与转会记录</li>
+          <li>· 赛事报名、跳点选择与单局成绩</li>
+        </ul>
+        <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            删除后成绩不可恢复，赛季积分榜会少掉这支队伍的历史战绩。只想让队伍先别报名，请改审核状态而不是删队。
+          </span>
+        </p>
+
+        {outcome && failures.length > 0 ? (
+          <div className="space-y-1.5 border border-ember/40 bg-ember/10 px-3 py-2.5">
+            <div className="font-display text-[13px] font-semibold text-ink">
+              成功 {outcome.deleted}，失败 {outcome.failed}
+            </div>
+            <ul className="max-h-40 space-y-1 overflow-y-auto">
+              {failures.map((item) => (
+                <li
+                  key={item.id}
+                  className="break-words font-mono text-[11px] leading-relaxed text-ember"
+                >
+                  {item.id} · {item.error || "未知原因"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* 列表页                                                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -874,6 +1052,10 @@ export default function Teams() {
     decision: "approved" | "rejected";
   } | null>(null);
   const [deleting, setDeleting] = useState<TeamView | null>(null);
+  // 多选集合只存 id：列表刷新会换掉行对象，id 才是稳定标识。
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const headerCheckboxRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setKeyword(search.trim()), 300);
@@ -905,6 +1087,54 @@ export default function Teams() {
 
   const memberTotal = teams.reduce((sum, team) => sum + (team.memberCount ?? 0), 0);
   const filtersActive = keyword !== "" || verifyFilter !== "all";
+
+  const selectedTeams = useMemo(
+    () => filtered.filter((team) => selectedIds.has(team.id)),
+    [filtered, selectedIds],
+  );
+  const allSelected = filtered.length > 0 && selectedTeams.length === filtered.length;
+  const someSelected = selectedTeams.length > 0 && !allSelected;
+
+  // 选中集合始终收敛到当前可见行：筛选一变就剔掉看不见的队伍，
+  // 免得批量删除作用到运营已经看不到的战队上。
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visible = new Set(filtered.map((team) => team.id));
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (visible.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [filtered]);
+
+  // checkbox 的 indeterminate 只能走 DOM 属性，React 没有对应 prop。
+  useEffect(() => {
+    if (headerCheckboxRef.current) headerCheckboxRef.current.indeterminate = someSelected;
+  }, [someSelected]);
+
+  const toggleTeam = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllTeams = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) filtered.forEach((team) => next.delete(team.id));
+      else filtered.forEach((team) => next.add(team.id));
+      return next;
+    });
+  };
+
+  const clearSelection = () => setSelectedIds(new Set());
 
   const resetFilters = () => {
     setSearch("");
@@ -1016,8 +1246,19 @@ export default function Teams() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[1040px]">
+          <TableWrap minWidth="min-w-[1080px]">
             <THead>
+              <TH className="w-10">
+                <input
+                  ref={headerCheckboxRef}
+                  type="checkbox"
+                  checked={allSelected}
+                  disabled={teamsQuery.isFetching || filtered.length === 0}
+                  onChange={toggleAllTeams}
+                  aria-label="全选当前战队列表"
+                  className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
+                />
+              </TH>
               <TH className="w-[28%]">战队</TH>
               <TH className="w-20">Tag</TH>
               <TH className="w-16">人数</TH>
@@ -1032,6 +1273,15 @@ export default function Teams() {
                 const status = verifyStatusOf(team);
                 return (
                   <TR key={team.id}>
+                    <TD>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(team.id)}
+                        onChange={() => toggleTeam(team.id)}
+                        aria-label={`选择 ${team.name}`}
+                        className="h-3.5 w-3.5 cursor-pointer accent-ember"
+                      />
+                    </TD>
                     <TD>
                       <div className="flex items-center gap-2.5">
                         <TeamLogo src={team.logoUrl} name={team.name} size="sm" />
@@ -1145,7 +1395,8 @@ export default function Teams() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>
-            GET/POST /api/admin/teams · PATCH/DELETE /api/admin/teams/:id · 队名链接到前台 /teams/:id
+            GET/POST /api/admin/teams · PATCH/DELETE /api/admin/teams/:id · 批量走
+            /admin/bulk-delete
           </Meta>
           <Meta className="tabular-nums">
             显示 {filtered.length} 支 · 已通过 {counts.approved} · 待审 {counts.pending} · 驳回{" "}
@@ -1153,6 +1404,24 @@ export default function Teams() {
           </Meta>
         </div>
       </Panel>
+
+      {selectedTeams.length > 0 ? (
+        <BulkSelectionBar
+          count={selectedTeams.length}
+          onDelete={() => setBulkOpen(true)}
+          onCancel={clearSelection}
+        />
+      ) : null}
+
+      <BulkDeleteTeamsDialog
+        teams={selectedTeams}
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        onResult={(result) => {
+          // 只把失败的留在选中集合里：成功的战队已经删掉，再勾着只会报「不存在」。
+          setSelectedIds(new Set(result.results.filter((item) => !item.ok).map((item) => item.id)));
+        }}
+      />
 
       <CreateTeamDialog open={createOpen} onOpenChange={setCreateOpen} />
 

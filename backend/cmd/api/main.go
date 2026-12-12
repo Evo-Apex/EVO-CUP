@@ -109,6 +109,8 @@ func main() {
 	// 初始管理员放在种子之后：seed 只在「users 表为空」时写演示库，
 	// 若先建 owner，seed 会误判「数据库已有数据」而整套跳过。
 	ensureBootstrapAdmin(svc, cfg)
+	// 聊天治理：空词库时写入默认敏感词（外挂/代练/炸鱼等），失败只日志。
+	svc.EnsureDefaultBlocklist()
 
 	svc.StartJobs(ctx, 30*time.Second)
 

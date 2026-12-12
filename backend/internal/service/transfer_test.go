@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
@@ -245,4 +246,56 @@ func TestBuildRegistrationRosterMercenary(t *testing.T) {
 		_, err := buildRegistrationRoster([]model.RosterEntry{{Mercenary: true}}, team, true)
 		wantStatus(t, "缺昵称", err, http.StatusBadRequest)
 	})
+}
+
+// TestTransferCooldownError 覆盖转会冷却矩阵（0 / 1 / 2 / 3 次）：
+// 阈值判成 >= 还是 > 只差一次，线上却是「能换第二次」与「第二次就换不了」的区别。
+func TestTransferCooldownError(t *testing.T) {
+	cases := []struct {
+		recent int
+		want   int
+	}{
+		{recent: 0, want: 0},
+		{recent: 1, want: 0},
+		{recent: 2, want: http.StatusConflict},
+		{recent: 3, want: http.StatusConflict},
+	}
+	for _, tc := range cases {
+		wantStatus(t, "最近转会次数", transferCooldownError(tc.recent), tc.want)
+	}
+
+	// 文案要给到「多久一次、还能等多久」：只说「操作过于频繁」玩家会反复重试。
+	err := transferCooldownError(transferLimitPerWindow)
+	if err == nil || !strings.Contains(err.Error(), "30 天") ||
+		!strings.Contains(err.Error(), "2 次") || !strings.Contains(err.Error(), "请稍后再试") {
+		t.Fatalf("冷却提示应说明窗口、次数与建议，实际 %v", err)
+	}
+}
+
+// TestTransferCooldownWindow 覆盖 30 天窗口的边界：
+// SQL 用的是 created_at >= start，正好 30 天前那一次算在窗口内（左闭），
+// 否则「第 30 天刚满」的人会提前解锁，与「30 天内最多 2 次」的口径对不上。
+func TestTransferCooldownWindow(t *testing.T) {
+	// 常量与文案是同一份口径：改了常量却忘了文案，用户会看到「30 天」实际是别的天数。
+	if transferWindowDays != 30 {
+		t.Fatalf("冷却窗口应为 30 天，got %d", transferWindowDays)
+	}
+	if transferLimitPerWindow != 2 {
+		t.Fatalf("窗口内最多应为 2 次，got %d", transferLimitPerWindow)
+	}
+
+	now := time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC)
+	start := transferWindowStart(now)
+	exactly30DaysAgo := now.Add(-30 * 24 * time.Hour)
+	if !start.Equal(exactly30DaysAgo) {
+		t.Fatalf("窗口起点应为正好 30 天前，got %s want %s", start, exactly30DaysAgo)
+	}
+	// 正好 30 天前那一次在窗口内：起点不早于它，>= 才会把它算进去。
+	if start.After(exactly30DaysAgo) {
+		t.Fatalf("窗口起点不能在 30 天前之后，否则第 30 天的那次转会会被提前放出")
+	}
+	// 31 天前那一次在窗口外：起点必须晚于它。
+	if !start.After(now.Add(-31 * 24 * time.Hour)) {
+		t.Fatalf("窗口起点必须晚于 31 天前，否则一个月前的转会会一直算进冷却")
+	}
 }

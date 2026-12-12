@@ -21,7 +21,8 @@ const MAX_BYTES = 2 * 1024 * 1024;
 export interface ImageUploadProps {
   value?: string;
   onChange: (url: string) => void;
-  kind: "avatar" | "team-logo";
+  // 审核材料单独成目录：上赛季排位图与历史段位图分开存，后台按目录归档。
+  kind: "avatar" | "team-logo" | "news-cover" | "rank-proof" | "history-rank";
   label?: string;
   hint?: string;
   disabled?: boolean;
@@ -31,11 +32,17 @@ export interface ImageUploadProps {
 const KIND_LABELS: Record<ImageUploadProps["kind"], string> = {
   avatar: "头像",
   "team-logo": "队徽",
+  "news-cover": "资讯封面",
+  "rank-proof": "上赛季排位图",
+  "history-rank": "历史段位图",
 };
 
 const KIND_HINTS: Record<ImageUploadProps["kind"], string> = {
   avatar: "建议 1:1 正方形，会展示在战队阵容与选手卡片上",
   "team-logo": "建议 1:1 或横向构图，会展示在战队档案与排行榜上",
+  "news-cover": "建议 16:9 横向构图，作为资讯封面",
+  "rank-proof": "截取上赛季排位结算页，赛事组审核用",
+  "history-rank": "截取历史段位总览页，赛事组审核用",
 };
 
 /**

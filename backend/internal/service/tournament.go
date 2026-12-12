@@ -457,6 +457,70 @@ func divisionOrDefault(d model.Division) string {
 	return string(d)
 }
 
+// DivisionCountView 是「组别汇总」的一行：组别值 + 中文名 + 该组别下的赛事数。
+//
+// 三个字段一起返回而不是让前端自己映射 Label：
+// 自定义组别（major / open-qualifier）没有中文名，前端得留一份「内置组别 → 中文」
+// 的映射表，两处映射迟早会漂移（后端改了中文名，前端还显示旧名）。
+type DivisionCountView struct {
+	Division string `json:"division"`
+	Label    string `json:"label"`
+	Count    int64  `json:"count"`
+}
+
+// TournamentDivisions 统计各赛事组别的赛事数量，供列表页的组别筛选与首页汇总使用。
+//
+// 口径与 ListTournaments 的默认列表完全一致：draft（还没发布）与 cancelled
+// 不计数 —— 组别汇总展示的是「观众能在列表里点进去的赛事」，
+// 把草稿和取消的场次算进去，会出现「汇总说精英组 5 场、点进去只有 2 场」。
+//
+// 历史行的 division 可能是空串：按 divisionOrDefault 归到挑战者组，
+// 否则会多出一个没有中文名、筛选也点不到的「空组别」。
+func (s *Service) TournamentDivisions() ([]*DivisionCountView, error) {
+	type divisionRow struct {
+		Division string
+		Total    int64
+	}
+	var rows []divisionRow
+	err := s.DB.Model(&model.Tournament{}).
+		Select("division, COUNT(*) AS total").
+		Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled}).
+		Group("division").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	// 归并空串与显式 challenger：两者是同一组，不归并会在汇总里出现两行「挑战者组」。
+	counts := make(map[model.Division]int64, len(rows))
+	for _, row := range rows {
+		if row.Total <= 0 {
+			continue
+		}
+		counts[model.Division(divisionOrDefault(model.Division(row.Division)))] += row.Total
+	}
+	views := make([]*DivisionCountView, 0, len(counts))
+	for division, total := range counts {
+		if total <= 0 {
+			continue
+		}
+		views = append(views, &DivisionCountView{
+			Division: string(division),
+			Label:    division.Label(),
+			Count:    total,
+		})
+	}
+	// 按中文名排序：前端直接渲染成筛选列表，按 label 排才符合中文界面的阅读顺序；
+	// 同名的两行（理论上不该出现）再按组别值兜底，保证每次响应顺序稳定。
+	sort.SliceStable(views, func(i, j int) bool {
+		if views[i].Label != views[j].Label {
+			return views[i].Label < views[j].Label
+		}
+		return views[i].Division < views[j].Division
+	})
+	return views, nil
+}
+
 // UpdateTournament 管理员更新赛事：状态 / 组别 / 局数 / 房间码 / 基本信息 / 跳点参数。
 //
 // 所有字段都是可选的，只有出现了才写库；startsAt 变化会按同一套规则重算签到窗口，
@@ -625,6 +689,14 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		if err := s.DB.Model(&t).Updates(updates).Error; err != nil {
 			return nil, err
 		}
+	}
+	// 赛事进入终点（finished / cancelled）：归还本场全部雇佣兵租借并发通知。
+	//
+	// 放在 Updates 之后：状态已经落库，这里失败不能把状态改回去，
+	// 归还失败只会在 ReleaseMercenaryLoans 里记日志 —— 由列表接口的补扫
+	// （见 sweepEndedMercenaryLoans）按「赛事已结束」这条事实补齐，不会永久漏掉。
+	if status, ok := updates["status"].(model.TournamentStatus); ok && shouldReleaseMercenaryLoans(status) {
+		s.ReleaseMercenaryLoans(t.ID)
 	}
 	// 状态 / 组别 / 局数 / 房间码都会改变列表与详情，创建与取消同走这一条失效路径。
 	s.InvalidateTournaments(tournamentID)
@@ -1236,6 +1308,11 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	reg.Team = &team
 	// 报名改变了人数/候补位次，列表与详情都要立刻可见。
 	s.InvalidateTournaments(t.ID)
+
+	// 雇佣兵租借：阵容里 mercenary=true 且不是本队成员的人，各建一条「在借」。
+	// 放在报名落库之后、通知之前：租借登记失败只记日志（见 registerMercenaryLoans），
+	// 绝不能因为它把已经成功的报名回滚掉，也不能挡住后面的报名结果通知。
+	s.registerMercenaryLoans(t, &team, reg.Roster)
 
 	// 报名结果通知：给队长（提交人）留一条站内消息，失败不影响报名。
 	if status == model.RegWaitlist {
