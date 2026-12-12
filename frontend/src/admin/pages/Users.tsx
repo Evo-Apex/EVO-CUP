@@ -11,6 +11,7 @@ import {
   KeyRound,
   ListChecks,
   Loader2,
+  MessageSquarePlus,
   Pencil,
   RefreshCw,
   Search,
@@ -1565,6 +1566,147 @@ function ReviewPlayerDialog({
 }
 
 /**
+ * 要求补充资料：只写一条备注并提交 action:"request_info"。
+ *
+ * 为什么不复用通过 / 驳回弹窗：那个弹窗的按钮语义是「改状态」，
+ * 而「要求补充」通常不改状态，只是给选手发一条站内通知，让他补截图 / 补缺项；
+ * 混在同一个弹窗里，运营很容易顺手点成驳回 —— 选手看到的是「被驳回」而不是「请补材料」。
+ */
+function RequestInfoDialog({
+  row,
+  onOpenChange,
+}: {
+  row: PlayerVerificationRow | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [note, setNote] = useState("");
+  const open = Boolean(row);
+
+  useEffect(() => {
+    if (!open) return;
+    // 换一个人必须清空：上一条的补充要求不能发给下一条。
+    setNote("");
+  }, [open, row?.id]);
+
+  const mutation = useMutation({
+    mutationFn: (vars: { id: string; note: string }) =>
+      api.patch<PlayerVerificationRow>(`/admin/player-verifications/${vars.id}`, {
+        action: "request_info",
+        note: vars.note,
+      }),
+    onSuccess: () => {
+      toast.success(`${row ? displayNameOf(row) : "该选手"} 已被要求补充资料`, {
+        description: "备注会作为站内通知发给选手，列表里会显示最近一条备注。",
+      });
+      // 队列按「状态 + offset」分键，这里整前缀失效；顺手刷用户表与待审计数。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "player-verifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "要求补充失败");
+    },
+  });
+
+  const pending = mutation.isPending;
+  const trimmed = note.trim();
+  const noteOk = trimmed.length > 0;
+  const missing = row?.missingFields ?? [];
+  const name = row ? displayNameOf(row) : "该选手";
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="要求补充资料"
+      description={row ? `${name} · ${row.username}` : undefined}
+      className="max-w-lg"
+      footer={
+        <>
+          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
+            取消
+          </Button>
+          <Button
+            variant="ion"
+            type="button"
+            disabled={pending || !row || !noteOk}
+            onClick={() => {
+              if (!row || !noteOk) return;
+              mutation.mutate({ id: row.id, note: trimmed });
+            }}
+          >
+            {pending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <MessageSquarePlus className="h-4 w-4" />
+            )}
+            {pending ? "发送中" : "发送补充要求"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <div className="flex items-center gap-3 border border-line bg-void/40 px-3 py-2.5">
+          <TeamLogo src={row?.avatarUrl} name={row ? displayNameOf(row) : "?"} size="sm" />
+          <div className="min-w-0">
+            <div className="truncate font-display text-[14px] font-semibold text-ink">
+              {name}
+              <span className="ml-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                {row?.username ?? ""}
+              </span>
+            </div>
+            <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+              EA {row?.eaId || "——"} · QQ {row?.qq || "——"} ·{" "}
+              {row?.rankTierLabel || rankLabel(row?.rankTier)}
+            </div>
+          </div>
+        </div>
+
+        {missing.length > 0 ? (
+          <p className="flex items-start gap-2 border border-warning/40 bg-warning/10 px-3 py-2.5 text-[12px] leading-relaxed text-warning">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              目前还缺：{missing.join("、")}。建议在备注里点名要补哪一项，选手才知道要重传什么。
+            </span>
+          </p>
+        ) : (
+          <p className="border border-line/70 bg-panel-2/40 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+            资料已齐全，但段位 / EA ID 仍需人工核对时也可以发这条要求：
+            选手会收到站内通知，可改完再提交。
+          </p>
+        )}
+
+        <Field>
+          <Label htmlFor="pv-request-note">
+            补充说明 <span className="text-ember">*</span>
+          </Label>
+          <Textarea
+            id="pv-request-note"
+            value={note}
+            maxLength={VERIFY_NOTE_MAX}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="例如：段位截图看不清段位数字，请重传原图；另补一张历史段位截图。"
+            className="min-h-20 text-[13px]"
+          />
+          <div className="mt-1 flex justify-between font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            <span>必填 · 会随站内通知发给选手</span>
+            <span className="tabular-nums">
+              {trimmed.length}/{VERIFY_NOTE_MAX}
+            </span>
+          </div>
+        </Field>
+
+        <p className="break-all font-mono text-[11px] leading-relaxed text-muted">
+          PATCH /api/admin/player-verifications/{row?.id ?? ":id"} · body{" "}
+          {`{ action: "request_info", note }`}
+        </p>
+      </div>
+    </Dialog>
+  );
+}
+
+/**
  * 选手审核队列：一排就是一个人、两张截图、一句「还缺什么」。
  *
  * 为什么单独做成组件而不是塞进 Users()：它有自己的分页与筛选状态，
@@ -1579,6 +1721,8 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
     row: PlayerVerificationRow;
     decision: "approved" | "rejected";
   } | null>(null);
+  // 「要求补充」单独一个弹窗：它与通过 / 驳回不是同一件事，混在一个状态里容易点错。
+  const [requesting, setRequesting] = useState<PlayerVerificationRow | null>(null);
   const [preview, setPreview] = useState<ShotPreview | null>(null);
 
   // 关键词只在本页过滤：队列接口没有 q 参数，硬塞关键词会被忽略 —— 那比不筛更糟。
@@ -1715,7 +1859,7 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[1120px]">
+          <TableWrap minWidth="min-w-[1240px]">
             <THead>
               <TH className="w-[16%]">选手</TH>
               <TH className="w-[8rem]">EA ID</TH>
@@ -1723,9 +1867,9 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
               <TH className="w-[6rem]">段位</TH>
               <TH className="w-[9rem]">截图</TH>
               <TH className="w-[11rem]">缺失项</TH>
-              <TH className="w-[9rem]">状态</TH>
+              <TH className="w-[12rem]">状态</TH>
               <TH className="w-[8.5rem] max-[1365px]:hidden">提交时间</TH>
-              <TH className="w-[7.5rem] text-right">操作</TH>
+              <TH className="w-[11rem] text-right">操作</TH>
             </THead>
             <tbody>
               {filtered.map((row) => {
@@ -1793,13 +1937,44 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
                       )}
                     </TD>
                     <TD>
-                      <VerifyBadge status={status} note={row.verifyNote} />
+                      <VerifyBadge status={status} />
+                      {row.verifyNote?.trim() ? (
+                        <div
+                          className="mt-1 max-w-[11rem] truncate text-[11px] text-muted"
+                          title={`最近备注：${row.verifyNote.trim()}`}
+                        >
+                          最近备注：{row.verifyNote.trim()}
+                        </div>
+                      ) : null}
                     </TD>
                     <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden">
                       {formatDateTime(row.createdAt)}
                     </TD>
                     <TD>
                       <div className="flex items-center justify-end gap-0.5">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className={cn(
+                            "h-8 gap-1 px-2 text-[12px]",
+                            status === "pending" ? "text-ion hover:bg-ion/10" : "text-muted/50",
+                          )}
+                          title={
+                            status === "pending"
+                              ? `要求 ${name} 补充资料（备注必填）`
+                              : status === "approved"
+                                ? "已通过审核，不能再要求补充"
+                                : status === "rejected"
+                                  ? "已驳回，等本人重新提交后再要求补充"
+                                  : "还没提交资料审核"
+                          }
+                          aria-label={`要求 ${name} 补充资料`}
+                          disabled={status !== "pending"}
+                          onClick={() => setRequesting(row)}
+                        >
+                          <MessageSquarePlus className="h-3.5 w-3.5" />
+                          要求补充
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon"
@@ -1839,7 +2014,7 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>
-            PATCH /api/admin/player-verifications/:id · 两张截图都可点开看原图
+            PATCH /api/admin/player-verifications/:id · action=request_info 要求补充 · 两张截图都可点开看原图
           </Meta>
           <div className="flex items-center gap-1.5">
             <Meta className="tabular-nums">
@@ -1875,6 +2050,13 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
         decision={reviewing?.decision ?? null}
         onOpenChange={(open) => {
           if (!open) setReviewing(null);
+        }}
+      />
+
+      <RequestInfoDialog
+        row={requesting}
+        onOpenChange={(open) => {
+          if (!open) setRequesting(null);
         }}
       />
 

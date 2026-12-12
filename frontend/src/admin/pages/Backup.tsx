@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArchiveRestore,
   CheckCircle2,
+  ChevronDown,
   Database,
   Download,
   FileJson,
@@ -16,7 +17,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/form";
+import { Input } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatFullDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -35,18 +36,19 @@ import {
   THead,
   TR,
   TableWrap,
-  Toolbar,
-  ToolbarField,
 } from "../components/AdminKit";
 
 /* -------------------------------------------------------------------------- */
 /* 数据备份 / 恢复                                                              */
-/*   · 下载：GET  /api/admin/backup?tournamentId=&from=&to=                       */
-/*       → {data: {version, exportedAt, tables}}                                  */
+/*   · 全站下载：GET /api/admin/backup                                            */
+/*       → {version, exportedAt, tables}（十四张表全量）                              */
+/*   · 部分下载：同一个接口带 ?tables=users,teams,...（只导出勾选的表）                 */
 /*   · 预演：POST /api/admin/restore {mode:"merge", dryRun:true, data}             */
 /*       → 逐表 missing / existing 与样例 id                                      */
 /*   · 恢复：同一个接口把 dryRun 置 false，merge 写入                              */
 /*                                                                             */
+/* 为什么默认全站：运营点「备份」十有八九是要一份能整库恢复的快照；按表勾选是少数       */
+/* （只补几张表 / 单场对账），所以收进折叠区，少一步误操作。                             */
 /* 为什么恢复固定 merge：这个页面是给运营「换库 / 补数据」用的，不是迁移工具。              */
 /* 后端也只实现了 merge（mode 传别的值直接 400）——覆盖模式会让一份旧备份把线上最新的             */
 /* 报名 / 成绩静默改回去。传错了最多多一批「跳过」，不会把线上删空。                            */
@@ -61,22 +63,43 @@ const MAX_RESTORE_BYTES = 20 << 20;
 /** 样例 id 每张表最多展示几个：与后端 RestoreDiff 的 5 条上限一致。 */
 const SAMPLE_ID_LIMIT = 5;
 
-/** 九张表的展示名：与后端 backupTableKeys 一一对应，顺序也按「账号 → 赛事 → 内容」。 */
+/**
+ * 十四张表的展示名：与后端 backupTableLabels 一一对应，顺序也按「账号 → 赛事 → 内容 → 权限」。
+ *
+ * 中文名必须跟后端报错里的那张表同名：导出失败时后端说「写入「成绩」失败」，
+ * 勾选框里却写「单局成绩」，运营得自己猜是不是同一张表。
+ * 顺序就是部分备份勾选框与导出 URL 里 tables= 的顺序：运营按同一组顺序核对，
+ * 文件里的表序和页面上的勾选序不会对不上。
+ */
 const TABLE_LABELS: Record<string, string> = {
   users: "用户",
   teams: "战队",
   teamMembers: "战队成员",
   tournaments: "赛事",
   registrations: "报名",
-  matches: "对局",
-  matchResults: "单局成绩",
+  matches: "单局",
+  matchResults: "成绩",
   news: "资讯",
   feedback: "反馈",
+  penalties: "判罚",
+  appeals: "申诉",
+  settings: "站点设置",
+  rolePermissions: "角色权限",
+  roles: "角色定义",
 };
 
 function tableLabel(key: string): string {
   return TABLE_LABELS[key] ?? key;
 }
+
+/** 十四张表的勾选清单：默认全选 = 全站备份，取消勾选才是部分备份。 */
+const BACKUP_TABLES: { key: string; label: string }[] = Object.keys(TABLE_LABELS).map((key) => ({
+  key,
+  label: tableLabel(key),
+}));
+
+/** 全选常量：避免每次渲染都新建数组，useMemo 的依赖才不会一直变。 */
+const ALL_TABLE_KEYS = BACKUP_TABLES.map((table) => table.key);
 
 /* -------------------------------------------------------------------------- */
 /* 能力闸门                                                                    */
@@ -144,16 +167,6 @@ function useBackupPermissions(): {
   };
 }
 
-/** 备份覆盖范围：给运营一眼看清「这份文件里大概有什么」。 */
-const BACKUP_SCOPE: { label: string; hint: string }[] = [
-  { label: "账号", hint: "users · 角色、昵称 / EA ID、密码哈希" },
-  { label: "战队", hint: "teams / teamMembers · 成员关系与队长" },
-  { label: "赛事", hint: "tournaments / registrations" },
-  { label: "对局", hint: "matches / matchResults · 单局成绩" },
-  { label: "内容", hint: "news · 资讯正文与封面" },
-  { label: "运营", hint: "feedback · 反馈与状态" },
-];
-
 /** 备份文件里的一行：表名 + 条数，只用于预览，不上屏真实内容。 */
 interface BackupTableRow {
   table: string;
@@ -187,17 +200,18 @@ interface RestoreResult {
 }
 
 /**
- * 导出筛选。
+ * 部分备份的导出参数。
  *
- * 为什么要按赛事与时间收窄：整站备份有 20 MB 上限，大站导一次就超；
- * 补数据 / 单场对账只需要一场赛事的报名与成绩。
- * 恢复永远按文件整份合并 —— 筛选只影响「导出什么」，不影响恢复方式。
+ * 为什么只按表勾选、不再按赛事 / 时间收窄：全站备份是一次全量快照，
+ * 部分备份只回答「只要其中几张表」这一个问题；赛事与时间窗会让「哪几张表」
+ * 与「哪段时间」互相打架，运营看到两份筛选条件反而不敢点。
+ * 需要按赛事 / 时间对账时，先导出该表再在本地裁，恢复端也只看整份文件。
  */
-interface BackupFilters {
-  tournamentId: string;
-  /** datetime-local 的值（本地时区），提交前转 ISO。 */
-  from: string;
-  to: string;
+function backupQuery(tables?: string[]): string {
+  // 空数组 = 全站：一个参数都不带，后端导十四张表。
+  if (!tables || tables.length === 0) return "";
+  // 逗号分隔而不逐个同名参数：后端按 c.Query("tables") 一次拆开，URL 也更好读。
+  return `?tables=${tables.map((table) => encodeURIComponent(table)).join(",")}`;
 }
 
 /** dry-run 预览里的一行：这张表会新增多少、跳过多少、样例 id 是哪些。 */
@@ -221,26 +235,6 @@ interface DryRunPreview {
   detailed: boolean;
 }
 
-/** 筛选条件里的空值不拼进 query：后端按「没传」= 不筛，传空串可能被当成非法值。 */
-function backupQuery(filters: BackupFilters): string {
-  const params = new URLSearchParams();
-  if (filters.tournamentId) params.set("tournamentId", filters.tournamentId);
-  const from = toIsoOrEmpty(filters.from);
-  const to = toIsoOrEmpty(filters.to);
-  if (from) params.set("from", from);
-  if (to) params.set("to", to);
-  const query = params.toString();
-  return query ? `?${query}` : "";
-}
-
-/** datetime-local → ISO；非法值当没填，别让后端收到 "Invalid Date"。 */
-function toIsoOrEmpty(local: string): string {
-  const value = local.trim();
-  if (!value) return "";
-  const ts = new Date(value);
-  return Number.isNaN(ts.getTime()) ? "" : ts.toISOString();
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -261,9 +255,9 @@ function tableMapOf(value: unknown): Record<string, unknown[]> | null {
  * 后端 RestoreBackup 解析的是 {version, tables}，所以 data 必须是整份备份；
  * 只发剥出来的 {users:[...]} 会被后端以「备份数据里没有 tables」直接 400。
  * 三种文件形态都认：
- *   1) 直接下载回来的 {data: {version, tables}}（接口信封，用户可能存了整页）
- *   2) 本页保存下来的 {version, exportedAt, tables}
- *   3) 手写的 {users: [...], teams: [...]}
+ *   1) 旧网关包过一层的 {data: {version, tables}}（接口信封，兼容）
+ *   2) 本页保存下来的 {version, exportedAt, tables}（全站）
+ *   3) 部分导出的平铺快照 / 手写的 {users: [...], teams: [...]}
  */
 function extractBackup(parsed: unknown): { payload: unknown; tables: Record<string, unknown[]> } | null {
   if (isRecord(parsed) && isRecord(parsed.data)) {
@@ -317,7 +311,7 @@ function normalizeRestoreResult(raw: unknown): RestoreResult {
       inserted: insertedMap[table] ?? 0,
       skipped: skippedMap[table] ?? 0,
     }))
-    // 九张表后端全给（没数据的表是 0）：预览里只列真正动过的表，零行只会把表拉长。
+    // 十四张表后端全给（没数据的表是 0）：预览里只列真正动过的表，零行只会把表拉长。
     .filter((row) => row.inserted + row.skipped > 0)
     .sort((a, b) => b.inserted + b.skipped - (a.inserted + a.skipped));
 
@@ -406,7 +400,7 @@ function normalizeDryRun(raw: unknown): DryRunPreview {
   }
 
   const tables = rows
-    // 没有变化的表不列：九张表全列出来会把真正要看的那几行淹掉
+    // 没有变化的表不列：十四张表全列出来会把真正要看的那几行淹掉
     .filter((row) => row.missing + row.existing > 0)
     .sort((a, b) => b.missing + b.existing - (a.missing + a.existing));
 
@@ -460,19 +454,20 @@ function formatBytes(bytes: number): string {
  * 登录态是 localStorage 里的 Bearer token，浏览器自己发起的导航不会带 Authorization 头，
  * 只会稳定拿到 401。所以统一走 fetch → 解析 → blob → objectURL → a.download。
  *
- * 为什么下载前要拆一层 {data: ...}：
- * 接口回的是统一信封 {data: {version, exportedAt, tables}}，直接存下来会得到一个
- * 「外面多包了一层 data」的文件；这样的文件再贴回前端也能认（extractBackup 兼容），
- * 但它不是干净的备份格式，拿去给脚本或人工核对都会多一层。所以保存前拆掉信封。
+ * 为什么还要兼容一层 {data: ...}：
+ * 现在的 /admin/backup 直接回备份本身 {version, exportedAt, tables}（或部分导出的平铺表），
+ * 不带信封；但旧版本 / 某些网关会包一层 {data: ...}，这里只在内层确实是备份对象时才拆，
+ * 避免把一份正常的备份对象误拆成 undefined。
  *
- * filters 只收窄「导出什么」：恢复永远按文件整份合并，筛选不影响恢复方式。
+ * tables 只收窄「导出哪几张表」：不传 = 全站十四张；传了 = 文件里只有这几张。
+ * 恢复永远按文件整份合并，导出时勾了几张不影响恢复方式。
  */
-async function downloadBackup(filters: BackupFilters): Promise<void> {
+async function downloadBackup(tables?: string[]): Promise<void> {
   const token = useAuthStore.getState().token;
   const headers = new Headers({ Accept: "application/json, */*" });
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const response = await fetch(`/api/admin/backup${backupQuery(filters)}`, { headers });
+  const response = await fetch(`/api/admin/backup${backupQuery(tables)}`, { headers });
   if (!response.ok) {
     const raw = await response.text();
     let message = `下载失败（HTTP ${response.status}）`;
@@ -493,7 +488,12 @@ async function downloadBackup(filters: BackupFilters): Promise<void> {
     throw new Error("备份接口返回了非 JSON 响应：请检查 /api 反向代理是否指到后端");
   }
 
-  const payload = isRecord(parsed) && "data" in parsed ? parsed.data : parsed;
+  // 旧包的信封形态：只有内层真的像备份（有 version 或 tables）才拆，别把正常文件拆坏。
+  const inner = isRecord(parsed) && isRecord(parsed.data) ? parsed.data : null;
+  const payload =
+    inner && ("version" in inner || "tables" in inner || "exportedAt" in inner)
+      ? inner
+      : parsed;
 
   // 文件名优先用后端 Content-Disposition 里的那个（同一份格式，便于和工单对号）。
   const disposition = response.headers.get("Content-Disposition") ?? "";
@@ -530,32 +530,27 @@ export default function Backup() {
   const [finishedAt, setFinishedAt] = useState<string | null>(null);
 
   /*
-   * 导出筛选：只影响 GET /admin/backup 的范围。
-   * 恢复永远按文件整份合并 —— 页面不会「只恢复筛出来的那部分」，
-   * 那需要后端支持按范围覆盖 / 删除，风险远高于收益。
+   * 部分备份的勾选：默认十四张全选（= 全站），取消勾选才会带 tables=。
+   * 用数组而不是 Set：URL 与展示都按 BACKUP_TABLES 的顺序，Set 的顺序不保证。
    */
-  const [filters, setFilters] = useState<BackupFilters>({ tournamentId: "", from: "", to: "" });
-  const filterActive = Boolean(filters.tournamentId || filters.from || filters.to);
+  const [selectedTables, setSelectedTables] = useState<string[]>(ALL_TABLE_KEYS);
+  const selectedSet = useMemo(() => new Set(selectedTables), [selectedTables]);
+  /** 勾选按后端表序输出：勾选顺序不影响导出 URL，便于复制给同事核对。 */
+  const visibleTables = useMemo(
+    () => BACKUP_TABLES.filter((table) => selectedSet.has(table.key)).map((table) => table.key),
+    [selectedSet],
+  );
+
+  const toggleTable = (key: string) => {
+    setSelectedTables((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  };
 
   /** 能力闸门：下载要 backup.read，恢复要 backup.restore；拿不到结论先按无权限处理。 */
   const permissions = useBackupPermissions();
   const canRestore = permissions.has(RESTORE_PERMISSION);
   const canDownload = permissions.has(BACKUP_READ_PERMISSION);
-
-  // 赛事下拉：独立缓存键（别复用赛事页的 qk.admin("tournaments")），
-  // 这里只需要 id / title，共用键会把赛事页的整份列表挤成半份。
-  const tournamentsQuery = useQuery({
-    queryKey: qk.admin("tournaments", "backup-options"),
-    queryFn: async () => {
-      const payload = await api.get<
-        { items?: { id: string; title: string }[] } | { id: string; title: string }[]
-      >("/admin/tournaments");
-      return Array.isArray(payload) ? payload : (payload?.items ?? []);
-    },
-    // 下拉只是筛选项：赛事列表拉不到不该挡住「下载 / 恢复」主流程
-    retry: false,
-  });
-  const tournaments = tournamentsQuery.data ?? [];
 
   /** dry-run 结果：上传后先算一遍「会新增什么」，再让运营决定要不要写。 */
   const [preview, setPreview] = useState<DryRunPreview | null>(null);
@@ -620,12 +615,17 @@ export default function Backup() {
     [file],
   );
 
-  const handleDownload = async () => {
+  const handleDownload = async (tables?: string[]) => {
+    // 空数组不是「全站」：那会把一次误点变成全量导出，先挡在本地。
+    if (tables && tables.length === 0) {
+      toast.error("至少勾一张表再导出部分备份");
+      return;
+    }
     setDownloading(true);
     try {
-      await downloadBackup(filters);
+      await downloadBackup(tables);
       toast.success(
-        filterActive ? "已按筛选范围导出备份 JSON" : "备份 JSON 已开始下载",
+        tables ? `已按 ${tables.length} 张表导出部分备份` : "全站备份 JSON 已开始下载",
       );
     } catch (error) {
       toast.error((error as Error)?.message || "备份下载失败");
@@ -705,7 +705,7 @@ export default function Backup() {
       <PageHeader
         eyebrow="admin / backup"
         title="数据备份"
-        description="全站备份（含用户与密码哈希，恢复后可直接登录）；仅 backup.restore 权限可恢复。导出可按赛事与时间收窄，恢复固定 merge：已存在跳过、不覆盖、不删除，执行前必须输入 RESTORE。"
+        description="默认下载全站备份（十四张表，含用户与密码哈希，恢复后可直接登录）；需要时展开「部分备份」按表勾选。恢复不分全站 / 部分：一律 merge，只补缺失、已存在跳过、不删除，执行前必须输入 RESTORE。"
         actions={
           <>
             {/* 权限结论放在抬头：运营一眼就能看出「这个账号点不点得动恢复」 */}
@@ -728,7 +728,7 @@ export default function Backup() {
         }
         meta={
           <>
-            <Meta>GET /api/admin/backup?tournamentId=&amp;from=&amp;to=</Meta>
+            <Meta>GET /api/admin/backup[?tables=]</Meta>
             <Meta>POST /api/admin/restore · dryRun true → false</Meta>
           </>
         }
@@ -736,106 +736,18 @@ export default function Backup() {
 
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Panel>
-          <PanelHead title="备份说明" hint="导出范围 / 含密码哈希" icon={Database} />
-
-          {/* 筛选只收窄导出：恢复永远按文件整份合并，页面不会「只恢复筛出来的那部分」 */}
-          <Toolbar>
-            <ToolbarField label="赛事" htmlFor="backup-tournament" className="min-w-[12rem] flex-1">
-              <Select
-                id="backup-tournament"
-                value={filters.tournamentId}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  // 后端以赛事优先、时间窗直接忽略：选了赛事就把时间清掉，
-                  // 否则页面会同时显示两个筛选条件，看起来像「再按时间裁了一次」。
-                  setFilters({ tournamentId: next, from: "", to: "" });
-                }}
-                className="h-9 text-[13px]"
-              >
-                <option value="">全部赛事</option>
-                {tournaments.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
-              </Select>
-            </ToolbarField>
-
-            <ToolbarField label="起始时间" htmlFor="backup-from" className="w-[11.5rem]">
-              <Input
-                id="backup-from"
-                type="datetime-local"
-                value={filters.from}
-                onChange={(event) => setFilters((prev) => ({ ...prev, from: event.target.value }))}
-                disabled={Boolean(filters.tournamentId)}
-                title={filters.tournamentId ? "已按赛事导出：时间窗不生效" : undefined}
-                className="h-9 text-[12px] tabular-nums disabled:opacity-40"
-              />
-            </ToolbarField>
-
-            <ToolbarField label="结束时间" htmlFor="backup-to" className="w-[11.5rem]">
-              <Input
-                id="backup-to"
-                type="datetime-local"
-                value={filters.to}
-                onChange={(event) => setFilters((prev) => ({ ...prev, to: event.target.value }))}
-                disabled={Boolean(filters.tournamentId)}
-                title={filters.tournamentId ? "已按赛事导出：时间窗不生效" : undefined}
-                className="h-9 text-[12px] tabular-nums disabled:opacity-40"
-              />
-            </ToolbarField>
-
-            {filterActive ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setFilters({ tournamentId: "", from: "", to: "" })}
-              >
-                清除筛选
-              </Button>
-            ) : null}
-
-            <Meta className="ml-auto">
-              {tournamentsQuery.isError
-                ? "赛事列表未就绪 · 可按时间筛"
-                : `${tournaments.length} 场赛事可选`}
-            </Meta>
-          </Toolbar>
+          <PanelHead title="全站备份" hint="十四张表 · 含密码哈希" icon={Database} />
 
           <div className="space-y-3 px-4 py-3">
             <p className="text-[13px] leading-relaxed text-muted">
-              备份是一个 JSON 文件：整库导出时 <span className="font-mono text-ink">tables</span>{" "}
-              里按表名分数组、共九张表；按赛事 / 时间收窄时只含相关的几张表。
-              全站备份里的用户带密码哈希，恢复后可以直接用原密码登录。
+              整站备份是一个 JSON 文件：<span className="font-mono text-ink">tables</span>{" "}
+              里按表名分数组、共十四张表；用户带密码哈希，恢复后可以直接用原密码登录。
               恢复按 <span className="font-mono text-ink">id</span> 判重 —— 已存在的记录跳过，
               不覆盖、不删除；未知表名会被后端直接拒绝。导出需要{" "}
               <span className="font-mono text-ink">backup.read</span>，恢复仅{" "}
               <span className="font-mono text-ink">backup.restore</span> 权限可执行。
             </p>
 
-            {filterActive ? (
-              <p className="flex items-start gap-2 border border-flare/40 bg-flare/[0.08] px-3 py-2.5 text-[12px] leading-relaxed text-flare">
-                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>
-                  已收窄导出范围：文件只包含筛选命中的赛事 / 时间窗内的记录，
-                  不能当全站快照留档；要留全量请清掉筛选再导一次。
-                  {filters.tournamentId ? "选了赛事时，起止时间不生效（后端按赛事优先）。" : ""}
-                </span>
-              </p>
-            ) : null}
-            <ul className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
-              {BACKUP_SCOPE.map((item) => (
-                <li key={item.label} className="border-l border-line pl-2.5">
-                  <div className="font-display text-[13px] font-semibold tracking-[0.06em] text-ink">
-                    {item.label}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[11px] leading-relaxed text-muted">
-                    {item.hint}
-                  </div>
-                </li>
-              ))}
-            </ul>
             <p className="flex items-start gap-2 border border-line bg-void/40 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ion" />
               <span>
@@ -844,9 +756,10 @@ export default function Backup() {
                 它不含登录令牌与上传文件本体。
               </span>
             </p>
+
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="outline"
+                variant="primary"
                 size="sm"
                 onClick={() => void handleDownload()}
                 disabled={downloading || permissions.loading || !canDownload}
@@ -863,20 +776,129 @@ export default function Backup() {
                 ) : (
                   <Download className="h-3.5 w-3.5" />
                 )}
-                {downloading ? "打包中" : "下载备份 JSON"}
+                {downloading ? "打包中" : "下载全站备份 JSON"}
               </Button>
               <Meta>
-                GET /api/admin/backup?tournamentId=&amp;from=&amp;to=
-                {filterActive ? " · 已收窄" : " · 全量"} · 下载需{" "}
-                <span className="text-ink">backup.read</span>
+                十四张表全量 · 下载需 <span className="text-ink">backup.read</span>
               </Meta>
             </div>
+
+            {/* 部分备份折叠：默认收起，展开后逐表勾选；十四张全勾 = 与全站一致 */}
+            <details className="group border border-line bg-void/30">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
+                <span className="inline-flex items-center gap-2 font-display text-[13px] font-semibold tracking-[0.06em] text-ink">
+                  <ChevronDown className="h-3.5 w-3.5 text-muted transition-transform group-open:rotate-180" />
+                  部分备份（按表勾选）
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-muted">
+                  已勾 {selectedTables.length} / {BACKUP_TABLES.length} 张表
+                </span>
+              </summary>
+
+              <div className="space-y-2.5 border-t border-line px-3 py-3">
+                <p className="text-[12px] leading-relaxed text-muted">
+                  只导出勾选的表：导出 URL 会带上{" "}
+                  <span className="font-mono text-ink">tables=</span>；十四张全勾就等于全站备份。
+                  恢复时全站 / 部分文件都能用，只补缺失。
+                </p>
+
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {BACKUP_TABLES.map((table) => {
+                    const checked = selectedSet.has(table.key);
+                    return (
+                      <label
+                        key={table.key}
+                        className={cn(
+                          "flex cursor-pointer items-start gap-2 border px-2.5 py-1.5 transition-colors",
+                          checked
+                            ? "border-ember/40 bg-ember/[0.06]"
+                            : "border-line bg-panel-2/30",
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTable(table.key)}
+                          className="mt-0.5 h-3.5 w-3.5 accent-[color:var(--accent)]"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate text-[13px] text-ink">{table.label}</span>
+                          <span className="block truncate font-mono text-[10px] uppercase tracking-[0.12em] text-muted/80">
+                            {table.key}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleDownload(visibleTables)}
+                    disabled={
+                      downloading ||
+                      permissions.loading ||
+                      !canDownload ||
+                      visibleTables.length === 0
+                    }
+                    title={
+                      permissions.loading
+                        ? "正在读取当前账号的能力清单"
+                        : !canDownload
+                          ? "需要 backup.read 权限才能下载备份"
+                          : visibleTables.length === 0
+                            ? "至少勾一张表"
+                            : `只导出这 ${visibleTables.length} 张表`
+                    }
+                  >
+                    {downloading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    {downloading ? "打包中" : "下载部分备份"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSelectedTables(ALL_TABLE_KEYS)}
+                    disabled={visibleTables.length === BACKUP_TABLES.length}
+                  >
+                    全选
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSelectedTables([])}
+                    disabled={visibleTables.length === 0}
+                  >
+                    清空
+                  </Button>
+                  <Meta className="ml-auto">
+                    {visibleTables.length === 0 ? "至少勾一张表" : `${visibleTables.length} 张表`}
+                  </Meta>
+                </div>
+
+                <Meta className="block break-all">
+                  GET /api/admin/backup
+                  {visibleTables.length > 0 ? `?tables=${visibleTables.join(",")}` : ""}
+                </Meta>
+              </div>
+            </details>
           </div>
         </Panel>
 
         <Panel>
           <PanelHead title="恢复数据" hint="上传 → 预演 → 确认" icon={ArchiveRestore} />
           <div className="space-y-3 px-4 py-3">
+            <p className="border-l border-line pl-2.5 text-[12px] leading-relaxed text-muted">
+              全站 / 部分备份都能恢复：merge 只补缺失，线上已有同 ID 的记录跳过，
+              不覆盖、不删除；文件里只有几张表就只补那几张，其余表不动。
+            </p>
             <input
               ref={fileInputRef}
               type="file"
@@ -1052,8 +1074,9 @@ export default function Backup() {
                       {preview
                         ? `；预演会新增 ${preview.missing} 条、跳过 ${preview.existing} 条。`
                         : "。"}
-                      合并进线上库时同 ID 跳过，冲突以线上为准，这一步不可撤销；每张表补了几条、
-                      跳过几条会在下面给出（inserted / skipped）。确认请在下面输入{" "}
+                      全站 / 部分备份均可恢复：只补缺失，线上已有同 ID 的记录一律跳过，
+                      冲突以线上为准，这一步不可撤销；每张表补了几条、跳过几条会在下面给出
+                      （inserted / skipped）。确认请在下面输入{" "}
                       <span className="font-mono">{RESTORE_PHRASE}</span>。
                     </span>
                   </p>
@@ -1135,7 +1158,7 @@ export default function Backup() {
               <EmptyBlock
                 icon={FileJson}
                 title="还没有待恢复的文件"
-                hint="选一个后台导出的备份 JSON：先看表与条数，再输入 RESTORE 确认。"
+                hint="选一个后台导出的备份 JSON（全站或部分均可）：先看表与条数，再输入 RESTORE 确认；恢复只补缺失。"
               />
             )}
           </div>

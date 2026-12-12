@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Inbox,
@@ -6,6 +6,7 @@ import {
   MessageSquareWarning,
   RefreshCw,
   Save,
+  StickyNote,
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -13,7 +14,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Select } from "@/components/ui/form";
+import { Label, Select, Textarea } from "@/components/ui/form";
 import {
   FEEDBACK_TYPE_BADGE,
   FEEDBACK_TYPE_LABEL,
@@ -44,7 +45,7 @@ import {
 /* -------------------------------------------------------------------------- */
 /* 反馈队列：独立页                                                            */
 /*   · 状态筛选 + 列表 → 点「查看」开详情弹窗                                       */
-/*   · 详情里能改状态（new / triaged / resolved），走 PATCH /api/admin/feedback/:id  */
+/*   · 详情里能改状态（new / triaged / resolved）与运营备注，走同一条 PATCH            */
 /*                                                                             */
 /* 为什么从 Analytics.tsx 里拆出来：站点分析页只回答「流量怎么样」，反馈是「谁来           */
 /* 报了什么、还没人处理」——两件事的筛选条件、操作按钮、翻页语义完全不同，混在一             */
@@ -67,6 +68,11 @@ type AdminFeedbackItem = Omit<FeedbackItem, "type"> & {
   email?: string;
   /** 后端模型带 updatedAt，用来判断这条是否被分诊过。 */
   updatedAt?: string;
+  /**
+   * 运营备注（v31）：model.Feedback.AdminNote，最多 500 字。
+   * 列表与详情都会回；老后端没有这个字段时按空串处理。
+   */
+  adminNote?: string;
 };
 
 type FeedbackStatusFilter = "all" | FeedbackStatus;
@@ -74,6 +80,9 @@ type FeedbackTypeFilter = "all" | AdminFeedbackType;
 
 /** 一次拉满：后台反馈量不大，200 条足够运营在一屏里翻完，不做服务端分页。 */
 const FEEDBACK_LIMIT = 200;
+
+/** 运营备注上限与 model.Feedback.AdminNote（size:500）对齐，超了后端会 400。 */
+const ADMIN_NOTE_MAX = 500;
 
 /** 状态字典：列表徽章、详情弹窗、下拉选项共用一份，避免三处说法不一致。 */
 const STATUS_META: Record<
@@ -154,6 +163,8 @@ function FeedbackDetailDialog({
 }) {
   const queryClient = useQueryClient();
   const [draftStatus, setDraftStatus] = useState<FeedbackStatus | null>(null);
+  // null = 还没动过备注，直接显示服务端值；输入后才变成草稿。
+  const [draftNote, setDraftNote] = useState<string | null>(null);
 
   const detailQuery = useQuery({
     queryKey: qk.admin("feedback", `detail:${item?.id ?? ""}`),
@@ -178,6 +189,20 @@ function FeedbackDetailDialog({
   /** 下拉只改本地草稿，点「保存状态」才发请求 —— 避免误触一次下拉就改库。 */
   const nextStatus = draftStatus ?? currentStatus;
   const dirty = nextStatus !== currentStatus;
+
+  /**
+   * 备注草稿与服务端值的比较：
+   * 只比 trim 后的内容 —— 末尾多敲一个空格却点亮「保存」，会让人以为真改了什么。
+   */
+  const savedNote = detail?.adminNote ?? "";
+  const nextNote = draftNote ?? savedNote;
+  const noteDirty = nextNote.trim() !== savedNote.trim();
+
+  // 换一条反馈 / 关掉再打开：草稿必须清掉，否则上一条的备注会跟到下一条身上。
+  useEffect(() => {
+    if (!open) return;
+    setDraftNote(null);
+  }, [open, item?.id]);
 
   const statusMutation = useMutation({
     mutationFn: (vars: { id: string; status: FeedbackStatus }) =>
@@ -204,8 +229,49 @@ function FeedbackDetailDialog({
     },
   });
 
+  /**
+   * 运营备注单独保存：与状态拆成两条 PATCH。
+   *
+   * 为什么不和状态塞进同一个按钮：运营常常先写一句备注、过两天才流转状态；
+   * 合在一起会逼人为了存备注顺手改状态，或者反过来把状态改了才存得下备注。
+   * 只发 {adminNote}，后端按字段 PATCH，不会碰 status。
+   */
+  const noteMutation = useMutation({
+    mutationFn: (vars: { id: string; adminNote: string }) =>
+      api.patch<AdminFeedbackItem>(`/admin/feedback/${vars.id}`, {
+        adminNote: vars.adminNote,
+      }),
+    onSuccess: (updated, vars) => {
+      const trimmed = vars.adminNote.trim();
+      toast.success(trimmed ? "运营备注已保存" : "运营备注已清空", {
+        description: "列表的「运营备注」列会同步显示这条备注。",
+      });
+      setDraftNote(null);
+      // 列表与仪表盘都吃同一份反馈数据：一起失效，避免两处看到不同的备注。
+      void queryClient.invalidateQueries({ queryKey: ["admin", "feedback"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
+      if (updated?.id) {
+        queryClient.setQueryData<AdminFeedbackItem>(
+          qk.admin("feedback", `detail:${vars.id}`),
+          (prev) => ({
+            ...(prev ?? updated),
+            ...updated,
+            // 后端没回 adminNote 时用本次提交值兜底，弹窗里不会立刻退回旧备注。
+            adminNote: updated.adminNote ?? trimmed,
+          }),
+        );
+      }
+    },
+    onError: (error) => {
+      toast.error((error as Error)?.message || "运营备注保存失败");
+    },
+  });
+
   const handleClose = (next: boolean) => {
-    if (!next) setDraftStatus(null);
+    if (!next) {
+      setDraftStatus(null);
+      setDraftNote(null);
+    }
     onOpenChange(next);
   };
 
@@ -313,6 +379,52 @@ function FeedbackDetailDialog({
             </div>
           </dl>
 
+          {/* 运营备注：列表与详情都会显示；与状态分开存，改其中一项不会清掉另一项 */}
+          <div className="border border-line bg-void/30 px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label
+                htmlFor="feedback-admin-note"
+                className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-muted"
+              >
+                <StickyNote className="h-3 w-3" />
+                运营备注（≤{ADMIN_NOTE_MAX}）
+              </Label>
+              <span className="font-mono text-[11px] tabular-nums text-muted">
+                {nextNote.trim().length}/{ADMIN_NOTE_MAX}
+              </span>
+            </div>
+            <Textarea
+              id="feedback-admin-note"
+              value={nextNote}
+              maxLength={ADMIN_NOTE_MAX}
+              onChange={(event) => setDraftNote(event.target.value)}
+              placeholder="例如：已核实举报对局，转赛事组按代打处理；需求已排期，上线后回访。"
+              disabled={noteMutation.isPending}
+              className="mt-1.5 min-h-20 text-[13px]"
+            />
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] leading-relaxed text-muted">
+                保存后写回这条反馈，有内容时会通知提交人；状态流转不会覆盖备注。
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!noteDirty || noteMutation.isPending || !detail}
+                onClick={() => {
+                  if (!detail) return;
+                  noteMutation.mutate({ id: detail.id, adminNote: nextNote.trim() });
+                }}
+              >
+                {noteMutation.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                {noteMutation.isPending ? "保存中" : noteDirty ? "保存备注" : "已保存"}
+              </Button>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-end justify-between gap-3 border-t border-line pt-3">
             <div>
               <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
@@ -350,7 +462,7 @@ function FeedbackDetailDialog({
           ) : null}
 
           <p className="break-all font-mono text-[11px] leading-relaxed text-muted">
-            PATCH /api/admin/feedback/{detail.id} · body {"{ status }"}
+            PATCH /api/admin/feedback/{detail.id} · body {"{ status }"} / {"{ adminNote }"}
           </p>
         </div>
       )}
@@ -402,7 +514,7 @@ export default function Feedback() {
       <PageHeader
         eyebrow="admin / feedback"
         title="反馈队列"
-        description="前台提交的缺陷、需求与举报。按状态分诊，点「查看」读正文并推进状态。"
+        description="前台提交的缺陷、需求与举报。按状态分诊，点「查看」读正文、写运营备注并推进状态。"
         actions={
           <>
             <Meta>
@@ -512,12 +624,13 @@ export default function Feedback() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[940px]">
+          <TableWrap minWidth="min-w-[1080px]">
             <THead>
               <TH className="w-40">时间</TH>
               <TH className="w-20">类型</TH>
               <TH>标题</TH>
-              <TH className="w-[16%]">用户</TH>
+              <TH className="w-[15%]">用户</TH>
+              <TH className="w-[16%]">运营备注</TH>
               <TH className="w-28">状态</TH>
               <TH className="w-20 text-right">操作</TH>
             </THead>
@@ -566,6 +679,19 @@ export default function Feedback() {
                         </span>
                       </span>
                     </TD>
+                    <TD className="max-w-[14rem]">
+                      {item.adminNote ? (
+                        <span
+                          className="flex items-start gap-1.5 text-[12px] leading-relaxed text-ion"
+                          title={`运营备注：${item.adminNote}`}
+                        >
+                          <StickyNote className="mt-0.5 h-3 w-3 shrink-0" />
+                          <span className="line-clamp-2 break-words">{item.adminNote}</span>
+                        </span>
+                      ) : (
+                        <span className="font-mono text-[11px] text-muted/60">——</span>
+                      )}
+                    </TD>
                     <TD className="whitespace-nowrap">
                       <Badge tone={meta.tone}>{meta.label}</Badge>
                     </TD>
@@ -591,7 +717,7 @@ export default function Feedback() {
             {filterActive ? "已筛选" : "全部"} · 命中 {rows.length} / 拉取 {items.length} 条
           </Meta>
           <Meta>
-            类型筛选在前端做 · 状态流转 new → triaged → resolved
+            类型筛选在前端做 · 状态流转 new → triaged → resolved · 备注 ≤ {ADMIN_NOTE_MAX}
           </Meta>
         </div>
       </Panel>

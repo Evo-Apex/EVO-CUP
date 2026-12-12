@@ -599,6 +599,15 @@ function DeleteRoleDialog({
             仍有用户挂着这个角色时后端会直接拒绝（409），要先把他们调回内置角色。
           </span>
         </p>
+        {role && role.userCount > 0 ? (
+          <p className="flex items-start gap-2 border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-warning">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              还有 <span className="font-mono tabular-nums">{role.userCount}</span> 个用户挂着这个角色：
+              点删除会由后端拒绝（409），错误原文会直接显示，不做改写。
+            </span>
+          </p>
+        ) : null}
         <p>
           只删角色，不删用户：账号本身、战队与报名记录都不受影响。变更会写入审计流水。
         </p>
@@ -816,7 +825,7 @@ export default function Permissions() {
           icon={KeyRound}
           actions={
             <Meta>
-              内置 {builtinCount} 个 · 内置角色不可删除
+              内置 {builtinCount} 个 · 内置角色只读、不可删
             </Meta>
           }
         />
@@ -831,14 +840,14 @@ export default function Permissions() {
           </p>
         ) : null}
 
-        <TableWrap minWidth="min-w-[920px]">
+        <TableWrap minWidth="min-w-[1000px]">
           <THead>
             <TH className="w-[19%]">角色</TH>
             <TH className="w-[15%]">基础角色</TH>
             <TH className="w-[5.5rem]">用户</TH>
             <TH className="w-[6.5rem]">类型</TH>
             <TH>说明</TH>
-            <TH className="w-[6.5rem] text-right">操作</TH>
+            <TH className="w-[10rem] text-right">操作</TH>
           </THead>
           <tbody>
             {roles.map((role) => {
@@ -848,12 +857,13 @@ export default function Permissions() {
                   : role.builtin
                     ? "内置基础"
                     : "未设置";
-              // 还有用户挂着这个角色时后端会 409：先禁用删除，省得点下去才看到报错。
-              const deleteBlocked = role.builtin || role.userCount > 0;
+              // 内置角色不可删；自建角色即使还有用户也允许点：让后端 409 的原话
+              // 直接呈现（「还有 N 个用户」在本地算的只是这一页拉到的数字，可能已过期）。
+              const deleteBlocked = role.builtin;
               const deleteTitle = role.builtin
                 ? "内置角色不可删除"
                 : role.userCount > 0
-                  ? `还有 ${role.userCount} 个用户使用该角色：先把他们调回内置角色再删`
+                  ? `还有 ${role.userCount} 个用户使用该角色：删除会由后端 409 拒绝，提示原样展示`
                   : `删除 ${role.label}`;
               return (
                 <TR key={role.key}>
@@ -883,27 +893,31 @@ export default function Permissions() {
                     {role.description || "——"}
                   </TD>
                   <TD>
-                    <div className="flex items-center justify-end gap-0.5">
+                    <div className="flex items-center justify-end gap-1">
                       <Button
                         variant="ghost"
-                        size="icon"
-                        className={cn("h-8 w-8", role.builtin && "text-muted/40")}
+                        size="sm"
+                        className={cn(
+                          "h-8 gap-1 px-2 text-[12px]",
+                          role.builtin && "text-muted/40",
+                        )}
                         title={
                           role.builtin
-                            ? "内置角色的名称与继承由代码定义，不能在这里改"
-                            : "编辑角色"
+                            ? "内置角色只读：名称与继承由代码定义"
+                            : "编辑中文名 / 基础角色 / 说明"
                         }
                         aria-label={`编辑角色 ${role.label}`}
                         disabled={role.builtin || roleApiMissing}
                         onClick={() => setRoleDialog({ mode: "edit", role })}
                       >
                         <Pencil className="h-3.5 w-3.5" />
+                        编辑
                       </Button>
                       <Button
                         variant="ghost"
-                        size="icon"
+                        size="sm"
                         className={cn(
-                          "h-8 w-8",
+                          "h-8 gap-1 px-2 text-[12px]",
                           deleteBlocked ? "text-muted/40" : "text-ember hover:bg-ember/10",
                         )}
                         title={deleteTitle}
@@ -912,6 +926,7 @@ export default function Permissions() {
                         onClick={() => setDeletingRole(role)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
+                        删除
                       </Button>
                     </div>
                   </TD>
@@ -923,7 +938,7 @@ export default function Permissions() {
 
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-4 py-2">
           <Meta>
-            自建角色按基础角色的默认能力起步 · 仍有用户使用（409）时不能删
+            自建角色按基础角色的默认能力起步 · 仍有用户使用（409）时后端拒绝删除
           </Meta>
           <Meta>角色变更写入审计流水，可在「审计日志」复查</Meta>
         </div>
