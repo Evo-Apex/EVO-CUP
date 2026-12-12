@@ -488,3 +488,12 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - 全站备份：14 张表、users 含 passwordHash（version 2）；恢复原样写回密码，恢复后可直接登录；旧 v1 备份回落随机密码。
 - ELO 归位：录分即结算，不再作为赛事计分模式；选手卡片与积分选手榜显示 ELO；积分中心忽略 division 合并统计。
 - 自建角色：base ∈ 五级内置，key 2-32 小写字母数字下划线；backend admin 准入走 AdminAccess（base=admin/maintainer 可进后台）。
+
+## v30 新增
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/players/:id/elo-history?limit=20` | 最近 ELO 走势（默认 20、上限 50，升序，含 tournamentTitle） |
+
+- 选手卡片显示 132×40 走势；上升 ember、下降 muted；无数据/请求失败不显示。
+- 后台代建用户支持自建角色：key 形状校验 → 落库前查角色存在。
