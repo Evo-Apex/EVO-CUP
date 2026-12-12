@@ -3,6 +3,8 @@ package service
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -730,3 +732,269 @@ func TestPreviewRestoreBackupGuards(t *testing.T) {
 		assertAppErrorStatus(t, err, http.StatusRequestEntityTooLarge)
 	}
 }
+
+// TestParseBackupKeep 锁死保留天数的解析：缺省 / 脏值 / 非正数回 7，超过上限截到 30。
+//
+// "0" 故意不按「保留 0 天」解释：那会让 tick 把刚写下的备份也删掉，
+// 运营想停掉清理应当写一个很大的 keep，而不是把天数归零。
+func TestParseBackupKeep(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want int
+	}{
+		{"", backupKeepDefault},
+		{"   ", backupKeepDefault},
+		{"7", 7},
+		{" 14 ", 14},
+		{"0", backupKeepDefault},
+		{"-3", backupKeepDefault},
+		{"abc", backupKeepDefault},
+		{"7d", backupKeepDefault},
+		{"30", backupKeepMax},
+		{"31", backupKeepMax},
+		{"9999", backupKeepMax},
+	}
+	for _, tc := range cases {
+		if got := parseBackupKeep(tc.raw); got != tc.want {
+			t.Fatalf("parseBackupKeep(%q) = %d，want %d", tc.raw, got, tc.want)
+		}
+	}
+
+	// 写路径严格：1-30 收下，0 / 31 一律 400（不静默截断）。
+	for _, value := range []int{backupKeepMin, 7, backupKeepMax} {
+		if got, err := normalizeBackupKeep(value); err != nil || got != value {
+			t.Fatalf("normalizeBackupKeep(%d) = %d / %v，want %d", value, got, err, value)
+		}
+	}
+	for _, value := range []int{0, -1, backupKeepMax + 1} {
+		if _, err := normalizeBackupKeep(value); err == nil {
+			t.Fatalf("normalizeBackupKeep(%d) 应该 400", value)
+		} else {
+			assertAppErrorStatus(t, err, http.StatusBadRequest)
+		}
+	}
+
+	// 开关默认关闭：空串 / 脏值不能把自动备份意外打开。
+	for _, raw := range []string{"", " ", "false", "0", "nope"} {
+		if parseBackupDaily(raw) {
+			t.Fatalf("parseBackupDaily(%q) 应为 false", raw)
+		}
+	}
+	for _, raw := range []string{"true", "TRUE", "1", "t"} {
+		if !parseBackupDaily(raw) {
+			t.Fatalf("parseBackupDaily(%q) 应为 true", raw)
+		}
+	}
+}
+
+// TestBackupDailyFilename 锁死自动备份文件名：UTC 日期 + YYYY-MM-DD.json。
+//
+// 用 UTC 而不是服务器本地时区：容器在 UTC、运营在 +08:00，
+// 按本地日期命名会让同一份「今天」在两台机器上写成两个文件。
+func TestBackupDailyFilename(t *testing.T) {
+	cst := time.FixedZone("CST", 8*3600)
+	if got := backupDailyFilename(time.Date(2026, 12, 12, 23, 30, 0, 0, cst)); got != "2026-12-12.json" {
+		t.Fatalf("+08:00 的 12-12 23:30 应写成 2026-12-12.json，got %q", got)
+	}
+	if got := backupDailyFilename(time.Date(2026, 12, 13, 0, 30, 0, 0, cst)); got != "2026-12-12.json" {
+		t.Fatalf("+08:00 的 12-13 00:30（UTC 仍是 12-12）应写成 2026-12-12.json，got %q", got)
+	}
+	if got := backupDailyFilename(time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)); got != "2026-01-05.json" {
+		t.Fatalf("个位月 / 日必须补零：got %q", got)
+	}
+}
+
+// TestBackupPruneCandidates 锁死清理窗口：今天 + 前 keep-1 天，差一天都不行。
+//
+// 三个必须钉住的边界：
+//  1. keep=7、今天 12-12 → 保留 12-06，删除 12-05（off-by-one 的最典型位置）；
+//  2. 未来日期与认不出的文件名一律保留（不删手工文件、不删别人的东西）；
+//  3. keep=1 只保留今天；keep<=0 回落到默认 7（而不是删光）。
+func TestBackupPruneCandidates(t *testing.T) {
+	today := time.Date(2026, 12, 12, 15, 30, 0, 0, time.UTC)
+	names := []string{
+		"2026-12-12.json",
+		"2026-12-06.json",
+		"2026-12-05.json",
+		"2026-12-01.json",
+		"notes.txt",
+		"2026-12-13.json",
+		"backup-2025-01-01.json",
+		"2026-12-05.json.bak",
+		"2026-1-1.json",
+	}
+	got := backupPruneCandidates(names, 7, today)
+	want := []string{"2026-12-05.json", "2026-12-01.json"}
+	if len(got) != len(want) {
+		t.Fatalf("应删除 %v，got %v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("应删除 %v，got %v", want, got)
+		}
+	}
+
+	// keep=1：只保留今天，昨天必须删。
+	if got := backupPruneCandidates([]string{"2026-12-12.json", "2026-12-11.json"}, 1, today); len(got) != 1 ||
+		got[0] != "2026-12-11.json" {
+		t.Fatalf("keep=1 应只删昨天，got %v", got)
+	}
+	// keep<=0 回落到默认 7：12-06 仍在窗口里（不是「删光」）。
+	if got := backupPruneCandidates([]string{"2026-12-06.json"}, 0, today); len(got) != 0 {
+		t.Fatalf("keep<=0 应回落到默认 7，got %v", got)
+	}
+}
+
+// TestAutoBackupRun 锁死自动备份的三条行为（不接 Postgres，用临时目录）。
+//
+//  1. 禁用时一个字节都不写、连目录都不创建；
+//  2. 今天已有文件时不再导出（每小时一次 tick 不重复覆盖）；
+//  3. 启用且今天没有时原子落盘、写审计、清理超期文件；
+//  4. 导出失败时不留半截文件、不清理旧备份。
+func TestAutoBackupRun(t *testing.T) {
+	today := time.Date(2026, 12, 12, 15, 30, 0, 0, time.UTC)
+	enabled := []model.Setting{
+		{Key: SettingBackupDaily, Value: "true"},
+		{Key: SettingBackupKeep, Value: "7"},
+	}
+
+	// 1. 禁用：export 不该被调用，目录不该被创建。
+	disabledDir := filepath.Join(t.TempDir(), "backup")
+	exportCalls := 0
+	auditCalls := 0
+	export := func() (*BackupExport, error) {
+		exportCalls++
+		return fakeAutoBackup(today), nil
+	}
+	audit := func(filename, detail string) {
+		auditCalls++
+		if filename == "" || detail == "" {
+			t.Fatalf("审计文件名 / 详情不能为空：%q / %q", filename, detail)
+		}
+	}
+	err := autoBackupRun([]model.Setting{{Key: SettingBackupDaily, Value: "false"}},
+		disabledDir, today, export, audit)
+	if err != nil {
+		t.Fatalf("禁用时不该报错：%v", err)
+	}
+	if exportCalls != 0 || auditCalls != 0 {
+		t.Fatalf("禁用时不该导出 / 写审计：export=%d audit=%d", exportCalls, auditCalls)
+	}
+	if _, statErr := os.Stat(disabledDir); !os.IsNotExist(statErr) {
+		t.Fatalf("禁用时不该创建目录：%v", statErr)
+	}
+
+	// 2. 启用但今天已有文件：不再导出、不再审计。
+	existingDir := t.TempDir()
+	todayFile := filepath.Join(existingDir, backupDailyFilename(today))
+	if err := os.WriteFile(todayFile, []byte("already"), 0o644); err != nil {
+		t.Fatalf("准备已有备份失败：%v", err)
+	}
+	exportCalls, auditCalls = 0, 0
+	if err := autoBackupRun(enabled, existingDir, today, export, audit); err != nil {
+		t.Fatalf("已有今日备份时不该报错：%v", err)
+	}
+	if exportCalls != 0 || auditCalls != 0 {
+		t.Fatalf("已有今日备份时不该重复导出 / 审计：export=%d audit=%d", exportCalls, auditCalls)
+	}
+	if body, err := os.ReadFile(todayFile); err != nil || string(body) != "already" {
+		t.Fatalf("已有备份不该被覆盖：%q / %v", body, err)
+	}
+
+	// 3. 启用且今天没有：原子落盘 + 审计 + 清理超期（12-06 保留、12-01 删除）。
+	dir := t.TempDir()
+	for _, name := range []string{"2026-12-01.json", "2026-12-06.json", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("old"), 0o644); err != nil {
+			t.Fatalf("准备旧文件失败：%v", err)
+		}
+	}
+	exportCalls, auditCalls = 0, 0
+	var auditedFilename, auditedDetail string
+	audit = func(filename, detail string) {
+		auditCalls++
+		auditedFilename, auditedDetail = filename, detail
+	}
+	if err := autoBackupRun(enabled, dir, today, export, audit); err != nil {
+		t.Fatalf("自动备份失败：%v", err)
+	}
+	if exportCalls != 1 || auditCalls != 1 {
+		t.Fatalf("应导出 / 审计各一次：export=%d audit=%d", exportCalls, auditCalls)
+	}
+	if auditedFilename != backupDailyFilename(today) {
+		t.Fatalf("审计文件名应为今日文件，got %q", auditedFilename)
+	}
+	if !strings.Contains(auditedDetail, "保留 7 天") || !strings.Contains(auditedDetail, "共 1 条") {
+		t.Fatalf("审计详情应带保留天数与条数：%q", auditedDetail)
+	}
+	body, err := os.ReadFile(todayFileFor(dir, today))
+	if err != nil {
+		t.Fatalf("今日备份没写成：%v", err)
+	}
+	var backup BackupExport
+	if err := json.Unmarshal(body, &backup); err != nil {
+		t.Fatalf("今日备份不是合法 JSON：%v", err)
+	}
+	if backup.Version != backupVersion || len(backup.Tables.Users) != 1 {
+		t.Fatalf("今日备份内容不对：%+v", backup)
+	}
+	// 旧文件按窗口清理：12-01 删除、12-06 保留、手工 notes.txt 保留。
+	if _, statErr := os.Stat(filepath.Join(dir, "2026-12-01.json")); !os.IsNotExist(statErr) {
+		t.Fatal("超过 keep 天的备份应被删除")
+	}
+	for _, name := range []string{"2026-12-06.json", "notes.txt"} {
+		if _, statErr := os.Stat(filepath.Join(dir, name)); statErr != nil {
+			t.Fatalf("%s 不该被删除：%v", name, statErr)
+		}
+	}
+	// 临时文件不该残留。
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("读目录失败：%v", err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".backup-") {
+			t.Fatalf("临时文件不该残留：%s", entry.Name())
+		}
+	}
+
+	// 4. 导出失败：不留今天的半截文件、不清理旧备份、不写审计。
+	failDir := t.TempDir()
+	oldName := "2026-12-01.json"
+	if err := os.WriteFile(filepath.Join(failDir, oldName), []byte("old"), 0o644); err != nil {
+		t.Fatalf("准备旧文件失败：%v", err)
+	}
+	auditCalls = 0
+	failExport := func() (*BackupExport, error) {
+		return nil, assertExportFailure{}
+	}
+	err = autoBackupRun(enabled, failDir, today, failExport, audit)
+	if err == nil {
+		t.Fatal("导出失败应该返回 error（由 tick 记日志）")
+	}
+	if auditCalls != 0 {
+		t.Fatalf("导出失败不该写审计，got %d", auditCalls)
+	}
+	if _, statErr := os.Stat(filepath.Join(failDir, backupDailyFilename(today))); !os.IsNotExist(statErr) {
+		t.Fatal("导出失败不该留下今天的文件")
+	}
+	if _, statErr := os.Stat(filepath.Join(failDir, oldName)); statErr != nil {
+		t.Fatalf("导出失败时旧备份不该被清理：%v", statErr)
+	}
+}
+
+// fakeAutoBackup 造一份最小的导出快照（一张 users 表 + 其余空表）。
+func fakeAutoBackup(now time.Time) *BackupExport {
+	tables := newBackupTables()
+	tables.Users = []model.User{{ID: uuid.NewString(), Username: "auto_backup"}}
+	return &BackupExport{Version: backupVersion, ExportedAt: now, Tables: tables}
+}
+
+// todayFileFor 拼出「今天」的备份路径（测试内复用同一套命名规则）。
+func todayFileFor(dir string, now time.Time) string {
+	return filepath.Join(dir, backupDailyFilename(now))
+}
+
+// assertExportFailure 是一个哨兵 error，用来确认「导出失败」被原样带出。
+type assertExportFailure struct{}
+
+func (assertExportFailure) Error() string { return "export failed" }

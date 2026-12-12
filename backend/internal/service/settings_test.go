@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -159,29 +160,65 @@ func TestSettingsFromRows(t *testing.T) {
 	}
 }
 
-// TestUpdateSettingsGuards 钉住「权限 → 空输入 → 域名格式 → 数据库」的校验顺序。
+// TestUpdateSettingsGuards 钉住「空输入 → 权限 → 参数格式 → 数据库」的校验顺序。
+//
+// 两组字段的闸门不同：
+//   - EVO 域名 / 锁定要 theme.manage（外观权限）；
+//   - 自动备份 / 保留天数要 settings.manage（通用设置，maintainer 默认没有）。
+//
+// 403 必须发生在任何参数校验与查库之前：否则「有 settings.manage 就能改域名」
+// 会把外观与通用设置重新绑回同一格；反过来，只有 theme.manage 的人也不能
+// 靠一次「顺手带上 backupDaily」的 PATCH 打开自动备份。
 func TestUpdateSettingsGuards(t *testing.T) {
 	svc := &Service{}
-
-	// 普通玩家没有 settings.manage：先回 403。
-	_, err := svc.UpdateSettings(&model.User{ID: "u1", Role: model.RolePlayer},
-		SettingsInput{EVOLock: boolPtr(true)})
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
-		t.Fatalf("player 改设置应回 403，got %d：%s", appErr.Status, appErr.Message)
-	}
-
+	player := &model.User{ID: "u1", Role: model.RolePlayer}
+	maintainer := &model.User{ID: "u3", Role: model.RoleMaintainer}
 	admin := &model.User{ID: "u2", Role: model.RoleAdmin}
 
-	// 两个字段都没传：400，而不是「悄悄什么也没改」（前端漏字段时必须能发现）。
+	// 普通玩家两组都没有：先回 403。
+	_, err := svc.UpdateSettings(player, SettingsInput{EVOLock: boolPtr(true)})
+	if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
+		t.Fatalf("player 改 EVO 设置应回 403，got %d：%s", appErr.Status, appErr.Message)
+	}
+	if _, err := svc.UpdateSettings(player, SettingsInput{BackupDaily: boolPtr(true)}); err != nil {
+		if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
+			t.Fatalf("player 改备份设置应回 403，got %d：%s", appErr.Status, appErr.Message)
+		}
+	} else {
+		t.Fatal("player 不该改自动备份")
+	}
+
+	// 维护员默认也没有 theme.manage：站点外观不该跟着日常维护能力一起放开。
+	_, err = svc.UpdateSettings(maintainer, SettingsInput{EVODomains: []string{"apex.gg"}})
+	if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
+		t.Fatalf("maintainer 改 EVO 设置应回 403，got %d：%s", appErr.Status, appErr.Message)
+	}
+	// 维护员默认也没有 settings.manage：不能顺手打开「每天往卷里写整库快照」。
+	keep := 7
+	_, err = svc.UpdateSettings(maintainer, SettingsInput{BackupKeep: &keep})
+	if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
+		t.Fatalf("maintainer 改备份设置应回 403，got %d：%s", appErr.Status, appErr.Message)
+	}
+
+	// 什么都没传：400，而不是「悄悄什么也没改」（前端漏字段时必须能发现）。
+	// 空输入不知道该问 theme 还是 settings，所以先回 400。
 	_, err = svc.UpdateSettings(admin, SettingsInput{})
 	if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
 		t.Fatalf("空输入应回 400，got %d：%s", appErr.Status, appErr.Message)
 	}
 
-	// 域名格式错误先于数据库可用性：参数问题是参数问题，不该因为没接库变成 503。
+	// 域名格式 / 保留天数先于数据库可用性：参数问题是参数问题，
+	// 不该因为没接库变成 503。
 	_, err = svc.UpdateSettings(admin, SettingsInput{EVODomains: []string{"apex.gg/evil"}})
 	if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
 		t.Fatalf("非法域名应回 400，got %d：%s", appErr.Status, appErr.Message)
+	}
+	for _, bad := range []int{0, -1, backupKeepMax + 1} {
+		value := bad
+		_, err = svc.UpdateSettings(admin, SettingsInput{BackupKeep: &value})
+		if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
+			t.Fatalf("保留天数 %d 应回 400，got %d：%s", bad, appErr.Status, appErr.Message)
+		}
 	}
 
 	// 合法参数 + 没接数据库：503（而不是 nil pointer panic）。
@@ -193,11 +230,96 @@ func TestUpdateSettingsGuards(t *testing.T) {
 	if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
 		t.Fatalf("没接数据库应回 503，got %d：%s", appErr.Status, appErr.Message)
 	}
+	_, err = svc.UpdateSettings(admin, SettingsInput{BackupDaily: boolPtr(true), BackupKeep: &keep})
+	if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
+		t.Fatalf("没接数据库应回 503，got %d：%s", appErr.Status, appErr.Message)
+	}
+	_, err = svc.UpdateSettings(admin, SettingsInput{
+		EVODomains: []string{"apex.gg"}, BackupDaily: boolPtr(true), BackupKeep: &keep,
+	})
+	if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
+		t.Fatalf("两组一起 + 没接数据库应回 503，got %d：%s", appErr.Status, appErr.Message)
+	}
 
 	// 未登录：401。
 	_, err = svc.UpdateSettings(nil, SettingsInput{EVOLock: boolPtr(true)})
 	if appErr := mustAppError(t, err); appErr.Status != http.StatusUnauthorized {
 		t.Fatalf("未登录应回 401，got %d：%s", appErr.Status, appErr.Message)
+	}
+	_, err = svc.UpdateSettings(nil, SettingsInput{BackupDaily: boolPtr(true)})
+	if appErr := mustAppError(t, err); appErr.Status != http.StatusUnauthorized {
+		t.Fatalf("未登录改备份应回 401，got %d：%s", appErr.Status, appErr.Message)
+	}
+}
+
+// TestAdminSettingsFromRows 钉住后台视图：公开块 + 自动备份默认值 / 解析。
+//
+// 三条契约：
+//  1. 缺键回 {evoDomains: [], evoLock: false, backupDaily: false, backupKeep: 7}；
+//  2. 脏 keep 走读路径的宽容解析（0 / 非数字 → 7，31 → 30）；
+//  3. 公开投影（settingsFromRows）里没有任何备份字段。
+func TestAdminSettingsFromRows(t *testing.T) {
+	rows := []model.Setting{
+		{Key: SettingEVODomains, Value: "apex.gg,*.evo.gg"},
+		{Key: SettingEVOLock, Value: "TRUE"},
+		{Key: SettingBackupDaily, Value: "1"},
+		{Key: SettingBackupKeep, Value: " 14 "},
+		// 设置表以后会放密钥：后台 / 公开投影都只认白名单。
+		{Key: "smtp.password", Value: "leaked"},
+	}
+	view := adminSettingsFromRows(rows)
+	if !reflect.DeepEqual(view.EVODomains, []string{"apex.gg", "*.evo.gg"}) || !view.EVOLock {
+		t.Fatalf("EVO 投影不对：%+v", view.PublicSettings)
+	}
+	if !view.BackupDaily || view.BackupKeep != 14 {
+		t.Fatalf("备份投影应为 true/14，got %+v", view)
+	}
+
+	// 首次部署：一行都没有时后台页也要能显示默认值，而不是 0 / 空。
+	empty := adminSettingsFromRows(nil)
+	if empty.EVODomains == nil || len(empty.EVODomains) != 0 || empty.EVOLock {
+		t.Fatalf("缺键的 EVO 投影不对：%+v", empty.PublicSettings)
+	}
+	if empty.BackupDaily || empty.BackupKeep != backupKeepDefault {
+		t.Fatalf("缺键的备份投影应为 false/%d，got %+v", backupKeepDefault, empty)
+	}
+
+	// 脏值走读路径：0 / 非数字 → 默认 7，31 → 截到 30。
+	dirty := adminSettingsFromRows([]model.Setting{
+		{Key: SettingBackupDaily, Value: "nope"},
+		{Key: SettingBackupKeep, Value: "0"},
+	})
+	if dirty.BackupDaily || dirty.BackupKeep != backupKeepDefault {
+		t.Fatalf("脏备份设置应回落 false/%d，got %+v", backupKeepDefault, dirty)
+	}
+	if got := adminSettingsFromRows([]model.Setting{
+		{Key: SettingBackupKeep, Value: "31"},
+	}).BackupKeep; got != backupKeepMax {
+		t.Fatalf("31 天应截到 %d，got %d", backupKeepMax, got)
+	}
+
+	// 公开投影绝不能带备份字段：/api/public/settings 对匿名开放。
+	payload, err := json.Marshal(settingsFromRows(rows))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(payload), "backup") || strings.Contains(string(payload), "smtp") {
+		t.Fatalf("公开投影漏了后台键：%s", payload)
+	}
+
+	// 后台视图的 JSON 必须把嵌套的公开块摊平，并把备份两个键固定带上。
+	payload, err = json.Marshal(view)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	body := string(payload)
+	for _, key := range []string{"evoDomains", "evoLock", "backupDaily", "backupKeep"} {
+		if !strings.Contains(body, `"`+key+`"`) {
+			t.Fatalf("后台视图缺键 %q：%s", key, body)
+		}
+	}
+	if strings.Contains(body, "smtp") {
+		t.Fatalf("后台视图漏了密钥：%s", body)
 	}
 }
 
@@ -213,8 +335,13 @@ func TestPublicSettingsWithoutDB(t *testing.T) {
 	}
 }
 
-// TestAdminSettingsRequiresStaff 钉住后台设置读口的 staff 闸门。
-func TestAdminSettingsRequiresStaff(t *testing.T) {
+// TestAdminSettingsRequiresThemeManage 钉住后台设置读口的 theme.manage 闸门。
+//
+// 读口也是 theme.manage（不再是 staff）：这页同时展示域名 / 外观
+// 与自动备份的当前值，能看「EVO 入口配了哪些域名」的人应当与能改它的人
+// 同一批；maintainer 默认没有这一格，不能靠「staff 能进后台」顺带看到。
+// 备份只读：能读到当前开关值，不等于能改（改要 settings.manage）。
+func TestAdminSettingsRequiresThemeManage(t *testing.T) {
 	svc := &Service{}
 
 	if _, err := svc.AdminSettings(nil); err != nil {
@@ -233,10 +360,19 @@ func TestAdminSettingsRequiresStaff(t *testing.T) {
 		t.Fatal("普通玩家不该读到后台设置")
 	}
 
+	if _, err := svc.AdminSettings(&model.User{ID: "u3", Role: model.RoleMaintainer}); err != nil {
+		// maintainer 默认没有 theme.manage：读口也回 403（不是「staff 就放行」）。
+		if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
+			t.Fatalf("维护员应回 403，got %d", appErr.Status)
+		}
+	} else {
+		t.Fatal("维护员不该读到后台的域名 / 外观设置")
+	}
+
 	if _, err := svc.AdminSettings(&model.User{ID: "u2", Role: model.RoleAdmin}); err != nil {
-		// staff 通过之后才会碰数据库：没接库就是 503。
+		// theme.manage 通过之后才会碰数据库：没接库就是 503。
 		if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
-			t.Fatalf("通过 staff 后应回 503（没接库），got %d", appErr.Status)
+			t.Fatalf("通过 theme.manage 后应回 503（没接库），got %d", appErr.Status)
 		}
 	} else {
 		t.Fatal("没接数据库不该返回成功")

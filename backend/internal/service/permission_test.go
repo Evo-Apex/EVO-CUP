@@ -55,12 +55,12 @@ func TestPermissionCatalogShape(t *testing.T) {
 		}
 	}
 
-	// 14 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
+	// 15 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
 	keys := []string{
 		PermBackupRead, PermBackupRestore, PermAuditRead, PermAuditExport,
 		PermFeedbackManage, PermAppealsManage, PermUsersManage, PermTeamsManage,
 		PermTournamentsManage, PermNewsManage, PermChatManage, PermAnalyticsRead,
-		PermSettingsManage, PermPermissionsManage,
+		PermThemeManage, PermSettingsManage, PermPermissionsManage,
 	}
 	for _, key := range keys {
 		if !seen[key] {
@@ -69,6 +69,15 @@ func TestPermissionCatalogShape(t *testing.T) {
 	}
 	if len(seen) != len(keys) {
 		t.Fatalf("目录里有未登记进常量的键：%d vs %d", len(seen), len(keys))
+	}
+
+	// theme.manage 的中文名与分组是前端权限页的展示契约，不能写错。
+	theme, ok := permissionIndex[PermThemeManage]
+	if !ok {
+		t.Fatal("theme.manage 没登记进目录")
+	}
+	if theme.Label != "域名与主题" || theme.Group != permissionGroupSite {
+		t.Fatalf("theme.manage 的 label / group 不对：%+v", theme)
 	}
 
 	// 返回的是副本：调用方改目录不能污染下一次读（handler 会把它序列化出去）。
@@ -136,11 +145,28 @@ func TestDefaultRolePermissions(t *testing.T) {
 	if maintainer[PermSettingsManage] || maintainer[PermPermissionsManage] {
 		t.Fatal("maintainer 默认不该能改站点设置 / 权限矩阵")
 	}
+	// 域名与皮肤是外观权限：maintainer 默认没有，admin 必须有。
+	if maintainer[PermThemeManage] {
+		t.Fatal("maintainer 默认不该能改域名与主题")
+	}
 	if !maintainer[PermAuditRead] {
 		t.Fatal("maintainer 默认要能看审计")
 	}
 	if defaults[string(model.RoleOrganizer)][PermUsersManage] {
 		t.Fatal("organizer 不该拿到用户管理")
+	}
+	if defaults[string(model.RoleOrganizer)][PermThemeManage] {
+		t.Fatal("organizer 不该拿到域名与主题")
+	}
+
+	// 默认仅 admin：theme.manage 不在任何非 admin 的默认矩阵里。
+	for _, role := range []string{
+		string(model.RoleMaintainer), string(model.RoleOrganizer),
+		string(model.RoleCaptain), string(model.RolePlayer),
+	} {
+		if defaults[role][PermThemeManage] {
+			t.Fatalf("角色 %s 默认不该有 theme.manage", role)
+		}
 	}
 
 	// 未知角色不在默认矩阵里：调用方按角色查表时应该自己回落到「全部 false」。
@@ -362,11 +388,11 @@ func TestPermissionMatrixShape(t *testing.T) {
 	}
 
 	// 矩阵与单角色读取必须一致：一边 true、一边 false 就是两条路径各读一套默认值。
-	if !matrix["admin"][PermSettingsManage] {
-		t.Fatal("admin 在矩阵里应有站点设置")
+	if !matrix["admin"][PermSettingsManage] || !matrix["admin"][PermThemeManage] {
+		t.Fatal("admin 在矩阵里应有站点设置与域名主题")
 	}
-	if matrix["maintainer"][PermSettingsManage] {
-		t.Fatal("maintainer 在矩阵里不该有站点设置")
+	if matrix["maintainer"][PermSettingsManage] || matrix["maintainer"][PermThemeManage] {
+		t.Fatal("maintainer 在矩阵里不该有站点设置 / 域名主题")
 	}
 	if matrix["player"][PermUsersManage] {
 		t.Fatal("player 在矩阵里不该有用户管理")

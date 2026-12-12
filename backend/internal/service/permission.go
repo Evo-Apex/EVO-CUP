@@ -51,7 +51,16 @@ const (
 	PermChatManage = "chat.manage"
 	// PermAnalyticsRead 允许查看站点分析看板。
 	PermAnalyticsRead = "analytics.read"
-	// PermSettingsManage 允许改站点设置（EVO 域名 / 锁定）。
+	// PermThemeManage 允许改站点外观：EVO 域名与皮肤 / 主题。
+	//
+	// 域名与皮肤是「玩家看到什么」的外观权限，不该和站点通用设置（SMTP、
+	// 第三方对接这类会影响整站行为的配置）共用一格 —— 换肤的运营不必同时拿到
+	// 「改邮件服务器」的能力，反之亦然。
+	PermThemeManage = "theme.manage"
+	// PermSettingsManage 允许改站点通用设置（后续的站点级配置）。
+	//
+	// 目前只保留键位与默认矩阵，EVO 域名 / 锁定已迁到 theme.manage；
+	// 留给后续「通用设置」——不再把外观与站点行为绑在同一格里。
 	PermSettingsManage = "settings.manage"
 	// PermPermissionsManage 允许改角色权限矩阵本身。
 	PermPermissionsManage = "permissions.manage"
@@ -95,6 +104,7 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermNewsManage, Label: "资讯管理", Group: permissionGroupOps},
 	{Key: PermChatManage, Label: "聊天治理", Group: permissionGroupCommunity},
 	{Key: PermAnalyticsRead, Label: "站点分析", Group: permissionGroupSite},
+	{Key: PermThemeManage, Label: "域名与主题", Group: permissionGroupSite},
 	{Key: PermSettingsManage, Label: "站点设置", Group: permissionGroupSite},
 	{Key: PermPermissionsManage, Label: "权限管理", Group: permissionGroupSite},
 }
@@ -111,9 +121,10 @@ var permissionIndex = func() map[string]PermissionInfo {
 
 // maintainerPermissions 是管理维护员默认拿到的能力。
 //
-// 有意排除的五项：备份下载 / 备份恢复 / 审计导出 / 站点设置 / 权限管理。
+// 有意排除的六项：备份下载 / 备份恢复 / 审计导出 / 站点设置 / 域名与主题 / 权限管理。
 // 它们要么一次动作就能把整库带走（备份），要么能改「谁有什么能力」
-// （权限管理、站点设置里的 EVO 入口），超出「维护日常内容」的职责边界。
+// （权限管理、站点设置里的外部对接），要么能改「玩家看到什么」
+// （域名与主题），超出「维护日常内容」的职责边界。
 var maintainerPermissions = []string{
 	PermUsersManage,
 	PermTeamsManage,
@@ -139,7 +150,7 @@ func PermissionCatalog() []PermissionInfo {
 // defaultPermissionsForRole 构造某角色的默认矩阵（每次都是新 map）。
 //
 // 先把目录里每个键都写成 false，再按角色打开：这样返回的 map 永远是
-// 「5 角色 × 14 键」的完整形状，权限页可以直接按 key 取布尔，
+// 「5 角色 × 全部键」的完整形状，权限页可以直接按 key 取布尔，
 // 不用在前端补「没有这一行就当 false」；也避免调用方拿到稀疏表后
 // 误把「缺键」当成「没这个能力」和「没这个权限键」两种情况混在一起。
 func defaultPermissionsForRole(role string) map[string]bool {

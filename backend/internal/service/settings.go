@@ -13,16 +13,22 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
 
-// 本文件是「站点设置」的读写口：目前只有 EVO 域名列表与 EVO 锁定开关。
+// 本文件是「站点设置」的读写口：EVO 域名列表 / EVO 锁定开关，
+// 以及每日自动备份的开关与保留天数（备份的执行在 backup.go）。
 //
 // 为什么用键值表（model.Setting）而不是给站点设置单开一张宽表：
 // 站点级配置是「一个开关 + 一条列表」的碎配置，宽表每加一项都要迁移；
 // 键值表里只放「确实被读过 / 写过的键」，缺键就是默认值，
 // 升级新增配置时不会出现「旧库少一列 → 读设置直接报错」。
 //
-// 公开边界：只有本文件里列出的两个键会被透出到 /api/public/settings。
+// 两组设置的权限不同：EVO 域名 / 锁定是外观（theme.manage），
+// 自动备份是通用运维设置（settings.manage）—— 换肤的运营不必能
+// 打开「每天往卷里写整库快照」，管备份的人也不必能改玩家从哪进来。
+//
+// 公开边界：只有 PublicSettings 里的两个键会透出到 /api/public/settings。
+// 备份开关 / 保留天数只在 AdminSettingsView 里，公开接口看不到。
 // 设置表以后可能放第三方密钥（SMTP、支付、EVO 对接 token），
-// 所以 PublicSettings 是白名单投影，而不是「把整张表发给前端」。
+// 所以两处投影都是白名单，而不是「把整张表发给前端」。
 
 const (
 	// SettingEVODomains 是 EVO 域名白名单（逗号分隔，支持 *. 通配前缀）。
@@ -43,9 +49,26 @@ const (
 //
 // 字段名与前端契约一致（evoDomains / evoLock）：这是后台设置页与
 // 前台「EVO 入口」共用的同一份形状，两处各拍一套字段名迟早会对不上。
+//
+// 备份开关 / 保留天数不在这里：公开接口对匿名访问开放，
+// 自动备份属于后台运维配置，只该出现在 AdminSettingsView。
 type PublicSettings struct {
 	EVODomains []string `json:"evoDomains"`
 	EVOLock    bool     `json:"evoLock"`
+}
+
+// AdminSettingsView 是后台设置页的完整响应：公开投影 + 自动备份配置。
+//
+// 为什么不再复用 PublicSettings：公开接口（/api/public/settings）与后台
+// 读的是同一个函数时，给后台加两个字段就等于把备份开关也发给匿名用户；
+// 用嵌一个公开块的方式，公开 / 后台两个形状的差异一眼可见。
+//
+// backupDaily / backupKeep 永远带上（false / 7 是默认值）：
+// 后台页要把「关闭」「保留 7 天」直接渲染出来，缺键会让那一格显示空白。
+type AdminSettingsView struct {
+	PublicSettings
+	BackupDaily bool `json:"backupDaily"`
+	BackupKeep  int  `json:"backupKeep"`
 }
 
 // SettingsInput 是 UpdateSettings 的入参。
@@ -59,9 +82,16 @@ type PublicSettings struct {
 //
 // EVOLock 用指针同理：false 是有意义的取值，值语义下「没传」和
 // 「传了 false」在 Go 里长得一模一样，一次漏字段就会把锁定悄悄关掉。
+//
+// BackupDaily / BackupKeep 同样用指针：自动备份默认就是 false，
+// 值语义下「没传」和「传了 false」无法区分；nil 表示这次不动它。
+// 两组字段的权限不同：EVO 要 theme.manage、备份要 settings.manage，
+// 一次 PATCH 可以只带其中一组。
 type SettingsInput struct {
-	EVODomains []string
-	EVOLock    *bool
+	EVODomains  []string
+	EVOLock     *bool
+	BackupDaily *bool
+	BackupKeep  *int
 }
 
 // PublicSettings 读取公开设置（未登录也允许）。
@@ -83,53 +113,111 @@ func (s *Service) PublicSettings() (PublicSettings, error) {
 	return settingsFromRows(rows), nil
 }
 
-// AdminSettings 读取后台设置（staff）。
+// AdminSettings 读取后台设置（要 theme.manage）。
 //
-// 形状与公开接口一致：后台设置页与公开页读的是同一份数据，
-// 差别只在「谁能读到」—— 后台多一层 staff 闸门，
-// 公开页则只透出 EVO 域名与锁定开关（不含任何密钥）。
-func (s *Service) AdminSettings(actor *model.User) (PublicSettings, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
-		return PublicSettings{EVODomains: []string{}}, err
+// 形状是公开投影 + 备份配置：后台设置页要在同一张表单里渲染
+//   - EVO 域名 / 锁定（theme.manage 管写）；
+//   - 自动备份开关 / 保留天数（settings.manage 管写）。
+//
+// 读口只要求 theme.manage：能看「EVO 入口配了哪些域名」的人，
+// 与能改它的人应当是同一批外观运营；没有 settings.manage 的人
+// 仍能看到备份开关的当前值（只读），而不是整页 403。
+//
+// 公开页 / 公开接口仍只走 PublicSettings：备份配置只出现在这里。
+func (s *Service) AdminSettings(actor *model.User) (AdminSettingsView, error) {
+	empty := AdminSettingsView{
+		PublicSettings: PublicSettings{EVODomains: []string{}},
+		BackupKeep:     backupKeepDefault,
 	}
-	return s.PublicSettings()
+	if err := s.RequirePermission(roleString(actor), PermThemeManage); err != nil {
+		return empty, err
+	}
+	return s.adminSettings()
 }
 
-// UpdateSettings 更新站点设置：只有拿到 settings.manage 的角色可以改。
+// adminSettings 读出后台设置的四个键（不含权限闸门，供 AdminSettings 与 UpdateSettings 复用）。
 //
-// 校验顺序有意是「权限 → 空输入 → 域名格式 → 数据库」：
-// 参数格式错误不该依赖数据库是否可用，否则单测里永远测不到那句 400；
+// 四个键一次 IN 查完：后台设置页只发一轮请求，拆成「域名一次、备份一次」
+// 会让两张卡各自 loading、各自 403，还会读到两个不同时刻的快照。
+func (s *Service) adminSettings() (AdminSettingsView, error) {
+	empty := AdminSettingsView{
+		PublicSettings: PublicSettings{EVODomains: []string{}},
+		BackupKeep:     backupKeepDefault,
+	}
+	if s == nil || s.DB == nil {
+		return empty, databaseUnavailable()
+	}
+	var rows []model.Setting
+	if err := s.DB.Where("key IN ?", []string{
+		SettingEVODomains, SettingEVOLock, SettingBackupDaily, SettingBackupKeep,
+	}).Find(&rows).Error; err != nil {
+		return empty, ErrFromDB(err, "读取站点设置失败")
+	}
+	return adminSettingsFromRows(rows), nil
+}
+
+// UpdateSettings 更新站点设置：EVO 字段要 theme.manage，备份字段要 settings.manage。
+//
+// 为什么按字段分组鉴权：域名 / 皮肤与自动备份是两类职责 ——
+// 换肤的运营不必能打开「每天往卷里写整库快照」，管备份的运维也不必
+// 能改「玩家从哪个域名进来」。一次 PATCH 只带一组字段时只查那一组；
+// 两组都带时两组都要有（整请求要么全成、要么全不改，见下）。
+//
+// 校验顺序有意是「空输入 → 权限 → 域名格式 / 保留天数 → 数据库」：
+// 空输入不知道该问哪个权限（theme / settings），先回 400；
+// 权限之后，参数格式错误不该依赖数据库是否可用，否则单测里永远测不到 400；
 // 而数据库不可用也不该在「角色不合法」之前报出来。
 //
-// lock 缺省不改：PATCH 的语义是「只改我传的字段」，用零值 false
-// 覆盖会把「只想改域名」的一次保存顺手把锁定关掉。
-func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (PublicSettings, error) {
-	if err := s.RequirePermission(roleString(actor), PermSettingsManage); err != nil {
-		return PublicSettings{}, err
+// lock / backupDaily 缺省不改：PATCH 的语义是「只改我传的字段」，
+// 用零值 false 覆盖会把「只想改域名」的一次保存顺手把锁定 / 备份关掉。
+func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (AdminSettingsView, error) {
+	empty := AdminSettingsView{
+		PublicSettings: PublicSettings{EVODomains: []string{}},
+		BackupKeep:     backupKeepDefault,
 	}
-	if in.EVODomains == nil && in.EVOLock == nil {
-		return PublicSettings{}, BadRequest("没有要更新的设置")
+	wantsTheme := in.EVODomains != nil || in.EVOLock != nil
+	wantsBackup := in.BackupDaily != nil || in.BackupKeep != nil
+	if !wantsTheme && !wantsBackup {
+		return empty, BadRequest("没有要更新的设置")
+	}
+	if wantsTheme {
+		if err := s.RequirePermission(roleString(actor), PermThemeManage); err != nil {
+			return empty, err
+		}
+	}
+	if wantsBackup {
+		if err := s.RequirePermission(roleString(actor), PermSettingsManage); err != nil {
+			return empty, err
+		}
 	}
 
 	var domains []string
 	if in.EVODomains != nil {
 		normalized, err := normalizeEVODomains(in.EVODomains)
 		if err != nil {
-			return PublicSettings{}, err
+			return empty, err
 		}
 		domains = normalized
 	}
+	keep := 0
+	if in.BackupKeep != nil {
+		normalized, err := normalizeBackupKeep(*in.BackupKeep)
+		if err != nil {
+			return empty, err
+		}
+		keep = normalized
+	}
 	if s.DB == nil {
-		return PublicSettings{}, databaseUnavailable()
+		return empty, databaseUnavailable()
 	}
 
-	current, err := s.PublicSettings()
+	current, err := s.adminSettings()
 	if err != nil {
-		return PublicSettings{}, err
+		return empty, err
 	}
 
 	now := time.Now().UTC()
-	rows := make([]*model.Setting, 0, 2)
+	rows := make([]*model.Setting, 0, 4)
 	if domains != nil {
 		current.EVODomains = domains
 		rows = append(rows, &model.Setting{
@@ -148,9 +236,27 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (PublicSet
 			UpdatedAt: now,
 		})
 	}
+	if in.BackupDaily != nil {
+		current.BackupDaily = *in.BackupDaily
+		rows = append(rows, &model.Setting{
+			Key:       SettingBackupDaily,
+			Value:     strconv.FormatBool(*in.BackupDaily),
+			UpdatedBy: actor.ID,
+			UpdatedAt: now,
+		})
+	}
+	if in.BackupKeep != nil {
+		current.BackupKeep = keep
+		rows = append(rows, &model.Setting{
+			Key:       SettingBackupKeep,
+			Value:     strconv.Itoa(keep),
+			UpdatedBy: actor.ID,
+			UpdatedAt: now,
+		})
+	}
 
-	// 两条键在同一个事务里写：域名与锁定是同一次保存，
-	// 只成功一条会让「改了域名但锁定没变」变成一个需要人工排查的半状态。
+	// 本次请求的几条键在同一个事务里写：域名与锁定、备份开关与保留天数
+	// 分别是「同一次保存」，只成功一条会让后台显示一个需要人工排查的半状态。
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		for _, row := range rows {
 			if err := tx.Clauses(clause.OnConflict{
@@ -163,10 +269,11 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (PublicSet
 		return nil
 	})
 	if err != nil {
-		return PublicSettings{}, ErrFromDB(err, "保存站点设置失败")
+		return empty, ErrFromDB(err, "保存站点设置失败")
 	}
 
-	// 写审计：改的是「站点级入口」，事后必须能回答「谁把 EVO 域名改成了什么」。
+	// 写审计：改的是「站点级入口 / 自动备份」，事后必须能回答
+	// 「谁把 EVO 域名或备份策略改成了什么」。
 	s.RecordAudit(actor, "settings.update", "setting", "", describeSettings(current))
 	return current, nil
 }
@@ -175,6 +282,7 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (PublicSet
 //
 // 只认白名单里的两个键（switch 而不是「遍历整张表」）：
 // 设置表以后可能放第三方密钥，公共接口不能因为「多了一行」开始漏数据。
+// 备份开关 / 保留天数有意不认：它们只属于后台视图（AdminSettingsView）。
 func settingsFromRows(rows []model.Setting) PublicSettings {
 	out := PublicSettings{EVODomains: []string{}}
 	for _, row := range rows {
@@ -183,6 +291,27 @@ func settingsFromRows(rows []model.Setting) PublicSettings {
 			out.EVODomains = parseEVODomains(row.Value)
 		case SettingEVOLock:
 			out.EVOLock = parseEVOLock(row.Value)
+		}
+	}
+	return out
+}
+
+// adminSettingsFromRows 把设置行投影成后台视图：公开块 + 自动备份配置（纯函数）。
+//
+// 备份键缺省时回 false / 7（与 tick 的默认语义一致）：
+// 首次部署库里一行都没有，后台页要直接显示「关闭 / 保留 7 天」，
+// 而不是让前端自己猜一个默认值。
+func adminSettingsFromRows(rows []model.Setting) AdminSettingsView {
+	out := AdminSettingsView{
+		PublicSettings: settingsFromRows(rows),
+		BackupKeep:     backupKeepDefault,
+	}
+	for _, row := range rows {
+		switch row.Key {
+		case SettingBackupDaily:
+			out.BackupDaily = parseBackupDaily(row.Value)
+		case SettingBackupKeep:
+			out.BackupKeep = parseBackupKeep(row.Value)
 		}
 	}
 	return out
@@ -305,15 +434,22 @@ func parseEVOLock(raw string) bool {
 // describeSettings 把一次设置更新写成一句人话（审计 detail）。
 //
 // 不把 50 个域名全塞进 detail：auditDetailMax 是 500 字符，
-// 一条 50 项的域名列表会把「锁定开关」这条真正要看的信息挤掉；
+// 一条 50 项的域名列表会把「锁定开关 / 备份策略」这些真正要看的信息挤掉；
 // 前 5 个 + 总数已经足够让运营认出「这是哪一次改动」。
-func describeSettings(settings PublicSettings) string {
+//
+// 备份开关与保留天数总是写进去：一次 PATCH 可能只改备份（EVO 那半句
+// 显示的是「没动过的当前值」），审计里必须能看出这次到底改了哪一半。
+func describeSettings(settings AdminSettingsView) string {
 	lock := "关闭"
 	if settings.EVOLock {
 		lock = "开启"
 	}
-	return fmt.Sprintf("更新站点设置：EVO 域名 %d 个（%s），锁定%s",
-		len(settings.EVODomains), previewEVODomains(settings.EVODomains), lock)
+	daily := "关闭"
+	if settings.BackupDaily {
+		daily = "开启"
+	}
+	return fmt.Sprintf("更新站点设置：EVO 域名 %d 个（%s），锁定%s；自动备份%s，保留 %d 天",
+		len(settings.EVODomains), previewEVODomains(settings.EVODomains), lock, daily, settings.BackupKeep)
 }
 
 // previewEVODomains 是审计文案里的域名预览（最多 5 个）。

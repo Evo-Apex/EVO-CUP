@@ -14,10 +14,13 @@ import (
 
 // settingsHandler 是站点设置的两个读口 + 一个写口。
 //
-// 三个接口读的是同一份数据（EVO 域名 / 锁定开关），差别只在级别人：
+// 三个接口读的是同一份数据（EVO 域名 / 锁定 + 自动备份开关 / 保留天数），
+// 差别只在级别人：
 //   - GET /api/public/settings 未登录可读（前台「EVO 入口」靠它显隐），
-//   - GET /api/admin/settings 要 staff（后台设置页），
-//   - PATCH /api/admin/settings 要 settings.manage（默认只有 admin）。
+//     只回 evoDomains / evoLock；
+//   - GET /api/admin/settings 要 theme.manage（后台设置页，含备份的只读值）；
+//   - PATCH /api/admin/settings：EVO 字段要 theme.manage，备份字段要
+//     settings.manage（默认只有 admin）。
 //
 // 为什么不并进 adminHandler：公开读接口和后台写接口混在一个类型里，
 // 路由那段就会读成「admin.settings 同时也服务匿名访问」，接线时最容易挂错中间件。
@@ -42,10 +45,11 @@ func (h *settingsHandler) public(c *gin.Context) {
 	respondOK(c, http.StatusOK, out)
 }
 
-// admin 读后台设置：GET /api/admin/settings → {evoDomains, evoLock}
+// admin 读后台设置：GET /api/admin/settings → {evoDomains, evoLock, backupDaily, backupKeep}
 //
-// 形状与公开接口完全一致：后台设置页把读到的值填进表单，
-// 保存后再用同一套字段渲染，不必在前端做两次字段映射。
+// 比公开接口多两个备份字段：后台页要把当前的「每日备份开关 / 保留天数」
+// 填进表单；公开接口对匿名开放，绝不透出备份配置。
+// 读口只要 theme.manage：前端把备份卡按「读得到、改不了」处理。
 func (h *settingsHandler) admin(c *gin.Context) {
 	out, err := h.svc.AdminSettings(currentUser(c))
 	if err != nil {
@@ -88,29 +92,40 @@ func (d *domainListInput) UnmarshalJSON(raw []byte) error {
 
 // settingsUpdateInput 是 PATCH /api/admin/settings 的入参。
 //
-// 两个字段都用指针 / 可空类型：「没传」和「传了零值」必须能区分开 ——
+// 两组字段都用指针 / 可空类型：「没传」和「传了零值」必须能区分开 ——
 // 没传 evoDomains 表示不改域名，传 [] 表示清空；
-// 没传 evoLock 表示不动开关，传 false 才是「解锁」。
+// 没传 evoLock 表示不动开关，传 false 才是「解锁」；
+// 备份开关同理：没传表示不动，传 false 才是「关掉每日备份」。
+//
+// 两组字段的权限不同：EVO 要 theme.manage，备份要 settings.manage；
+// 一次 PATCH 可以只带其中一组（见 service.UpdateSettings）。
 type settingsUpdateInput struct {
-	EVODomains *domainListInput `json:"evoDomains"`
-	EVOLock    *bool            `json:"evoLock"`
+	EVODomains  *domainListInput `json:"evoDomains"`
+	EVOLock     *bool            `json:"evoLock"`
+	BackupDaily *bool            `json:"backupDaily"`
+	BackupKeep  *int             `json:"backupKeep"`
 }
 
-// update 保存站点设置：PATCH /api/admin/settings → {evoDomains, evoLock}
+// update 保存站点设置：PATCH /api/admin/settings → {evoDomains, evoLock, backupDaily, backupKeep}
 //
 // 回包是「保存后的完整设置」而不是 204：
-// 前端保存完要立刻重绘列表（可能被去空白 / 去重 / 小写化过），
-// 回 204 会让它再发一次 GET，而两次响应之间还可能被别人改掉。
+// 前端保存完要立刻重绘两张卡（域名可能被去空白 / 去重 / 小写化过，
+// 备份保留天数也可能被服务端归一），回 204 会让它再发一次 GET，
+// 而两次请求之间还可能被别人改掉。
 //
-// 权限（settings.manage）、域名校验、审计都在服务层：
-// handler 只做「JSON 形状 → SettingsInput」的翻译，
+// 权限（EVO 要 theme.manage、备份要 settings.manage）、域名 / 天数校验、审计
+// 都在服务层：handler 只做「JSON 形状 → SettingsInput」的翻译，
 // 内部脚本直接调 UpdateSettings 时走的是同一套规则。
 func (h *settingsHandler) update(c *gin.Context) {
 	var in settingsUpdateInput
 	if !bindJSON(c, &in) {
 		return
 	}
-	input := service.SettingsInput{EVOLock: in.EVOLock}
+	input := service.SettingsInput{
+		EVOLock:     in.EVOLock,
+		BackupDaily: in.BackupDaily,
+		BackupKeep:  in.BackupKeep,
+	}
 	if in.EVODomains != nil {
 		input.EVODomains = []string(*in.EVODomains)
 	}

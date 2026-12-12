@@ -5,19 +5,26 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
-// 本文件是后台的「整库备份 / 恢复」：
+// 本文件是后台的「整库备份 / 恢复」，以及每小时执行一次的每日自动备份：
 //
 //	ExportBackup  —— GET /api/admin/backup：把九张核心表导出成一份 JSON 快照
+//	ExportBackupFiltered —— 按赛事 / 时间窗裁剪的备份
 //	RestoreBackup —— POST /api/admin/restore：把快照按 id 合并（merge）回库里
+//	AutoBackupTick —— 由 lead 每小时调用的自动备份（无接口）
 //
 // 为什么只覆盖这九张表：它们是「把一场赛事重新跑起来」所需的全部事实
 // （人 → 队 → 成员 → 赛事 → 报名 → 单局 → 成绩 → 资讯 → 反馈）。
@@ -27,6 +34,10 @@ import (
 // 为什么不备份 audit_logs / penalties：两者都是「只增不改」的事实记录，
 // 恢复时按 id 重放会把「谁在什么时候撤了什么」的历史搞乱（revoked_by 指向的人
 // 本身可能还没恢复）。它们由各自的只增入口维护，不随备份搬来搬去。
+//
+// 自动备份是「系统动作」：没有 actor、不经过权限闸门，因此复用导出主体
+// （exportBackupData）而不是 ExportBackup —— 后者要求 staff 的 actor，
+// 给定时任务伪造一个管理员只会把审计写成「某个人导的」。
 
 const (
 	// backupVersion 是备份文件的格式版本。恢复端只认这一个值：
@@ -248,6 +259,16 @@ func (s *Service) ExportBackup(actor *model.User) (*BackupExport, error) {
 	if err := AuthorizeTournamentAdmin(actor); err != nil {
 		return nil, err
 	}
+	return s.exportBackupData()
+}
+
+// exportBackupData 是导出的主体（不含权限闸门）。
+//
+// 为什么把权限与导出拆开：自动备份是系统定时任务，没有 actor；
+// 如果让它去调 ExportBackup，要么永远 401，要么得伪造一个管理员账号，
+// 把「系统动作」写成「某个人导的」。权限只在有人调用的入口（ExportBackup）
+// 检查，定时任务直接复用这里。
+func (s *Service) exportBackupData() (*BackupExport, error) {
 	out := &BackupExport{Version: backupVersion, ExportedAt: time.Now().UTC(), Tables: newBackupTables()}
 	if err := s.DB.Order("id").Find(&out.Tables.Users).Error; err != nil {
 		return nil, ErrFromDB(err, "导出用户失败")
@@ -1183,4 +1204,355 @@ func isMissingReferenceError(err error) bool {
 	}
 	message := strings.ToLower(err.Error())
 	return strings.Contains(message, "23503") || strings.Contains(message, "foreign key constraint")
+}
+
+// ---------------------------------------------------------------------------
+// 每日自动备份
+// ---------------------------------------------------------------------------
+
+const (
+	// SettingBackupDaily 是每日自动备份开关（"true" / "false"，缺省 false）。
+	SettingBackupDaily = "backup.daily"
+	// SettingBackupKeep 是自动备份保留天数（缺省 "7"）。
+	SettingBackupKeep = "backup.keep"
+
+	// backupKeepDefault 是没配置 / 配置写错时的保留天数。
+	//
+	// 7 天覆盖「周末出问题、周一才有人看」的常见节奏；更短会让周一的
+	// 运维只剩一两份可比对的快照，更长则等于把 uploads 卷当归档盘。
+	backupKeepDefault = 7
+	// backupKeepMin / backupKeepMax 是保留天数的范围（后台设置页同一口径）。
+	//
+	// 上限 30 是产品口径：一年份的每日快照会把 uploads 卷涨到几十 GB，
+	// 而运营真正会回头看的通常只有最近一两周；要留更久应当手工下载归档，
+	// 而不是让自动清理永远不生效。
+	backupKeepMin = 1
+	backupKeepMax = 30
+
+	// backupFileDateLayout 是自动备份文件名里的日期部分（UTC）。
+	backupFileDateLayout = "2006-01-02"
+
+	// autoBackupDir 是自动备份的固定目录：/app/uploads/backup。
+	//
+	// 为什么固定而不是读 UPLOAD_DIR：它必须落在 uploads 命名卷里，
+	// 随卷一起保留 / 备份 / 迁移；容器里 compose 把卷挂在 /app/uploads，
+	// 而本地 UPLOAD_DIR 可能是相对的 "uploads" —— 跟着它走会让
+	// 「生产有备份、本地却写到另一个盘」。目录本身由 tick 按需创建。
+	autoBackupDir = "/app/uploads/backup"
+
+	// autoBackupSystemAction 是系统自动备份的审计动作名。
+	autoBackupSystemAction = "backup.auto"
+)
+
+// autoBackupOptions 是一次自动备份的配置（由两行设置解析而来）。
+type autoBackupOptions struct {
+	Enabled bool
+	Keep    int
+}
+
+// parseBackupDaily 解析自动备份开关。
+//
+// 复用 parseEVOLock：运维手工 update 一行时常写 "TRUE" / "1"，
+// 两处开关在同一张设置表里，容忍同样的写法才不会「EVO 锁能开、
+// 自动备份却怎么都不跑」；空串与脏值一律 false（默认关闭）。
+func parseBackupDaily(raw string) bool {
+	return parseEVOLock(raw)
+}
+
+// parseBackupKeep 解析保留天数：缺省 / 脏值 / 非正数回默认 7，超过上限截到 30。
+//
+// 读路径「宽容」：库里被手工改脏的值不该让 tick 失败；
+// 写路径另有 normalizeBackupKeep（越界一律 400）——
+// 前端填错时要当场看到错误，而不是保存成功、几天后才发现清理窗口不对。
+//
+// 为什么不把 "0" 当成「保留 0 天」：那会让 tick 把刚写下的备份和
+// 前几天的备份一起删掉；运营想停掉清理应当写一个很大的 keep，
+// 而不是把保留天数归零。
+func parseBackupKeep(raw string) int {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || value < backupKeepMin {
+		return backupKeepDefault
+	}
+	if value > backupKeepMax {
+		return backupKeepMax
+	}
+	return value
+}
+
+// normalizeBackupKeep 校验「写入」的保留天数：必须是 1-30 的整数。
+//
+// 写路径要报错而不是静默截断：前端输入 60 却保存成 30，
+// 运营会以为自己设置的是 60 天；而 0 / 负数会让「今天的备份」
+// 在下一小时就被清理掉。
+func normalizeBackupKeep(value int) (int, error) {
+	if value < backupKeepMin || value > backupKeepMax {
+		return 0, BadRequest("备份保留天数必须在 %d-%d 天之间", backupKeepMin, backupKeepMax)
+	}
+	return value, nil
+}
+
+// autoBackupOptionsFromRows 把设置行投影成紧凑配置（纯函数）。
+//
+// 只认白名单里的两个键：设置表以后会放第三方密钥，遍历整张表
+// 既没必要，也会让「多了一行」变成一次莫名的行为变化。
+func autoBackupOptionsFromRows(rows []model.Setting) autoBackupOptions {
+	out := autoBackupOptions{Keep: backupKeepDefault}
+	for _, row := range rows {
+		switch row.Key {
+		case SettingBackupDaily:
+			out.Enabled = parseBackupDaily(row.Value)
+		case SettingBackupKeep:
+			out.Keep = parseBackupKeep(row.Value)
+		}
+	}
+	return out
+}
+
+// backupDailyFilename 生成某一天的备份文件名：YYYY-MM-DD.json（UTC）。
+//
+// 文件名只由日期拼装：它同时是「今天已经备份过」的幂等键与
+// 「最多保留几天」的排序键，带时分秒会让同一小时内的两次 tick 各写一份。
+func backupDailyFilename(day time.Time) string {
+	return day.UTC().Format(backupFileDateLayout) + ".json"
+}
+
+// backupDateOnly 把时间截到 UTC 的 0 点，用于「天」的比较。
+func backupDateOnly(t time.Time) time.Time {
+	utc := t.UTC()
+	return time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// parseBackupFileDate 从自动备份文件名里解出日期；不是这个形状的文件一律不认。
+//
+// 只认严格的 YYYY-MM-DD.json：目录里可能有人手工塞了
+// backup-2026-12-01.json / 2026-12-01.json.bak，那些不该被清理逻辑删掉。
+func parseBackupFileDate(name string) (time.Time, bool) {
+	if !strings.HasSuffix(name, ".json") {
+		return time.Time{}, false
+	}
+	raw := strings.TrimSuffix(name, ".json")
+	if len(raw) != len(backupFileDateLayout) {
+		return time.Time{}, false
+	}
+	day, err := time.ParseInLocation(backupFileDateLayout, raw, time.UTC)
+	if err != nil || day.UTC().Format(backupFileDateLayout) != raw {
+		return time.Time{}, false
+	}
+	return day, true
+}
+
+// backupPruneCandidates 返回应当删除的自动备份文件名（纯函数，便于单测）。
+//
+// 窗口是「今天 + 前 keep-1 天」：keep=7、今天 12-12 时保留 12-06…12-12，
+// 删除 12-05 及更早。差一天是这类清理最典型的 off-by-one ——
+// 多删一天会把「上周同一天」的唯一副本删掉，少删一天则清理永远不生效。
+//
+// 认不出的文件名与未来日期一律保留：清理的目标只是「自己写下的旧备份」，
+// 不能因为一个手工文件 / 时区偏差把别人的东西删掉。
+func backupPruneCandidates(names []string, keep int, today time.Time) []string {
+	if keep <= 0 {
+		keep = backupKeepDefault
+	}
+	if keep > backupKeepMax {
+		keep = backupKeepMax
+	}
+	cutoff := backupDateOnly(today).AddDate(0, 0, -(keep - 1))
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		day, ok := parseBackupFileDate(name)
+		if !ok {
+			continue
+		}
+		if day.Before(cutoff) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// writeBackupFileAtomic 把备份写到 dir/<filename>：先写同目录临时文件再 rename。
+//
+// 为什么临时文件必须同目录：rename 只有在同一个文件系统内才是原子的；
+// 写到 /tmp 再 rename 跨盘会直接 EXDEV 失败。
+// 为什么先 Sync：断电时 rename 已生效、内容却可能还在页缓存里，
+// 留下一个「文件名是今天、内容是半截」的备份比没有更糟。
+// 为什么 defer Remove 临时文件：任何一步失败都不该在目录里留 .backup-*.tmp，
+// 让下一次 ReadDir / 人工翻目录时看到一堆无意义的残片。
+func writeBackupFileAtomic(dir, filename string, payload []byte) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".backup-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // rename 成功后这里删的是一个已不存在的路径
+	if _, err := tmp.Write(payload); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, filepath.Join(dir, filename))
+}
+
+// pruneAutoBackups 删除超过保留窗口的自动备份；目录不存在不是错误。
+//
+// 单个文件删除失败只打日志：清理失败不该让「今天的备份已经写成功」
+// 变成一次失败 —— tick 下一小时还会再试，而回滚一个已写好的备份没有意义。
+func pruneAutoBackups(dir string, keep int, today time.Time) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		names = append(names, entry.Name())
+	}
+	for _, name := range backupPruneCandidates(names, keep, today) {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			log.Printf("backup.auto: 删除旧备份 %s 失败: %v", name, err)
+		}
+	}
+	return nil
+}
+
+// describeAutoBackup 给审计拼一句人话：几号、多少条、保留几天。
+//
+// 九张表的逐表明细不进 detail：detail 有 500 字上限，
+// 「一共多少条 + 保留窗口」才是事后一眼要确认的两件事。
+func describeAutoBackup(backup *BackupExport, keep int) string {
+	if backup == nil {
+		return fmt.Sprintf("自动备份完成（保留 %d 天）", keep)
+	}
+	total := len(backup.Tables.Users) + len(backup.Tables.Teams) +
+		len(backup.Tables.TeamMembers) + len(backup.Tables.Tournaments) +
+		len(backup.Tables.Registrations) + len(backup.Tables.Matches) +
+		len(backup.Tables.MatchResults) + len(backup.Tables.News) +
+		len(backup.Tables.Feedback)
+	return fmt.Sprintf("自动备份完成：%s，共 %d 条，保留 %d 天",
+		backup.ExportedAt.UTC().Format("2006-01-02 15:04"), total, keep)
+}
+
+// autoBackupRun 执行一次自动备份：读配置 → （今天没有则）导出落盘 → 清理旧文件。
+//
+// 为什么设置行与导出函数都从参数传入：这条链路是「定时任务」，没有 HTTP
+// 请求可以触发，把输入抽成参数后，单测可以直接钉住三件事：
+//   - 禁用时 export / 目录创建一次都不发生（开着一个空目录会让人以为在跑）；
+//   - 今天已有文件时不再导出（tick 每小时一次，重复写只会反复覆盖）；
+//   - 导出失败时不清理旧备份（今天的没写成，不能把仅剩的副本删掉）。
+//
+// 返回 error 只给调用方记日志；自动备份失败绝不影响主业务。
+func autoBackupRun(
+	settings []model.Setting,
+	dir string,
+	now time.Time,
+	export func() (*BackupExport, error),
+	audit func(filename, detail string),
+) error {
+	options := autoBackupOptionsFromRows(settings)
+	if !options.Enabled {
+		// 禁用时连目录都不创建：一个「关掉的开关」不该在 uploads 卷里
+		// 留下空目录，让人误以为自动备份还在跑。
+		return nil
+	}
+
+	filename := backupDailyFilename(now)
+	target := filepath.Join(dir, filename)
+	if _, err := os.Stat(target); err == nil {
+		// 今天已经有一份：tick 是每小时一次，不重写、不重复审计；
+		// 但仍按当前 keep 清理一次 —— 把保留天数从 90 调到 7 时，
+		// 不该等到明天才生效。
+		if err := pruneAutoBackups(dir, options.Keep, now); err != nil {
+			log.Printf("backup.auto: 清理旧备份失败: %v", err)
+		}
+		return nil
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("检查今日备份失败: %w", err)
+	}
+
+	if export == nil {
+		return fmt.Errorf("自动备份缺少导出实现")
+	}
+	backup, err := export()
+	if err != nil {
+		return fmt.Errorf("导出失败: %w", err)
+	}
+	payload, err := json.Marshal(backup)
+	if err != nil {
+		return fmt.Errorf("序列化失败: %w", err)
+	}
+	if err := writeBackupFileAtomic(dir, filename, payload); err != nil {
+		return fmt.Errorf("写入 %s 失败: %w", filename, err)
+	}
+	if audit != nil {
+		audit(filename, describeAutoBackup(backup, options.Keep))
+	}
+
+	// 清理放在「今天这份已经存在」之后：导出 / 落盘失败时上面已经返回，
+	// 不会出现「新备份没写成、旧备份先被删掉」的空窗。
+	if err := pruneAutoBackups(dir, options.Keep, now); err != nil {
+		log.Printf("backup.auto: 清理旧备份失败: %v", err)
+	}
+	return nil
+}
+
+// AutoBackupTick 是每小时一次的自动备份入口（无接口，由 lead 的定时器调用）。
+//
+// 只做三件事：读两个设置键 → 调 autoBackupRun → 失败打日志。
+// 任何失败都只 log：自动备份是后台辅助动作，不该让进程 / 主业务跟着失败。
+func (s *Service) AutoBackupTick() {
+	if s == nil || s.DB == nil {
+		return
+	}
+	rows := make([]model.Setting, 0, 2)
+	if err := s.DB.Where("key IN ?", []string{SettingBackupDaily, SettingBackupKeep}).
+		Find(&rows).Error; err != nil {
+		log.Printf("backup.auto: 读取设置失败: %v", err)
+		return
+	}
+
+	err := autoBackupRun(rows, autoBackupDir, time.Now().UTC(), s.exportBackupData,
+		func(filename, detail string) {
+			s.recordSystemAudit(autoBackupSystemAction, "backup", filename, detail)
+		})
+	if err != nil {
+		log.Printf("backup.auto: %v", err)
+	}
+}
+
+// recordSystemAudit 写一条「系统动作」审计（actor 为空）。
+//
+// 为什么不复用 RecordAudit(nil, ...)：它会把 ActorID 写成空串，
+// 而 audit_logs.actor_id 是 uuid 列 —— 空串会被 Postgres 以 22P02 拒绝，
+// 结果只有一条「audit: ... failed」日志，审计里什么都没有。
+// 这里用 map 省略 actor_id / actor_name，让它们落 NULL（系统动作）。
+func (s *Service) recordSystemAudit(action, targetType, targetID, detail string) {
+	if s == nil || s.DB == nil {
+		return
+	}
+	entry := map[string]any{
+		"id":          uuid.NewString(),
+		"action":      clipRunes(strings.TrimSpace(action), auditActionMax),
+		"target_type": clipRunes(strings.TrimSpace(targetType), auditTargetTypeMax),
+		"target_id":   clipRunes(strings.TrimSpace(targetID), auditTargetIDMax),
+		"detail":      clipRunes(strings.TrimSpace(detail), auditDetailMax),
+		"created_at":  time.Now().UTC(),
+	}
+	if err := s.DB.Model(&model.AuditLog{}).Create(entry).Error; err != nil {
+		log.Printf("audit: %s %s/%s (system): %v",
+			entry["action"], entry["target_type"], entry["target_id"], err)
+	}
 }
