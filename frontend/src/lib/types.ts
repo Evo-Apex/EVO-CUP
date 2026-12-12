@@ -504,7 +504,7 @@ export interface AnalyticsSummary {
   referrers?: { host: string; count: number }[];
   ips?: { ip: string; count: number }[];
   /** 注册转化漏斗（v24）：浏览 → 会话 → 报名 + 转化率。 */
-  funnel?: { pageviews: number; sessions: number; registrations: number; rate: number };
+  funnel?: { pageviews: number; sessions: number; registrations: number; rate?: number };
   /** 地区 × 页面浏览量（v24）。 */
   regionPages?: { region: string; path: string; count: number }[];
 }
