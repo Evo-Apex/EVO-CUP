@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,6 +93,9 @@ type AuditExport struct {
 	Filename  string
 	Rows      int
 	Truncated bool
+	// SensitiveCount 是导出行里敏感动作的条数（v33 · E-5）：
+	// 前端「只看敏感」的服务端口径与 CSV 第 7 列 true 的总数必须相等。
+	SensitiveCount int
 }
 
 // auditActorRow 是「操作人」聚合的一行（actor_id + 现查用户名的 group by 结果）。
@@ -383,7 +387,11 @@ type auditExportRow struct {
 // 后做了什么」），倒序的表格在 Excel 里再排一次反而容易排错。
 // 为什么带上限：见 auditExportMaxRows，超出时只导前 N 行，并由 handler 写
 // X-Audit-Export-Truncated 头提示「这份文件不完整」，而不是悄悄截断。
-func (s *Service) AdminAuditExportCSV(actor *model.User, days int) (*AuditExport, error) {
+//
+// sensitiveOnly=true（?sensitive=1，v33 · E-5）只导敏感动作：在截断判断
+// 之后本地过滤——敏感口径是纯函数（auditActionSensitive），放 SQL 里等于
+// 把清单抄一份进 WHERE，以后加动作要改两处。
+func (s *Service) AdminAuditExportCSV(actor *model.User, days int, sensitiveOnly bool) (*AuditExport, error) {
 	if err := AuthorizeTournamentAdmin(actor); err != nil {
 		return nil, err
 	}
@@ -413,16 +421,73 @@ func (s *Service) AdminAuditExportCSV(actor *model.User, days int) (*AuditExport
 		rows = rows[:auditExportMaxRows]
 	}
 
+	sensitive := 0
+	if sensitiveOnly {
+		kept := make([]auditExportRow, 0, len(rows))
+		for i := range rows {
+			if auditActionSensitive(rows[i].Action, rows[i].Detail) {
+				kept = append(kept, rows[i])
+			}
+		}
+		rows = kept
+		sensitive = len(rows)
+	}
+
 	text, err := encodeAuditCSV(rows)
 	if err != nil {
 		return nil, E(http.StatusInternalServerError, "csv_encode", "导出审计 CSV 失败")
 	}
 	return &AuditExport{
-		CSV:       text,
-		Filename:  auditCSVFilename(windowDays, now),
-		Rows:      len(rows),
-		Truncated: truncated,
+		CSV:            text,
+		Filename:       auditCSVFilename(windowDays, now),
+		Rows:           len(rows),
+		Truncated:      truncated,
+		SensitiveCount: sensitive,
 	}, nil
+}
+
+/* -------------------------------------------------------------------------- */
+/* 敏感动作口径（v33 · E-5）                                                    */
+/*                                                                            */
+/* 「敏感」的固定清单：改密码 / 删用户 / 停用恢复、角色与权限前缀、备份恢复、     */
+/* 设置与主题、禁言、删赛事、批量报名、含角色变化的用户资料修改。                 */
+/* 前端 admin/components/sensitiveActions.ts 留一份同清单，                   */
+/* TestAuditActionSensitive 把两份的键集合钉死在一起。                          */
+/* -------------------------------------------------------------------------- */
+
+// auditSensitiveActions 是精确匹配的敏感动作集合。
+var auditSensitiveActions = map[string]bool{
+	"user.password":               true,
+	"user.delete":                 true,
+	"user.suspend":                true,
+	"user.resume":                 true,
+	"backup.restore":              true,
+	"settings.update":             true,
+	"tournaments.delete":          true,
+	"registration.bulk_action":    true,
+	"chat.mute":                   true,
+}
+
+// auditSensitiveActionPrefixes 是前缀匹配的敏感动作族：角色定义 / 覆盖、
+// 权限矩阵逐格覆盖、主题与换肤——这三族改动都能改变别人能做什么。
+var auditSensitiveActionPrefixes = []string{"role.", "permission.", "theme."}
+
+// auditActionSensitive 判一个动作是否敏感（纯函数）。
+// user.update 只有 detail 里带「role」时才算——普通资料修改不算敏感。
+func auditActionSensitive(action, detail string) bool {
+	value := strings.ToLower(strings.TrimSpace(action))
+	if auditSensitiveActions[value] {
+		return true
+	}
+	for _, prefix := range auditSensitiveActionPrefixes {
+		if strings.HasPrefix(value, prefix) {
+			return true
+		}
+	}
+	if value == "user.update" && strings.Contains(strings.ToLower(detail), "role") {
+		return true
+	}
+	return false
 }
 
 // encodeAuditCSV 把审计行编码成 CSV（纯函数）。
@@ -444,7 +509,7 @@ func encodeAuditCSV(rows []auditExportRow) (string, error) {
 	// 表头用前端契约里的英文列名：这份文件会被脚本消费，中文表头会让
 	// 「按列名取值」的脚本在 locale 变化时全部失配。
 	if err := writer.Write([]string{
-		"createdAt", "actorUsername", "action", "targetType", "targetId", "detail",
+		"createdAt", "actorUsername", "action", "targetType", "targetId", "detail", "sensitive",
 	}); err != nil {
 		return "", err
 	}
@@ -452,6 +517,8 @@ func encodeAuditCSV(rows []auditExportRow) (string, error) {
 		row := &rows[i]
 		// createdAt 用 RFC3339（UTC）：Excel 打开会当文本，但脚本解析无需猜时区；
 		// 写成「2026-12-12 20:00」反而会丢掉 UTC 偏移，跨时区对时间线就对不上。
+		// sensitive 是第 7 列（v33 · E-5）：与 auditActionSensitive 同口径，
+		// 导出文件里的 true 总数 = 回包 sensitiveCount。
 		record := []string{
 			row.CreatedAt.UTC().Format(time.RFC3339),
 			auditActorName(row.ActorID, row.Username),
@@ -459,6 +526,7 @@ func encodeAuditCSV(rows []auditExportRow) (string, error) {
 			row.TargetType,
 			row.TargetID,
 			row.Detail,
+			strconv.FormatBool(auditActionSensitive(row.Action, row.Detail)),
 		}
 		if err := writer.Write(record); err != nil {
 			return "", err

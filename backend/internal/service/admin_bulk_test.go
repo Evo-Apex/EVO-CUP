@@ -859,7 +859,9 @@ func TestEncodeAuditCSV(t *testing.T) {
 		t.Fatalf("应有一行表头 + 三行数据，got %d 行：%q", len(records), text)
 	}
 	header := records[0]
-	wantHeader := []string{"createdAt", "actorUsername", "action", "targetType", "targetId", "detail"}
+	wantHeader := []string{
+		"createdAt", "actorUsername", "action", "targetType", "targetId", "detail", "sensitive",
+	}
 	if len(header) != len(wantHeader) {
 		t.Fatalf("表头列数不对：%v", header)
 	}
@@ -890,6 +892,14 @@ func TestEncodeAuditCSV(t *testing.T) {
 	if records[2][5] != "第一行\n第二行，带\"引号\"" {
 		t.Fatalf("第二行 detail 被拆坏了：%q", records[2][5])
 	}
+	// sensitive 第 7 列（v33 · E-5）：admin.bulk_delete / backup.restore 里
+	// backup.restore 在清单内，admin.bulk_delete 不在。
+	if records[1][6] != "false" {
+		t.Fatalf("admin.bulk_delete 的 sensitive 应为 false，got %q", records[1][6])
+	}
+	if records[3][6] != "true" {
+		t.Fatalf("backup.restore 的 sensitive 应为 true，got %q", records[3][6])
+	}
 	// 行尾统一 \n（不是 \r\n），脚本与 git 才干净可比。
 	if strings.Contains(text, "\r\n") {
 		t.Fatalf("导出的 CSV 不该使用 CRLF 行尾：%q", text)
@@ -898,6 +908,55 @@ func TestEncodeAuditCSV(t *testing.T) {
 	// 文件名只由窗口天数与日期拼装，可直接放进 Content-Disposition。
 	if name := auditCSVFilename(30, created); name != "audit-30d-20261212.csv" {
 		t.Fatalf("导出文件名不对：%q", name)
+	}
+}
+
+// TestAuditActionSensitive 钉死 E-5 敏感清单：精确集合、前缀族、
+// user.update 带角色 detail 的窄口径。前端 admin/components/sensitiveActions.ts
+// 抄的就是这份清单——两边漂移时「页面标 N 条、导出 true 是 M 条」。
+func TestAuditActionSensitive(t *testing.T) {
+	sensitive := []string{
+		"user.password",
+		"user.delete",
+		"user.suspend",
+		"user.resume",
+		"backup.restore",
+		"settings.update",
+		"tournaments.delete",
+		"registration.bulk_action",
+		"chat.mute",
+		"role.create",
+		"role.update",
+		"permission.set",
+		"theme.update",
+	}
+	for _, action := range sensitive {
+		if !auditActionSensitive(action, "") {
+			t.Fatalf("%q 应在敏感清单内", action)
+		}
+	}
+	plain := []string{
+		"user.update", // 不带角色 detail 的普通资料修改
+		"news.create",
+		"tournament.update",
+		"audit.view",
+		"backup.export", // 导出是只读，不敏感
+		"",
+	}
+	for _, action := range plain {
+		if auditActionSensitive(action, "") {
+			t.Fatalf("%q 不该在敏感清单内", action)
+		}
+	}
+	// user.update + detail 含 role → 敏感；大小写不敏感。
+	if !auditActionSensitive("user.update", "role: captain → maintainer") {
+		t.Fatal("detail 含 role 的 user.update 应判敏感")
+	}
+	if !auditActionSensitive("USER.SUSPEND", "") {
+		t.Fatal("动作应大小写不敏感")
+	}
+	if !auditActionSensitive(" user.delete ", "") {
+		t.Fatal("动作应去首尾空白")
 	}
 }
 
@@ -920,12 +979,12 @@ func TestAuditSummaryGuards(t *testing.T) {
 		assertAppErrorStatus(t, err, http.StatusForbidden)
 	}
 
-	if _, err := svc.AdminAuditExportCSV(nil, 30); err == nil {
+	if _, err := svc.AdminAuditExportCSV(nil, 30, false); err == nil {
 		t.Fatal("未登录应该 401")
 	} else {
 		assertAppErrorStatus(t, err, http.StatusUnauthorized)
 	}
-	if _, err := svc.AdminAuditExportCSV(player, 30); err == nil {
+	if _, err := svc.AdminAuditExportCSV(player, 30, false); err == nil {
 		t.Fatal("普通玩家应该 403")
 	} else {
 		assertAppErrorStatus(t, err, http.StatusForbidden)

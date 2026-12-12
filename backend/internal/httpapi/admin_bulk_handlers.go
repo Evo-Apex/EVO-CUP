@@ -294,7 +294,12 @@ func (h *adminBulkHandler) auditExportCSV(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	export, err := h.svc.AdminAuditExportCSV(actor, queryInt(c, "days", 0))
+	// sensitive=1（v33 · E-5）只导敏感动作：与页面「敏感操作」chip 同口径。
+	export, err := h.svc.AdminAuditExportCSV(
+		actor,
+		queryInt(c, "days", 0),
+		c.Query("sensitive") == "1",
+	)
 	if err != nil {
 		respondError(c, err)
 		return

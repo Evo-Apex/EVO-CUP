@@ -20,6 +20,7 @@ import { Input, Select } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatFullDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { auditActionSensitive } from "../components/sensitiveActions";
 import type { AuditLog } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
@@ -155,19 +156,14 @@ function matchesQuery(log: AuditLog, q: string): boolean {
 }
 
 /**
- * 「敏感操作」的本地球筛口径：动作里带 role / permission / backup / password 即命中。
+ * 「敏感操作」的本地球筛口径（v33 · E-5 升级）：改用共享模块
+ * sensitiveActions.auditActionSensitive——精确集合 + 前缀族 + user.update
+ * 带角色 detail，与后端 auditActionSensitive 同清单。
  *
  * 为什么不用 q 交给后端：q 是自由文本（动作 / 对象 / 详情任意位置包含即可），
- * 而「敏感」要的是固定的四类动作 —— 改角色、改权限矩阵、跑备份恢复、改密码。
- * 写成本地过滤后，后端换 q 的匹配规则不会让这个 chip 悄悄多捞或少捞记录；
- * 它只作用于当前这一页（与服务端分页并存），所以下面的计数也按「本页命中」标注。
+ * 而「敏感」是固定清单 —— 共享模块让页面 chip 与 CSV 第 7 列不会漂移。
+ * 它仍只作用于当前这一页（与服务端分页并存），计数按「本页命中」标注。
  */
-const SENSITIVE_ACTION_HINTS = ["role", "permission", "backup", "password"] as const;
-
-function isSensitiveAction(action: string): boolean {
-  const value = String(action ?? "").toLowerCase();
-  return SENSITIVE_ACTION_HINTS.some((hint) => value.includes(hint));
-}
 
 function actionTone(action: string): "ion" | "flare" | "ember" {
   // 配置类写入（资讯 / 主办方 / 角色权限 / 站点设置 / 自动备份）统一走青色；
@@ -323,15 +319,22 @@ const UUID_LIKE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}/i;
  * 会以为数据就这么多。
  *
  * 导出的列与聚合卡同口径：时间 / actorUsername（操作人昵称）/ 动作 / 对象类型 /
- * 对象 ID / 详情。为什么用 actorUsername 而不是 actorId：拿 CSV 对账的人认的是昵称，
- * ID 只适合排查程序问题；列名与后端表头保持一致，运维照文档就能找出对应列。
+ * 对象 ID / 详情 / sensitive。为什么用 actorUsername 而不是 actorId：拿 CSV 对账的人
+ * 认的是昵称，ID 只适合排查程序问题；列名与后端表头保持一致，运维照文档就能找出对应列。
+ *
+ * sensitiveOnly=true 时带上 ?sensitive=1（v33 · E-5）：与页面「敏感操作」chip
+ * 同口径，导出的就是那份清单——不用导完再拿 Excel 筛一遍。
  */
-async function downloadAuditCsv(days: number): Promise<{ truncated: boolean }> {
+async function downloadAuditCsv(
+  days: number,
+  sensitiveOnly = false,
+): Promise<{ truncated: boolean }> {
   const token = useAuthStore.getState().token;
   const headers = new Headers({ Accept: "text/csv, text/plain, */*" });
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const response = await fetch(`/api/admin/audit/export.csv?days=${days}`, { headers });
+  const query = sensitiveOnly ? `?days=${days}&sensitive=1` : `?days=${days}`;
+  const response = await fetch(`/api/admin/audit/export.csv${query}`, { headers });
   if (!response.ok) {
     // 导出失败时后端照样回 JSON 信封，把 message 透出来，运营才知道是权限还是没数据。
     const raw = await response.text();
@@ -592,7 +595,7 @@ export default function Audit() {
   const sensitiveFiltered = useMemo<AuditLog[] | null>(() => {
     if (!sensitiveOnly) return null;
     return (retroFiltered ?? queryFiltered ?? page.items).filter((log) =>
-      isSensitiveAction(log.action),
+      auditActionSensitive(log.action, log.detail ?? ""),
     );
   }, [sensitiveOnly, retroFiltered, queryFiltered, page.items]);
 
@@ -686,13 +689,17 @@ export default function Audit() {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const { truncated } = await downloadAuditCsv(summaryDays);
-      toast.success(`已导出近 ${summaryDays} 天的审计流水`, {
-        description: truncated
-          ? "超过 20000 行，文件只包含最早的那一批；要更早的记录请缩小时间范围后分批导。"
-          : undefined,
-        duration: truncated ? 12_000 : 5_000,
-      });
+      // chip 开着就导敏感清单：与页面过滤同一口径，导出的行全带 sensitive=true。
+      const { truncated } = await downloadAuditCsv(summaryDays, sensitiveOnly);
+      toast.success(
+        sensitiveOnly ? `已导出近 ${summaryDays} 天的敏感操作` : `已导出近 ${summaryDays} 天的审计流水`,
+        {
+          description: truncated
+            ? "超过 20000 行，文件只包含最早的那一批；要更早的记录请缩小时间范围后分批导。"
+            : undefined,
+          duration: truncated ? 12_000 : 5_000,
+        },
+      );
     } catch (error) {
       toast.error((error as Error)?.message || "审计导出失败");
     } finally {
@@ -817,9 +824,11 @@ export default function Audit() {
           聚合只看时间窗口（不受操作人 / 动作 / 对象筛选影响）· GET
           /api/admin/audit/summary?days={summaryDays}&amp;limit={SUMMARY_LIMIT} · 导出
           /api/admin/audit/export.csv?days={summaryDays}
+          {sensitiveOnly ? "&amp;sensitive=1" : ""}
         </Meta>
         <Meta>
-          CSV 列：时间 · actorUsername · 动作 · 对象类型 · 对象 ID · 详情 · 与「按操作人」聚合同一份展示名
+          CSV 列：时间 · actorUsername · 动作 · 对象类型 · 对象 ID · 详情 · sensitive ·
+          与「按操作人」聚合同一份展示名 · 敏感清单与 sensitiveActions.ts 同源
         </Meta>
       </div>
 
@@ -877,11 +886,11 @@ export default function Audit() {
               >
                 权限变更
               </button>
-              {/* 敏感操作：本地过滤动作含 role / permission / backup / password 的条目 */}
+              {/* 敏感操作：本地过滤本页（sensitiveActions.ts 清单，不走后端 q） */}
               <button
                 type="button"
                 aria-pressed={sensitiveOnly}
-                title="本地过滤本页：动作含 role / permission / backup / password 的条目（不走后端 q）"
+                title="本地过滤本页：与导出 CSV 的 sensitive 列同清单——user.password/delete/suspend/resume、role.*/permission.*/theme.*、backup.restore、settings.update、tournaments.delete、registration.bulk_action、chat.mute、含角色 detail 的 user.update"
                 onClick={() => setSensitiveOnly((prev) => !prev)}
                 className={cn(
                   "h-9 border px-2.5 font-mono text-[12px] tracking-[0.04em] transition-colors",
@@ -982,7 +991,7 @@ export default function Audit() {
               hint={
                 filterActive
                   ? sensitiveOnly
-                    ? "本页没有动作含 role / permission / backup / password 的条目：关掉「敏感操作」或翻到有改角色 / 权限 / 备份 / 密码的那一页。"
+                    ? "本页没有命中敏感清单的条目：关掉「敏感操作」或翻到有改角色 / 权限 / 备份 / 密码 / 停用恢复的那一页。"
                     : "换个操作人 / 动作，或把时间范围放宽到「全部」；「权限变更」只筛角色权限的改动。"
                   : "管理员创建资讯、改赛事或调角色后，这里会出现对应流水。"
               }
