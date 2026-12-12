@@ -54,7 +54,10 @@ interface NavItem {
   hint: string;
   icon: LucideIcon;
   end?: boolean;
-  /** 省略 = 所有后台角色可见；否则只在列出的角色下出现。 */
+  /**
+   * 人类可读的角色注记：这条入口通常面向哪些后台角色。
+   * 不参与可见性判定——null 权限窗口走默认拒绝，perms 到位后一律按权限键判定。
+   */
   allow?: readonly AdminRole[];
   /** 需要的权限键；权限矩阵里没给这个角色，就不显示入口。 */
   perm?: string;
@@ -77,9 +80,10 @@ interface NavGroup {
  *
  * - perm：单键命中即显示；
  * - perms：任一命中即显示（一页共用读写两把键、或粗键兜底的场景）；
- * - allow：**仅兜底**——只在 /api/me/permissions 还没回来的窗口生效，
- *   防止刷新瞬间整排菜单闪没；perms 到位后一律按权限键判定，
- *   自建 staff 角色（base=admin/maintainer）不再被 normalizeRole 落回 player 误伤。
+ * - allow：**仅注记、不参与判定**——留在条目上当「这条入口面向哪些角色」的
+ *   人类可读注记。/api/me/permissions 还没回来的窗口里，声明了权限键的条目
+ *   一律默认拒绝（收起），回包后按权限键判定，自建 staff 角色（base=admin/maintainer）
+ *   不再被 normalizeRole 落回 player 误伤。
  */
 const NAV_GROUPS: NavGroup[] = [
   {
@@ -137,10 +141,12 @@ function visibleGroups(role: AdminRole, perms: Set<string> | null): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
-      // 权限还没回来的窗口（perms === null）：只按 allow + 角色收口，
-      // 避免刷新瞬间整排菜单消失；窗口一过，allow 让位给权限键。
+      // 权限还没回来的窗口（perms === null）：声明了权限键的条目一律先收起
+      // （默认拒绝）——撤权的人刷新后不再闪现入口；有权的人等一个来回条目
+      // 弹出，比「全员闪一遍再收回去」便宜得多。没挂权限键的条目（总览这类
+      // 公共页）照常显示。role 不参与这条判定，保留参数给调用方签名对齐。
       if (perms === null) {
-        return !item.allow || item.allow.includes(role);
+        return !item.perm && !item.perms;
       }
       return item.perms
         ? item.perms.some((key) => perms.has(key))
@@ -252,6 +258,12 @@ function SidebarNav({
           </div>
         </div>
       ))}
+      {/* 权限窗口提示：SidebarNav 只在 AdminApp 的登录分支里渲染（token+user 已过闸），
+          所以 perms === null 就是「/api/me/permissions 还在路上」——侧栏此时默认收起
+          权限条目，底部留一行极轻的读数提示，回包即消失，免得像坏掉一样一片空白。 */}
+      {perms === null ? (
+        <div className="px-4 py-2 font-mono text-[10px] text-muted/60">权限读取中 …</div>
+      ) : null}
     </nav>
   );
 }
@@ -395,7 +407,9 @@ export function AdminApp() {
   /**
    * PermGate（v33 · C1）：路由级守卫，与侧栏同一把锁、同一张表。
    * 菜单隐藏只是体面，这里才是闸门——手输 URL 直接进页面时弹回最近可见页。
-   * perms 还没回来（null）时放行：接口 403 兜底，避免首屏同帧弹跳。
+   * perms 还没回来（null）时放行：侧栏在 null 窗口里默认收起权限条目，
+   * 这里反过来放行、靠接口 403 兜底——手输 URL 直达时页面自己弹回来，
+   * 避免首屏同帧弹跳，两处口径对齐。
    */
   const gate = (path: string, element: ReactNode): ReactNode => {
     const item = NAV_BY_PATH.get(path);
