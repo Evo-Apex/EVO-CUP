@@ -1150,6 +1150,26 @@ type EloHistory struct {
 	CreatedAt        time.Time `json:"createdAt"`
 }
 
+// RolePermission 是对某个角色默认权限的「显式覆盖」。
+//
+// 默认矩阵写在代码里（见 service/permission.go），数据库只存被改过的格子：
+// 不存全矩阵，升级新增权限时不会出现「旧库缺一行 → 权限忽然消失」。
+type RolePermission struct {
+	Role       string    `gorm:"size:16;primaryKey" json:"role"`
+	Permission string    `gorm:"size:32;primaryKey" json:"permission"`
+	Allowed    bool      `gorm:"not null;default:false" json:"allowed"`
+	UpdatedBy  string    `gorm:"type:uuid;default:null" json:"updatedBy,omitempty"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+// Setting 是站点级配置（键值对）。目前用于 EVO 域名与锁定开关。
+type Setting struct {
+	Key       string    `gorm:"size:64;primaryKey" json:"key"`
+	Value     string    `gorm:"size:4096;not null;default:''" json:"value"`
+	UpdatedBy string    `gorm:"type:uuid;default:null" json:"updatedBy,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。
 func (User) TableName() string         { return "users" }
 func (Team) TableName() string         { return "teams" }

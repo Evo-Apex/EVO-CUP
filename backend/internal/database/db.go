@@ -67,6 +67,8 @@ func Migrate(db *gorm.DB) error {
 		&model.MercenaryLoan{},
 		&model.Appeal{},
 		&model.EloHistory{},
+		&model.RolePermission{},
+		&model.Setting{},
 	); err != nil {
 		return err
 	}
