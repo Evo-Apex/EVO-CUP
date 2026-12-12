@@ -19,6 +19,10 @@ type adminVerifyHandler struct {
 }
 
 // submitPlayerVerifyInput 是 POST /api/me/verify 的入参：note 是给审核员的备注，可空。
+//
+// note 现在只做长度校验、不再落库：verify_note 已经改成「赛事组 → 选手」的单向通道
+// （要求补充 / 驳回理由），玩家写进同一列会覆盖审核员刚提的要求。
+// 字段保留是为了老前端 / 脚本继续能提交，不至于因为多带一个字段就 400。
 type submitPlayerVerifyInput struct {
 	Note string `json:"note"`
 }
@@ -60,15 +64,27 @@ func (h *adminVerifyHandler) list(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total})
 }
 
+// reviewPlayerVerifyInput 是 PATCH /api/admin/player-verifications/:id 的入参。
+//
+// 两种写法：
+//   - {status: "approved" | "rejected", note?}：通过 / 驳回；
+//   - {action: "request_info", note: "..."}：要求补充（note 必填），
+//     条目留在待审队列里，等选手补完资料重新提交。
+//
+// action 与 status 同时给时 action 优先：前端从同一个弹窗发出请求，
+// 为「两个字段都带」回 400 只会让运营在界面上找不到自己填错的地方。
 type reviewPlayerVerifyInput struct {
 	Status string `json:"status"`
+	Action string `json:"action"`
 	Note   string `json:"note"`
 }
 
-// review 通过 / 驳回一名选手的资料（admin / maintainer）。
+// review 通过 / 驳回 / 要求补充一名选手的资料（admin / maintainer）。
 //
 // 审计写在 handler：service 只负责状态与通知，谁点的这个动作属于接入层的事实，
 // 和既有的 application.review / user.update 保持同一套记账位置。
+// 三个动作写同一个 action（player.verify）：它们在审计里是「对同一条审核做了什么」，
+// 具体是哪一个由 detail 说清（「要求补充：…」/「审核状态改为 …」）。
 func (h *adminVerifyHandler) review(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {
@@ -78,13 +94,22 @@ func (h *adminVerifyHandler) review(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	view, err := h.svc.ReviewPlayerVerification(currentUser(c), id, in.Status, in.Note)
+	view, err := h.svc.AdminReviewPlayerVerification(currentUser(c), id, service.PlayerVerifyAdminInput{
+		Status: in.Status,
+		Action: in.Action,
+		Note:   in.Note,
+	})
 	if err != nil {
 		respondError(c, err)
 		return
 	}
 	detail := "选手审核状态改为 " + view.VerifyStatus
-	if note := strings.TrimSpace(in.Note); note != "" {
+	note := strings.TrimSpace(in.Note)
+	if strings.TrimSpace(in.Action) != "" {
+		// 只有 request_info 能走到这里（其它动作在服务层已经 400）：
+		// 状态没变，审计要写「要求补充了什么」，而不是一句没变的「改为 pending」。
+		detail = "要求补充资料：" + note
+	} else if note != "" {
 		detail += "，备注：" + note
 	}
 	h.svc.RecordAudit(currentUser(c), "player.verify", "user", view.ID, detail)

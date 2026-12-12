@@ -784,6 +784,8 @@ type Feedback struct {
 	Body    string  `gorm:"size:2000" json:"body"`
 	Contact string  `gorm:"size:160" json:"contact"`
 	Page    string  `gorm:"size:160" json:"page"`
+	// AdminNote 是运营在反馈上留的备注（让用户知道要补什么）；用户可见。
+	AdminNote string `gorm:"size:500" json:"adminNote"`
 	// Target 是「举报开挂 / 炸鱼」时填写的被举报对象（EA ID / 昵称 / 对局信息）。
 	Target    string    `gorm:"size:200" json:"target"`
 	Status    string    `gorm:"size:16;not null;default:new;index" json:"status"`

@@ -193,9 +193,9 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/api/feedback` | 可选 | `{type(bug|feature|other), title, body, contact?, page}` |
-| GET | `/api/admin/feedback?status=&limit=100` | 管理员 | `{items: Feedback[]}` |
-| PATCH | `/api/admin/feedback/:id` | 管理员 | `{status(new|triaged|resolved)}` |
+| POST | `/api/feedback` | 可选 | `{type(bug|feature|cheat|other), title, body, contact?, page, target?}` |
+| GET | `/api/admin/feedback?status=&limit=100` | 管理员 | `{items: Feedback[]}`（每条含 `adminNote`） |
+| PATCH | `/api/admin/feedback/:id` | feedback.manage | `{status?(new|triaged|resolved), adminNote?(≤500)}`；至少给一个，备注有值才通知提交人 |
 
 ## 4.9 站点分析
 
@@ -359,7 +359,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | --- | --- | --- | --- |
 | POST | `/api/me/verify` | 登录 | 提交选手审核 `{note?}`；必填昵称/QQ/EA ID/段位/两张截图 |
 | GET | `/api/admin/player-verifications?status=&limit=&offset=` | staff | 选手审核队列（pending 优先） |
-| PATCH | `/api/admin/player-verifications/:id` | staff | `{status: approved\|rejected, note?}` |
+| PATCH | `/api/admin/player-verifications/:id` | staff | `{status: approved\|rejected, note?}` 或 `{action: "request_info", note}`（保持 pending、必填备注、通知本人） |
 | POST | `/api/teams/:id/applications` | 登录 | 申请入队 `{message?}` |
 | GET | `/api/teams/:id/applications` | 队长 | 待审申请列表 |
 | PATCH | `/api/teams/:id/applications/:appId` | 队长 | `{action: approve\|reject, note?}` |
@@ -436,7 +436,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | PATCH | `/api/admin/appeals/:id` | staff | `{action: approve\|reject, note?}`；通过会撤销原判罚 |
 | POST | `/api/admin/bulk-approve` | staff | `{resource:"appeals", ids[]}` → `{results,approved,failed}` |
 | GET | `/api/tournaments/:id/elo-standings` | 公开 | ELO 榜（仅 elo 模式，否则 400） |
-| GET/POST | `/api/admin/backup` | staff | 可带 `tournamentId` / `from` / `to`；筛选时顶层平铺表数组 |
+| GET/POST | `/api/admin/backup` | staff | 可带 `tables`（逗号分隔、白名单十四张表）；旧的 `tournamentId` / `from` / `to` 保留兼容；裁剪时顶层平铺表数组 |
 | POST | `/api/admin/restore` | 超管 | `dryRun:true` 只报差异（differences），否则 merge |
 | POST/PATCH | `/api/admin/tournaments` | staff | 新增 `scoringMode`（algs/elo） |
 
@@ -497,3 +497,18 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 - 选手卡片显示 132×40 走势；上升 ember、下降 muted；无数据/请求失败不显示。
 - 后台代建用户支持自建角色：key 形状校验 → 落库前查角色存在。
+
+## v31 新增（审核要求补充 / 反馈备注 / 按表备份）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| PATCH | `/api/admin/player-verifications/:id` | staff | 新增 `{action:"request_info", note}`：保持 pending、写 `verifyNote`（必填 ≤300）、通知本人（`player_verify_request`）；已通过/已驳回 409 |
+| PATCH | `/api/admin/feedback/:id` | feedback.manage | `{status?, adminNote?}`（至少一个）；`adminNote` ≤500、写库、有值才通知提交人（`feedback_note`） |
+| GET | `/api/admin/feedback/:id` | feedback.manage | 详情回包新增 `adminNote` |
+| GET | `/api/admin/backup?tables=teams,users` | backup.read | 只导选中表（逗号分隔、白名单十四张表；空=全站；未选中的表回 `[]`，恢复时跳过）；`tournamentId` / `from` / `to` 保留兼容，前端不再用 |
+
+- 审核「要求补充」不动 `verifiedAt` / `verifiedBy`（那不是审核结论），条目留在待审队列；选手重新提交（`POST /api/me/verify`）会清空 `verifyNote`，`GET /api/auth/me` 一直能读到它，个人资料页据此提示要补什么。
+- 玩家自填的 `note` 不再落库：`verifyNote` 现在是「赛事组 → 选手」的单向通道，玩家写进同一列会覆盖审核员刚提的要求。
+- 反馈列表直接回 `model.Feedback`（含 `adminNote`）、详情 `AdminFeedbackView` 也带 `adminNote`：列表与详情各序列化一次，两处都没 `omitempty`（空备注输出 `""`，与「没留过」一致）。
+- 按表备份的恢复 merge 兼容部分文件：文件里出现哪几张表就恢复哪几张，缺的表跳过、`inserted/skipped` 里保持 0；只导报名/成员却没带父表时整份 409 并提示改用完整备份（父表缺失不做逐条重试）。
+- 备份仍默认全站（十四张表），`tables` 只缩小范围、不放大权限：下载仍要 `backup.read`、恢复仍要 `backup.restore`。

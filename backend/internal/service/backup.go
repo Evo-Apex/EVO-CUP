@@ -24,9 +24,19 @@ import (
 // 本文件是后台的「全站备份 / 恢复」，以及每小时执行一次的每日自动备份：
 //
 //	ExportBackup  —— GET /api/admin/backup：把十四张表导出成一份 JSON 快照
-//	ExportBackupFiltered —— 按赛事 / 时间窗裁剪的备份
+//	ExportBackupFiltered —— 按表 / 赛事 / 时间窗裁剪的备份
 //	RestoreBackup —— POST /api/admin/restore：把快照按 id 合并（merge）回库里
 //	AutoBackupTick —— 由 lead 每小时调用的自动备份（无接口）
+//
+// 导出默认是全站（十四张表），也可以只导出选中的几张：
+//   - GET /api/admin/backup                       → 全站快照（{version, exportedAt, tables}）
+//   - GET /api/admin/backup?tables=teams,users    → 只导这两张表（顶层平铺的裁剪快照）
+//   - GET /api/admin/backup?tournamentId=&from=&to= → 旧口径，前端已不再用，保留兼容
+//
+// tables 的语义是「白名单里的表名、逗号分隔、空 = 全站」；它优先于
+// tournamentId / from / to（见 normalizeBackupFilter）。恢复端不区分「整库」与
+// 「裁剪」：文件里出现哪几张表就恢复哪几张，缺的表直接跳过（见 decodeBackupTables），
+// 父表缺失时按 409 提示改用完整备份（见 missingParentConflict）。
 //
 // 覆盖哪十四张表：先是「把一场赛事重新跑起来」所需的全部事实
 // （人 → 队 → 成员 → 赛事 → 报名 → 单局 → 成绩 → 资讯 → 反馈），
@@ -131,6 +141,28 @@ var backupTableKeys = []string{
 	backupTableRoles,
 }
 
+// backupTableLabels 是「表键 → 错误文案里的中文名」。
+//
+// 导出与恢复的报错都从这里取名字：两处各写一份的结果是
+// 「导出战队成员失败」与「写入「战队成员」失败」对不上，
+// 运营看到一句话还得回去数这是第几张表。
+var backupTableLabels = map[string]string{
+	backupTableUsers:         "用户",
+	backupTableTeams:         "战队",
+	backupTableTeamMembers:   "战队成员",
+	backupTableTournaments:   "赛事",
+	backupTableRegistrations: "报名",
+	backupTableMatches:       "单局",
+	backupTableMatchResults:  "成绩",
+	backupTableNews:          "资讯",
+	backupTableFeedback:      "反馈",
+	backupTablePenalties:     "判罚",
+	backupTableAppeals:       "申诉",
+	backupTableSettings:      "站点设置",
+	backupTableRolePerms:     "角色权限",
+	backupTableRoles:         "角色定义",
+}
+
 // BackupUser 是备份文件里的用户行：在 model.User 之外单独带上 password_hash。
 //
 // 为什么不在 model.User 上打开 json tag：那个 "-" 保护的是所有「用户对象」的
@@ -182,31 +214,39 @@ type BackupExport struct {
 	Tables     BackupTables `json:"tables"`
 }
 
-// BackupFilter 是 GET /api/admin/backup 的三个筛选参数（原样字符串，服务层归一）。
+// BackupFilter 是 GET /api/admin/backup 的四个筛选参数（原样字符串，服务层归一）。
 //
-// 为什么用字符串而不是先解析成时间：handler 只负责把 query 转交，
-// 「RFC3339 写错 / from 晚于 to」这类校验要在服务层做 —— 内部脚本
-// 直接调用时也不会绕过；错误文案才能统一成 400。
+// 为什么用字符串而不是先解析成时间 / 表切片：handler 只负责把 query 转交，
+// 「RFC3339 写错 / from 晚于 to / 表名不在白名单」这类校验要在服务层做 ——
+// 内部脚本直接调用时也不会绕过；错误文案才能统一成 400。
+//
+// Tables 是这一版的主入口（逗号分隔，空 = 全站）；TournamentID / From / To
+// 是上一版的三种裁剪口径，前端已经不再用，只为老脚本 / 老书签保留兼容。
 type BackupFilter struct {
+	Tables       string
 	TournamentID string
 	From         string
 	To           string
 }
 
-// Empty 判断请求里是否真的带了筛选参数（全是空白等于「整库导出」）。
+// Empty 判断请求里是否真的带了筛选参数（全是空白等于「整库导出，默认全站」）。
 func (f BackupFilter) Empty() bool {
-	return strings.TrimSpace(f.TournamentID) == "" &&
+	return strings.TrimSpace(f.Tables) == "" &&
+		strings.TrimSpace(f.TournamentID) == "" &&
 		strings.TrimSpace(f.From) == "" &&
 		strings.TrimSpace(f.To) == ""
 }
 
-// PartialBackupExport 是「按赛事 / 时间窗裁剪」的备份快照。
+// PartialBackupExport 是「按表 / 赛事 / 时间窗裁剪」的备份快照。
 //
 // 为什么表数组直接放在顶层、不再包一层 tables：
 //  1. 平铺形态正是恢复端支持的第三种导入形态（见 flatBackupEnvelope），
 //     「下载 → 改几行 → 贴回去恢复」不需要前端再拆一层；
 //  2. 文件本身就是「这是一份裁剪快照」的说明 —— 还包着 tables 的话，
-//     运营在文件里分不清它是整库还是某场赛事。
+//     运营在文件里分不清它是整库还是某场赛事 / 某几张表。
+//
+// 整库导出（BackupExport）保持 {version, exportedAt, tables} 不变：
+// 它的形状已经被下载脚本、文档和既往备份文件依赖，不能为了统一而改。
 //
 // 整库导出（BackupExport）保持 {version, exportedAt, tables} 不变：
 // 它的形状已经被下载脚本、文档和既往备份文件依赖，不能为了统一而改。
@@ -311,6 +351,8 @@ type RestorePreview struct {
 //
 // inserted / skipped 两张表都固定带上十四个键（没有数据的表是 0）：
 // 前端要画「每张表插入几条、跳过几条」的对照表，缺键会让那一格显示成空白。
+// 按表导出的文件里没出现的那几张表同样是 0 —— 它们是「这份文件没有它们」，
+// 而不是「恢复了 0 条」，前端据此显示成「未包含」比显示成一片 0 更清楚。
 type RestoreResult struct {
 	Inserted map[string]int `json:"inserted"`
 	Skipped  map[string]int `json:"skipped"`
@@ -380,7 +422,7 @@ func BackupFilename(exportedAt time.Time) string {
 	return "apexnexus-backup-" + exportedAt.UTC().Format("20060102-150405") + ".json"
 }
 
-// ExportBackup 导出十四张表的全站快照。
+// ExportBackup 导出十四张表的全站快照（默认全站；只导部分表走 ExportBackupFiltered）。
 //
 // 权限：staff（与后台列表同口径）。备份里含用户邮箱、战队关系与用户的
 // 密码哈希 —— 下载权不再只是「读到后台本来就能看到的数据」：
@@ -410,76 +452,186 @@ func (s *Service) loadBackupUsers(db *gorm.DB) ([]BackupUser, error) {
 	return backupUsersFromModel(users), nil
 }
 
-// exportBackupData 是导出的主体（不含权限闸门）。
+// exportBackupData 是导出的主体（不含权限闸门）：默认全站十四张表。
 //
 // 为什么把权限与导出拆开：自动备份是系统定时任务，没有 actor；
 // 如果让它去调 ExportBackup，要么永远 401，要么得伪造一个管理员账号，
 // 把「系统动作」写成「某个人导的」。权限只在有人调用的入口（ExportBackup）
 // 检查，定时任务直接复用这里。
+//
+// 逐表读取走 exportBackupTable：整库导出与「只导选中表」共用同一份读法，
+// 新增一张表只需要改那一处，不会出现「整库导了、按表导却没导」。
 func (s *Service) exportBackupData() (*BackupExport, error) {
 	out := &BackupExport{Version: backupVersion, ExportedAt: time.Now().UTC(), Tables: newBackupTables()}
-	users, err := s.loadBackupUsers(s.DB)
-	if err != nil {
-		return nil, ErrFromDB(err, "导出用户失败")
-	}
-	out.Tables.Users = users
-	if err := s.DB.Order("id").Find(&out.Tables.Teams).Error; err != nil {
-		return nil, ErrFromDB(err, "导出战队失败")
-	}
-	if err := s.DB.Order("id").Find(&out.Tables.TeamMembers).Error; err != nil {
-		return nil, ErrFromDB(err, "导出战队成员失败")
-	}
-	if err := s.DB.Order("id").Find(&out.Tables.Tournaments).Error; err != nil {
-		return nil, ErrFromDB(err, "导出赛事失败")
-	}
-	if err := s.DB.Order("id").Find(&out.Tables.Registrations).Error; err != nil {
-		return nil, ErrFromDB(err, "导出报名失败")
-	}
-	if err := s.DB.Order("id").Find(&out.Tables.Matches).Error; err != nil {
-		return nil, ErrFromDB(err, "导出单局失败")
-	}
-	if err := s.DB.Order("id").Find(&out.Tables.MatchResults).Error; err != nil {
-		return nil, ErrFromDB(err, "导出成绩失败")
-	}
-	if err := s.DB.Order("id").Find(&out.Tables.News).Error; err != nil {
-		return nil, ErrFromDB(err, "导出资讯失败")
-	}
-	if err := s.DB.Order("id").Find(&out.Tables.Feedback).Error; err != nil {
-		return nil, ErrFromDB(err, "导出反馈失败")
-	}
-	if err := s.DB.Order("id").Find(&out.Tables.Penalties).Error; err != nil {
-		return nil, ErrFromDB(err, "导出判罚失败")
-	}
-	if err := s.DB.Order("id").Find(&out.Tables.Appeals).Error; err != nil {
-		return nil, ErrFromDB(err, "导出申诉失败")
-	}
-	// 配置三张表没有雪花 id：按各自的主键排序（settings / roles 是 key，
-	// role_permissions 是 (role, permission)），两次导出仍然字节一致。
-	if err := s.DB.Order("key").Find(&out.Tables.Settings).Error; err != nil {
-		return nil, ErrFromDB(err, "导出站点设置失败")
-	}
-	if err := s.DB.Order("role").Order("permission").
-		Find(&out.Tables.RolePerms).Error; err != nil {
-		return nil, ErrFromDB(err, "导出角色权限失败")
-	}
-	if err := s.DB.Order("key").Find(&out.Tables.Roles).Error; err != nil {
-		return nil, ErrFromDB(err, "导出角色定义失败")
+	for _, key := range backupTableKeys {
+		if err := s.exportBackupTable(&out.Tables, key); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
 
-// normalizedBackupFilter 是校验之后的备份筛选条件：tournamentId 优先，时间统一成 UTC。
+// exportSelectedTables 只导选中的那几张表（按 backupTableKeys 的父表优先顺序）。
+//
+// 空切片不在这里处理：调用方（ExportBackupFiltered）已经按「空 = 全站」
+// 分流到 exportBackupData；这里再兜一次「什么都不导」只会让一个空文件
+// 被当成「这几张表本来就是空的」。
+func (s *Service) exportSelectedTables(out *PartialBackupExport, selected []string) error {
+	for _, key := range selected {
+		if err := s.exportBackupTable(&out.BackupTables, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// exportBackupTable 读一张表并写进 tables。
+//
+// 每张表的读法都集中在这里：整库导出、按表导出、以后可能的「按赛事导出」
+// 都复用同一份 SQL 与同一句错误文案；散在三处的结果是
+// 「导出用户失败」与「导出用户时出错」这种对不上的报错。
+func (s *Service) exportBackupTable(tables *BackupTables, key string) error {
+	label := backupTableLabels[key]
+	switch key {
+	case backupTableUsers:
+		users, err := s.loadBackupUsers(s.DB)
+		if err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+		tables.Users = users
+	case backupTableTeams:
+		if err := s.DB.Order("id").Find(&tables.Teams).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableTeamMembers:
+		if err := s.DB.Order("id").Find(&tables.TeamMembers).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableTournaments:
+		if err := s.DB.Order("id").Find(&tables.Tournaments).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableRegistrations:
+		if err := s.DB.Order("id").Find(&tables.Registrations).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableMatches:
+		if err := s.DB.Order("id").Find(&tables.Matches).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableMatchResults:
+		if err := s.DB.Order("id").Find(&tables.MatchResults).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableNews:
+		if err := s.DB.Order("id").Find(&tables.News).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableFeedback:
+		if err := s.DB.Order("id").Find(&tables.Feedback).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTablePenalties:
+		if err := s.DB.Order("id").Find(&tables.Penalties).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableAppeals:
+		if err := s.DB.Order("id").Find(&tables.Appeals).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableSettings:
+		// 配置三张表没有雪花 id：按各自的主键排序（settings / roles 是 key，
+		// role_permissions 是 (role, permission)），两次导出仍然字节一致。
+		if err := s.DB.Order("key").Find(&tables.Settings).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableRolePerms:
+		if err := s.DB.Order("role").Order("permission").
+			Find(&tables.RolePerms).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableRoles:
+		if err := s.DB.Order("key").Find(&tables.Roles).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	default:
+		// 白名单外的表名在 parseBackupTables 已经被 400 拦下：
+		// 这里再兜一次，是为了让内部脚本直接调本方法时也不会读到一张未知表。
+		return BadRequest("未知的表：%s（可用：%s）", key, strings.Join(backupTableKeys, ", "))
+	}
+	return nil
+}
+
+// normalizedBackupFilter 是校验之后的备份筛选条件。
+//
+// Tables 优先（空 = 没指定，走旧的 tournamentId / 时间窗口径）；
+// TournamentID 其次（from/to 一律忽略）；最后才是时间窗（统一折算成 UTC）。
 type normalizedBackupFilter struct {
+	Tables       []string
 	TournamentID string
 	From, To     *time.Time
 }
 
+// parseBackupTables 解析 tables 参数并做白名单校验，返回「父表优先」的选中表。
+//
+// 三条规则：
+//  1. 逗号分隔、去空白；空串与只有逗号 / 空白都按「没指定」处理（= 全站），
+//     而不是「导出零张表」—— ?tables= 是清空输入框后最自然的形状；
+//  2. 重复表名只留一次：前端可能把 teams 传两遍，重复读只会白跑两次 SQL；
+//  3. 顺序统一成 backupTableKeys 的父表优先顺序：同一组表不管怎么写，
+//     导出的文件字节一致（运营拿两份来 diff 时不用管参数顺序）。
+//
+// 未知表名一次性全列出来（而不是遇到第一个就返回）：运营改了三个名字，
+// 逐个报错意味着他要来回改三次。
+func parseBackupTables(raw string) ([]string, error) {
+	tokens := strings.Split(raw, ",")
+	selected := make(map[string]bool, len(tokens))
+	unknown := make([]string, 0)
+	for _, token := range tokens {
+		key := strings.TrimSpace(token)
+		if key == "" || selected[key] {
+			continue
+		}
+		if !backupTableKnown(key) {
+			unknown = append(unknown, key)
+			continue
+		}
+		selected[key] = true
+	}
+	if len(unknown) > 0 {
+		return nil, BadRequest("未知的表：%s（可用：%s）",
+			strings.Join(unknown, ", "), strings.Join(backupTableKeys, ", "))
+	}
+	if len(selected) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(selected))
+	for _, key := range backupTableKeys {
+		if selected[key] {
+			out = append(out, key)
+		}
+	}
+	return out, nil
+}
+
 // normalizeBackupFilter 校验并归一备份筛选参数（纯函数，便于单测）。
 //
-// 互斥优先级：tournamentId 一旦给了，from/to 一律忽略。
-// 两者同时传时如果报 400，运营只会看到「参数冲突」而不知道前端到底该发哪个；
-// 契约里写明的优先级就是「以赛事为准，时间窗不起作用」。
+// 互斥优先级：tables > tournamentId > from/to。
+//   - tables 是这一版的主入口，给了就只按表导出，另外两个一律忽略；
+//   - tournamentId 其次（旧口径：只导一场赛事及其相关行），from/to 忽略；
+//   - 最后才是按 created_at 的时间窗。
+//
+// 同时给两个时不报 400：前端改版期间可能还带着旧的 tournamentId，
+// 为这点残留回一句「参数冲突」只会让运营看到导出失败，而他要的东西
+// 其实就在 tables 里；契约里写明的优先级比一句参数错误好用。
 func normalizeBackupFilter(raw BackupFilter) (normalizedBackupFilter, error) {
+	tables, err := parseBackupTables(raw.Tables)
+	if err != nil {
+		return normalizedBackupFilter{}, err
+	}
+	if len(tables) > 0 {
+		return normalizedBackupFilter{Tables: tables}, nil
+	}
 	tournamentID := strings.TrimSpace(raw.TournamentID)
 	if tournamentID != "" {
 		return normalizedBackupFilter{TournamentID: tournamentID}, nil
@@ -527,10 +679,20 @@ func applyBackupWindow(db *gorm.DB, column string, from, to *time.Time) *gorm.DB
 	return db
 }
 
-// ExportBackupFiltered 导出「按赛事 / 时间窗裁剪」的备份快照。
+// ExportBackupFiltered 导出「按表 / 赛事 / 时间窗裁剪」的备份快照。
+//
+// 四种口径共用这一个入口（优先级见 normalizeBackupFilter）：
+//   - tables（这一版的主入口）→ 只导选中的那几张表，每个选中表整表导出；
+//     未选中的表在文件里是空数组（保留键是为了前端按固定表格渲染）；
+//   - tournamentId → 只导这场赛事及其报名 / 对局 / 成绩 / 队伍（含相关队伍）；
+//   - from / to → 按各表 created_at 裁剪；
+//   - 都没有 → 调用方（handler）已经分流到 ExportBackup 的整库导出。
 //
 // 与整库导出共用一个权限口径（staff）：它只是把整库拆成更小的一份，
 // 读到的东西不会超过整库导出；真正危险的是恢复（超管，见 RestoreBackup）。
+//
+// 返回的 PartialBackupExport 是「顶层平铺的表数组」形态（见类型注释）：
+// 恢复端把它原样当作 data 收下，下载 → 改几行 → 贴回去不用再拆一层。
 func (s *Service) ExportBackupFiltered(actor *model.User, raw BackupFilter) (*PartialBackupExport, error) {
 	if err := AuthorizeTournamentAdmin(actor); err != nil {
 		return nil, err
@@ -543,6 +705,13 @@ func (s *Service) ExportBackupFiltered(actor *model.User, raw BackupFilter) (*Pa
 		Version:      backupVersion,
 		ExportedAt:   time.Now().UTC(),
 		BackupTables: newBackupTables(),
+	}
+	// 按表导出放在最前面：它是这一版的主入口，另外两条是保留的旧口径。
+	if len(filter.Tables) > 0 {
+		if err := s.exportSelectedTables(out, filter.Tables); err != nil {
+			return nil, err
+		}
+		return out, nil
 	}
 	if filter.TournamentID != "" {
 		if err := s.exportTournamentBackup(out, filter.TournamentID); err != nil {
@@ -775,6 +944,11 @@ func (s *Service) exportWindowBackup(out *PartialBackupExport, from, to *time.Ti
 // 密码的处理分两种（见 prepareRestoreUsers）：
 //   - v2 备份带 passwordHash：原样写回 —— 恢复后大家用的还是原来的密码；
 //   - v1 备份没有哈希：给这些账号生成随机密码，并在 note 里提示需重置。
+//
+// 部分表的文件同样能恢复（这是按表导出的另一半）：文件里出现哪几张表就恢复哪几张，
+// 缺的表直接跳过、结果里那几张表保持 0（见 decodeBackupTables / newRestoreResult）。
+// 唯一要运营自己负责的是父子关系：只导了报名、没导战队 / 赛事的话，
+// 每条报名都会缺父行，整份按 409 回滚并提示改用完整备份（见 missingParentConflict）。
 //
 // 权限：超管（backup.restore）。恢复会新建账号与赛事、替换现有账号的密码，
 // 属于「能改结构」的运维动作，与「批量删用户」同级别；导出（只读）只要求 staff。
@@ -1625,8 +1799,7 @@ func restoreStep[T any](
 
 	if err := insert(tx, pending); err != nil {
 		if isMissingReferenceError(err) {
-			return 0, 0, Conflict(
-				"「%s」里有记录引用了备份中不存在的用户 / 战队 / 赛事，请改用完整备份恢复", label)
+			return 0, 0, missingParentConflict(label)
 		}
 		if isUniqueViolationError(err) {
 			return 0, 0, Conflict(
@@ -1669,8 +1842,7 @@ func restoreStepByConflict[T any](
 	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&batch.items)
 	if res.Error != nil {
 		if isMissingReferenceError(res.Error) {
-			return 0, 0, Conflict(
-				"「%s」里有记录引用了备份中不存在的用户 / 战队 / 赛事，请改用完整备份恢复", label)
+			return 0, 0, missingParentConflict(label)
 		}
 		return 0, 0, ErrFromDB(res.Error, fmt.Sprintf("写入「%s」失败", label))
 	}
@@ -1872,6 +2044,20 @@ func insertRestoreAppeals(tx *gorm.DB, items []model.Appeal) error {
 		return nil
 	}
 	return tx.Model(&model.Appeal{}).Create(&payloads).Error
+}
+
+// missingParentConflict 是「父表缺失」的那条 409（纯函数，便于单测）。
+//
+// 为什么单独抽出来：恢复一份「只有报名、没有战队」的按表备份时，
+// 每条报名都会缺 team_id / tournament_id；逐条重试没有意义也不会成功，
+// 直接把整份回滚、并告诉运营「请改用完整备份恢复」，比抛一句
+// SQLSTATE 23503（foreign key constraint）有用得多。
+//
+// 这句话对两张表都成立（restoreStep 与 restoreStepByConflict 共用）：
+// 按表备份可以只导 settings / roles 这类没有父表的表，也可以导
+// registrations / teamMembers —— 后者必须连父表一起导。
+func missingParentConflict(label string) *AppError {
+	return Conflict("「%s」里有记录引用了备份中不存在的用户 / 战队 / 赛事，请改用完整备份恢复", label)
 }
 
 // isMissingReferenceError 判断插入是不是被外键约束拦下的（23503 / foreign key constraint）。

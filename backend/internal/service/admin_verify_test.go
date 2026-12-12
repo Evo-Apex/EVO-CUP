@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
@@ -217,6 +218,139 @@ func TestNormalizePlayerVerifyNote(t *testing.T) {
 	}
 	_, err = normalizePlayerVerifyNote(strings.Repeat("审", playerVerifyNoteMax+1))
 	requireAppError(t, err, http.StatusBadRequest)
+}
+
+// TestNormalizePlayerVerifyAction 动作白名单：空 = 传统 status 审核，只认 request_info。
+func TestNormalizePlayerVerifyAction(t *testing.T) {
+	// 空 action 不是错误：老前端只发 status，这条分支要继续放行。
+	for _, raw := range []string{"", "  ", "\n"} {
+		if got, err := normalizePlayerVerifyAction(raw); err != nil || got != "" {
+			t.Fatalf("空 action %q 应表示传统审核，got %q err %v", raw, got, err)
+		}
+	}
+	// 大小写 / 横杠 / 空格都归一：前端把枚举写成 request-info 不该 400。
+	for _, raw := range []string{"request_info", "REQUEST_INFO", " request-info ", "Request_Info"} {
+		if got, err := normalizePlayerVerifyAction(raw); err != nil || got != playerVerifyActionRequestInfo {
+			t.Fatalf("raw %q 应归一到 request_info，got %q err %v", raw, got, err)
+		}
+	}
+	// approve / reject 不能再写成 action：同一件事两条写法，
+	// 前端改哪条、审计记哪条都没有标准。
+	for _, raw := range []string{"approve", "reject", "requestInformation", "补充资料"} {
+		_, err := normalizePlayerVerifyAction(raw)
+		requireAppError(t, err, http.StatusBadRequest)
+	}
+}
+
+// TestPlayerVerifyRequestInfoTarget 状态机：只有 pending 能「要求补充」。
+//
+// 三种拒绝都是 409 而不是 400：请求本身合法，是当前状态不允许。
+func TestPlayerVerifyRequestInfoTarget(t *testing.T) {
+	if err := playerVerifyRequestInfoTarget(model.VerifyPending); err != nil {
+		t.Fatalf("pending 应允许要求补充：%v", err)
+	}
+
+	cases := []struct {
+		status model.VerifyStatus
+		want   string
+	}{
+		// 已通过是终态：改回待审等于撤销一次通过，资格会在选手不知情时消失。
+		{model.VerifyApproved, "已通过审核"},
+		// 已驳回已经带着理由回到选手手上，该等他自己重新提交。
+		{model.VerifyRejected, "已被驳回"},
+		// none：他根本没提交过，没有可补充的资料。
+		{model.VerifyNone, "还没有提交"},
+		{model.VerifyStatus("weird"), "还没有提交"},
+	}
+	for _, tc := range cases {
+		err := playerVerifyRequestInfoTarget(tc.status)
+		appErr := requireAppError(t, err, http.StatusConflict)
+		if !strings.Contains(appErr.Message, tc.want) {
+			t.Fatalf("状态 %q 的文案 = %q，应包含 %q", tc.status, appErr.Message, tc.want)
+		}
+	}
+}
+
+// TestNormalizePlayerVerifyRequestNote 「要求补充」的备注必填、最长 300。
+func TestNormalizePlayerVerifyRequestNote(t *testing.T) {
+	// 空备注必须 400：它就是通知正文，写空等于只发一句「要求补充」而不说补什么。
+	for _, raw := range []string{"", "   ", "\n\t"} {
+		_, err := normalizePlayerVerifyRequestNote(raw)
+		appErr := requireAppError(t, err, http.StatusBadRequest)
+		if !strings.Contains(appErr.Message, "补充") {
+			t.Fatalf("空备注的文案 = %q，应说明要填什么", appErr.Message)
+		}
+	}
+	if got, err := normalizePlayerVerifyRequestNote("  请补上 S32 截图  "); err != nil || got != "请补上 S32 截图" {
+		t.Fatalf("备注应去空白，got %q err %v", got, err)
+	}
+	// 300 字上限沿用审核备注的口径（与 users.verify_note 的列宽一致）。
+	if _, err := normalizePlayerVerifyRequestNote(strings.Repeat("补", playerVerifyNoteMax)); err != nil {
+		t.Fatalf("%d 字应通过，got %v", playerVerifyNoteMax, err)
+	}
+	_, err := normalizePlayerVerifyRequestNote(strings.Repeat("补", playerVerifyNoteMax+1))
+	requireAppError(t, err, http.StatusBadRequest)
+}
+
+// TestPlayerVerifyUpdates 锁死两条写库 map 的形状（不碰数据库）。
+//
+// 「要求补充」与「重新提交」改的是同一列 verify_note，方向却相反：
+// 前者写进去、后者清掉；两个 map 各写错一次，队列里就会看到
+// 「要求补充」消失了、或者审核员永远读到自己写过的旧要求。
+func TestPlayerVerifyUpdates(t *testing.T) {
+	// 1. 要求补充：状态显式回到 pending、写 note、绝不动 verified_at / verified_by。
+	request := playerVerifyRequestInfoUpdates("请补上 S32 截图")
+	if request["verify_status"] != string(model.VerifyPending) {
+		t.Fatalf("要求补充后状态应保持 pending：%+v", request)
+	}
+	if request["verify_note"] != "请补上 S32 截图" {
+		t.Fatalf("要求补充要写进 verify_note：%+v", request)
+	}
+	for _, column := range []string{"verified_at", "verified_by"} {
+		if _, ok := request[column]; ok {
+			t.Fatalf("要求补充不是审核结论，不该写 %s：%+v", column, request)
+		}
+	}
+
+	// 2. 重新提交：清空 note，两个审核时间列显式置 nil（map 里 nil 写 NULL）。
+	submit := playerVerifySubmitUpdates(model.VerifyPending)
+	if submit["verify_note"] != "" {
+		t.Fatalf("重新提交必须清空 verify_note：%+v", submit)
+	}
+	if submit["verify_status"] != string(model.VerifyPending) {
+		t.Fatalf("重新提交后应为 pending：%+v", submit)
+	}
+	for _, column := range []string{"verified_at", "verified_by"} {
+		value, ok := submit[column]
+		if !ok {
+			t.Fatalf("重新提交必须清空 %s（缺键会让旧时间留在库里）：%+v", column, submit)
+		}
+		if value != nil {
+			t.Fatalf("%s 应写 NULL，got %v", column, value)
+		}
+	}
+}
+
+// TestPlayerVerifyRequestNotifyBody 通知正文不超 280 字、长的备注显式截断。
+//
+// Notify 是按 280 字硬截的：直接拼 300 字的备注会把句子砍在半截，
+// 这里锁死「截到 200 + 省略号」，用户至少知道去资料页看完整的要求。
+func TestPlayerVerifyRequestNotifyBody(t *testing.T) {
+	short := playerVerifyRequestNotifyBody("请补上 S32 截图")
+	if !strings.Contains(short, "请补上 S32 截图") {
+		t.Fatalf("短备注应原样带进正文：%q", short)
+	}
+	if !strings.Contains(short, "/profile") && !strings.Contains(short, "个人资料") {
+		t.Fatalf("正文要告诉用户去哪里补：%q", short)
+	}
+
+	long := playerVerifyRequestNotifyBody(strings.Repeat("补", playerVerifyNoteMax))
+	if utf8.RuneCountInString(long) > 280 {
+		t.Fatalf("通知正文超过 280 字会被 Notify 截断：%d", utf8.RuneCountInString(long))
+	}
+	if !strings.Contains(long, "…") {
+		t.Fatalf("长备注要显式截断并补省略号：%q", long)
+	}
 }
 
 // TestNormalizePlayerNickname 昵称 2-24 个字符，空串合法（还没填 / 清空）。

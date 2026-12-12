@@ -20,13 +20,20 @@ type backupHandler struct {
 	svc *service.Service
 }
 
-// export 导出备份快照：GET /api/admin/backup?tournamentId=&from=&to=
+// export 导出备份快照：GET /api/admin/backup?tables=&tournamentId=&from=&to=
 //
-// 三种口径由同一入口分发：
+// 默认整库、可选部分表：
 //  1. 不带任何参数 → 十四张表全站快照（{version, exportedAt, tables}）；
-//  2. tournamentId → 只导这场赛事及其报名 / 对局 / 成绩 / 队伍（含相关队伍与判罚）；
-//  3. from / to（RFC3339）→ 按各表 created_at 裁剪（team_members 跟随战队）；
-//     tournamentId 同时存在时以它为准（见 service.normalizeBackupFilter）。
+//  2. tables=teams,users（逗号分隔、白名单十四张表）→ 只导这几张表，
+//     每个选中表整表导出；未选中的表回空数组 []（前端按固定表格渲染，
+//     缺键会让那一格显示成空白），恢复时那几张表按缺表跳过。
+//  3. tournamentId → 只导这场赛事及其报名 / 对局 / 成绩 / 队伍（含相关队伍）；
+//  4. from / to（RFC3339）→ 按各表 created_at 裁剪（team_members 跟随战队）；
+//     旧口径保留兼容，前端已经不再用；同时给多个参数时的优先级见
+//     service.normalizeBackupFilter（tables > tournamentId > from/to）。
+//
+// 空 tables（?tables=）等于「没有指定表」，走整库导出 —— 这是清空筛选框后
+// 最自然的形状，而不是「导出零张表」的空文件。
 //
 // 裁剪快照的 JSON 形状是「表数组直接放在顶层」（见 service.PartialBackupExport）：
 // 平铺形态正是恢复端支持的第三种导入形态，「下载 → 改几行 → 贴回去」不用再拆一层。
@@ -52,6 +59,7 @@ func (h *backupHandler) export(c *gin.Context) {
 		return
 	}
 	filter := service.BackupFilter{
+		Tables:       c.Query("tables"),
 		TournamentID: c.Query("tournamentId"),
 		From:         c.Query("from"),
 		To:           c.Query("to"),

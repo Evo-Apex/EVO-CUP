@@ -1218,3 +1218,195 @@ func TestValidateBackupUsersHashLength(t *testing.T) {
 		t.Fatalf("错误文案要指出是哪一列：%q", err.Error())
 	}
 }
+
+// TestParseBackupTables 锁死 tables 参数的解析：白名单、去重、父表优先顺序。
+//
+// 三个必须钉住的行为：
+//  1. 空 / 只有逗号 / 只有空白 = 「没指定表」（= 全站），而不是「导出零张表」；
+//  2. 顺序统一成 backupTableKeys（父表优先）：同一组表不管怎么写，文件字节一致；
+//  3. 未知表名一次全列出来：运营改了三个名字，别让他来回改三次。
+func TestParseBackupTables(t *testing.T) {
+	for _, raw := range []string{"", "  ", ",", " , , "} {
+		tables, err := parseBackupTables(raw)
+		if err != nil || tables != nil {
+			t.Fatalf("raw %q 应表示没指定表（= 全站），got %v err %v", raw, tables, err)
+		}
+	}
+
+	tables, err := parseBackupTables(" roles , teams ,users,teams ")
+	if err != nil {
+		t.Fatalf("合法表名不该报错：%v", err)
+	}
+	want := []string{backupTableUsers, backupTableTeams, backupTableRoles}
+	if len(tables) != len(want) {
+		t.Fatalf("重复表名应去重成 %v，got %v", want, tables)
+	}
+	for i := range want {
+		if tables[i] != want[i] {
+			t.Fatalf("顺序应为父表优先 %v，got %v", want, tables)
+		}
+	}
+
+	_, err = parseBackupTables("users,feebacks,audit_logs,teams")
+	appErr := requireAppError(t, err, http.StatusBadRequest)
+	for _, name := range []string{"feebacks", "audit_logs"} {
+		if !strings.Contains(appErr.Message, name) {
+			t.Fatalf("错误文案要带上运营传的表名 %q：%q", name, appErr.Message)
+		}
+	}
+
+	// 白名单里的十四张表都能用（与 JSON 键名是同一套写法）。
+	if _, err := parseBackupTables(strings.Join(backupTableKeys, ",")); err != nil {
+		t.Fatalf("白名单里的表名都应被接受：%v", err)
+	}
+	// 库表名（下划线）不认：它是 JSON 键名的另一套写法，
+	// 静默接受会让「team_members 导出成功、文件里却是空数组」。
+	if _, err := parseBackupTables("team_members"); err == nil {
+		t.Fatal("team_members 不是 JSON 键名，应当 400 而不是静默跳过")
+	}
+}
+
+// TestNormalizeBackupFilterTables 锁死 tables 的最高优先级与 Empty 口径。
+//
+// tables 是这一版的主入口：同时带 tournamentId / from 时按 tables 走、不报 400——
+// 前端改版期间可能还带着旧参数，为这点残留回一句「参数冲突」
+// 只会让运营看到导出失败，而他要的东西其实就在 tables 里。
+func TestNormalizeBackupFilterTables(t *testing.T) {
+	filter, err := normalizeBackupFilter(BackupFilter{
+		Tables:       " users , teams ",
+		TournamentID: "t-1",
+		From:         "not-a-time",
+	})
+	if err != nil {
+		t.Fatalf("tables 优先时不该校验时间：%v", err)
+	}
+	if len(filter.Tables) != 2 ||
+		filter.Tables[0] != backupTableUsers || filter.Tables[1] != backupTableTeams {
+		t.Fatalf("tables 没解出来：%+v", filter)
+	}
+	if filter.TournamentID != "" || filter.From != nil || filter.To != nil {
+		t.Fatalf("tables 优先时应忽略赛事与时间窗：%+v", filter)
+	}
+
+	// 只有逗号 = 没指定：回落到旧的 tournamentId 口径，而不是「导出零张表」。
+	filter, err = normalizeBackupFilter(BackupFilter{Tables: ",", TournamentID: " t-2 "})
+	if err != nil || filter.TournamentID != "t-2" || len(filter.Tables) != 0 {
+		t.Fatalf("空 tables 应回落到 tournamentId：%+v %v", filter, err)
+	}
+
+	if (BackupFilter{Tables: "teams"}).Empty() {
+		t.Fatal("带 tables 的筛选不该被判成 Empty")
+	}
+	if !(BackupFilter{Tables: "  "}).Empty() {
+		t.Fatal("空白 tables 应判成 Empty（= 全站）")
+	}
+}
+
+// TestMissingParentConflict 锁死「父表缺失」的 409 与文案。
+//
+// restoreStep 与 restoreStepByConflict 都调这一条：两处文案必须一致，
+// 免得同一份文件在两张表上给出「请改用完整备份」与「SQLSTATE 23503」两种说法。
+func TestMissingParentConflict(t *testing.T) {
+	appErr := requireAppError(t, missingParentConflict("报名"), http.StatusConflict)
+	for _, word := range []string{"报名", "完整备份"} {
+		if !strings.Contains(appErr.Message, word) {
+			t.Fatalf("409 文案应包含 %q：%q", word, appErr.Message)
+		}
+	}
+}
+
+// TestPartialTablesExportJSON 锁死「只导选中表」的形状。
+//
+// 四条都是前端与恢复端直接依赖的：
+//  1. 顶层平铺（没有 tables 一层）：下载 → 改几行 → 贴回去恢复不用再拆；
+//  2. 十四张表的键都在（未选中的是 []）：前端按固定表格渲染，缺键会让那一格空白；
+//  3. 选中的表带着数据、未选中的没有数据；
+//  4. 恢复端把它原样当 data 读回来，只恢复选中的那张表。
+func TestPartialTablesExportJSON(t *testing.T) {
+	teamID := uuid.NewString()
+	out := &PartialBackupExport{
+		Version:      backupVersion,
+		ExportedAt:   time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC),
+		BackupTables: newBackupTables(),
+	}
+	out.Teams = []model.Team{{ID: teamID, Name: "Ghost"}}
+	payload, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var flat map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &flat); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if _, ok := flat["tables"]; ok {
+		t.Fatalf("按表导出的快照不该再包 tables：%s", payload)
+	}
+	for _, key := range backupTableKeys {
+		if _, ok := flat[key]; !ok {
+			t.Fatalf("每张表都要有键（前端按固定表格渲染）：缺 %q", key)
+		}
+	}
+	var teams []model.Team
+	if err := json.Unmarshal(flat[backupTableTeams], &teams); err != nil {
+		t.Fatalf("teams 应是数组：%v", err)
+	}
+	if len(teams) != 1 || teams[0].ID != teamID {
+		t.Fatalf("选中的表要带上数据：%+v", teams)
+	}
+	if string(flat[backupTableUsers]) != "[]" {
+		t.Fatalf("未选中的表应是 [] 而不是 null：%s", flat[backupTableUsers])
+	}
+
+	// 恢复端必须能把这份文件直接当 data 读回来，并且只解出选中的表。
+	envelope, err := normalizeRestorePayload(payload)
+	if err != nil {
+		t.Fatalf("按表导出的快照应能被恢复端接受：%v", err)
+	}
+	plan, err := decodeBackupTables(envelope.Tables)
+	if err != nil {
+		t.Fatalf("decodeBackupTables: %v", err)
+	}
+	if len(plan.Teams.items) != 1 || plan.Teams.items[0].ID != teamID {
+		t.Fatalf("选中的表没解出来：%+v", plan.Teams)
+	}
+	if len(plan.Users.items) != 0 || len(plan.Tournaments.items) != 0 {
+		t.Fatal("缺省的表应为空，而不是被别的表填上")
+	}
+}
+
+// TestDecodeBackupTablesPartialFile 锁死「缺表跳过」的合并语义。
+//
+// 按表 / 按赛事裁剪出来的文件只有几张表：解码要允许缺表，
+// 结果回包仍然带齐十四个键（前端按固定表格渲染，缺键会让那一格空白）。
+func TestDecodeBackupTablesPartialFile(t *testing.T) {
+	registrationID := uuid.NewString()
+	raw := restoreEnvelope(t, backupVersion, map[string]any{
+		"registrations": []map[string]any{{"id": registrationID}},
+	})
+	var envelope backupEnvelope
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	plan, err := decodeBackupTables(envelope.Tables)
+	if err != nil {
+		t.Fatalf("缺表的部分文件不该报错：%v", err)
+	}
+	if len(plan.Registrations.items) != 1 || plan.Registrations.items[0].ID != registrationID {
+		t.Fatalf("报名没解出来：%+v", plan.Registrations)
+	}
+	if len(plan.Users.items) != 0 || len(plan.Teams.items) != 0 || len(plan.Tournaments.items) != 0 {
+		t.Fatal("缺省的表应为空，而不是被别的表填上")
+	}
+
+	// 恢复结果仍然带齐十四个键：没出现在文件里的表是 0，而不是缺键。
+	result := newRestoreResult()
+	for _, key := range backupTableKeys {
+		if _, ok := result.Inserted[key]; !ok {
+			t.Fatalf("inserted 缺键 %q", key)
+		}
+		if _, ok := result.Skipped[key]; !ok {
+			t.Fatalf("skipped 缺键 %q", key)
+		}
+	}
+}
