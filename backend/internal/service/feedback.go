@@ -198,6 +198,56 @@ func (s *Service) FeedbackDetail(actor *model.User, feedbackID string) (*Feedbac
 	}, nil
 }
 
+// MarkFeedbackRepliesSeen 把「我名下反馈」的全部运营回复刷成已读（v33 · E-2）。
+//
+// 一条 UPDATE 打完，不逐条读再写：已读是水位语义（last_seen_at = 现在），
+// 之后新到的运营回复 last_seen_at 仍是 NULL，自然重新变成未读 ——
+// 不需要「读完一条销一条」的账本，也就不存在销账漏网的中间态。
+//
+// 只刷 staff 回复：用户自己的补充没有「已读未读」，
+// 顺手把它们也刷了只会让后台的分诊水位跟着用户的行为乱跳。
+// 匿名反馈（user_id 为空）不在任何人的名下，天然不参与。
+func (s *Service) MarkFeedbackRepliesSeen(actor *model.User) (int64, error) {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return 0, Unauthorized("请先登录")
+	}
+	userID := strings.TrimSpace(actor.ID)
+	result := s.DB.Model(&model.FeedbackReply{}).
+		Where("author_type = ?", FeedbackAuthorStaff).
+		Where("feedback_id IN (?)", s.DB.Model(&model.Feedback{}).
+			Select("id").Where("user_id = ?", userID)).
+		Update("last_seen_at", time.Now().UTC())
+	if result.Error != nil {
+		return 0, ErrFromDB(result.Error, "标记反馈已读失败")
+	}
+	return result.RowsAffected, nil
+}
+
+// FeedbackUnreadCount 数「我还没读过的运营回复」（v33 · E-2）。
+//
+// 未读口径与 MarkFeedbackRepliesSeen 的水位语义严格互补：
+// last_seen_at 为空（从没刷过）或早于回复自身的 created_at（刷完之后又来的新回复）
+// 都算未读。两条 SQL 用同一组条件，角标与「标记已读」不会出现对不上的缝隙。
+//
+// 只数 staff 回复；登录守卫与 MarkFeedbackRepliesSeen 同口径（未登录回 401，
+// 前端按「没登录 = 没角标」处理，不弹错）。
+func (s *Service) FeedbackUnreadCount(actor *model.User) (int64, error) {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return 0, Unauthorized("请先登录")
+	}
+	userID := strings.TrimSpace(actor.ID)
+	var count int64
+	if err := s.DB.Model(&model.FeedbackReply{}).
+		Where("author_type = ?", FeedbackAuthorStaff).
+		Where("feedback_id IN (?)", s.DB.Model(&model.Feedback{}).
+			Select("id").Where("user_id = ?", userID)).
+		Where("last_seen_at IS NULL OR last_seen_at < created_at").
+		Count(&count).Error; err != nil {
+		return 0, ErrFromDB(err, "读取反馈未读数失败")
+	}
+	return count, nil
+}
+
 // AdminFeedback 按状态列出反馈；status 为空或 all 时返回全部，按时间倒序。
 //
 // 直接回 model.Feedback（含 adminNote）：列表与详情要显示同一份「运营备注」，
@@ -239,6 +289,9 @@ type FeedbackReplyView struct {
 	UserID     string    `json:"userId,omitempty"`
 	AuthorName string    `json:"authorName,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
+	// LastSeenAt 是提交人读过这条回复的时间（v33 · E-2）：
+	// 只有运营回复带它；空值 = 未读。后台时间线按它标「已读 / 未读」。
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
 }
 
 // FeedbackDetailView 是用户端的反馈详情：自己的反馈 + 回复时间线。
@@ -707,6 +760,9 @@ func feedbackReplyView(reply *model.FeedbackReply, authorName string) FeedbackRe
 		AuthorType: authorType,
 		Body:       reply.Body,
 		CreatedAt:  reply.CreatedAt,
+	}
+	if reply.LastSeenAt != nil {
+		view.LastSeenAt = reply.LastSeenAt
 	}
 	if userID := strings.TrimSpace(reply.UserID); userID != "" {
 		view.UserID = userID

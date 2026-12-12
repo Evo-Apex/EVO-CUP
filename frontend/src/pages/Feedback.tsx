@@ -1,4 +1,5 @@
-import { LifeBuoy, Send } from "lucide-react";
+import { Inbox, LifeBuoy, Send } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
 import { Seo } from "@/components/Seo";
@@ -10,6 +11,60 @@ import { FaqAccordion } from "@/features/feedback/FaqAccordion";
 import { FeedbackForm } from "@/features/feedback/FeedbackForm";
 import { FeedbackProcess } from "@/features/feedback/FeedbackProcess";
 import { FAQ_JSON_LD } from "@/features/feedback/faq";
+import { api, qk } from "@/lib/api";
+import { useAuthStore } from "@/store/auth";
+
+/**
+ * 未读运营回复横幅（v33 · E-2）：登录用户才有角标。
+ *
+ * 计数与「标记已读」是一对水位语义：GET /me/feedback/unread 数
+ * last_seen_at 为空或早于回复自身的运营回复；POST /me/feedback/seen 把
+ * 名下反馈的全部运营回复刷成当前时间。之后新到的回复自然重新变未读。
+ *
+ * 不登录 / 计数为 0 都返回 null：匿名反馈没有归属，
+ * 「没有角标」与「没登录」在页面上长一个样，不弹错。
+ */
+function FeedbackUnreadNotice() {
+  const token = useAuthStore((state) => state.token);
+  const queryClient = useQueryClient();
+
+  const unread = useQuery({
+    queryKey: [...qk.feedback(), "unread"] as const,
+    queryFn: () => api.get<{ count: number }>("/me/feedback/unread"),
+    enabled: Boolean(token),
+    staleTime: 60_000,
+  });
+
+  const markSeen = useMutation({
+    mutationFn: () => api.post<{ seen: number }>("/me/feedback/seen"),
+    onSuccess: () => {
+      // qk.feedback() 是前缀：unread 挂在它下面，一起作废、一起重取。
+      queryClient.invalidateQueries({ queryKey: qk.feedback() });
+    },
+  });
+
+  const count = unread.data?.count ?? 0;
+  if (!token || count <= 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border border-ember/40 bg-ember/[0.07] px-4 py-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <Inbox className="h-4 w-4 shrink-0 text-ember" aria-hidden="true" />
+        <div className="min-w-0">
+          <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-ember">
+            运营回复 · {count} 条未读
+          </div>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
+            你在反馈下收到了运营的回复，具体内容在通知中心「反馈已回复」里；看完点「标记已读」消掉角标。
+          </p>
+        </div>
+      </div>
+      <Button size="sm" variant="secondary" onClick={() => markSeen.mutate()} disabled={markSeen.isPending}>
+        标记已读
+      </Button>
+    </div>
+  );
+}
 
 /** 页头底部的信号条，纯装饰：高度写死成 0-1 的比例。 */
 const SIGNAL_BARS = [
@@ -122,6 +177,9 @@ export default function Feedback() {
           </div>
         </div>
       </header>
+
+      {/* 未读运营回复角标（v33 · E-2）：登录且有未读才出现 */}
+      <FeedbackUnreadNotice />
 
       {/* 左表单 / 右流程 + FAQ，移动端单列 */}
       <div id="feedback-form" className="grid scroll-mt-24 gap-6 lg:grid-cols-12">

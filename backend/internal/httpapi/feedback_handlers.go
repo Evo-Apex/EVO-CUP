@@ -17,6 +17,8 @@ import (
 //	POST  /api/feedback                       → 提交（登录可选，匿名也能提）
 //	GET   /api/feedback/:id                   → 自己的反馈详情 + 回复时间线（需登录）
 //	POST  /api/feedback/:id/replies           → 提交人补充一条回复（需登录）
+//	GET   /api/me/feedback/unread             → 未读运营回复数（角标用，v33 · E-2）
+//	POST  /api/me/feedback/seen               → 名下反馈全部运营回复标已读（v33 · E-2）
 //	GET   /api/admin/feedback                 → 后台列表
 //	GET   /api/admin/feedback/:id             → 后台详情
 //	PATCH /api/admin/feedback/:id             → 状态 / 运营备注
@@ -83,6 +85,34 @@ func (h *feedbackHandler) create(c *gin.Context) {
 		return
 	}
 	respondOK(c, http.StatusCreated, item)
+}
+
+// unread 读「我没读过的运营回复」条数：GET /api/me/feedback/unread → 200
+//
+// 角标专用：只回 {count}，不带内容 —— 未读列表的内容在反馈页 / 通知中心里看，
+// 这里多回一份时间线等于把反馈详情接口抄一遍。登录守卫在 /me 组里，
+// 服务层的 nil 检查只是内部脚本直调时的兜底。
+func (h *feedbackHandler) unread(c *gin.Context) {
+	count, err := h.svc.FeedbackUnreadCount(currentUser(c))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"count": count})
+}
+
+// markSeen 把名下反馈的全部运营回复标为已读：POST /api/me/feedback/seen → 200
+//
+// 回 {seen: N}（这次刷掉的条数）而不是 204：前端角标要能对上
+// 「点之前是 N、点之后归零」，N 为 0 时角标本就该是隐藏的，
+// 回条数让重复调用（双击、轮询竞态）也有一条可对账的数。
+func (h *feedbackHandler) markSeen(c *gin.Context) {
+	seen, err := h.svc.MarkFeedbackRepliesSeen(currentUser(c))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"seen": seen})
 }
 
 // adminList 按状态列出反馈（admin）。

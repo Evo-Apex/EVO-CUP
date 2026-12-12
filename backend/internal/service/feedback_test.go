@@ -452,3 +452,71 @@ func TestFeedbackDetailCarriesReplies(t *testing.T) {
 		}
 	}
 }
+
+// TestFeedbackSeenGuards 锁死未读 / 已读两个入口的登录守卫（v33 · E-2）。
+//
+// 两条 SQL 之前必须先过 actor 检查：nil 用户直接 401，
+// 不能拿着空 user_id 去查 feedbacks（IN (NULL) 在 Postgres 里不报错、
+// 永远查不出东西，角标会安静地永远为 0，谁也发现不了守卫丢了）。
+func TestFeedbackSeenGuards(t *testing.T) {
+	svc := &Service{}
+	cases := []struct {
+		name  string
+		actor *model.User
+		call  func() (int64, error)
+	}{
+		{"未读 nil", nil, func() (int64, error) { return svc.FeedbackUnreadCount(nil) }},
+		{"未读 空id", &model.User{ID: "   "}, func() (int64, error) {
+			return svc.FeedbackUnreadCount(&model.User{ID: "   "})
+		}},
+		{"已读 nil", nil, func() (int64, error) { return svc.MarkFeedbackRepliesSeen(nil) }},
+		{"已读 空id", &model.User{ID: "   "}, func() (int64, error) {
+			return svc.MarkFeedbackRepliesSeen(&model.User{ID: "   "})
+		}},
+	}
+	for _, item := range cases {
+		_, err := item.call()
+		if err == nil {
+			t.Fatalf("%s 应 401，却成功了", item.name)
+		}
+		assertAppErrorStatus(t, err, http.StatusUnauthorized)
+	}
+}
+
+// TestFeedbackReplyViewLastSeen 锁死已读水位在回包里的形状（v33 · E-2）。
+//
+// 契约两点：
+//  1. 没读过（nil）→ JSON 里整个 lastSeenAt 不出现（omitempty），
+//     前端按「未读」渲染，不会把零值时间显示成 1970 年；
+//  2. 读过 → 原样带出水位时间，后台时间线按它标「已读」。
+func TestFeedbackReplyViewLastSeen(t *testing.T) {
+	reply := newFeedbackReply("f-1", "s-1", FeedbackAuthorStaff, "处理好了", time.Now())
+
+	// 没读过：view 里是 nil，JSON 不出现该字段。
+	view := feedbackReplyView(reply, "ops")
+	if view.LastSeenAt != nil {
+		t.Fatalf("没刷过水位应带 nil，got %v", view.LastSeenAt)
+	}
+	raw, err := json.Marshal(view)
+	if err != nil {
+		t.Fatalf("marshal：%v", err)
+	}
+	if strings.Contains(string(raw), "lastSeenAt") {
+		t.Fatalf("未读回复不该带 lastSeenAt 字段：%s", raw)
+	}
+
+	// 读过：水位原样带出。
+	seen := time.Date(2026, 12, 13, 6, 0, 0, 0, time.UTC)
+	reply.LastSeenAt = &seen
+	view = feedbackReplyView(reply, "ops")
+	if view.LastSeenAt == nil || !view.LastSeenAt.Equal(seen) {
+		t.Fatalf("水位应原样带出，got %v want %v", view.LastSeenAt, seen)
+	}
+	raw, err = json.Marshal(view)
+	if err != nil {
+		t.Fatalf("marshal：%v", err)
+	}
+	if !strings.Contains(string(raw), `"lastSeenAt":"2026-12-13T06:00:00Z"`) {
+		t.Fatalf("已读回复应带 lastSeenAt：%s", raw)
+	}
+}

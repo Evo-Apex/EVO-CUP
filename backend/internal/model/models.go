@@ -1223,7 +1223,12 @@ type FeedbackReply struct {
 	AuthorType string    `gorm:"size:16;not null;default:user" json:"authorType"`
 	Body       string    `gorm:"size:1000;not null" json:"body"`
 	CreatedAt  time.Time `json:"createdAt"`
-	User       *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	// LastSeenAt 是提交人「读过这条回复」的水位（v33 · E-2）：
+	// 用户打开反馈页时把名下反馈的全部 staff 回复一次性刷成当前时间；
+	// 未读数 = staff 回复里 last_seen_at 为空、或早于回复自身的 created_at 的条数。
+	// 只对运营回复有意义：用户自己的补充不存在「已读未读」。
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
+	User       *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
 
 // TableName 明确表名，避免 GORM 复数命名在迁移间漂移。

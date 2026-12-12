@@ -183,6 +183,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.GET("/appeals", appeals.mine)
 	me.GET("/permissions", permissions.me)
 	me.GET("/penalties", penaltyView.mine)
+	// 反馈已读水位（v33 · E-2）：角标读未读数，反馈页把运营回复刷成已读
+	me.GET("/feedback/unread", feedback.unread)
+	me.POST("/feedback/seen", feedback.markSeen)
 
 	// 战队
 	api.GET("/teams", teams.list)

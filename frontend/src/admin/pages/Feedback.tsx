@@ -71,6 +71,8 @@ interface FeedbackReplyItem {
   createdAt: string;
   /** 回复人昵称（后端 username）；拿不到时为空串。 */
   authorName: string;
+  /** 提交人读过的时间（v33 · E-2）；仅运营回复有值，空 = 未读。 */
+  lastSeenAt?: string;
 }
 
 /**
@@ -242,6 +244,10 @@ function normalizeReplies(raw: unknown): FeedbackReplyItem[] {
         typeof entry.authorType === "string" ? entry.authorType.trim().toLowerCase() : "user",
       createdAt: typeof entry.createdAt === "string" ? entry.createdAt : "",
       authorName: replyAuthorName(entry),
+      lastSeenAt:
+        typeof entry.lastSeenAt === "string" && entry.lastSeenAt.trim()
+          ? entry.lastSeenAt
+          : undefined,
     });
   }
   return out.sort((a, b) => {
@@ -326,6 +332,22 @@ function ReplyBubble({ reply }: { reply: FeedbackReplyItem }) {
           >
             {formatDateTime(reply.createdAt)}
           </span>
+          {/* 已读水位（v33 · E-2）：只标运营回复 —— 提交人读没读过自己的补充没有意义。 */}
+          {staff ? (
+            <span
+              className={cn(
+                "font-mono text-[10px] uppercase tracking-[0.12em]",
+                reply.lastSeenAt ? "text-muted/60" : "text-ember",
+              )}
+              title={
+                reply.lastSeenAt
+                  ? `提交人已于 ${formatFullDateTime(reply.lastSeenAt)} 读过`
+                  : "提交人还没读过这条回复"
+              }
+            >
+              {reply.lastSeenAt ? "已读" : "未读"}
+            </span>
+          ) : null}
         </div>
         <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">
           {reply.body}
