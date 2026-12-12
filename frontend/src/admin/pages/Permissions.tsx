@@ -257,8 +257,8 @@ function isLockedRole(value: string): boolean {
 /*   GET /api/admin/role-templates → { items:[{key,label,description,permissions}] } */
 /*                                                                             */
 /* 模板只负责「新建角色时默认勾哪几格」：勾选在弹窗里本地完成，               */
-/* 保存时仍然逐格 PATCH /admin/permissions —— 与在矩阵里手点同一条路径，       */
-/* 后端的权限覆盖存法与审计文案只有这一种写法。                                 */
+/* 保存时把勾好的整张表交给 PUT /admin/roles/:key/permissions 一次差集写入，  */
+/* 与角色抽屉的保存同一条路径 —— 覆盖行存法与审计文案不变。                    */
 /* -------------------------------------------------------------------------- */
 
 interface RoleTemplate {
@@ -271,7 +271,11 @@ interface RoleTemplate {
   permissions: string[];
 }
 
-/** 保存结果：新建时带上「模板逐格写了几格 / 失败几格」，用来决定提示语。 */
+/**
+ * 保存结果：新建时带上「差集写入了几格覆盖 / 是否失败」，用来决定提示语。
+ * patched = 差集回包 role.overrideCount（覆盖行数；拿不到为 0）；
+ * failed  = PUT 差集端点抛错记 1；firstError = 错误原文。
+ */
 interface RoleSaveResult {
   patched: number;
   failed: number;
@@ -532,7 +536,6 @@ function RoleDialog({
   role,
   bases,
   permissions,
-  matrix,
   onOpenChange,
 }: {
   open: boolean;
@@ -542,8 +545,6 @@ function RoleDialog({
   bases: RoleDefinition[];
   /** 权限目录：给模板勾选用的那张清单（与矩阵同一份，按目录过滤掉旧键）。 */
   permissions: PermissionItem[];
-  /** 当前矩阵：按「基础角色」这一列判断哪些格子是默认值，决定保存时要 PATCH 哪几格。 */
-  matrix: Record<string, Record<string, boolean>>;
   onOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
@@ -563,8 +564,8 @@ function RoleDialog({
 
   /*
    * 模板只在本地勾格：templateKey 记选中的模板，
-   * checkedPermissions 记「这一格要不要开」。保存时按这张表逐格 PATCH，
-   * 与在矩阵里手点走同一个接口 —— 权限覆盖的存法与审计文案只有一条路径。
+   * checkedPermissions 记「这一格要不要开」。保存时把这张表拼成整矩阵交给
+   * 差集端点一次写入 —— 与角色抽屉的保存走同一条路径。
    */
   const [templateKey, setTemplateKey] = useState("");
   const [checkedPermissions, setCheckedPermissions] = useState<Record<string, boolean>>({});
@@ -618,7 +619,7 @@ function RoleDialog({
     const granted = new Set(template.permissions);
     const next: Record<string, boolean> = {};
     // 只给目录里真实存在的键落勾：模板里写错的旧键在矩阵里没有格子，
-    // 留着只会让保存时发出一堆注定 400 的 PATCH。
+    // 留着只会在保存差集里多出一格没来由的显式覆盖。
     for (const item of permissions) next[item.key] = granted.has(item.key);
     setCheckedPermissions(next);
   };
@@ -660,33 +661,45 @@ function RoleDialog({
       await api.post<unknown>("/admin/roles", { key, label, base, description });
 
       /*
-       * 模板只决定「一开始勾哪几格」：真正落库仍然逐格 PATCH /admin/permissions，
-       * 与在矩阵里手点同一接口 —— 后端只认这种覆盖写法，审计里也是一格一条。
-       * 只发「与基础角色当前默认值不同」的格子：相同的格子发过去也是白写一遍，
-       * 还会在审计里多出一条「改了但没变化」。
+       * 模板只决定「一开始勾哪几格」：POST 建完角色后，把勾好的整张表交给
+       * PUT /admin/roles/:key/permissions 一次差集写入 —— 与角色抽屉的保存同一条路径。
+       * 后端 rolePermissionDiff 语义：与 base 默认相同的格回收覆盖行，
+       * true 对默认 false 写 true，false 对默认 true 写显式 false，相同则删。
+       *
+       * 为什么不再逐格 PATCH：模板权限大多 base 默认就有，按「与 base 列不同的格」
+       * diff 后几乎全被跳过，新角色的生效矩阵退回 base 全量默认，运营只能逐格取消；
+       * 整矩阵差集把「勾成什么样」一次写死，与默认相同的格自动回收。
+       *
+       * 不选模板（templateKey 为空）= 纯继承 base，一格都不用发。
        */
-      const baseColumn = matrix[base] ?? {};
-      const cells = permissions.filter((item) => {
-        const desired = checkedPermissions[item.key] === true;
-        const current = baseColumn[item.key] === true;
-        return desired !== current;
-      });
       let patched = 0;
       let failed = 0;
       let firstError = "";
-      for (const item of cells) {
+      if (templateKey) {
+        // 权限目录里每一格都给显式目标值：勾上 = true，取消（含没勾过）= false。
+        const target: Record<string, boolean> = {};
+        for (const item of permissions) target[item.key] = checkedPermissions[item.key] === true;
         try {
-          await api.patch<unknown>("/admin/permissions", {
-            role: key,
-            permission: item.key,
-            allowed: checkedPermissions[item.key] === true,
-          });
-          patched += 1;
+          const raw = await api.put<unknown>(
+            `/admin/roles/${encodeURIComponent(key)}/permissions`,
+            { permissions: target },
+          );
+          // 回包与详情同形状 {role, basePermissions, permissions}：
+          // 防御性取 role.overrideCount（差集后 role_permissions 的覆盖行数）；
+          // 拿不到就当 0，不为提示语里的数字再报一次错。
+          if (
+            isRecord(raw) &&
+            isRecord(raw.role) &&
+            typeof raw.role.overrideCount === "number" &&
+            Number.isFinite(raw.role.overrideCount)
+          ) {
+            patched = raw.role.overrideCount;
+          }
         } catch (error) {
-          // 单格失败不打断其余格子：整批放弃会把新角色停在「半套模板」上，
-          // 已经写进去的覆盖更难收拾；逐格报出失败数，运营回矩阵里补勾即可。
-          failed += 1;
-          if (!firstError) firstError = (error as Error)?.message || "保存失败";
+          // PUT 失败时角色本体已经建好（POST 成功）：矩阵没写进去，
+          // 记 1 格失败 + 错误原文，onSuccess 里提示去矩阵或角色抽屉补勾。
+          failed = 1;
+          firstError = (error as Error)?.message || "保存失败";
         }
       }
       return { patched, failed, firstError };
@@ -698,20 +711,20 @@ function RoleDialog({
           description: "矩阵列会按新配置重新渲染。",
         });
       } else if (result.failed > 0) {
-        toast.warning(`角色「${label}」已创建，但有 ${result.failed} 格权限没写进去`, {
-          description: `${result.firstError}；可在矩阵里逐格补勾，已写入的 ${result.patched} 格不受影响。`,
+        toast.warning(`角色「${label}」已创建，但权限矩阵没写进去`, {
+          description: `${result.firstError}；去权限矩阵或角色抽屉补勾即可，角色本身已经建好。`,
           duration: 12_000,
         });
       } else if (result.patched > 0) {
         toast.success(`角色「${label}」已创建`, {
-          description: `模板的 ${result.patched} 格权限已逐格写入矩阵。`,
+          description: `模板的 ${result.patched} 格权限已按差集写入矩阵。`,
         });
       } else {
         toast.success(`角色「${label}」已创建`, {
-          description: "新角色会出现在权限矩阵最右列。",
+          description: "权限与基础角色默认一致；新角色会出现在权限矩阵最右列。",
         });
       }
-      // 角色表与矩阵分属两把键：角色改名 / 新建 / 逐格写入都会改变列，两个都要失效。
+      // 角色表与矩阵分属两把键：角色改名 / 新建 / 整矩阵差集写入都会改变列，两个都要失效。
       void queryClient.invalidateQueries({ queryKey: ROLES_KEY });
       void queryClient.invalidateQueries({ queryKey: PERMISSIONS_KEY });
       onOpenChange(false);
@@ -734,7 +747,7 @@ function RoleDialog({
       description={
         role
           ? "中文名、继承的基础角色与说明都可以改；内置角色自 v33 起也落库可编辑，改动写入审计。"
-          : "自建角色会继承一个基础角色的默认能力；选「合作方 / 主播 / 裁判」模板可先套一组权限，保存时逐格写入。"
+          : "自建角色会继承一个基础角色的默认能力；选「合作方 / 主播 / 裁判」模板可先套一组权限，保存时整矩阵按差集一次写入。"
       }
       className="max-w-xl"
       footer={
@@ -823,7 +836,7 @@ function RoleDialog({
             </Select>
             <p className="mt-1 font-mono text-[11px] leading-relaxed tracking-[0.14em] text-muted/70">
               {templateKey
-                ? "选中模板会自动勾选下面的格子；保存时逐格 PATCH，之后仍可在矩阵里改"
+                ? "选中模板会自动勾选下面的格子；保存时按差集写入矩阵，之后仍可在矩阵或角色抽屉里改"
                 : "合作方 / 主播 / 裁判：选中后自动勾选对应权限，可再单独调"}
             </p>
             <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted/50">
@@ -892,8 +905,8 @@ function RoleDialog({
             </div>
 
             <p className="border-t border-line/70 px-3 py-2 text-[11px] leading-relaxed text-muted">
-              只 PATCH「与基础角色默认值不同」的格子：勾上 = 打开，取消 = 关掉；
-              保存后仍可在矩阵里逐格改。
+              勾上 = 打开，取消 = 关掉；保存时整矩阵按差集写入 ——
+              与基础角色默认相同的格自动回收覆盖行，保存后仍可在矩阵 / 角色抽屉里改。
             </p>
           </div>
         ) : null}
@@ -1846,7 +1859,6 @@ export default function Permissions() {
         role={roleDialog?.mode === "edit" ? roleDialog.role : null}
         bases={roleBases}
         permissions={permissions}
-        matrix={matrix}
         onOpenChange={(open) => {
           if (!open) setRoleDialog(null);
         }}
