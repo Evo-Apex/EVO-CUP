@@ -1520,3 +1520,29 @@ func TestEstimateBackupGuards(t *testing.T) {
 		assertAppErrorStatus(t, err, http.StatusServiceUnavailable)
 	}
 }
+
+// TestBackupEstimateCache 锁死 E-4 的 TTL 语义：miss → put → hit → 过期 miss。
+func TestBackupEstimateCache(t *testing.T) {
+	backupEstimateCache.mu.Lock()
+	backupEstimateCache.rows = make(map[string]backupEstimateEntry)
+	backupEstimateCache.mu.Unlock()
+
+	base := time.Now()
+	if _, ok := backupEstimateCached("users", base); ok {
+		t.Fatal("空缓存应 miss")
+	}
+	backupEstimatePut("users", 42, base)
+	rows, ok := backupEstimateCached("users", base.Add(4*time.Minute))
+	if !ok || rows != 42 {
+		t.Fatalf("TTL 内应命中 42，得到 %d/%v", rows, ok)
+	}
+	if _, ok := backupEstimateCached("users", base.Add(5*time.Minute)); ok {
+		t.Fatal("恰好 5 分钟应过期 miss")
+	}
+	if _, ok := backupEstimateCached("users", base.Add(6*time.Minute)); ok {
+		t.Fatal("过期项读出应 miss 且被清")
+	}
+	if len(backupEstimateCache.rows) != 0 {
+		t.Fatal("过期项应已从表里清掉")
+	}
+}

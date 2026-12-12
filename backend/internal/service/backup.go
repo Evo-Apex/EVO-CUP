@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -757,6 +758,11 @@ func (s *Service) ExportBackupFiltered(actor *model.User, raw BackupFilter) (*Pa
 // 逐表 COUNT(*) 而不是读 information_schema 的估算值：要回答的是
 // 「这份备份大概多少行」，pg_class.reltuples 在小表 / 未 ANALYZE 时偏差很大，
 // 而十几条 COUNT 在百万行量级也只是几十毫秒。
+//
+// v33 · E-4：单表行数走 5 分钟 TTL 的进程内缓存——备份页常开着、estimate
+// 常被反复拉，每次十四条 COUNT(*) 是大表上最便宜的自我重复。缓存按表键存，
+// 恢复完成后主动 drop（RestoreBackup 尾部）；没有 Redis 依赖，
+// 与 rolePermissionCache 同款形状。
 func (s *Service) EstimateBackup(actor *model.User, tables string) (*BackupEstimate, error) {
 	if err := s.RequirePermission(roleString(actor), PermBackupRead); err != nil {
 		return nil, err
@@ -777,9 +783,14 @@ func (s *Service) EstimateBackup(actor *model.User, tables string) (*BackupEstim
 			// 「预估 400、导出却正常」这种更难查的错位。
 			return nil, BadRequest("未知的表：%s（可用：%s）", key, strings.Join(backupTableKeys, ", "))
 		}
-		var rows int64
-		if err := s.DB.Model(scope).Count(&rows).Error; err != nil {
-			return nil, ErrFromDB(err, "统计"+backupTableLabels[key]+"失败")
+		rows, cached := backupEstimateCached(key, time.Now())
+		if !cached {
+			var counted int64
+			if err := s.DB.Model(scope).Count(&counted).Error; err != nil {
+				return nil, ErrFromDB(err, "统计"+backupTableLabels[key]+"失败")
+			}
+			rows = counted
+			backupEstimatePut(key, rows, time.Now())
 		}
 		out.Items = append(out.Items, BackupEstimateItem{
 			Table: key,
@@ -789,6 +800,53 @@ func (s *Service) EstimateBackup(actor *model.User, tables string) (*BackupEstim
 		out.TotalRows += rows
 	}
 	return out, nil
+}
+
+/* -------------------------------------------------------------------------- */
+/* 备份预估缓存（v33 · E-4）                                                    */
+/* -------------------------------------------------------------------------- */
+
+const backupEstimateTTL = 5 * time.Minute
+
+// backupEstimateEntry 是一张表的缓存行：行数 + 落缓存的时刻。
+type backupEstimateEntry struct {
+	rows int64
+	at   time.Time
+}
+
+// backupEstimateCache 是「表键 → 行数」的进程内 TTL 缓存。
+var backupEstimateCache = &struct {
+	mu   sync.Mutex
+	rows map[string]backupEstimateEntry
+}{rows: make(map[string]backupEstimateEntry)}
+
+// backupEstimateCached 读缓存；miss 或过期都返回 cached=false（顺手清掉过期项）。
+func backupEstimateCached(key string, now time.Time) (int64, bool) {
+	backupEstimateCache.mu.Lock()
+	defer backupEstimateCache.mu.Unlock()
+	entry, ok := backupEstimateCache.rows[key]
+	if !ok {
+		return 0, false
+	}
+	if now.Sub(entry.at) >= backupEstimateTTL {
+		delete(backupEstimateCache.rows, key)
+		return 0, false
+	}
+	return entry.rows, true
+}
+
+func backupEstimatePut(key string, rows int64, now time.Time) {
+	backupEstimateCache.mu.Lock()
+	defer backupEstimateCache.mu.Unlock()
+	backupEstimateCache.rows[key] = backupEstimateEntry{rows: rows, at: now}
+}
+
+// DropBackupEstimateCache 清空全部预估缓存：恢复完成后行数全变了，
+// 5 分钟 TTL 内的旧值会把「恢复出来的规模」继续当成现状报给运营。
+func (s *Service) DropBackupEstimateCache() {
+	backupEstimateCache.mu.Lock()
+	defer backupEstimateCache.mu.Unlock()
+	backupEstimateCache.rows = make(map[string]backupEstimateEntry)
 }
 
 // backupEstimateTableKeys 解析预估的 tables 参数：空 = 十四张表全估。
@@ -1105,6 +1163,11 @@ func (s *Service) RestoreBackup(actor *model.User, mode string, data []byte) (*R
 			"已为 %d 个恢复出来的账号生成随机占位密码（备份里没有密码哈希）：这些账号需由管理员在后台逐个重置后才能登录",
 			resetUsers)
 	}
+	// v33 · E-4：恢复完各表行数全变了，主动清掉预估缓存——
+	// 否则 5 分钟 TTL 内的旧值会把「恢复前的规模」继续报给运营。
+	backupEstimateCache.mu.Lock()
+	backupEstimateCache.rows = make(map[string]backupEstimateEntry)
+	backupEstimateCache.mu.Unlock()
 	return result, nil
 }
 
