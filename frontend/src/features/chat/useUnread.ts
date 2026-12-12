@@ -269,8 +269,10 @@ function startPolling(): void {
       publish(EMPTY_STATE);
       return;
     }
-    // 换了账号：战队缓存必须作废，否则会拿上一个人的战队去统计未读。
+    // 换了账号（v33 · C3）：计数与战队缓存一起作废，
+    // 否则第一轮先闪一遍上一个人的红点，再拿上一个人的战队去统计。
     teamCache = { ids: [], at: 0 };
+    publish(EMPTY_STATE);
     void pollUnread();
   });
 }

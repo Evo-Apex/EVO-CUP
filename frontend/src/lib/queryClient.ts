@@ -1,4 +1,4 @@
-﻿import { QueryClient } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 
 /**
  * 全局查询默认值（性能相关，改动请同步 docs/PERFORMANCE.md）。
@@ -29,7 +29,11 @@ export function createQueryClient(): QueryClient {
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
         retry: (failureCount, error) => {
-          const status = (error as { status?: number } | null)?.status ?? 0;
+          const err = error as { status?: number; code?: string } | null;
+          // stale_session（v33 · C3）：切号瞬间旧 token 的迟到响应 ——
+          // 不是失败，是作废，重试只会再丢一次。
+          if (err?.code === "stale_session") return false;
+          const status = err?.status ?? 0;
           if (status >= 400 && status < 500) return false;
           return failureCount < queryTimings.retry;
         },

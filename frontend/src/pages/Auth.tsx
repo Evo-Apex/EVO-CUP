@@ -133,6 +133,9 @@ function useAuthenticated() {
   return useCallback(
     (result: AuthResult, message: string) => {
       setAuth(result.token, result.user);
+      // me 缓存先落一笔服务端视角的真数据（v33 · C3）：登录回包就是权威来源，
+      // 后续任何消费 qk.me() 的组件第一帧拿到的就是新账号，而不是空缓存再闪一次。
+      queryClient.setQueryData(qk.me(), result.user);
       void queryClient.invalidateQueries({ queryKey: qk.me() });
       toast.success(message);
       navigate(target, { replace: true });

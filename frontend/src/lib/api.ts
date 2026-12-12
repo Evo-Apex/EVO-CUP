@@ -2,6 +2,12 @@ import type { DropBoard, DropMode, PlayerProfile, TournamentView } from "@/lib/t
 
 let authToken: string | null = null;
 
+/**
+ * 会话已切换、响应作废的错误码（v33 · C3）。
+ * queryClient 的 retry 见到它直接丢弃：不是失败，是旧 token 的迟到响应。
+ */
+export const STALE_SESSION_CODE = "stale_session";
+
 /** 由 auth store 在登录/恢复会话时写入。 */
 export function setAuthToken(token: string | null) {
   authToken = token;
@@ -28,6 +34,8 @@ interface ApiErrorEnvelope {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // 发时快照（v33 · C3）：模块级 token 可能在请求在途时被换掉。
+  const sentWith = authToken;
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body !== undefined) {
@@ -48,6 +56,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       0,
       "network_error",
     );
+  }
+
+  // 切号竞态守卫（v33 · C3）：登录测试账号再切回自己时，旧 token 的在途轮询
+  // 会陆续 resolve —— invalidateQueries 只标 stale、不取消在途 promise，
+  // 迟到的响应照样写进 react-query 缓存，界面就「还是上一个账号」。
+  // token 已变说明这份响应属于旧会话：抛 stale_session 作废
+  // （retry 不重试、缓存不落笔）；auth 路径豁免——登录/注册本身就会换 token。
+  if (
+    sentWith !== authToken &&
+    !path.startsWith("/auth/login") &&
+    !path.startsWith("/auth/register")
+  ) {
+    throw new ApiError("会话已切换，丢弃过期响应", 0, STALE_SESSION_CODE);
   }
   const text = await response.text();
   let payload: unknown = null;
