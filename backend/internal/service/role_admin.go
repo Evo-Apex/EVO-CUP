@@ -219,6 +219,37 @@ func builtinRoleDefinitions() []*model.RoleDefinition {
 	return out
 }
 
+// builtinRoleRanks 是内置角色的等级表（v33 · C2 身份等级闸门）。
+//
+// 档位刻意留了间距（10 一档）：将来插入新内置角色时有地方放，
+// 不用为了排序去改所有既有值。自建角色不单独设档 —— 按 base 折算。
+var builtinRoleRanks = map[string]int{
+	string(model.RoleAdmin):      50,
+	string(model.RoleMaintainer): 40,
+	string(model.RoleOrganizer):  30,
+	string(model.RoleCaptain):    20,
+	string(model.RolePlayer):     10,
+}
+
+// RoleRank 返回角色 key 的等级分：内置五档直查，自建角色按 base 折算，
+// 未知角色按 player（最低档）处理。
+//
+// 等级只用于「身份级操作」的相对高低判定（AuthorizeTargetRank），
+// 不是展示字段 —— 前端要展示时读 /api/admin/roles 回包，不硬编码这份表。
+func (s *Service) RoleRank(role string) int {
+	key := strings.TrimSpace(role)
+	if rank, ok := builtinRoleRanks[key]; ok {
+		return rank
+	}
+	// 自建角色：解析不到定义（无 DB / 未知 key）时 definition 为 nil，按最低档兜底。
+	if definition, ok := s.roleDefinition(key); ok && definition != nil {
+		if rank, ok := builtinRoleRanks[definition.Base]; ok {
+			return rank
+		}
+	}
+	return builtinRoleRanks[string(model.RolePlayer)]
+}
+
 // roleDefinitionCacheEntry 是缓存里的一份角色定义（存值而不是指针，避免共享改写）。
 type roleDefinitionCacheEntry struct {
 	definition model.RoleDefinition

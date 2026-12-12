@@ -182,3 +182,46 @@ func TestRequireAdminLegacyGuard(t *testing.T) {
 	wantStatus(t, "RequireAdmin 拒绝玩家", RequireAdmin(player), http.StatusForbidden)
 	wantStatus(t, "RequireAdmin 拒绝未登录", RequireAdmin(nil), http.StatusUnauthorized)
 }
+
+// TestAuthorizeTargetRank 钉死身份等级闸门（v33 · C2）：
+// 维护员拿着 users.password 也不能重置超管密码 —— 目标等级必须严格更低。
+func TestAuthorizeTargetRank(t *testing.T) {
+	const (
+		rankSuper  = 50
+		rankStaff  = 40
+		rankOrg    = 30
+		rankPlayer = 10
+	)
+	wantStatus(t, "超管改维护员（豁免外也更低）", AuthorizeTargetRank(rankSuper, rankStaff, true), 0)
+	wantStatus(t, "超管改超管", AuthorizeTargetRank(rankSuper, rankSuper, true), 0)
+	wantStatus(t, "维护员改玩家", AuthorizeTargetRank(rankStaff, rankPlayer, false), 0)
+	wantStatus(t, "维护员改组织员", AuthorizeTargetRank(rankStaff, rankOrg, false), 0)
+	wantStatus(t, "维护员改维护员（同级互改）", AuthorizeTargetRank(rankStaff, rankStaff, false), http.StatusForbidden)
+	wantStatus(t, "维护员改超管（提权链）", AuthorizeTargetRank(rankStaff, rankSuper, false), http.StatusForbidden)
+	wantStatus(t, "玩家改玩家", AuthorizeTargetRank(rankPlayer, rankPlayer, false), http.StatusForbidden)
+}
+
+// TestRoleRank 钉死等级表：内置五档 + 自建角色按 base 折算 + 未知按 player。
+// 用零值 Service（无 DB）：roleDefinition 查不到库时回落代码定义，
+// 自建 key 解析不到定义 → player 档，这条兜底也一并锁住。
+func TestRoleRank(t *testing.T) {
+	svc := &Service{}
+	cases := []struct {
+		role string
+		want int
+	}{
+		{string(model.RoleAdmin), 50},
+		{string(model.RoleMaintainer), 40},
+		{string(model.RoleOrganizer), 30},
+		{string(model.RoleCaptain), 20},
+		{string(model.RolePlayer), 10},
+		{" maintainer ", 40}, // 前后空白不改变档位
+		{"", 10},             // 空串按最低档
+		{"no-such-role", 10}, // 未知角色按 player 兜底
+	}
+	for _, tc := range cases {
+		if got := svc.RoleRank(tc.role); got != tc.want {
+			t.Fatalf("RoleRank(%q) = %d，want %d", tc.role, got, tc.want)
+		}
+	}
+}

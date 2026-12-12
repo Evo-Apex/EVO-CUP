@@ -218,3 +218,26 @@ func AuthorizeSuperAdmin(actor *model.User) error {
 	}
 	return nil
 }
+
+// ─── 身份等级（v33 · C2） ─────────────────────────────────────────────
+
+// AuthorizeTargetRank 是「身份级操作」的统一闸门：改密 / 改角色 / 停用 / 删除
+// 都先过它。RequirePermission 回答「能不能碰用户面板」，这一道回答
+// 「能不能碰这一个账号」—— 历史上只有前者，于是给了 users.password 的
+// 维护员能直接重置超管密码，登录接管整个后台。
+//
+// 规则：
+//   - actor 是超管 → 放行（唯一能管全部身份等级的角色）；
+//   - 否则目标等级必须**严格低于**操作者：同级互改也拒 ——
+//     两个维护员互相改密，等于谁都能顶着对方的身份进后台。
+//
+// 等级值由 Service.RoleRank 给出（内置五档 50/40/30/20/10，自建角色按 base 折算）。
+func AuthorizeTargetRank(actorRank, targetRank int, actorIsSuper bool) error {
+	if actorIsSuper {
+		return nil
+	}
+	if targetRank >= actorRank {
+		return Forbidden("目标账号等级不低于操作者：身份级操作只能作用于等级更低的账号，超级管理员除外")
+	}
+	return nil
+}

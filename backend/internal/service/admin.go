@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -373,6 +374,20 @@ func (s *Service) AdminSetPassword(actor *model.User, userID, password string) e
 		return err
 	}
 
+	// v33 · C2 身份等级闸门：RequirePermission 回答「能不能碰用户面板」，
+	// 这一道回答「能不能碰这一个账号」。历史上只有前者 ——
+	// 维护员默认带 users.password，于是能重置超管密码再登录接管后台。
+	// 规则见 AuthorizeTargetRank：超管豁免，其余目标等级必须严格更低。
+	// 自己走个人设置的自助改密（那里要求当前密码），这里直接拒。
+	actorRank := s.RoleRank(roleString(actor))
+	targetRank := s.RoleRank(roleString(&user))
+	if actor.ID == user.ID {
+		return BadRequest("不能重置自己的密码，请到个人设置自助修改（需要当前密码）")
+	}
+	if err := AuthorizeTargetRank(actorRank, targetRank, IsSuperAdmin(actor)); err != nil {
+		return err
+	}
+
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return E(http.StatusInternalServerError, "hash_error", "生成密码哈希失败")
@@ -383,7 +398,7 @@ func (s *Service) AdminSetPassword(actor *model.User, userID, password string) e
 	}
 
 	s.RecordAudit(actor, AuditActionUserPassword, "user", user.ID,
-		"重置用户密码："+user.Username)
+		fmt.Sprintf("重置用户密码：%s（目标等级 %d / 操作者等级 %d）", user.Username, targetRank, actorRank))
 	// 静默失败：通知写失败不该让「密码已经改好了」变成一次 500。
 	s.notify(user.ID, notifyPasswordReset, "登录密码已被重置",
 		"赛事组在后台重置了你的登录密码，请用新密码登录；如非本人操作，请立即联系赛事组。",
