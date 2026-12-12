@@ -105,7 +105,7 @@
                  },
     "points":  {
                    "title":  "Centre de points",
-                   "subtitle":  "Points, classements et statistiques des joueurs par division sur toute la saison.",
+                   "subtitle":  "Un classement unique pour toute la saison : points, positions et statistiques des joueurs.",
                    "overview":  "Vue d\u0027ensemble",
                    "standings":  "Classement",
                    "players":  "Statistiques joueurs",
@@ -128,7 +128,7 @@
                    "best":  "Meilleur rang",
                    "kd":  "Éliminations par manche",
                    "player":  "Joueur",
-                   "noData":  "Aucune donnée de points dans cette division"
+                   "noData":  "Aucune donnée de points pour le moment"
                },
     "news":  {
                  "title":  "Briefing des opérations",

@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ShieldHalf,
   Skull,
+  Target,
   Trophy,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -223,6 +224,13 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
               {data.username}
             </h3>
             {stats && stats.rank > 0 ? <Badge tone="ember">榜单 #{stats.rank}</Badge> : null}
+            {/* ELO 归选手个人（EVO 计分模式）；没结算过任何一局时明确写「暂无」，不留空格 */}
+            <Badge
+              tone={data.elo.hasData ? "flare" : "muted"}
+              title="个人 ELO：按 EVO 计分模式逐局结算，归选手个人，不归赛事"
+            >
+              ELO {data.elo.text}
+            </Badge>
             {data.degraded ? <Badge tone="warning">公开资料摘要</Badge> : null}
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] tracking-wide text-muted">
@@ -370,6 +378,10 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
           <span className="inline-flex items-center gap-1.5">
             <Crosshair className="h-3 w-3 text-ion" />
             数据口径：按所在战队赛事战绩归属
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Target className="h-3 w-3 text-flare" />
+            ELO 归个人 · 逐局结算
           </span>
         </div>
       </section>

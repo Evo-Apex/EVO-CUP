@@ -8,13 +8,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import { Skeleton } from "@/components/ui/misc";
-import { api, qk } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { PointsStandingRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Panel, divisionMeta, type DivisionFilter } from "./DivisionTabs";
+import { pointsKey } from "./keys";
+import { Panel } from "./panel";
 
+/**
+ * 战队总榜回包。
+ *
+ * 后端还会回一个 division 字段（老参数遗留），这里不再声明它：
+ * 组别已经合并成一份总榜，前端读它只会又长出一条「按组别分组」的分支。
+ */
 interface StandingsResponse {
-  division: string;
   rows: PointsStandingRow[];
 }
 
@@ -34,24 +40,16 @@ function rowAccentClass(rank: number): string {
   return "border-l-2 border-l-transparent";
 }
 
-/** 战队赛季积分榜：前三高亮，整行可点进战队主页。 */
-export function StandingsBoard({
-  division,
-  className,
-}: {
-  division: DivisionFilter;
-  className?: string;
-}) {
+/** 战队赛季总榜：前三高亮，整行可点进战队主页。 */
+export function StandingsBoard({ className }: { className?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const meta = divisionMeta(division);
 
   const query = useQuery({
-    queryKey: qk.points(division, "standings"),
-    queryFn: () =>
-      api.get<StandingsResponse>(
-        `/points/standings?division=${encodeURIComponent(division)}&limit=50`,
-      ),
+    // 同一个缓存键就是一份总榜：不再按组别分桶，进页面只有一次请求。
+    queryKey: pointsKey("standings"),
+    // 请求不再带 division：后端已经把它当无效参数忽略，前端也不该继续发。
+    queryFn: () => api.get<StandingsResponse>("/points/standings?limit=50"),
   });
 
   const rows = query.data?.rows ?? [];
@@ -68,7 +66,7 @@ export function StandingsBoard({
           <h3 className="font-display text-sm font-semibold uppercase tracking-[0.14em] text-white">
             {t("points.standings", "排名榜")}
           </h3>
-          <Badge tone={meta.tone}>{t(meta.labelKey, meta.labelFallback)}</Badge>
+          <Badge tone="ember">赛季总榜</Badge>
         </div>
         <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
           {rows.length} {t("points.teams", "战队")} · TOP 50
@@ -99,8 +97,8 @@ export function StandingsBoard({
         <div className="p-4">
           <EmptyState
             icon={<Trophy className="h-8 w-8" />}
-            title={t("points.noData", "该组别暂无积分数据")}
-            description="换个组别，或等裁判完成首场赛事结算。"
+            title={t("points.noData", "暂无积分数据")}
+            description="等裁判完成首场赛事结算后，这里会按总积分自动出现。"
           />
         </div>
       ) : (

@@ -105,7 +105,7 @@
                  },
     "points":  {
                    "title":  "Central de pontos",
-                   "subtitle":  "Pontos, ranking e estatísticas de jogadores por divisão ao longo da temporada.",
+                   "subtitle":  "Uma única classificação da temporada com pontos, posições e estatísticas de jogadores.",
                    "overview":  "Visão geral",
                    "standings":  "Ranking",
                    "players":  "Estatísticas de jogadores",
@@ -128,7 +128,7 @@
                    "best":  "Melhor posição",
                    "kd":  "Abates por partida",
                    "player":  "Jogador",
-                   "noData":  "Esta divisão ainda não tem pontos"
+                   "noData":  "Ainda não há dados de pontos"
                },
     "news":  {
                  "title":  "Boletim de operações",

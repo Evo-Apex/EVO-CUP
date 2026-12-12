@@ -105,7 +105,7 @@
                  },
     "points":  {
                    "title":  "Turnier-Punktezentrale",
-                   "subtitle":  "Team-Punkte, Platzierungen und Spielerstatistiken der ganzen Saison nach Division.",
+                   "subtitle":  "Eine einzige Saisonrangliste mit Teampunkten, Platzierungen und Spielerstatistiken.",
                    "overview":  "Übersicht",
                    "standings":  "Rangliste",
                    "players":  "Spielerstatistiken",
@@ -128,7 +128,7 @@
                    "best":  "Beste Platzierung",
                    "kd":  "Kills pro Match",
                    "player":  "Spieler",
-                   "noData":  "In dieser Division gibt es noch keine Punkte"
+                   "noData":  "Noch keine Punktdaten"
                },
     "news":  {
                  "title":  "Einsatz-Briefing",

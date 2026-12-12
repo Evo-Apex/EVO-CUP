@@ -19,10 +19,11 @@ import { EmptyState, Stat, TeamLogo } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 
 import { Progress, Skeleton } from "@/components/ui/misc";
-import { api, qk } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { PointsOverview as PointsOverviewData } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { DIVISION_OPTIONS, Panel, divisionMeta, type DivisionFilter } from "./DivisionTabs";
+import { pointsKey } from "./keys";
+import { Panel } from "./panel";
 
 type MetricKey = "tournaments" | "teams" | "players" | "matches" | "kills";
 
@@ -40,8 +41,6 @@ const METRICS: {
   { key: "matches", labelKey: "points.matches", labelFallback: "对局", hint: "已结算局", icon: Gamepad2, accent: "ember" },
   { key: "kills", labelKey: "points.kills", labelFallback: "击杀", hint: "累计击杀", icon: Skull, accent: "flare" },
 ];
-
-const SPLIT_DIVISIONS = DIVISION_OPTIONS.filter((option) => option.value !== "all");
 
 function topRankClass(index: number): string {
   if (index === 0) return "text-ember";
@@ -73,25 +72,19 @@ function PanelHead({
 }
 
 /**
- * 总览：五项赛季统计 + 领跑战队 Top5 + 击杀榜 Top5 + 组别分布说明。
+ * 总览：五项赛季统计 + 领跑战队 Top5 + 击杀榜 Top5 + 计分口径。
  * 宽屏按 12 栏铺满，窄屏逐块堆叠。
  */
-export function PointsOverview({
-  division,
-  className,
-}: {
-  division: DivisionFilter;
-  className?: string;
-}) {
+export function PointsOverview({ className }: { className?: string }) {
   const { t } = useTranslation();
 
   const query = useQuery({
-    queryKey: qk.points(division, "overview"),
-    queryFn: () =>
-      api.get<PointsOverviewData>(`/points/overview?division=${encodeURIComponent(division)}`),
+    // 一份总榜一个缓存键：组别已经合并，不再按 division 分桶
+    queryKey: pointsKey("overview"),
+    // 请求不再带 division：后端把它当无效参数忽略
+    queryFn: () => api.get<PointsOverviewData>("/points/overview"),
   });
 
-  const meta = divisionMeta(division);
   const data = query.data;
   const topTeams = data?.topTeams ?? [];
   const topPlayers = data?.topPlayers ?? [];
@@ -165,11 +158,11 @@ export function PointsOverview({
         <PanelHead
           icon={Trophy}
           title={t("points.topTeams", "领跑战队")}
-          meta={`${t("points.points", "积分")} TOP 5 · ${t(meta.labelKey, meta.labelFallback)}`}
+          meta={`${t("points.points", "积分")} TOP 5 · 赛季总榜`}
         />
         {topTeams.length === 0 ? (
           <p className="px-4 py-10 text-center text-xs leading-relaxed text-muted">
-            {t("points.noData", "该组别暂无积分数据")}
+            {t("points.noData", "暂无积分数据")}
           </p>
         ) : (
           <ul className="divide-y divide-line/40">
@@ -236,7 +229,7 @@ export function PointsOverview({
         />
         {topPlayers.length === 0 ? (
           <p className="px-4 py-10 text-center text-xs leading-relaxed text-muted">
-            {t("points.noData", "该组别暂无积分数据")}
+            {t("points.noData", "暂无积分数据")}
           </p>
         ) : (
           <ul className="divide-y divide-line/40">
@@ -282,42 +275,50 @@ export function PointsOverview({
         </div>
       </Panel>
 
-      {/* 04 · 组别分布说明 */}
+      {/* 04 · 计分口径：组别合并成一份总榜后，这里只讲「分怎么算」 */}
       <Panel className="col-span-12 grid gap-4 p-4 sm:p-5 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
-            DIVISION SPLIT
+            SCORING MODEL
           </div>
           <h3 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.04em] text-white">
-            组别分布
+            计分口径
           </h3>
           <p className="mt-2 text-xs leading-relaxed text-muted">
-            当前视图为
-            <span className={cn("mx-1 font-semibold", meta.text)}>
-              {t(meta.labelKey, meta.labelFallback)}
-            </span>
-            。三档组别各自独立累计赛季积分，跨档不互通。
+            整个赛季一份总榜：所有有效赛事的名次分与击杀分累计，不再按组别拆分统计。
           </p>
         </div>
         <div className="grid gap-2 sm:grid-cols-3 lg:col-span-8">
-          {SPLIT_DIVISIONS.map((option) => (
-            <div key={option.value} className="border border-line/60 bg-black/20 p-3">
+          {[
+            {
+              title: "ALGS 积分",
+              code: "PLACEMENT + KILLS",
+              text: "名次分按 ALGS 名次分表结算，1 击杀 = 1 分，单局击杀上限以赛事设定为准。",
+              tone: "text-ember",
+            },
+            {
+              title: "ELO 评分",
+              code: "PER PLAYER",
+              text: "EVO 计分模式逐局结算个人 ELO，归选手本人，与赛事榜、战队积分互不影响。",
+              tone: "text-flare",
+            },
+            {
+              title: "数据归属",
+              code: "TEAM → PLAYER",
+              text: "战队的赛事成绩分摊到队内每位选手；选手卡片与个人档案展示自己那份。",
+              tone: "text-ion",
+            },
+          ].map((item) => (
+            <div key={item.title} className="border border-line/60 bg-black/20 p-3">
               <div className="flex items-center justify-between gap-2">
-                <span
-                  className={cn(
-                    "font-display text-[13px] font-semibold tracking-[0.06em]",
-                    option.text,
-                  )}
-                >
-                  {t(option.labelKey, option.labelFallback)}
+                <span className={cn("font-display text-[13px] font-semibold tracking-[0.06em]", item.tone)}>
+                  {item.title}
                 </span>
                 <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
-                  {option.code}
+                  {item.code}
                 </span>
               </div>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-                {t(option.descKey, option.descFallback)}
-              </p>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{item.text}</p>
             </div>
           ))}
         </div>

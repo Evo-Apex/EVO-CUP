@@ -105,7 +105,7 @@
                  },
     "points":  {
                    "title":  "Points Hub",
-                   "subtitle":  "Season-wide team points, rankings and player stats by division.",
+                   "subtitle":  "One season-wide leaderboard for team points, rankings and player stats.",
                    "overview":  "Overview",
                    "standings":  "Rankings",
                    "players":  "Player stats",
@@ -128,7 +128,7 @@
                    "best":  "Best",
                    "kd":  "Kills / match",
                    "player":  "Player",
-                   "noData":  "No points data in this division yet"
+                   "noData":  "No points data yet"
                },
     "news":  {
                  "title":  "Ops Briefing",

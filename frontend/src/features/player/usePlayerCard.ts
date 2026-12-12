@@ -12,6 +12,7 @@ import type {
   PlayerTeamRole,
   Position,
 } from "@/lib/types";
+import { readElo, type EloReadout, type EloSource } from "./elo";
 
 /**
  * 入口页能提供的「公开可见」字段。
@@ -44,6 +45,8 @@ export interface PlayerCardView {
   stats: PlayerStats | null;
   /** null = 战绩接口不可用（降级）；[] = 接口正常但确实没有比赛。 */
   recentMatches: PlayerRecentMatch[] | null;
+  /** 个人 ELO（EVO 计分模式）；没有结算过任何一局时 hasData=false，展示「暂无」。 */
+  elo: EloReadout;
   /** true 表示当前展示的是兜底数据，界面会给出提示与重试入口。 */
   degraded: boolean;
 }
@@ -149,6 +152,9 @@ function toView(profile: PlayerProfile, userId: string, fallback?: PlayerCardFal
     teamHistory: normalizeHistory(profile.teamHistory),
     stats: normalizeStats(profile.stats),
     recentMatches: normalizeMatches(profile.recentMatches),
+    // eloRating / eloGames 还没进 lib/types 的 PlayerProfile（lead 在接线），
+    // 这里按扩展类型读一次：后端已经在同一个回包里下发，不用为它多打一次接口。
+    elo: readElo(profile as PlayerProfile & EloSource),
     degraded: false,
   };
 }
@@ -170,6 +176,8 @@ function degradedView(userId: string, fallback?: PlayerCardFallback): PlayerCard
     teamHistory: [],
     stats: null,
     recentMatches: null,
+    // 降级卡片只有列表页的公开字段，没有 ELO 可读：显示「暂无」而不是假分数。
+    elo: readElo(null),
     degraded: true,
   };
 }

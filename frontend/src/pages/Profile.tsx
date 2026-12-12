@@ -31,6 +31,7 @@ import { Card } from "@/components/ui/card";
 import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { Separator } from "@/components/ui/misc";
+import { readElo, type EloSource } from "@/features/player/elo";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import {
@@ -44,6 +45,8 @@ import {
 } from "@/features/profile/schema";
 // 判罚与申诉：挂在「赛事组审核」下方，独立成卡（见本文件 ProfileForm 内的顺序说明）
 import { MyPenaltiesCard } from "@/features/profile/penalties";
+// 账号安全（改密码）：独立成卡 + 独立 mutation，不并进资料表单
+import { AccountSecurityCard } from "@/features/profile/security";
 import { useFreshMe } from "@/features/profile/useFreshMe";
 import {
   MemberAvatar,
@@ -765,6 +768,9 @@ export default function Profile() {
   // 只给 http(s) 链接渲染直播入口：老数据 / 手工改库可能塞进 javascript: 这类伪协议，
   // 直接放进 <a href> 等于给自己留一个点击即执行的洞。
   const liveHref = /^https?:\/\//i.test(user.liveUrl ?? "") ? (user.liveUrl ?? "") : "";
+  // 个人 ELO 由服务端 user 直接带下来（后端 model.User 有 eloRating / eloGames），
+  // 与选手卡片共用 readElo 的口径：没结算过任何一局就是「暂无」，不显示初始分 2400。
+  const elo = readElo(user as User & EloSource);
 
   return (
     <div className="space-y-8">
@@ -924,6 +930,23 @@ export default function Profile() {
                   <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">账号角色</div>
                   <div className="mt-1 font-mono text-xs text-ink">{isAdmin(user) ? "赛事裁判" : "注册玩家"}</div>
                 </div>
+                {/* ELO 归选手个人：赛事详情里已经不再有「ELO 榜」，这里才是它的归属 */}
+                <div className="col-span-2 border-t border-line/40 pt-2">
+                  <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">ELO 评分</div>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <span
+                      className={cn(
+                        "truncate font-display text-sm font-bold tabular-nums",
+                        elo.hasData ? "text-flare" : "text-muted",
+                      )}
+                    >
+                      {elo.scoreText}
+                    </span>
+                    <span className="truncate font-mono text-[11px] text-muted">
+                      {elo.hasData ? `${elo.games} 局已结算` : "还没打过 ELO 赛事"}
+                    </span>
+                  </div>
+                </div>
               </div>
 
               <Button
@@ -963,6 +986,9 @@ export default function Profile() {
           </Card>
 
           <FavoriteLegendsCard user={user} />
+
+          {/* 账号安全放最后：改密是低频操作，不该压住段位凭证与本命传奇 */}
+          <AccountSecurityCard />
         </div>
 
         <div className="lg:col-span-8">

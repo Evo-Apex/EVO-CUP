@@ -1,67 +1,84 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { BarChart3, Crosshair, ListOrdered, Trophy } from "lucide-react";
+import { BarChart3, Crosshair, ListOrdered, type LucideIcon } from "lucide-react";
 
 import { Seo } from "@/components/Seo";
 import { PageHeader } from "@/components/hud";
 import { ShareMenu } from "@/components/share/ShareMenu";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DivisionTabs, divisionMeta, type DivisionFilter } from "@/features/points/DivisionTabs";
 import { PlayersBoard } from "@/features/points/PlayersBoard";
 import { PointsOverview } from "@/features/points/PointsOverview";
 import { StandingsBoard } from "@/features/points/StandingsBoard";
 
 type PointsTab = "overview" | "standings" | "players";
 
-const TABS: { value: PointsTab; labelKey: string; labelFallback: string; icon: typeof Trophy }[] = [
+const TABS: { value: PointsTab; labelKey: string; labelFallback: string; icon: LucideIcon }[] = [
   { value: "overview", labelKey: "points.overview", labelFallback: "总览", icon: BarChart3 },
   { value: "standings", labelKey: "points.standings", labelFallback: "排名榜", icon: ListOrdered },
   { value: "players", labelKey: "points.players", labelFallback: "选手数据", icon: Crosshair },
 ];
 
-function parseDivision(raw: string | null): DivisionFilter {
-  return raw === "elite" || raw === "challenger" || raw === "rookie" ? raw : "all";
-}
-
 function parseTab(raw: string | null): PointsTab {
   return raw === "standings" || raw === "players" ? raw : "overview";
 }
 
+/**
+ * 赛事积分中心。
+ *
+ * 组别（精英 / 挑战 / 新秀）已经合并成一份赛季总榜：页面不再有组别 tab 与组别说明，
+ * 三个视图的请求也不再带 division —— 后端把它当无效参数忽略，
+ * 前端继续发只会让「这个参数到底还管不管用」变成下一个人的疑问。
+ */
 export default function Points() {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const division = parseDivision(searchParams.get("division"));
   const tab = parseTab(searchParams.get("tab"));
-  const meta = divisionMeta(division);
 
-  const updateSearch = useCallback(
-    (patch: { division?: DivisionFilter; tab?: PointsTab }) => {
+  /*
+   * 旧链接与收藏夹里可能还留着 ?division=elite：
+   * 进页面顺手删掉，地址栏与分享出去的链接不再挂着一个已经不生效的筛选。
+   */
+  useEffect(() => {
+    if (!searchParams.has("division")) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("division");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [searchParams, setSearchParams]);
+
+  // 只保留 tab 一个参数：刷新与分享保持当前视图，组别不再进地址栏。
+  const updateTab = useCallback(
+    (next: PointsTab) => {
       setSearchParams(
         (prev) => {
-          const next = new URLSearchParams(prev);
-          const nextDivision = patch.division ?? division;
-          if (nextDivision === "all") next.delete("division");
-          else next.set("division", nextDivision);
-          const nextTab = patch.tab ?? tab;
-          if (nextTab === "overview") next.delete("tab");
-          else next.set("tab", nextTab);
-          return next;
+          const params = new URLSearchParams(prev);
+          // 默认视图不写进地址栏：/points 就是总览，链接更短也不会有两份等价 URL
+          if (next === "overview") params.delete("tab");
+          else params.set("tab", next);
+          params.delete("division");
+          return params;
         },
         { replace: true },
       );
     },
-    [division, tab, setSearchParams],
+    [setSearchParams],
   );
+
+  const description = t("points.subtitle", "整个赛季的战队积分、排名与选手数据汇总，一份总榜。");
 
   const jsonLd = useMemo(
     () => ({
       "@context": "https://schema.org",
       "@type": "CollectionPage",
       name: `${t("points.title", "赛事积分中心")} · ApexNexus`,
-      description: t("points.subtitle", "按组别汇总整个赛季的战队积分、排名与选手数据。"),
+      description,
       url:
         typeof window === "undefined"
           ? "/points"
@@ -72,14 +89,14 @@ export default function Points() {
         url: typeof window === "undefined" ? "/" : window.location.origin,
       },
     }),
-    [t],
+    [t, description],
   );
 
   return (
     <div className="space-y-6">
       <Seo
         title={t("points.title", "赛事积分中心")}
-        description={t("points.subtitle", "按组别汇总整个赛季的战队积分、排名与选手数据。")}
+        description={description}
         canonicalPath="/points"
         jsonLd={jsonLd}
       />
@@ -87,11 +104,11 @@ export default function Points() {
       <PageHeader
         eyebrow="SEASON POINTS"
         title={t("points.title", "赛事积分中心")}
-        description={t("points.subtitle", "按组别汇总整个赛季的战队积分、排名与选手数据。")}
+        description={description}
         actions={
           <>
-            <Badge tone={meta.tone} className="h-8 px-2.5">
-              {t(meta.labelKey, meta.labelFallback)}
+            <Badge tone="ember" className="h-8 px-2.5">
+              赛季总榜
             </Badge>
             <ShareMenu
               title={t("points.title", "赛事积分中心")}
@@ -106,30 +123,12 @@ export default function Points() {
         }
       />
 
-      {/* 组别筛选：写入 ?division=，刷新与分享都保持 */}
-      <section className="space-y-2.5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
-              DIVISION FILTER
-            </div>
-            <h2 className="mt-1 font-display text-lg font-semibold uppercase tracking-[0.06em] text-white">
-              {t("points.division", "组别")}
-            </h2>
-          </div>
-          <p className="max-w-xl text-[13px] leading-relaxed text-muted">
-            切换组别会同步刷新总览、排名榜与选手数据。
-          </p>
-        </div>
-        <DivisionTabs value={division} onChange={(next) => updateSearch({ division: next })} />
-      </section>
-
       {/* 三视图：总览 / 排名榜 / 选手数据 */}
       <section>
         <Tabs
           value={tab}
           defaultValue="overview"
-          onValueChange={(next) => updateSearch({ tab: parseTab(next) })}
+          onValueChange={(next) => updateTab(parseTab(next))}
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-3">
             <TabsList>
@@ -150,19 +149,17 @@ export default function Points() {
               </span>
               <span className="text-line">/</span>
               <span>裁判录分后实时同步</span>
-              <span className="text-line">/</span>
-              <span className={meta.text}>{t(meta.labelKey, meta.labelFallback)}</span>
             </div>
           </div>
 
           <TabsContent value="overview">
-            <PointsOverview division={division} />
+            <PointsOverview />
           </TabsContent>
           <TabsContent value="standings">
-            <StandingsBoard division={division} />
+            <StandingsBoard />
           </TabsContent>
           <TabsContent value="players">
-            <PlayersBoard division={division} />
+            <PlayersBoard />
           </TabsContent>
         </Tabs>
       </section>
@@ -174,12 +171,12 @@ export default function Points() {
           <p className="mt-1 text-xs leading-relaxed text-ink">ALGS 名次分 + 击杀分累计</p>
         </div>
         <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">组别规则</div>
-          <p className="mt-1 text-xs leading-relaxed text-ink">三档组别独立累计，跨档不互通</p>
+          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">榜单口径</div>
+          <p className="mt-1 text-xs leading-relaxed text-ink">全赛季一份总榜，不按组别拆分</p>
         </div>
         <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">数据归属</div>
-          <p className="mt-1 text-xs leading-relaxed text-ink">选手数据归属所在战队的赛事战果</p>
+          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">ELO 归属</div>
+          <p className="mt-1 text-xs leading-relaxed text-ink">个人 ELO 归选手，赛事不再单独出榜</p>
         </div>
       </section>
     </div>

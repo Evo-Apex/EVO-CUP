@@ -10,14 +10,21 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
-import { api, qk } from "@/lib/api";
+import { readElo, type EloSource } from "@/features/player/elo";
+import { api } from "@/lib/api";
 import type { PointsPlayerRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Panel, divisionMeta, type DivisionFilter } from "./DivisionTabs";
+import { pointsKey } from "./keys";
+import { Panel } from "./panel";
 
+/**
+ * 选手总榜回包。
+ *
+ * 每行除了战队战绩，还带个人 eloRating / eloGames（EVO 计分模式）。
+ * 后端的 division 字段已经无意义，这里不再声明。
+ */
 interface PlayersResponse {
-  division: string;
-  rows: PointsPlayerRow[];
+  rows: (PointsPlayerRow & EloSource)[];
 }
 
 function rankTextClass(rank: number): string {
@@ -42,25 +49,44 @@ function killAverage(kills: number, matches: number): string {
   return (kills / matches).toFixed(2);
 }
 
-/** 选手数据榜：数值随战队在该组别的赛事表现归属。 */
-export function PlayersBoard({
-  division,
-  className,
-}: {
-  division: DivisionFilter;
-  className?: string;
-}) {
+/**
+ * ELO 单元格：个人读数（EVO 计分模式），与个人档案 / 选手卡片共用 readElo 口径。
+ * 单独抽出来是为了把表格行保持成表达式，不再为一行多写一层 return。
+ */
+function EloCell({ row }: { row: PointsPlayerRow & EloSource }) {
+  const elo = readElo(row);
+  if (!elo.hasData) {
+    return (
+      <td className="px-2 py-2 text-right">
+        <span className="font-mono text-[12px] text-muted/40" title="还没结算过 ELO 赛事">
+          暂无
+        </span>
+      </td>
+    );
+  }
+  return (
+    <td className="px-2 py-2 text-right">
+      <span
+        className="font-display text-[13px] font-bold tabular-nums text-flare"
+        title={`已结算 ${elo.games} 局 · ELO 归个人`}
+      >
+        {elo.rating}
+      </span>
+    </td>
+  );
+}
+
+/** 选手总榜：数值随战队在该赛事的表现归属到个人，ELO 则归个人本身。 */
+export function PlayersBoard({ className }: { className?: string }) {
   const { t } = useTranslation();
-  const meta = divisionMeta(division);
   // 选手卡片弹窗状态：表格行只有公开字段（昵称 / 战队），作为接口未上线时的兜底。
   const playerCard = usePlayerCardDialog();
 
   const query = useQuery({
-    queryKey: qk.points(division, "players"),
-    queryFn: () =>
-      api.get<PlayersResponse>(
-        `/points/players?division=${encodeURIComponent(division)}&limit=50`,
-      ),
+    // 一份总榜一个缓存键：不再按组别分桶
+    queryKey: pointsKey("players"),
+    // 请求不再带 division：后端已经忽略这个参数
+    queryFn: () => api.get<PlayersResponse>("/points/players?limit=50"),
   });
 
   const rows = query.data?.rows ?? [];
@@ -73,7 +99,7 @@ export function PlayersBoard({
           <h3 className="font-display text-sm font-semibold uppercase tracking-[0.14em] text-white">
             {t("points.players", "选手数据")}
           </h3>
-          <Badge tone={meta.tone}>{t(meta.labelKey, meta.labelFallback)}</Badge>
+          <Badge tone="ember">赛季总榜</Badge>
         </div>
         <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
           {rows.length} {t("points.playersCount", "选手")} · TOP 50
@@ -83,7 +109,7 @@ export function PlayersBoard({
       <div className="flex items-start gap-2 border-b border-line/50 bg-black/20 px-4 py-2 text-[12px] leading-relaxed text-muted">
         <UsersRound className="mt-0.5 h-3 w-3 shrink-0 text-muted/70" />
         <span>
-          选手数据归属所在战队：击杀、对局与积分计入战队在该组别的赛事表现。
+          选手数据归属所在战队：击杀、对局与积分计入战队的赛事表现；ELO 归选手个人，与赛事无关。
         </span>
       </div>
 
@@ -111,13 +137,13 @@ export function PlayersBoard({
         <div className="p-4">
           <EmptyState
             icon={<UsersRound className="h-8 w-8" />}
-            title={t("points.noData", "该组别暂无积分数据")}
+            title={t("points.noData", "暂无积分数据")}
             description="选手数据依赖战队战绩，结算后自动出现。"
           />
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] border-collapse text-[13px]">
+          <table className="w-full min-w-[960px] border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-line/80 bg-black/20">
                 <th className="w-14 px-2 py-2 text-left font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
@@ -140,6 +166,13 @@ export function PlayersBoard({
                 </th>
                 <th className="w-20 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.points", "积分")}
+                </th>
+                {/* ELO 归个人：赛事详情里已经没有「ELO 榜」，这里才是它的入口 */}
+                <th
+                  className="w-20 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted"
+                  title="个人 ELO（EVO 计分模式）"
+                >
+                  ELO
                 </th>
                 <th className="w-16 px-2 py-2 text-right font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-muted">
                   {t("points.wins", "吃鸡")}
@@ -213,6 +246,7 @@ export function PlayersBoard({
                   <td className="px-2 py-2 text-right font-display text-[15px] font-bold tabular-nums text-ember">
                     {row.points}
                   </td>
+                  <EloCell row={row} />
                   <td className="px-2 py-2 text-right font-mono text-[12px] tabular-nums text-ink">
                     {row.wins}
                   </td>
@@ -233,7 +267,7 @@ export function PlayersBoard({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
-        <span>数据口径：选手归属战队 · 组别独立</span>
+        <span>数据口径：选手归属战队 · 赛季总榜</span>
         <span>场均击杀 = 击杀 ÷ 对局</span>
       </div>
 
