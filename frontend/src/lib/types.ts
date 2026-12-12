@@ -497,21 +497,36 @@ export interface FeedbackItem {
 
 export interface AnalyticsSummary {
   days: number;
-  totals: { pageviews: number; sessions: number; visitors: number; registrations: number; users: number; hallPosts: number; feedback: number };
-  daily: { date: string; pageviews: number; sessions: number }[];
+  totals: {
+    pageviews: number;
+    sessions: number;
+    visitors: number;
+    registrations: number;
+    users: number;
+    hallPosts: number;
+    feedback: number;
+    /** UV（按原始 IP 去重，v33 · C10）。 */
+    uniqueVisitors?: number;
+    /** 被 bot=false 滤掉的行数（v33 · C10），卡片角标。 */
+    botCount?: number;
+  };
+  daily: { date: string; pageviews: number; sessions: number; uv?: number }[];
   topPages: { path: string; views: number }[];
   topReferrers: { referrer: string; views: number }[];
   /** 地区 / 设备 / 来源 host / 脱敏 IP 的分布（v23）。 */
   regions?: { region: string; count: number }[];
   devices?: { device: string; count: number }[];
   referrers?: { host: string; count: number }[];
+  /** IP 榜：超管时 ip 是完整原始地址（v33 · C10），其余是脱敏段。 */
   ips?: { ip: string; count: number }[];
-  /** 注册转化漏斗（v24）：浏览 → 会话 → 报名 + 转化率。 */
-  funnel?: { pageviews: number; sessions: number; registrations: number; rate?: number };
+  /** 注册转化漏斗（v24 · 四段版 v33 · C10）：UV → PV → 会话 → 报名。 */
+  funnel?: { uniqueVisitors?: number; pageviews: number; sessions: number; registrations: number; rate?: number };
   /** 地区 × 页面浏览量（v24）。 */
   regionPages?: { region: string; path: string; count: number }[];
   /** 来源五桶（v33 · C4）：按会话入口归桶，direct/search/social/referral/internal。 */
   sources?: { source: string; count: number }[];
+  /** true = IP 榜按原始 ip_raw 分组（超管）；缺省/false = 脱敏段（v33 · C10）。 */
+  ipRawVisible?: boolean;
 }
 
 /* -------------------------------------------------------------------------

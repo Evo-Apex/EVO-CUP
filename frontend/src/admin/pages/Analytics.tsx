@@ -71,6 +71,8 @@ type RangeDays = (typeof RANGES)[number];
 /** SVG 里直接吃 token，三皮肤 / 明暗自动跟随，不用写死色值。 */
 const COLOR_PV = "var(--accent)";
 const COLOR_SESSIONS = "var(--accent-3)";
+/** UV（按 IP）第三条线（v33 · C10）：独立 IP 与 PV 同屏对照，看「人挤不挤」。 */
+const COLOR_UV = "var(--accent-2)";
 const COLOR_GRID = "var(--line)";
 const COLOR_MUTED = "var(--muted)";
 const COLOR_FG = "var(--fg)";
@@ -110,7 +112,10 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
     const innerW = CHART_W - PAD.left - PAD.right;
     const innerH = CHART_H - PAD.top - PAD.bottom;
     const baseY = PAD.top + innerH;
-    const peak = daily.reduce((max, d) => Math.max(max, d.pageviews, d.sessions), 0);
+    const peak = daily.reduce(
+      (max, d) => Math.max(max, d.pageviews, d.sessions, d.uv ?? 0),
+      0,
+    );
     const yMax = niceCeil(peak);
 
     const xAt = (index: number) =>
@@ -126,12 +131,16 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
     const groupW = innerW / Math.max(1, n);
     const barW = Math.min(18, Math.max(3, groupW * 0.28));
 
-    const pathFor = (key: "pageviews" | "sessions") =>
+    const pathFor = (key: "pageviews" | "sessions" | "uv") =>
       daily
-        .map((d, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(2)} ${yAt(d[key]).toFixed(2)}`)
+        .map((d, i) => {
+          const value = key === "uv" ? (d.uv ?? 0) : d[key];
+          return `${i === 0 ? "M" : "L"}${xAt(i).toFixed(2)} ${yAt(value).toFixed(2)}`;
+        })
         .join(" ");
     const pvPath = pathFor("pageviews");
     const sessionsPath = pathFor("sessions");
+    const uvPath = pathFor("uv");
     const pvArea =
       n === 0
         ? ""
@@ -166,6 +175,7 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
       barW,
       pvPath,
       sessionsPath,
+      uvPath,
       pvArea,
       labelIndices,
     };
@@ -186,7 +196,7 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
   // 贴边时把气泡拉回可视区，避免溢出卡片。
   const anchorX = Math.min(90, Math.max(10, rawX));
   const anchorY = point
-    ? (geo.yAt(Math.max(point.pageviews, point.sessions)) / CHART_H) * 100
+    ? (geo.yAt(Math.max(point.pageviews, point.sessions, point.uv ?? 0)) / CHART_H) * 100
     : 0;
 
   const handlePointerMove = (event: ReactPointerEvent<SVGRectElement>) => {
@@ -265,6 +275,15 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+            <path
+              d={geo.uvPath}
+              fill="none"
+              style={{ stroke: COLOR_UV }}
+              strokeWidth={2}
+              strokeDasharray="5 4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
             {n === 1 ? (
               <>
                 <circle
@@ -279,6 +298,12 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
                   r={3.2}
                   style={{ fill: COLOR_SESSIONS }}
                 />
+                <circle
+                  cx={geo.xAt(0)}
+                  cy={geo.yAt(daily[0].uv ?? 0)}
+                  r={3.2}
+                  style={{ fill: COLOR_UV }}
+                />
               </>
             ) : null}
           </>
@@ -288,7 +313,11 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
               const cx = PAD.left + geo.groupW * (index + 0.5);
               const pvHeight = Math.max(0, geo.baseY - geo.yAt(d.pageviews));
               const seHeight = Math.max(0, geo.baseY - geo.yAt(d.sessions));
+              const uvHeight = Math.max(0, geo.baseY - geo.yAt(d.uv ?? 0));
               const active = hover === index;
+              // 三根并排柱（v33 · C10 加 UV）：每根 barW*0.8，整体居中在 cx。
+              const bar3 = geo.barW * 0.8;
+              const x0 = cx - bar3 * 1.5 - 1;
               return (
                 <g key={`${d.date}-bar`}>
                   {active ? (
@@ -302,19 +331,27 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
                     />
                   ) : null}
                   <rect
-                    x={cx - geo.barW - 1}
+                    x={x0}
                     y={geo.yAt(d.pageviews)}
-                    width={geo.barW}
+                    width={bar3}
                     height={pvHeight}
                     style={{ fill: COLOR_PV }}
                     fillOpacity={active ? 1 : 0.72}
                   />
                   <rect
-                    x={cx + 1}
+                    x={x0 + bar3 + 1}
                     y={geo.yAt(d.sessions)}
-                    width={geo.barW}
+                    width={bar3}
                     height={seHeight}
                     style={{ fill: COLOR_SESSIONS }}
+                    fillOpacity={active ? 1 : 0.66}
+                  />
+                  <rect
+                    x={x0 + bar3 * 2 + 2}
+                    y={geo.yAt(d.uv ?? 0)}
+                    width={bar3}
+                    height={uvHeight}
+                    style={{ fill: COLOR_UV }}
                     fillOpacity={active ? 1 : 0.66}
                   />
                 </g>
@@ -347,6 +384,13 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
               cy={geo.yAt(point.sessions)}
               r={3.6}
               style={{ fill: COLOR_SESSIONS, stroke: "var(--panel)" }}
+              strokeWidth={1.5}
+            />
+            <circle
+              cx={geo.xAt(hover as number)}
+              cy={geo.yAt(point.uv ?? 0)}
+              r={3.6}
+              style={{ fill: COLOR_UV, stroke: "var(--panel)" }}
               strokeWidth={1.5}
             />
           </>
@@ -399,6 +443,18 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
               </span>
               <span className="font-mono tabular-nums text-ink">
                 {point.sessions.toLocaleString("en-US")}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <span className="flex items-center gap-1.5 text-muted">
+                <span
+                  className="inline-block h-1.5 w-1.5"
+                  style={{ background: COLOR_UV }}
+                />
+                UV
+              </span>
+              <span className="font-mono tabular-nums text-ink">
+                {(point.uv ?? 0).toLocaleString("en-US")}
               </span>
             </div>
           </div>
@@ -702,19 +758,21 @@ export default function Analytics() {
   const loading = analyticsQuery.isLoading;
 
   /*
-   * 转化漏斗：浏览 → 会话 → 报名。
-   * 条宽按「占浏览」算而不是按最大值算 —— 漏斗的每一步都在回答「还剩多少人」，
-   * 按最大值归一的话第三步永远会画成满条，那就不叫漏斗了。
+   * 转化漏斗：UV → 浏览 → 会话 → 报名（v33 · C10 四段版）。
+   * 条宽按「占 UV 与 PV 的最大值」算 —— 漏斗的每一步都在回答「还剩多少人」，
+   * 按最大值归一的话报名那一步永远会画成满条，那就不叫漏斗了。
    */
   const funnel = summary?.funnel ?? null;
+  const funnelUv = funnel?.uniqueVisitors ?? 0;
   const funnelSteps = funnel
     ? [
+        { key: "uniqueVisitors", label: "UV", unit: "独立 IP", value: funnelUv },
         { key: "pageviews", label: "浏览", unit: "PV", value: funnel.pageviews },
         { key: "sessions", label: "会话", unit: "会话", value: funnel.sessions },
         { key: "registrations", label: "报名", unit: "报名", value: funnel.registrations },
       ]
     : [];
-  const funnelBase = funnel?.pageviews ?? 0;
+  const funnelBase = funnel ? Math.max(funnelUv, funnel.pageviews) : 0;
   const sessionRate = funnel && funnelBase > 0 ? (funnel.sessions / funnelBase) * 100 : 0;
   const registerRate = funnel && funnel.sessions > 0 ? (funnel.registrations / funnel.sessions) * 100 : 0;
   const overallRate = funnel && funnelBase > 0 ? (funnel.registrations / funnelBase) * 100 : 0;
@@ -741,10 +799,22 @@ export default function Analytics() {
         {
           key: "pageviews",
           label: "PV",
-          hint: `近 ${summary.days} 天累计`,
+          hint:
+            (summary.totals.botCount ?? 0) > 0
+              ? `近 ${summary.days} 天 · bot 过滤 −${(summary.totals.botCount ?? 0).toLocaleString("en-US")}`
+              : `近 ${summary.days} 天累计`,
           value: summary.totals.pageviews,
           icon: Eye,
           accent: "text-ember",
+        },
+        {
+          key: "uv",
+          label: "UV",
+          // 按原始 IP 去重；ip_raw 只活 90 天（保留任务），90 天窗口最早几天会偏小。
+          hint: "独立 IP（按原始地址去重）",
+          value: summary.totals.uniqueVisitors ?? 0,
+          icon: Fingerprint,
+          accent: "text-flare",
         },
         {
           key: "sessions",
@@ -757,7 +827,7 @@ export default function Analytics() {
         {
           key: "visitors",
           label: "访客",
-          hint: "去重后的独立访客",
+          hint: "账号 / 会话口径去重",
           value: summary.totals.visitors,
           icon: Users,
           accent: "text-flare",
@@ -791,9 +861,9 @@ export default function Analytics() {
     : [];
 
   const peakPv = daily.reduce((max, d) => Math.max(max, d.pageviews), 0);
-  const peakSessions = daily.reduce((max, d) => Math.max(max, d.sessions), 0);
+  const peakUv = daily.reduce((max, d) => Math.max(max, d.uv ?? 0), 0);
   const totalPv = daily.reduce((sum, d) => sum + d.pageviews, 0);
-  const totalSessions = daily.reduce((sum, d) => sum + d.sessions, 0);
+  const totalUv = daily.reduce((sum, d) => sum + (d.uv ?? 0), 0);
   const pagesMax = topPages.reduce((max, row) => Math.max(max, row.views), 0);
   const referrersMax = topReferrers.reduce((max, row) => Math.max(max, row.views), 0);
 
@@ -873,7 +943,7 @@ export default function Analytics() {
       <Panel className={cn(analyticsQuery.isError && "opacity-60")}>
         <PanelHead
           title="每日流量趋势"
-          hint={`daily · pageviews / sessions · ${daily.length} 个数据点`}
+          hint={`daily · pageviews / sessions / uv · ${daily.length} 个数据点`}
           icon={BarChart3}
           actions={
             <>
@@ -885,6 +955,10 @@ export default function Analytics() {
                 <span className="flex items-center gap-1.5">
                   <span className="inline-block h-1.5 w-4" style={{ background: COLOR_SESSIONS }} />
                   会话
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block h-1.5 w-4" style={{ background: COLOR_UV }} />
+                  UV
                 </span>
               </div>
               <div
@@ -937,9 +1011,9 @@ export default function Analytics() {
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line px-4 py-2.5 sm:grid-cols-4">
             {[
               { label: "合计 PV", value: totalPv },
-              { label: "合计会话", value: totalSessions },
+              { label: "合计 UV", value: totalUv },
               { label: "单日峰值 PV", value: peakPv },
-              { label: "单日峰值会话", value: peakSessions },
+              { label: "单日峰值 UV", value: peakUv },
             ].map((item) => (
               <div key={item.label}>
                 <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
@@ -959,7 +1033,7 @@ export default function Analytics() {
         <Panel>
           <PanelHead
             title="转化漏斗"
-            hint={`浏览 → 会话 → 报名 · 近 ${summary?.days ?? days} 天`}
+            hint={`UV → 浏览 → 会话 → 报名 · 近 ${summary?.days ?? days} 天`}
             icon={Filter}
             actions={
               funnel && funnelBase > 0 ? (
@@ -999,7 +1073,9 @@ export default function Analytics() {
                           ? "ember"
                           : step.key === "sessions"
                             ? "flare"
-                            : "muted"
+                            : step.key === "uniqueVisitors"
+                              ? "ink"
+                              : "muted"
                       }
                       className="mt-1.5 h-1.5"
                     />
@@ -1256,15 +1332,23 @@ export default function Analytics() {
           emptyHint="从外链进来的访问才会记下 host；直接访问不会出现在这里。"
         />
         <DistributionPanel
-          title="脱敏 IP"
-          hint={`ip · ${ipRows.length} 个来源`}
-          column="IP（已脱敏）"
+          title={summary?.ipRawVisible ? "来访 IP（完整）" : "来访 IP 段（脱敏）"}
+          hint={
+            summary?.ipRawVisible
+              ? `ip_raw · ${ipRows.length} 个来源 · 超管可见 · 90 天保留`
+              : `ip · ${ipRows.length} 个来源`
+          }
+          column={summary?.ipRawVisible ? "IP（完整）" : "IP（已脱敏）"}
           icon={Fingerprint}
           rows={ipRows}
-          tone="muted"
+          tone={summary?.ipRawVisible ? "ember" : "muted"}
           mono
           loading={loading}
-          emptyHint="只保留打了码的 IP，用于排查异常来源；这里不会出现完整地址。"
+          emptyHint={
+            summary?.ipRawVisible
+              ? "原始 IP 只保留最近 90 天（保留任务收缩）；超管专属，维护员看到的是脱敏段。"
+              : "只保留打了码的 IP，用于排查异常来源；完整地址只有超管可见。"
+          }
         />
       </div>
     </div>
