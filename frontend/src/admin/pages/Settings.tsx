@@ -344,7 +344,7 @@ function findMatchedDomain(host: string, domains: string[]): string | null {
 function useSiteSettings() {
   return useQuery({
     queryKey: SETTINGS_KEY,
-    queryFn: () => api.get<SiteSettings>("/admin/settings"),
+    queryFn: () => api.get<SiteSettings>("/site/settings"),
     // 403 / 404 重试也没用，只会让「读不到设置」的提示晚出现。
     retry: false,
     staleTime: 60_000,
@@ -434,7 +434,7 @@ function DomainCard({ gate }: { gate: PermissionGate }) {
 
   const saveMutation = useMutation({
     mutationFn: (body: Pick<SiteSettings, "evoDomains" | "evoLock">) =>
-      api.patch<Partial<SiteSettings>>("/admin/settings", body),
+      api.patch<Partial<SiteSettings>>("/site/settings", body),
     onSuccess: (result) => {
       // 回包为空（或只回一部分）时用本地这次提交的值兜底，别把刚保存的显示丢掉。
       const nextDomains = readDomains(result?.evoDomains ?? parsed.domains);
@@ -737,7 +737,7 @@ function BackupCard({ gate }: { gate: PermissionGate }) {
 
   const saveMutation = useMutation({
     mutationFn: (body: { backupDaily: boolean; backupKeep: number }) =>
-      api.patch<Partial<SiteSettings>>("/admin/settings", body),
+      api.patch<Partial<SiteSettings>>("/site/settings", body),
     onSuccess: (result) => {
       const nextDaily = typeof result?.backupDaily === "boolean" ? result.backupDaily : daily;
       const nextKeep = readBackupKeep(result?.backupKeep ?? keep);

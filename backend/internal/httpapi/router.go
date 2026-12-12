@@ -268,6 +268,12 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.PATCH("/permissions", permissions.update)
 	admin.GET("/settings", siteSettings.admin)
 	admin.PATCH("/settings", siteSettings.update)
+
+	// 合作方/主播只拿到 theme.manage 时也要能改域名与主题：
+	// /api/admin 组仍是 staff 门禁，这里单独开一条「登录即可进、权限在 handler 里判」的别名。
+	site := api.Group("", authRequired(svc))
+	site.GET("/site/settings", siteSettings.admin)
+	site.PATCH("/site/settings", siteSettings.update)
 	admin.GET("/appeals", appeals.adminList)
 	admin.PATCH("/appeals/:id", appeals.review)
 	admin.GET("/audit/summary", adminBulk.auditSummary)
