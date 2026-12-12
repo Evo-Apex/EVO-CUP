@@ -169,6 +169,8 @@ func TestPlayerProfileJSONContract(t *testing.T) {
 		`"userId":`, `"username":`, `"avatarUrl":`, `"eaId":`, `"rankTier":`, `"rankTierLabel":`, `"bio":`,
 		`"favoriteLegends":`, `"preferredRoles":`, `"createdAt":`, `"team":`, `"teamHistory":`,
 		`"stats":`, `"recentMatches":`,
+		// ELO 归位：选手卡片要带个人 Elo 读数（与积分中心选手榜同一口径）。
+		`"eloRating":`, `"eloGames":`,
 		`"kills":`, `"matches":`, `"points":`, `"wins":`, `"bestPlacement":`, `"rank":`,
 		`"key":`, `"tournamentId":`, `"tournamentTitle":`, `"matchNumber":`, `"mapName":`,
 		`"placement":`, `"playedAt":`, `"teamId":`, `"name":`, `"tag":`, `"logoUrl":`, `"role":`,

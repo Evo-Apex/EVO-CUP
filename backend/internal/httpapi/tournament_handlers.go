@@ -137,13 +137,14 @@ func (h *tournamentHandler) standings(c *gin.Context) {
 	respondPublicJSON(c, http.StatusOK, standings)
 }
 
-// eloStandings 是 ELO 榜：GET /api/tournaments/:id/elo-standings
+// eloStandings 是「选手水平」榜：GET /api/tournaments/:id/elo-standings
 //
 // 公开只读，与 ALGS 积分榜同一口径：榜上的分数、队名与选手昵称在报名名单里
 // 早已可见，不额外暴露 QQ / 段位截图。
 //
-// 非 ELO 模式由服务层回 400「该赛事不是 ELO 模式」：这一层不预判模式，
-// 少一处判断就少一处「榜单说没开、赛事说开了」的分歧。
+// 不再按赛事模式回 400：ELO 归位后任何赛事都结算个人 Elo（见 service/elo.go），
+// 这张榜恒可读；空列表只表示「还没录分 / 没有主力」，不是「模式不对」。
+// label 一并返回，前端不必再维护一份「选手水平」的本地文案。
 func (h *tournamentHandler) eloStandings(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {
@@ -154,7 +155,10 @@ func (h *tournamentHandler) eloStandings(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	respondPublicJSON(c, http.StatusOK, gin.H{"items": rows})
+	respondPublicJSON(c, http.StatusOK, gin.H{
+		"label": "选手水平",
+		"items": rows,
+	})
 }
 
 func (h *tournamentHandler) matches(c *gin.Context) {

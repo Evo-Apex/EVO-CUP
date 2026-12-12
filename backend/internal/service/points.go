@@ -7,11 +7,15 @@ import (
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/YtMour/ApexNexus/backend/internal/scoring"
 )
 
 // 说明：积分中心是“跨赛事聚合视图”，不改动任何既有计分逻辑。
 // 每场赛事的成绩仍然完全由 scoring.Compute（经 Service.ComputeStandings）算出，
-// 这里只负责按组别把多场结果加总、排序、截断。
+// 这里只负责把多场结果加总、排序、截断。
+//
+// 组别（division）不再拆分：积分中心是“整个赛季的总榜”，
+// 旧前端仍会传 division 参数，但一律忽略并合并统计（见 pointsDivisionLabel）。
 
 // pointsTeamEntry 是“某支队伍在某场赛事里的最终成绩”，聚合计算的最小输入单元。
 type pointsTeamEntry struct {
@@ -42,10 +46,15 @@ type teamAggregate struct {
 }
 
 // playerRoster 描述一位选手当前效力的战队（用于把战队成绩分摊到个人）。
+//
+// EloRating / EloGames 属于选手本人，不随战队成绩归属：ELO 归位后
+// 个人 Elo 记在 users 上，与「在哪支队伍打了几场」是两套口径。
 type playerRoster struct {
-	UserID   string
-	Username string
-	TeamID   string
+	UserID    string
+	Username  string
+	TeamID    string
+	EloRating float64
+	EloGames  int
 }
 
 // TeamStandingRow 是团队积分榜的一行。
@@ -63,11 +72,11 @@ type TeamStandingRow struct {
 	LastEventAt *time.Time `json:"lastEventAt"`
 }
 
-// PlayerStandingRow 是选手积分榜的一行。
+// PlayerStandingRow 是选手总榜的一行。
 //
-// 现有数据模型只有队伍级战绩，因此选手数据按“所在战队”归属：
-// kills / matches / points / wins / bestPlacement 全部是该选手所在战队在组别内所有赛事的累计值，
-// 同队三人的这份数据相同，buildPlacement 取战队单场最好名次。
+// 现有数据模型只有队伍级战绩，因此击杀 / 场次 / 积分 / 吃鸡 / 最佳名次
+// 全部是该选手所在战队在所有赛事里的累计值（同队三人这份数据相同）；
+// 只有 eloRating / eloGames 是选手本人的读数，与战队无关。
 type PlayerStandingRow struct {
 	Rank          int    `json:"rank"`
 	UserID        string `json:"userId"`
@@ -81,6 +90,10 @@ type PlayerStandingRow struct {
 	Points        int    `json:"points"`
 	Wins          int    `json:"wins"`
 	BestPlacement int    `json:"bestPlacement"`
+	// EloRating / EloGames 是个人 ELO 读数（0 分回落到起评分，展示两位小数）。
+	// 前端在 eloGames = 0 时显示「暂无」：初始分不是战绩。
+	EloRating float64 `json:"eloRating"`
+	EloGames  int     `json:"eloGames"`
 }
 
 // pointsTopTeam 是概览里的队伍榜单项。
@@ -103,7 +116,7 @@ type pointsTopPlayer struct {
 	BestPlacement int    `json:"bestPlacement"`
 }
 
-// PointsOverview 是积分中心概览。
+// PointsOverview 是积分中心总览（Division 恒为 all，保留只为兼容旧前端）。
 type PointsOverview struct {
 	Division    string            `json:"division"`
 	Tournaments int               `json:"tournaments"`
@@ -115,13 +128,17 @@ type PointsOverview struct {
 	TopPlayers  []pointsTopPlayer `json:"topPlayers"`
 }
 
-// PointsStandings 是组别内的团队积分榜响应。
+// PointsStandings 是团队总榜响应。
+//
+// Division 恒为 "all"：积分中心已合并，字段保留只为兼容旧前端。
 type PointsStandings struct {
 	Division string            `json:"division"`
 	Rows     []TeamStandingRow `json:"rows"`
 }
 
-// PointsPlayers 是组别内的选手积分榜响应。
+// PointsPlayers 是选手总榜响应。
+//
+// Division 恒为 "all"：积分中心已合并，字段保留只为兼容旧前端。
 type PointsPlayers struct {
 	Division string              `json:"division"`
 	Rows     []PlayerStandingRow `json:"rows"`
@@ -239,6 +256,9 @@ func rankPlayerRows(roster []playerRoster, aggs map[string]*teamAggregate, limit
 			Points:        agg.Points,
 			Wins:          agg.Wins,
 			BestPlacement: agg.BestRank,
+			// ELO 是个人读数：同一个选手换队也不会把 Elo 跟着战队走。
+			EloRating: member.EloRating,
+			EloGames:  member.EloGames,
 		}
 		if prev, exists := picked[member.UserID]; exists && prev.Points >= row.Points {
 			continue
@@ -289,33 +309,27 @@ func normalizeLimit(limit int) int {
 	return limit
 }
 
-// divisionSnapshot 是某个组别内所有有效赛事的聚合结果。
-type divisionSnapshot struct {
-	Division    string
+// pointsSnapshot 是全部有效赛事（不再按组别拆）的聚合结果。
+type pointsSnapshot struct {
 	Tournaments int
 	Matches     int
 	Entries     []pointsTeamEntry
 	Aggs        map[string]*teamAggregate
 }
 
-// loadDivisionSnapshot 读取组别内非 draft/cancelled 赛事，逐场复用 ComputeStandings 取成绩。
-func (s *Service) loadDivisionSnapshot(divisionRaw string) (*divisionSnapshot, error) {
-	division, hasDivision, err := divisionFilter(divisionRaw)
-	if err != nil {
-		return nil, err
-	}
+// loadPointsSnapshot 读取全部非 draft/cancelled 赛事，逐场复用 ComputeStandings 取成绩。
+//
+// division 参数不再参与取数：积分中心是“整个赛季的总榜”，
+// 按组别拆会把同一支队伍拆成三份同名成绩，选手总榜也就无法排序。
+func (s *Service) loadPointsSnapshot() (*pointsSnapshot, error) {
 	query := s.DB.Model(&model.Tournament{}).
 		Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled})
-	if hasDivision {
-		query = query.Where("division = ?", division)
-	}
 	var tournaments []model.Tournament
 	if err := query.Order("starts_at ASC").Find(&tournaments).Error; err != nil {
 		return nil, err
 	}
 
-	snapshot := &divisionSnapshot{
-		Division:    divisionLabel(divisionRaw),
+	snapshot := &pointsSnapshot{
 		Tournaments: len(tournaments),
 		Entries:     make([]pointsTeamEntry, 0, len(tournaments)*8),
 	}
@@ -365,21 +379,29 @@ func (s *Service) rosterFor(teamIDs []string) ([]playerRoster, error) {
 	for i := range members {
 		member := members[i]
 		username := ""
+		rating := roundElo(scoring.EloInitRating)
+		games := 0
 		if member.User != nil {
 			username = member.User.Username
+			// ELO 归个人：这里读的是 users 上的当前值，不是战队成绩的分摊。
+			rating, games = playerEloSnapshot(member.User)
 		}
 		roster = append(roster, playerRoster{
-			UserID:   member.UserID,
-			Username: username,
-			TeamID:   member.TeamID,
+			UserID:    member.UserID,
+			Username:  username,
+			TeamID:    member.TeamID,
+			EloRating: rating,
+			EloGames:  games,
 		})
 	}
 	return roster, nil
 }
 
-// PointsOverview 返回组别概览：赛事数、队伍/选手数、总局数、总击杀与两个榜首。
+// PointsOverview 返回总览：赛事数、队伍/选手数、总局数、总击杀与两个榜首。
+//
+// divisionRaw 只接受不报错：积分中心已合并为总榜，旧前端传什么组别都无视。
 func (s *Service) PointsOverview(divisionRaw string) (*PointsOverview, error) {
-	snapshot, err := s.loadDivisionSnapshot(divisionRaw)
+	snapshot, err := s.loadPointsSnapshot()
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +417,7 @@ func (s *Service) PointsOverview(divisionRaw string) (*PointsOverview, error) {
 	teamRows := rankTeamRows(snapshot.Aggs, 0)
 
 	overview := &PointsOverview{
-		Division:    snapshot.Division,
+		Division:    pointsDivisionLabel(divisionRaw),
 		Tournaments: snapshot.Tournaments,
 		Teams:       len(snapshot.Aggs),
 		Players:     len(playerRows),
@@ -430,27 +452,29 @@ func (s *Service) PointsOverview(divisionRaw string) (*PointsOverview, error) {
 	return overview, nil
 }
 
-// PointsStandings 返回组别内的团队积分榜。
+// PointsStandings 返回团队总榜。
 //
-// 结果按「组别 + limit」缓存 2s：这是全站最重的只读聚合（组别内每场赛事都要重算积分），
+// 结果按 limit 缓存 2s：这是全站最重的只读聚合（每场赛事都要重算积分），
 // 2s 内的重复刷新直接吃缓存；任何成绩/报名写入都会通过 InvalidateTournaments 让版本号 +1。
+//
+// 缓存 key 不再拼组别：division 已合并，拼进去只会让同一个结果在三个 key 下各存一份。
 func (s *Service) PointsStandings(divisionRaw string, limit int) (*PointsStandings, error) {
 	limit = normalizeLimit(limit)
 	cacheKey := ""
 	if s.cacheOn() {
 		cacheKey = cacheNSPoints + ":" + s.Cache.Version(s.ctx(), cacheNSPoints) + ":" +
-			divisionLabel(divisionRaw) + ":" + strconv.Itoa(limit)
+			strconv.Itoa(limit)
 		var cached PointsStandings
 		if s.Cache.GetJSON(s.ctx(), cacheKey, &cached) {
 			return &cached, nil
 		}
 	}
-	snapshot, err := s.loadDivisionSnapshot(divisionRaw)
+	snapshot, err := s.loadPointsSnapshot()
 	if err != nil {
 		return nil, err
 	}
 	result := &PointsStandings{
-		Division: snapshot.Division,
+		Division: pointsDivisionLabel(divisionRaw),
 		Rows:     rankTeamRows(snapshot.Aggs, limit),
 	}
 	if cacheKey != "" {
@@ -459,9 +483,9 @@ func (s *Service) PointsStandings(divisionRaw string, limit int) (*PointsStandin
 	return result, nil
 }
 
-// PointsPlayers 返回组别内的选手积分榜（战队成绩归属到个人）。
+// PointsPlayers 返回选手总榜（战队成绩归属到个人，ELO 归个人自己）。
 func (s *Service) PointsPlayers(divisionRaw string, limit int) (*PointsPlayers, error) {
-	snapshot, err := s.loadDivisionSnapshot(divisionRaw)
+	snapshot, err := s.loadPointsSnapshot()
 	if err != nil {
 		return nil, err
 	}
@@ -474,12 +498,23 @@ func (s *Service) PointsPlayers(divisionRaw string, limit int) (*PointsPlayers, 
 		return nil, err
 	}
 	return &PointsPlayers{
-		Division: snapshot.Division,
+		Division: pointsDivisionLabel(divisionRaw),
 		Rows:     rankPlayerRows(roster, snapshot.Aggs, normalizeLimit(limit)),
 	}, nil
 }
 
-// divisionLabel 归一化对外展示的组别名（空 = all）。
+// pointsDivisionLabel 是积分中心对外返回的组别标签。
+//
+// 积分中心已合并为一个总榜：division 参数仍然接受（旧前端会传），
+// 但一律忽略并返回 "all" —— 传 elite 与不传必须得到同一份结果，
+// 非法的旧组别名也不该把公开只读接口变成 400。
+func pointsDivisionLabel(string) string {
+	return "all"
+}
+
+// divisionLabel 归一化赛事筛选用的组别名（空 = all）。
+//
+// 只服务于赛事列表 / 详情：积分中心已经不用它（见 pointsDivisionLabel）。
 func divisionLabel(raw string) string {
 	v := strings.ToLower(strings.TrimSpace(raw))
 	if v == "" {

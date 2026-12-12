@@ -5,7 +5,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/YtMour/ApexNexus/backend/internal/service"
 )
 
@@ -13,8 +12,9 @@ import (
 //
 // 为什么单独一个 handler 类型：三条路径的鉴权级别彼此不同 ——
 // /api/me/permissions 只要登录（普通玩家也要能知道自己能做什么），
-// /api/admin/permissions 要 staff，PATCH 还要 permissions.manage；
-// 塞进 adminHandler 会让「我的权限」这种登录即读的接口混进后台类型里。
+// /api/admin/permissions 要后台准入（自定义 base=admin/maintainer 的角色也算 staff），
+// PATCH 还要 permissions.manage；塞进 adminHandler 会让「我的权限」这种
+// 登录即读的接口混进后台类型里。
 type permissionHandler struct {
 	svc *service.Service
 }
@@ -37,7 +37,7 @@ func currentRole(c *gin.Context) string {
 //   - 普通玩家回空数组（不是 null）：前端对 permissions 直接 forEach / includes。
 //
 // 为什么不回中文名与分组：那是后台权限页才要的元数据，
-// 登录即读的接口越窄越好，能力清单里多带 14 个中文名只是白给流量。
+// 登录即读的接口越窄越好，能力清单里多带几十个中文名只是白给流量。
 func (h *permissionHandler) me(c *gin.Context) {
 	user := currentUser(c)
 	if user == nil {
@@ -51,10 +51,11 @@ func (h *permissionHandler) me(c *gin.Context) {
 
 // permissionMatrixResponse 是后台矩阵页的完整响应。
 //
-// role 顺序由服务层固定（admin → player），前端按它渲染表头就不再排序；
+// roles 是角色定义（内置 + 自建）：带 label / base，前端能在表头直接显示
+// 中文名与「继承自谁」；不再是一串裸 key，自建角色也不会只显示 key。
 // permissions 是 catalog（key / label / group），matrix 是 role → key → bool。
 type permissionMatrixResponse struct {
-	Roles       []string                   `json:"roles"`
+	Roles       []*service.RoleView        `json:"roles"`
 	Permissions []service.PermissionInfo   `json:"permissions"`
 	Matrix      map[string]map[string]bool `json:"matrix"`
 }
@@ -62,23 +63,30 @@ type permissionMatrixResponse struct {
 // matrix 返回完整权限矩阵：GET /api/admin/permissions
 //
 // 回 {roles, permissions, matrix} 一次性给全：
-// 权限页要渲染「5 角色 × 14 键」的整张表格，逐格发请求是 70 次往返；
-// 一次给全还能保证「表头顺序」与「矩阵列顺序」来自同一个 catalog。
+// 权限页要渲染「N 角色 × M 键」的整张表格，逐格发请求是 N×M 次往返；
+// 一次给全还能保证「表头顺序」与「矩阵列顺序」来自同一批角色。
 //
-// 权限：staff（路由层已有 adminOnly，这里再兜一道服务层判定）。
+// 权限：adminAccess（路由层已有 adminOnly，这里再兜一道服务层判定）：
+// 自建 base=admin/maintainer 的角色也能进后台，但 player 一律 403。
 func (h *permissionHandler) matrix(c *gin.Context) {
-	if err := service.AuthorizeTournamentAdmin(currentUser(c)); err != nil {
-		respondError(c, err)
+	user := currentUser(c)
+	if user == nil {
+		respondError(c, service.Unauthorized("请先登录"))
 		return
 	}
-	roles := make([]string, 0, len(model.Roles()))
-	for _, role := range model.Roles() {
-		roles = append(roles, string(role))
+	if !h.svc.AdminAccess(string(user.Role)) {
+		respondError(c, service.Forbidden("仅管理员可执行此操作"))
+		return
+	}
+	roles, matrix, err := h.svc.RoleMatrix()
+	if err != nil {
+		respondError(c, err)
+		return
 	}
 	respondOK(c, http.StatusOK, permissionMatrixResponse{
 		Roles:       roles,
 		Permissions: service.PermissionCatalog(),
-		Matrix:      h.svc.PermissionMatrix(),
+		Matrix:      matrix,
 	})
 }
 
@@ -100,6 +108,7 @@ type permissionUpdateInput struct {
 //
 // 校验（角色 / 键 / 权限）全部在服务层：handler 只负责把 JSON 转成参数，
 // 这样内部脚本直接调 SetRolePermission 时走的是同一套校验。
+// 自建角色的名字来自 roles 表，服务层按「内置或自建」解析，不再只认五级枚举。
 func (h *permissionHandler) update(c *gin.Context) {
 	var in permissionUpdateInput
 	if !bindJSON(c, &in) {

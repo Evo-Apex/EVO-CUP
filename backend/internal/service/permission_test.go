@@ -12,6 +12,8 @@ import (
 // 这一组测试只吃「默认矩阵 + 纯函数」，不接 Postgres：
 // 权限矩阵的正确性（哪一格是 true、覆盖怎么合并、非法输入怎么拒绝）
 // 与数据库无关；真接一个库只会把一条毫秒级回归变成分钟级集成测试。
+// 自建角色需要 roles 表，本文件只覆盖「没库时退回内置角色」这条分支，
+// 角色 CRUD 的纯校验在 role_admin_test.go。
 
 // permissionTestService 造一个不接数据库的 Service：
 // 默认矩阵、闸门、参数校验都在「碰数据库之前」完成，正好可以这样测。
@@ -31,6 +33,15 @@ func mustAppError(t *testing.T, err error) *AppError {
 		t.Fatalf("业务错误必须带人话 message：%+v", appErr)
 	}
 	return appErr
+}
+
+// catalogPermissionKeys 是目录里的全部权限键（顺序即权限页展示顺序）。
+func catalogPermissionKeys() []string {
+	keys := make([]string, 0, len(permissionCatalog))
+	for _, info := range permissionCatalog {
+		keys = append(keys, info.Key)
+	}
+	return keys
 }
 
 // TestPermissionCatalogShape 钉住目录本身的形状：
@@ -55,12 +66,16 @@ func TestPermissionCatalogShape(t *testing.T) {
 		}
 	}
 
-	// 15 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
+	// 28 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
 	keys := []string{
+		PermApplicationsReview, PermRegistrationsManage, PermUsersPassword,
+		PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete,
+		PermTeamsMembers, PermNewsPublish, PermChatDelete, PermFeedbackRead,
+		PermAppealsRead, PermAppealsReview, PermRolesManage,
 		PermBackupRead, PermBackupRestore, PermAuditRead, PermAuditExport,
-		PermFeedbackManage, PermAppealsManage, PermUsersManage, PermTeamsManage,
-		PermTournamentsManage, PermNewsManage, PermChatManage, PermAnalyticsRead,
 		PermThemeManage, PermSettingsManage, PermPermissionsManage,
+		PermAnalyticsRead, PermUsersManage, PermTeamsManage, PermTournamentsManage,
+		PermNewsManage, PermChatManage, PermFeedbackManage, PermAppealsManage,
 	}
 	for _, key := range keys {
 		if !seen[key] {
@@ -69,6 +84,19 @@ func TestPermissionCatalogShape(t *testing.T) {
 	}
 	if len(seen) != len(keys) {
 		t.Fatalf("目录里有未登记进常量的键：%d vs %d", len(seen), len(keys))
+	}
+
+	// 别名两端的键都必须在目录里：漏掉旧键会让线上覆盖变成「目录外的脏行」，
+	// 漏掉新键会让展开写进一个查询不到的格子。
+	for _, alias := range permissionAliases {
+		if !seen[alias.Legacy] {
+			t.Fatalf("别名旧键 %s 不在目录里", alias.Legacy)
+		}
+		for _, key := range alias.Granular {
+			if !seen[key] {
+				t.Fatalf("别名细分键 %s 不在目录里", key)
+			}
+		}
 	}
 
 	// theme.manage 的中文名与分组是前端权限页的展示契约，不能写错。
@@ -94,10 +122,7 @@ func TestDefaultRolePermissions(t *testing.T) {
 		t.Fatalf("默认矩阵应覆盖 5 个角色，got %d", len(defaults))
 	}
 
-	allCatalogKeys := make([]string, 0, len(permissionCatalog))
-	for _, info := range permissionCatalog {
-		allCatalogKeys = append(allCatalogKeys, info.Key)
-	}
+	allCatalogKeys := catalogPermissionKeys()
 
 	cases := []struct {
 		role  string
@@ -105,11 +130,16 @@ func TestDefaultRolePermissions(t *testing.T) {
 	}{
 		{role: string(model.RoleAdmin), trueK: allCatalogKeys},
 		{role: string(model.RoleMaintainer), trueK: []string{
-			PermUsersManage, PermTeamsManage, PermTournamentsManage, PermNewsManage,
-			PermChatManage, PermAnalyticsRead, PermFeedbackManage, PermAppealsManage,
-			PermAuditRead,
+			PermAuditRead, PermAnalyticsRead, PermApplicationsReview,
+			PermFeedbackRead, PermFeedbackManage, PermAppealsRead, PermAppealsReview, PermAppealsManage,
+			PermChatDelete, PermChatManage, PermUsersPassword, PermUsersManage,
+			PermTeamsMembers, PermTeamsManage,
+			PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete, PermTournamentsManage,
+			PermRegistrationsManage, PermNewsPublish, PermNewsManage,
 		}},
-		{role: string(model.RoleOrganizer), trueK: []string{PermTournamentsManage, PermAnalyticsRead}},
+		{role: string(model.RoleOrganizer), trueK: []string{
+			PermAnalyticsRead, PermTournamentsCreate, PermTournamentsUpdate,
+		}},
 		{role: string(model.RoleCaptain)},
 		{role: string(model.RolePlayer)},
 	}
@@ -134,23 +164,26 @@ func TestDefaultRolePermissions(t *testing.T) {
 		}
 	}
 
-	// 四条最容易写错的边界，单独再钉一次。
+	// 最容易写错的边界，单独再钉一次：
+	// maintainer 无备份 / 审计导出 / 主题 / 设置 / 权限矩阵 / 角色管理。
 	maintainer := defaults[string(model.RoleMaintainer)]
-	if maintainer[PermBackupRead] || maintainer[PermBackupRestore] {
-		t.Fatal("maintainer 默认不该有备份下载 / 恢复")
-	}
-	if maintainer[PermAuditExport] {
-		t.Fatal("maintainer 默认不该能导出审计")
-	}
-	if maintainer[PermSettingsManage] || maintainer[PermPermissionsManage] {
-		t.Fatal("maintainer 默认不该能改站点设置 / 权限矩阵")
-	}
-	// 域名与皮肤是外观权限：maintainer 默认没有，admin 必须有。
-	if maintainer[PermThemeManage] {
-		t.Fatal("maintainer 默认不该能改域名与主题")
+	for _, key := range []string{
+		PermBackupRead, PermBackupRestore, PermAuditExport,
+		PermThemeManage, PermSettingsManage, PermPermissionsManage, PermRolesManage,
+	} {
+		if maintainer[key] {
+			t.Fatalf("maintainer 默认不该有 %s", key)
+		}
 	}
 	if !maintainer[PermAuditRead] {
 		t.Fatal("maintainer 默认要能看审计")
+	}
+	// 旧键是别名：维护员仍然要能批量删用户 / 删赛事（历史批量接口的闸门）。
+	if !maintainer[PermUsersManage] || !maintainer[PermTournamentsManage] {
+		t.Fatal("maintainer 默认应保留旧版粗粒度键（批量接口仍按它们判定）")
+	}
+	if defaults[string(model.RoleOrganizer)][PermTournamentsManage] {
+		t.Fatal("organizer 不该拿到旧版 tournaments.manage（只给 create/update）")
 	}
 	if defaults[string(model.RoleOrganizer)][PermUsersManage] {
 		t.Fatal("organizer 不该拿到用户管理")
@@ -158,15 +191,11 @@ func TestDefaultRolePermissions(t *testing.T) {
 	if defaults[string(model.RoleOrganizer)][PermThemeManage] {
 		t.Fatal("organizer 不该拿到域名与主题")
 	}
-
-	// 默认仅 admin：theme.manage 不在任何非 admin 的默认矩阵里。
-	for _, role := range []string{
-		string(model.RoleMaintainer), string(model.RoleOrganizer),
-		string(model.RoleCaptain), string(model.RolePlayer),
-	} {
-		if defaults[role][PermThemeManage] {
-			t.Fatalf("角色 %s 默认不该有 theme.manage", role)
-		}
+	if defaults[string(model.RoleOrganizer)][PermTournamentsDelete] {
+		t.Fatal("organizer 不该拿到删除赛事")
+	}
+	if !defaults[string(model.RoleAdmin)][PermRolesManage] {
+		t.Fatal("admin 默认要能建角色")
 	}
 
 	// 未知角色不在默认矩阵里：调用方按角色查表时应该自己回落到「全部 false」。
@@ -211,6 +240,18 @@ func TestPermissionsForRoleWithoutDB(t *testing.T) {
 		t.Fatal("未知角色不该有任何权限")
 	}
 
+	// 没有 roles 表时，自建角色的 key 也只回落全 false：
+	// 不能把任意字符串当成「内置角色」而给出默认能力。
+	custom := svc.PermissionsForRole("partner")
+	if len(custom) != len(permissionCatalog) {
+		t.Fatalf("未登记角色也应是完整矩阵，got %d 格", len(custom))
+	}
+	for key, allowed := range custom {
+		if allowed {
+			t.Fatalf("未登记角色不该有任何权限，got %s", key)
+		}
+	}
+
 	// 空角色（未登录）与空键一律拒绝，绝不能把「没传参数」当成「不限制」。
 	if svc.HasPermission("", PermBackupRead) {
 		t.Fatal("未登录（空角色）不该有权限")
@@ -220,6 +261,38 @@ func TestPermissionsForRoleWithoutDB(t *testing.T) {
 	}
 	if svc.HasPermission("admin", "  ") {
 		t.Fatal("空白权限键必须判 false")
+	}
+}
+
+// TestPermissionAliases 钉住「旧键 → 细分键」的展开口径。
+func TestPermissionAliases(t *testing.T) {
+	// 旧键 = true 等于整族细分键打开：线上旧的 tournaments.manage 覆盖
+	// 不能在升级后变成「目录里查不到、能力也没了」。
+	legacy := defaultPermissionsForRole(string(model.RolePlayer))
+	legacy[PermTournamentsManage] = true
+	resolvePermissionAliases(legacy, nil)
+	for _, key := range []string{
+		PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete, PermRegistrationsManage,
+	} {
+		if !legacy[key] {
+			t.Fatalf("旧键 tournaments.manage 应展开 %s", key)
+		}
+	}
+
+	// 只读能力不能反向翻译成写权限：feedback.read 不展开成 feedback.manage。
+	readOnly := defaultPermissionsForRole(string(model.RolePlayer))
+	readOnly[PermFeedbackRead] = true
+	resolvePermissionAliases(readOnly, nil)
+	if readOnly[PermFeedbackManage] {
+		t.Fatal("feedback.read 不该反向展开成 feedback.manage")
+	}
+
+	// 处置类旧键要同时给「看」与「复核」。
+	appeals := defaultPermissionsForRole(string(model.RolePlayer))
+	appeals[PermAppealsManage] = true
+	resolvePermissionAliases(appeals, nil)
+	if !appeals[PermAppealsRead] || !appeals[PermAppealsReview] {
+		t.Fatal("appeals.manage 应同时展开查看与复核")
 	}
 }
 
@@ -234,6 +307,13 @@ func TestApplyRoleOverrides(t *testing.T) {
 	if !base[PermUsersManage] {
 		t.Fatal("覆盖 true 应该给 player 打开用户管理")
 	}
+	// 旧键是别名：打开它也要把对应的细分键打开，否则升级后覆盖「看起来还在」但能力没了。
+	if !base[PermUsersPassword] {
+		t.Fatal("旧键 users.manage 应展开 users.password")
+	}
+	if !base[PermNewsPublish] {
+		t.Fatal("旧键 news.manage 应展开 news.publish")
+	}
 	if _, ok := base["legacy.dead"]; ok {
 		t.Fatal("目录外的键不该被合并进矩阵（否则脏 key 会永远留在 map 里）")
 	}
@@ -247,11 +327,38 @@ func TestApplyRoleOverrides(t *testing.T) {
 		{Role: "admin", Permission: PermBackupRestore, Allowed: false},
 	})
 	if admin[PermBackupRestore] {
-		t.Fatal("覆盖 false 应该收掉 admin 的备份恢复")
+		t.Fatal("覆盖 false 应收掉 admin 的备份恢复")
 	}
 	// 其余格子不能受影响：改一格不等于清空整行。
 	if !admin[PermBackupRead] {
 		t.Fatal("覆盖一格不该影响同一角色的其它权限")
+	}
+
+	// 关旧键只关旧闸门，不回收已经给出的细分能力：
+	// 要收能力请逐格关新键（否则「关掉别名」会变成一次隐式提权的反操作）。
+	legacyOff := defaultPermissionsForRole(string(model.RoleAdmin))
+	applyRoleOverrides(legacyOff, []model.RolePermission{
+		{Role: "admin", Permission: PermTournamentsManage, Allowed: false},
+	})
+	if legacyOff[PermTournamentsManage] {
+		t.Fatal("旧键显式 false 应保留 false")
+	}
+	if !legacyOff[PermTournamentsCreate] {
+		t.Fatal("关旧键不该回收已经打开的细分能力")
+	}
+
+	// 自建角色把某一族细分键关掉后，旧闸门也要跟着关（这里是显式关新键）。
+	partner := defaultPermissionsForRole(string(model.RoleMaintainer))
+	applyRoleOverrides(partner, []model.RolePermission{
+		{Role: "partner", Permission: PermTournamentsDelete, Allowed: false},
+	})
+	if partner[PermTournamentsDelete] {
+		t.Fatal("覆盖 false 应关掉 tournaments.delete")
+	}
+	// 旧键是显式默认 true，不会因为关了一个细分键就自动变 false：
+	// 旧闸门与细分键是两套口径，运营要关旧闸门需显式关旧键。
+	if !partner[PermTournamentsManage] {
+		t.Fatal("显式默认的旧键应保持 true")
 	}
 }
 
@@ -301,6 +408,12 @@ func TestSetRolePermissionValidation(t *testing.T) {
 		t.Fatalf("没接数据库应回 503，got %d：%s", appErr.Status, appErr.Message)
 	}
 
+	// 旧键（别名）也是合法 key：它仍然可以被写入，展开在读取时做。
+	err = svc.SetRolePermission(admin, "maintainer", PermTournamentsManage, true)
+	if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
+		t.Fatalf("旧键应通过校验后回 503，got %d：%s", appErr.Status, appErr.Message)
+	}
+
 	// 未登录：401。
 	if err := svc.SetRolePermission(nil, "maintainer", PermBackupRead, true); err != nil {
 		if appErr := mustAppError(t, err); appErr.Status != http.StatusUnauthorized {
@@ -320,6 +433,13 @@ func TestRequirePermission(t *testing.T) {
 	}
 	if err := svc.RequirePermission("maintainer", PermAuditRead); err != nil {
 		t.Fatalf("maintainer 应放行审计查看：%v", err)
+	}
+	if err := svc.RequirePermission("organizer", PermTournamentsCreate); err != nil {
+		t.Fatalf("organizer 应放行创建赛事：%v", err)
+	}
+	// 细分的意义就在这里：organizer 能建/改，但不能删。
+	if err := svc.RequirePermission("organizer", PermTournamentsDelete); err == nil {
+		t.Fatal("organizer 不该放行删除赛事")
 	}
 
 	err := svc.RequirePermission("player", PermBackupRead)
@@ -360,20 +480,42 @@ func TestPermissionKeysForRole(t *testing.T) {
 		}
 	}
 
+	// organizer 只有三个新键（按目录顺序：建赛 → 改赛 → 分析）；
+	// 旧版 tournaments.manage 不再自动派生 —— 细分后它只代表「整族全开」。
 	organizer := svc.PermissionKeysForRole("organizer")
-	if len(organizer) != 2 {
-		t.Fatalf("organizer 应只有 2 个键，got %v", organizer)
+	wantOrganizer := []string{PermTournamentsCreate, PermTournamentsUpdate, PermAnalyticsRead}
+	if len(organizer) != len(wantOrganizer) {
+		t.Fatalf("organizer 应只有 %d 个键，got %v", len(wantOrganizer), organizer)
 	}
-	if organizer[0] != PermTournamentsManage {
-		t.Fatalf("organizer 的第一个键应为 %s，got %s", PermTournamentsManage, organizer[0])
+	for i := range wantOrganizer {
+		if organizer[i] != wantOrganizer[i] {
+			t.Fatalf("organizer 第 %d 个键应为 %s，got %s", i, wantOrganizer[i], organizer[i])
+		}
+	}
+
+	// maintainer 有新细分键，也保留旧版批量接口的粗粒度键。
+	maintainer := svc.PermissionKeysForRole("maintainer")
+	set := make(map[string]bool, len(maintainer))
+	for _, key := range maintainer {
+		set[key] = true
+	}
+	if !set[PermUsersPassword] {
+		t.Fatal("maintainer 应有 users.password")
+	}
+	if !set[PermUsersManage] {
+		t.Fatal("maintainer 应保留 users.manage（批量删用户）")
+	}
+	if set[PermBackupRead] || set[PermThemeManage] || set[PermRolesManage] {
+		t.Fatal("maintainer 不该有备份 / 主题 / 角色管理")
 	}
 }
 
-// TestPermissionMatrixShape 验证矩阵页的 5×14 完整形状与一致性。
+// TestPermissionMatrixShape 验证矩阵页的完整形状与一致性。
 func TestPermissionMatrixShape(t *testing.T) {
 	svc := permissionTestService()
 	matrix := svc.PermissionMatrix()
 
+	// 没有 roles 表时退回内置五角色：权限页宁可少几列，也不该 500。
 	if len(matrix) != len(model.Roles()) {
 		t.Fatalf("矩阵应覆盖 %d 个角色，got %d", len(model.Roles()), len(matrix))
 	}
@@ -391,8 +533,14 @@ func TestPermissionMatrixShape(t *testing.T) {
 	if !matrix["admin"][PermSettingsManage] || !matrix["admin"][PermThemeManage] {
 		t.Fatal("admin 在矩阵里应有站点设置与域名主题")
 	}
+	if !matrix["admin"][PermRolesManage] {
+		t.Fatal("admin 在矩阵里应有角色管理")
+	}
 	if matrix["maintainer"][PermSettingsManage] || matrix["maintainer"][PermThemeManage] {
 		t.Fatal("maintainer 在矩阵里不该有站点设置 / 域名主题")
+	}
+	if matrix["maintainer"][PermRolesManage] || matrix["maintainer"][PermPermissionsManage] {
+		t.Fatal("maintainer 在矩阵里不该有角色 / 权限管理")
 	}
 	if matrix["player"][PermUsersManage] {
 		t.Fatal("player 在矩阵里不该有用户管理")

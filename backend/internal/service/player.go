@@ -80,6 +80,11 @@ type PlayerProfile struct {
 	TeamHistory     []PlayerTeamHistoryItem `json:"teamHistory"`
 	Stats           PlayerStats             `json:"stats"`
 	RecentMatches   []PlayerRecentMatch     `json:"recentMatches"`
+	// EloRating / EloGames 是选手个人的 ELO 读数（ELO 归位后 ELO 只记在选手身上）。
+	// 与 GET /api/points/players 的 eloRating / eloGames 同一口径：
+	// 0 分回落到起评分、展示保留两位小数，见 service/elo.go 的 playerEloSnapshot。
+	EloRating float64 `json:"eloRating"`
+	EloGames  int     `json:"eloGames"`
 }
 
 // playerTeamRow 是选手卡片用的「在队记录」行：team_members JOIN teams。
@@ -132,6 +137,8 @@ func (s *Service) PlayerProfile(userID string) (*PlayerProfile, error) {
 		TeamHistory:   make([]PlayerTeamHistoryItem, 0),
 		RecentMatches: make([]PlayerRecentMatch, 0),
 	}
+	// ELO 记在选手身上，与所在战队无关：无队选手同样有个人 Elo。
+	profile.EloRating, profile.EloGames = playerEloSnapshot(&user)
 
 	// 队伍与队伍历史：一次 JOIN 取全并按 joined_at 倒序，第一行就是「最近加入的队伍」。
 	memberships, err := s.loadPlayerMemberships(user.ID)

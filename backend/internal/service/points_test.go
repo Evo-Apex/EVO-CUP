@@ -171,6 +171,42 @@ func TestRankPlayerRowsKeepsHighestScoringTeam(t *testing.T) {
 	}
 }
 
+func TestRankPlayerRowsCarriesPersonalElo(t *testing.T) {
+	// ELO 是个人读数：同一份战队成绩归到两位选手时，elo 必须各读各的，
+	// 不能按战队均分或直接漏成 0（前端靠 eloGames 判「暂无」）。
+	aggs := map[string]*teamAggregate{
+		"t1": {TeamID: "t1", Name: "Alpha", Tag: "A", Points: 30, Kills: 10, Rounds: 2, BestRank: 1},
+	}
+	roster := []playerRoster{
+		{UserID: "u1", Username: "ace", TeamID: "t1", EloRating: 2431.24, EloGames: 12},
+		{UserID: "u2", Username: "rookie", TeamID: "t1", EloRating: 2400, EloGames: 0},
+	}
+	rows := rankPlayerRows(roster, aggs, 0)
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 rows, got %d", len(rows))
+	}
+	byUser := map[string]PlayerStandingRow{}
+	for _, row := range rows {
+		byUser[row.UserID] = row
+	}
+	if byUser["u1"].EloRating != 2431.24 || byUser["u1"].EloGames != 12 {
+		t.Fatalf("ace 的 ELO 应原样带出：%+v", byUser["u1"])
+	}
+	if byUser["u2"].EloRating != 2400 || byUser["u2"].EloGames != 0 {
+		t.Fatalf("新人的 ELO 应是 2400 / 0 局：%+v", byUser["u2"])
+	}
+}
+
+func TestPointsDivisionIsMerged(t *testing.T) {
+	// 积分中心已合并为总榜：division 参数一律忽略（不报错、不改结果），
+	// 传 elite 与不传必须等价 —— 否则同一个总榜会被拆成三份缓存与三套数字。
+	for _, raw := range []string{"", "elite", "challenger", "rookie", "all", "bogus", "  ELITE  "} {
+		if got := pointsDivisionLabel(raw); got != "all" {
+			t.Fatalf("pointsDivisionLabel(%q) 应恒为 all，got %q", raw, got)
+		}
+	}
+}
+
 func TestNormalizeLimitAndClampRows(t *testing.T) {
 	cases := []struct {
 		in   int

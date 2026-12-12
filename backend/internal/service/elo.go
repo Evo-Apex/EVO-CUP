@@ -42,28 +42,33 @@ const (
 	eloRatingDecimals = 2
 )
 
-// scoringModeOrDefault 给历史空值兜底：计分模式缺省 ALGS（与迁移默认值一致）。
-func scoringModeOrDefault(mode model.ScoringMode) model.ScoringMode {
-	if !mode.Valid() {
-		return model.ScoringModeALGS
-	}
-	return mode
+// eloApplies 判断这场赛事是否参与 ELO 结算。
+//
+// ELO 归位之后恒为 true：个人 Elo 不是「可选的赛事计分模式」，
+// 任何赛事录分都会结算（见 settleElo）；这里只排除「没加载到赛事」。
+//
+// 为什么单独留一个函数而不是直接写 `t != nil`：这是「结算与模式无关」
+// 这条产品口径的唯一判定点，单测可以直接钉住它，避免以后有人
+// 顺手把 scoring_mode 的判断塞回来。
+func eloApplies(t *model.Tournament) bool {
+	return t != nil
 }
 
-// normalizeScoringMode 校验创建 / 更新赛事时传的计分模式。
+// playerEloSnapshot 取选手卡片 / 积分中心展示用的 Elo 读数。
 //
-// 空值回落 ALGS：历史客户端与后台表单都不传这个字段，不能因此建赛失败。
-func normalizeScoringMode(raw string) (model.ScoringMode, error) {
-	value := strings.ToLower(strings.TrimSpace(raw))
-	if value == "" {
-		return model.ScoringModeALGS, nil
+// 0 分回落到起评分 2400：手工 SQL 迁过数据的用户会以 0 分入榜，
+// 直接展示成「0 分」比显示「暂无」更容易被误读成真实战绩；
+// 局数保持原样（0 局时前端显示「暂无」），由前端决定「没数据」的样子。
+// 评分收敛到两位小数：与 ELO 榜同一口径，卡片与榜单不能差一个尾数。
+func playerEloSnapshot(user *model.User) (float64, int) {
+	if user == nil {
+		return roundElo(scoring.EloInitRating), 0
 	}
-	mode := model.ScoringMode(value)
-	if !mode.Valid() {
-		return "", BadRequest("未知计分模式：%s（可选 %s / %s）",
-			raw, model.ScoringModeALGS, model.ScoringModeELO)
+	rating := user.EloRating
+	if rating <= 0 {
+		rating = scoring.EloInitRating
 	}
-	return mode, nil
+	return roundElo(rating), user.EloGames
 }
 
 // eloStageWeightFor 返回该赛事的阶段权重 W。
@@ -282,18 +287,17 @@ func (s *Service) settleEloHook(tx *gorm.DB, t *model.Tournament, match *model.M
 
 // settleElo 在录分的同一个事务里结算一局 ELO。
 //
+// ELO 归位后与赛事的 scoring_mode 无关：任何赛事录分都会结算个人 Elo。
+// 赛事页展示什么榜（ALGS 积分 / 选手水平）不再决定「要不要结算」，
+// 只决定「给观众看哪个视角」—— 不再有「切模式才开始结算」这层开关。
+//
 // 调用点在 SubmitResults 的事务内：整场回滚时这里写下的 users.elo_rating /
 // users.elo_games 与 elo_history 必须一起回滚，不能出现「成绩回滚了、分没回滚」。
 //
 // 同一局重录（裁判改判 / 判负置零）时先回滚上一次结算再重算：
 // SubmitResults 本来就是「整局删除 + 批量插入」，不回滚等于重录一次加一次分。
-//
-// 非 ELO 模式直接返回：algs 模式不碰任何人的 elo_rating。
 func (s *Service) settleElo(tx *gorm.DB, t *model.Tournament, match *model.Match, results []model.MatchResult) error {
-	if t == nil || match == nil {
-		return nil
-	}
-	if scoringModeOrDefault(t.ScoringMode) != model.ScoringModeELO {
+	if !eloApplies(t) || match == nil {
 		return nil
 	}
 	if err := revertEloForMatch(tx, match.ID); err != nil {
@@ -353,7 +357,8 @@ func (s *Service) settleElo(tx *gorm.DB, t *model.Tournament, match *model.Match
 // 「名次少了人、别人还按旧名次在算」的错账，必须按剩下的队伍整局重算。
 //
 // 必须在调用方的事务里调用（传进来的 tx）：删成绩与重算必须同一笔事务。
-// 赛事不存在 / 单局已删 / 非 elo 模式都按「无事可做」返回 nil，不打断删除流程。
+// 赛事不存在 / 单局已删都按「无事可做」返回 nil，不打断删除流程 ——
+// ELO 归位后不再有「非 elo 模式跳过」这条分支，任何赛事都整局重算。
 func (s *Service) ResettleEloForMatch(tx *gorm.DB, matchID string) error {
 	matchID = strings.TrimSpace(matchID)
 	if matchID == "" {
@@ -372,9 +377,6 @@ func (s *Service) ResettleEloForMatch(tx *gorm.DB, matchID string) error {
 			return nil
 		}
 		return err
-	}
-	if scoringModeOrDefault(t.ScoringMode) != model.ScoringModeELO {
-		return nil
 	}
 	var results []model.MatchResult
 	if err := tx.Where("match_id = ?", match.ID).Find(&results).Error; err != nil {
@@ -442,7 +444,7 @@ func roundElo(value float64) float64 {
 	return math.Round(value*scale) / scale
 }
 
-// EloStandings 返回某场 ELO 赛事的队伍榜：队内主力平均 elo，按 avgRating 降序。
+// EloStandings 返回某场赛事的「选手水平」榜：队内主力平均 elo，按 avgRating 降序。
 //
 // 只统计 confirmed 报名的主力（role != sub）：候补与替补没有代表本队出赛，
 // 把他们算进队均分会把「谁强」这个问题答成「谁的替补分高」。
@@ -450,14 +452,15 @@ func roundElo(value float64) float64 {
 // 没有主力的队伍不上榜：0 分或空阵容排在榜尾没有意义，
 // 前端按 teamId 找不到行时自然跳过，好过给一行 0 分让人误解。
 //
-// 非 ELO 模式返回 400：algs 赛事没有个人 elo，空榜会被读成「还没人结算」。
+// 不再按赛事模式拒绝：ELO 不再是「这门赛事开没开」的开关（见 eloApplies），
+// 任何赛事都能读这张榜；空榜只表示「还没录分 / 没有主力」，不是「模式不对」。
 func (s *Service) EloStandings(tournamentID string) ([]*EloStandingRow, error) {
 	t, err := s.loadTournament(tournamentID)
 	if err != nil {
 		return nil, err
 	}
-	if scoringModeOrDefault(t.ScoringMode) != model.ScoringModeELO {
-		return nil, BadRequest("该赛事不是 ELO 模式")
+	if !eloApplies(t) {
+		return []*EloStandingRow{}, nil
 	}
 	var regs []model.Registration
 	if err := s.DB.Preload("Team").Preload("Team.Members.User").

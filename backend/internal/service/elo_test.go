@@ -2,7 +2,6 @@ package service
 
 import (
 	"math"
-	"net/http"
 	"testing"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
@@ -34,54 +33,44 @@ func eloSumDelta(payouts []*eloPayout) float64 {
 	return total
 }
 
-func TestScoringModeNormalize(t *testing.T) {
-	cases := []struct {
-		raw  string
-		want model.ScoringMode
-	}{
-		{"", model.ScoringModeALGS},
-		{"  ", model.ScoringModeALGS},
-		{"algs", model.ScoringModeALGS},
-		{"ALGS", model.ScoringModeALGS},
-		{" elo ", model.ScoringModeELO},
-		{"Elo", model.ScoringModeELO},
+func TestEloAppliesRegardlessOfScoringMode(t *testing.T) {
+	// ELO 归位：结算不再看赛事原来的 scoring_mode。
+	// 这里钉住「任何赛事都结算」这条事实 —— 如果以后有人把
+	// `t.ScoringMode == elo` 的判断塞回 settleElo，这条断言会先失败。
+	cases := []model.ScoringMode{
+		"",
+		model.ScoringModeALGS,
+		model.ScoringModeELO,
+		"bogus",
 	}
-	for _, c := range cases {
-		got, err := normalizeScoringMode(c.raw)
-		if err != nil {
-			t.Fatalf("%q 应通过：%v", c.raw, err)
-		}
-		if got != c.want {
-			t.Fatalf("%q 应归一化为 %q，got %q", c.raw, c.want, got)
+	for _, mode := range cases {
+		tournament := &model.Tournament{ScoringMode: mode}
+		if !eloApplies(tournament) {
+			t.Fatalf("scoring_mode=%q 的赛事也必须结算 ELO", mode)
 		}
 	}
-
-	if _, err := normalizeScoringMode("ladder"); err == nil {
-		t.Fatal("未知计分模式应返回 400")
-	} else {
-		wantStatus(t, "计分模式", err, http.StatusBadRequest)
-		if msg := AsAppError(err).Message; msg != "未知计分模式：ladder（可选 algs / elo）" {
-			t.Fatalf("文案不对：%q", msg)
-		}
+	if eloApplies(nil) {
+		t.Fatal("没有加载到赛事时不该结算")
 	}
 }
 
-func TestScoringModeDefaultAndLabel(t *testing.T) {
-	// 历史空值一律按 ALGS：迁移默认值与旧赛事都不能因为缺值被当成 ELO。
-	if got := scoringModeOrDefault(""); got != model.ScoringModeALGS {
-		t.Fatalf("空值应回落 ALGS，got %q", got)
+func TestPlayerEloSnapshot(t *testing.T) {
+	// 选手卡片与积分中心共用这一份读数：0 分回落到起评分，展示保留两位。
+	rating, games := playerEloSnapshot(nil)
+	if rating != scoring.EloInitRating || games != 0 {
+		t.Fatalf("nil 用户应回起评分与 0 局，got %v / %v", rating, games)
 	}
-	if got := scoringModeOrDefault("bogus"); got != model.ScoringModeALGS {
-		t.Fatalf("脏值应回落 ALGS，got %q", got)
+	rating, games = playerEloSnapshot(&model.User{EloRating: 0, EloGames: 0})
+	if rating != scoring.EloInitRating || games != 0 {
+		t.Fatalf("0 分应回落到起评分，got %v / %v", rating, games)
 	}
-	if got := scoringModeOrDefault(model.ScoringModeELO); got != model.ScoringModeELO {
-		t.Fatalf("ELO 应原样返回，got %q", got)
+	rating, games = playerEloSnapshot(&model.User{EloRating: 2431.2399999998, EloGames: 12})
+	if rating != 2431.24 || games != 12 {
+		t.Fatalf("评分应保留两位、局数原样，got %v / %v", rating, games)
 	}
-	if got := model.ScoringModeELO.Label(); got != "ELO 名次分" {
-		t.Fatalf("ELO 模式中文名不对：%q", got)
-	}
-	if got := model.ScoringModeALGS.Label(); got != "ALGS 积分" {
-		t.Fatalf("ALGS 模式中文名不对：%q", got)
+	rating, _ = playerEloSnapshot(&model.User{EloRating: 2387.6549, EloGames: 3})
+	if rating != 2387.65 {
+		t.Fatalf("评分应四舍五入到两位，got %v", rating)
 	}
 }
 

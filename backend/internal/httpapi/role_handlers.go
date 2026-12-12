@@ -1,0 +1,112 @@
+package httpapi
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/YtMour/ApexNexus/backend/internal/service"
+)
+
+// roleHandler 是「自定义角色」的后台入口：列表、新建、改名、删除。
+//
+// 为什么单独一个 handler 类型：它管理的是「角色本身」而不是某一格权限，
+// 与 permissionHandler（矩阵）边界不同：这里要 roles.manage，矩阵要
+// permissions.manage。两组接口都挂在 /api/admin 下，由 lead 在 router.go 接线：
+//
+//	GET    /api/admin/roles        → {items:[{key,label,base,builtin,description}]}
+//	POST   /api/admin/roles        {key,label,base,description}
+//	PATCH  /api/admin/roles/:key   {label,base,description}
+//	DELETE /api/admin/roles/:key
+//
+// 鉴权是两层：路由组已有 authRequired + adminOnly（adminAccess 的中间件
+// 由 lead 换成 service.AdminAccess 后自建 staff 角色也能进），
+// handler 里再兜一道不重复判 —— 参数与权限校验统一在服务层。
+type roleHandler struct {
+	svc *service.Service
+}
+
+// list 返回全部角色：GET /api/admin/roles → {items}
+//
+// 内置角色也返回：后台角色页是一张完整的表，前端不该再维护一份
+// 「内置五角色」的本地字典 —— 两边各存一份中文名，迟早会漂移。
+func (h *roleHandler) list(c *gin.Context) {
+	items, err := h.svc.ListRoles()
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// roleCreateInput 是 POST /api/admin/roles 的入参。
+type roleCreateInput struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Base        string `json:"base"`
+	Description string `json:"description"`
+}
+
+// create 新建自建角色：POST /api/admin/roles
+//
+// 校验与唯一性检查全在服务层：handler 只负责转参数，
+// 内部脚本直接调 CreateRole 时走同一套「key 2-32、base 五级、label 2-32」。
+func (h *roleHandler) create(c *gin.Context) {
+	var in roleCreateInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	role, err := h.svc.CreateRole(currentUser(c), in.Key, in.Label, in.Base, in.Description)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusCreated, role)
+}
+
+// roleUpdateInput 是 PATCH /api/admin/roles/:key 的入参。
+//
+// 三个字段都是指针：只改传了的。「没传 base」不能被解释成
+// 「把继承改成空 → 默认 player」，否则一次改名就会把角色权限悄悄砍到底。
+type roleUpdateInput struct {
+	Label       *string `json:"label"`
+	Base        *string `json:"base"`
+	Description *string `json:"description"`
+}
+
+// update 修改自建角色的名称 / 继承 / 说明：PATCH /api/admin/roles/:key
+//
+// 内置角色由服务层回 400：它们的名称与能力边界是代码里的产品口径，
+// 允许改名会出现「后台显示管理维护员、代码按 admin 判定」的分裂。
+func (h *roleHandler) update(c *gin.Context) {
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	var in roleUpdateInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	role, err := h.svc.UpdateRole(currentUser(c), key, in.Label, in.Base, in.Description)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, role)
+}
+
+// remove 删除自建角色：DELETE /api/admin/roles/:key → 204
+//
+// 内置角色 400、仍有用户使用时 409：这两条在服务层判定，
+// handler 不重复实现「角色能不能删」的规则。
+func (h *roleHandler) remove(c *gin.Context) {
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteRole(currentUser(c), key); err != nil {
+		respondError(c, err)
+		return
+	}
+	noContent(c)
+}

@@ -40,8 +40,9 @@ type CreateTournamentInput struct {
 	MercenaryEnabled bool   `json:"mercenaryEnabled"`
 	MaxTeams         int    `json:"maxTeams"`
 	Format           string `json:"format"`
-	// ScoringMode 是计分模式（algs / elo）：缺省 algs，与历史赛事一致。
-	// 切到 elo 之后，录分会在同一个事务里结算个人 Elo（见 service/elo.go）。
+	// ScoringMode 是历史字段（algs / elo），仅为兼容旧客户端保留：
+	// ELO 归位后任何赛事录分都会结算个人 Elo，这个字段不再影响结算、
+	// 也不再写库；新前端不再提交它。
 	ScoringMode         string `json:"scoringMode"`
 	Division            string `json:"division"`
 	MatchPointThreshold int    `json:"matchPointThreshold"`
@@ -66,8 +67,8 @@ type TournamentPatch struct {
 	MercenaryEnabled *bool   `json:"mercenaryEnabled"`
 	MaxTeams         *int    `json:"maxTeams"`
 	Format           *string `json:"format"`
-	// ScoringMode 只有后台能改：切模式会让录分开始结算个人 Elo，
-	// 已经打完的成绩不会补算，属于运营的显式动作。
+	// ScoringMode 是历史字段，仅为兼容旧客户端保留：ELO 结算已经不再
+	// 依赖它（见 service/elo.go 的 eloApplies），这里既不校验也不写库。
 	ScoringMode         *string `json:"scoringMode"`
 	Status              *string `json:"status"`
 	Division            *string `json:"division"`
@@ -126,10 +127,8 @@ type TournamentView struct {
 	// MercenaryEnabled 决定本场赛事接不接受雇佣兵报名（阵容条目带 mercenary=true）。
 	MercenaryEnabled bool   `json:"mercenaryEnabled"`
 	Format           string `json:"format"`
-	// ScoringMode / ScoringModeLabel 是计分模式（algs / elo）与中文名；
-	// 前端据此决定展示 ALGS 积分榜还是 ELO 榜（两者可以同时在页面上）。
-	ScoringMode         string            `json:"scoringMode"`
-	ScoringModeLabel    string            `json:"scoringModeLabel"`
+	// ScoringMode 已从对外视图移除：ELO 不再是「赛事计分模式」，
+	// 锦标赛页面不再需要按它决定展示什么（个人 Elo 在选手数据里）。
 	Division            string            `json:"division"`
 	MatchPointThreshold int               `json:"matchPointThreshold"`
 	KillsCapPerMatch    int               `json:"killsCapPerMatch"`
@@ -185,13 +184,8 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if format != model.FormatPoints && format != model.FormatMatchPoint {
 		return nil, BadRequest("未知赛制")
 	}
-	// 计分模式决定录分时会不会结算个人 Elo：缺省 algs，只接受 algs / elo。
-	// 与赛制（Format）正交：赛制决定「什么时候结束」，计分模式决定「分怎么算」，
-	// 赛点制的赛事同样可以用 Elo 结算。
-	scoringMode, err := normalizeScoringMode(in.ScoringMode)
-	if err != nil {
-		return nil, err
-	}
+	// 计分模式（in.ScoringMode）是历史字段：ELO 归位后不再参与建赛校验，
+	// 也不再写入 scoring_mode；旧客户端传 elo 只当没传，任何赛事都结算 Elo。
 	totalMatches := in.TotalMatches
 	if totalMatches == 0 {
 		totalMatches = 6
@@ -244,7 +238,6 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		// 是否接受雇佣兵由建赛人显式勾选，缺省关闭（见 CreateTournamentInput 的说明）。
 		MercenaryEnabled:    in.MercenaryEnabled,
 		Format:              format,
-		ScoringMode:         scoringMode,
 		Division:            division,
 		MatchPointThreshold: threshold,
 		KillsCapPerMatch:    in.KillsCapPerMatch,
@@ -736,15 +729,6 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		}
 		updates["format"] = format
 	}
-	if patch.ScoringMode != nil {
-		// 切到 elo 只影响此后的录分：已经打完的局不会回头补算，
-		// 补算要按新的 K 档与队均分重跑整场，属于「重置积分」这类危险动作。
-		scoringMode, err := normalizeScoringMode(*patch.ScoringMode)
-		if err != nil {
-			return nil, err
-		}
-		updates["scoring_mode"] = scoringMode
-	}
 	if patch.KillsCapPerMatch != nil {
 		if *patch.KillsCapPerMatch < 0 || *patch.KillsCapPerMatch > 30 {
 			return nil, BadRequest("单局击杀上限需在 0-30 之间（0 表示不封顶）")
@@ -1042,8 +1026,6 @@ func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit
 			TeamSize:            teamSizeOrDefault(t.TeamSize),
 			MercenaryEnabled:    t.MercenaryEnabled,
 			Format:              string(t.Format),
-			ScoringMode:         string(scoringModeOrDefault(t.ScoringMode)),
-			ScoringModeLabel:    scoringModeOrDefault(t.ScoringMode).Label(),
 			Division:            divisionOrDefault(t.Division),
 			MatchPointThreshold: t.MatchPointThreshold,
 			KillsCapPerMatch:    t.KillsCapPerMatch,
@@ -1227,8 +1209,6 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		TeamSize:            teamSizeOrDefault(t.TeamSize),
 		MercenaryEnabled:    t.MercenaryEnabled,
 		Format:              string(t.Format),
-		ScoringMode:         string(scoringModeOrDefault(t.ScoringMode)),
-		ScoringModeLabel:    scoringModeOrDefault(t.ScoringMode).Label(),
 		Division:            divisionOrDefault(t.Division),
 		MatchPointThreshold: t.MatchPointThreshold,
 		KillsCapPerMatch:    t.KillsCapPerMatch,
@@ -2191,9 +2171,9 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		// 因此要随副本一起复制；否则复刻一场雇佣兵赛会变回默认关闭。
 		MercenaryEnabled: src.MercenaryEnabled,
 		Format:           format,
-		// 计分模式属于赛事规则：副本必须按原规则继续结算，
-		// 复制成 algs 会让「再来一场」的 ELO 赛事突然变成积分榜。
-		ScoringMode:         scoringModeOrDefault(src.ScoringMode),
+		// ScoringMode 仅作为历史列原样复制：它不再影响结算，
+		// 副本没必要把它重置成 algs，也不该丢掉源赛事的历史值。
+		ScoringMode:         src.ScoringMode,
 		Division:            model.Division(divisionOrDefault(src.Division)),
 		MatchPointThreshold: threshold,
 		KillsCapPerMatch:    src.KillsCapPerMatch,
