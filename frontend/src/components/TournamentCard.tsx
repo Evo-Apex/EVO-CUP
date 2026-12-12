@@ -78,7 +78,9 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
         {/* 顶部边缘光 */}
         <span className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-transparent to-transparent transition-all duration-300 group-hover:via-ember/90" />
 
-        <div className="relative h-36 shrink-0 overflow-hidden">
+        {/* 封面带：EVO 下整块折叠（skin-bg-media，v33 · F）—— 固定高度容器藏 img 会留空壳，
+            所以类挂在容器上；折叠后卡片首元素变标题，间距沿用现有 padding。 */}
+        <div className="skin-bg-media relative h-36 shrink-0 overflow-hidden">
           {fallbackBroken ? (
             <div className="absolute inset-0 bg-[radial-gradient(26rem_14rem_at_20%_0%,color-mix(in_srgb,var(--accent)_32%,transparent),transparent_65%),radial-gradient(22rem_12rem_at_90%_10%,color-mix(in_srgb,var(--accent-3)_18%,transparent),transparent_60%)]" />
           ) : (

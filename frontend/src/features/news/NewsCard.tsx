@@ -113,7 +113,7 @@ export function NewsCover({
   const altText = alt.trim() || "作战资讯封面";
 
   return (
-    <div className={cn("relative overflow-hidden bg-panel-2", className)}>
+    <div className={cn("skin-bg-media relative overflow-hidden bg-panel-2", className)}>
       {current ? (
         <img
           src={current}

@@ -154,8 +154,9 @@ export function WelcomeCurtain() {
           exit={{ opacity: 0 }}
           transition={{ duration: FADE_SECONDS, ease: "easeOut" }}
         >
-          {/* 背景：主题色雾光 + HUD 网格 + 扫描线 */}
-          <div aria-hidden className="pointer-events-none absolute inset-0">
+          {/* 背景：主题色雾光 + HUD 网格 + 扫描线；EVO 下整层退场（skin-bg-media，v33 · F），
+              品牌 mark 与字母幕保留 —— logo 是内容媒体。 */}
+          <div aria-hidden className="skin-bg-media pointer-events-none absolute inset-0">
             <div
               className="absolute inset-0"
               style={{

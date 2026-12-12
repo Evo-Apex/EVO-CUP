@@ -290,7 +290,7 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
       <img
         src="/assets/algs/stage.webp"
         alt="ALGS 电竞舞台"
-        className="algs-hero-stage"
+        className="skin-bg-media algs-hero-stage"
         loading="eager"
         fetchPriority="high"
         decoding="async"
@@ -303,7 +303,7 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
         src="/assets/algs/left-legend.webp"
         alt=""
         aria-hidden="true"
-        className="algs-legend algs-legend-left hidden lg:block"
+        className="skin-bg-media algs-legend algs-legend-left hidden lg:block"
         loading="lazy"
         decoding="async"
         onError={hideImage}
@@ -312,7 +312,7 @@ function ApexEditorialHero({ live }: { live: LiveProps }) {
         src="/assets/algs/right-legend.webp"
         alt=""
         aria-hidden="true"
-        className="algs-legend algs-legend-right hidden lg:block"
+        className="skin-bg-media algs-legend algs-legend-right hidden lg:block"
         loading="lazy"
         decoding="async"
         onError={hideImage}
@@ -1078,7 +1078,7 @@ function EmberHero({ live }: { live: LiveProps }) {
         <img
           src={ongoing?.coverUrl || "/assets/hero-arena.webp"}
           alt="三名传奇俯瞰峡谷竞技场"
-          className="absolute inset-0 h-full w-full object-cover opacity-25 [filter:sepia(0.2)_saturate(1.06)]"
+          className="skin-bg-media absolute inset-0 h-full w-full object-cover opacity-25 [filter:sepia(0.2)_saturate(1.06)]"
           loading="eager"
           fetchPriority="high"
           decoding="async"
@@ -1407,7 +1407,7 @@ function EvoHero({ live }: { live: LiveProps }) {
         <img
           src={ongoing?.coverUrl || "/assets/hero-arena.webp"}
           alt="三名传奇俯瞰峡谷竞技场"
-          className="h-full w-full object-cover opacity-80 grayscale-[0.4]"
+          className="skin-bg-media h-full w-full object-cover opacity-80 grayscale-[0.4]"
           loading="eager"
           fetchPriority="high"
           decoding="async"
@@ -1472,7 +1472,7 @@ function EmberLiveOps({ live }: { live: LiveProps }) {
               <img
                 src={ongoing.coverUrl || "/assets/covers/community-cup.webp"}
                 alt=""
-                className="absolute inset-0 h-full w-full object-cover opacity-75 transition-transform duration-[900ms] group-hover:scale-[1.04]"
+                className="skin-bg-media absolute inset-0 h-full w-full object-cover opacity-75 transition-transform duration-[900ms] group-hover:scale-[1.04]"
                 loading="lazy"
                 decoding="async"
                 onError={hideImage}

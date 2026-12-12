@@ -46,8 +46,9 @@ export function MapServerPanel() {
                 key={map.id}
                 className="group flex flex-col overflow-hidden border border-line/70 bg-panel-2/30 transition-colors hover:border-ember/50"
               >
-                {/* hero-dark 保证图片上的文字在任何皮肤 / 亮色模式下都保持浅色 */}
-                <div className="hero-dark relative aspect-[16/9] overflow-hidden">
+                {/* hero-dark 保证图片上的文字在任何皮肤 / 亮色模式下都保持浅色；
+                    EVO 下整块头图折叠（skin-bg-media，v33 · F），卡片塌成纯色 panel */}
+                <div className="skin-bg-media hero-dark relative aspect-[16/9] overflow-hidden">
                   <img
                     src={map.image}
                     alt={`${map.name} 地图`}

@@ -197,8 +197,11 @@
   --on-accent: #08111c;
   --fg: #e8eef6;
   --muted: #94a3b6;
-  --glow-1: rgba(47, 123, 255, 0.1);
-  --glow-2: rgba(46, 196, 166, 0.05);
+  /* v33 · F：EVO 三平面纯色语言 —— body 三层径向光晕整组退场。
+     glow-3 本来就是 transparent，1/2 也置透明，渐变从 token 源头消失
+     （EVO 覆盖段里还有一条 body background-image: none 双保险）。 */
+  --glow-1: transparent;
+  --glow-2: transparent;
   --glow-3: transparent;
   --radius-sm: 0px;
   --radius-lg: 0px;
@@ -223,8 +226,9 @@
   --on-accent: #f8fbff;
   --fg: #111820;
   --muted: #566274;
-  --glow-1: rgba(29, 95, 209, 0.06);
-  --glow-2: rgba(13, 107, 90, 0.04);
+  /* v33 · F：亮色档同暗色档，光晕整组退场。 */
+  --glow-1: transparent;
+  --glow-2: transparent;
   --glow-3: transparent;
 }
 
@@ -634,6 +638,32 @@
   opacity: 0.5;
 }
 
+/* ---- v33 · F：EVO 三平面纯色语言 —— 卡片内容里的装饰背景媒体一律退场 ----
+ * 判据（F-2）：拿掉之后卡片信息仍然完整 = 装饰媒体，挂 skin-bg-media 类；
+ * 头像 / 队徽 / 段位截图 / 审核图 / 品牌 logo（含 evo.svg）/ 正文图 = 内容媒体，不挂。
+ * 类加在容器上而不是 img 上：封面块是固定高度容器（h-36 / aspect-*），
+ * 只藏 img 会留一个空壳。规则集中在这一个块里，组件只留类名、不留皮肤分支
+ * （CSS-first：封面与 hero 散落在列表、卡片、portal 多处，逐组件接 preferences
+ * store 漏一个就残留）。 */
+[data-skin="evo"] .skin-bg-media {
+  display: none !important;
+}
+/* 全屏质感三件套：噪点 / 网格 / 颗粒都是纯叠加层（pointer-events: none），整层藏掉；
+   原先的 hud-grid 64px 覆盖规则随「隐藏」一并作废。 */
+[data-skin="evo"] .hud-noise,
+[data-skin="evo"] .hud-grid,
+[data-skin="evo"] .fx-grain {
+  display: none !important;
+}
+/* 扫光挂在 .fx-sweep::after 上，而 fx-sweep 元素本身可能带面板内容 —— 只藏伪元素。 */
+[data-skin="evo"] .fx-sweep::after {
+  display: none;
+}
+/* body 三层径向光晕：token 已置 transparent，这里再从 background-image 源头切一刀。 */
+[data-skin="evo"] body {
+  background-image: none;
+}
+
 /* 亮色模式：弱化深色叠加层 */
 [data-mode="light"] .hud-noise {
   opacity: 0.25;
@@ -719,10 +749,9 @@
   --on-accent: #08111c;
 }
 
-/* 皮肤对首屏主视觉做轻量调色，避免图片固有色与强调色打架 */
-[data-skin="evo"] .hero-dark img {
-  filter: saturate(0.55) hue-rotate(185deg) brightness(0.82);
-}
+/* 皮肤对首屏主视觉做轻量调色，避免图片固有色与强调色打架
+   （v33 · F：EVO 一档随首屏图一并移除 —— EVO 下 hero 图被 skin-bg-media 折叠，
+   规则成死码；顺带让品牌 logo（evo.svg）不再被 hue-rotate 拧色） */
 [data-skin="ember"] .hero-dark img {
   filter: sepia(0.22) saturate(1.08) hue-rotate(-6deg) brightness(0.95);
 }

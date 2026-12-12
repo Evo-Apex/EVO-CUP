@@ -91,7 +91,7 @@ export default function Feedback() {
         <img
           src="/assets/covers/community-cup.webp"
           alt=""
-          className="absolute inset-0 h-full w-full object-cover opacity-[0.14]"
+          className="skin-bg-media absolute inset-0 h-full w-full object-cover opacity-[0.14]"
           onError={(event) => {
             event.currentTarget.style.display = "none";
           }}
