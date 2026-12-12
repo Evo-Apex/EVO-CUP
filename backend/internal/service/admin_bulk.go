@@ -710,8 +710,10 @@ func normalizeAdminCreateUser(in AdminCreateUserInput) (adminCreateUserPlan, err
 	if role == "" {
 		role = model.RolePlayer
 	}
-	if !role.Valid() {
-		return plan, BadRequest("未知角色：%s（可选 admin / maintainer / organizer / captain / player）", in.Role)
+	// 自建角色也允许：这里只校验 key 形状（2-32 小写字母数字下划线），
+	// 角色是否真实存在交给 CreateUserByAdmin 查 roles 表，纯函数不碰库。
+	if !validCustomRoleKey(string(role)) {
+		return plan, BadRequest("未知角色：%s（可选内置角色或自建角色）", in.Role)
 	}
 
 	eaID := strings.TrimSpace(in.EAID)
@@ -769,6 +771,12 @@ func (s *Service) CreateUserByAdmin(actor *model.User, in AdminCreateUserInput) 
 	if err != nil {
 		return nil, err
 	}
+	// 角色存在性在这里查库：内置或自建都必须真实存在，否则用户会挂着一个空角色。
+	roleKey, err := s.ValidateRoleAssignment(string(plan.Role))
+	if err != nil {
+		return nil, err
+	}
+	plan.Role = model.Role(roleKey)
 	if plan.Role == model.RoleAdmin {
 		if !IsSuperAdmin(actor) {
 			return nil, Forbidden("仅超级管理员可创建超级管理员账号")
@@ -824,4 +832,20 @@ func (s *Service) CreateUserByAdmin(actor *model.User, in AdminCreateUserInput) 
 		return nil, ErrFromDB(err, "创建用户失败")
 	}
 	return buildAdminUserView(user), nil
+}
+
+// validCustomRoleKey 只校验角色 key 的形状（与 role_admin.go 的规范一致），
+// 供不连库的纯函数使用；存在性由 service.ValidateRoleAssignment 在落库前确认。
+func validCustomRoleKey(key string) bool {
+	if len(key) < 2 || len(key) > 32 {
+		return false
+	}
+	for _, r := range key {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }

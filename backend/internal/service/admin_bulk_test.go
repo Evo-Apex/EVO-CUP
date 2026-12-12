@@ -415,7 +415,7 @@ func TestNormalizeAdminCreateUserErrors(t *testing.T) {
 		{"邮箱超长", withEmail(strings.Repeat("a", 160) + "@b.com")},
 		{"密码 7 位", withPassword("1234567")},
 		{"密码为空", withPassword("")},
-		{"未知角色", withRole("root")},
+		{"未知角色（形状非法）", withRole("Root Role!")},
 		{"EA ID 65 字符", withEAID(strings.Repeat("影", adminCreateEAIDMax+1))},
 		{"昵称 1 个字符", withNickname("影")},
 		{"昵称 25 个字符", withNickname(strings.Repeat("影", playerNicknameMaxRunes+1))},

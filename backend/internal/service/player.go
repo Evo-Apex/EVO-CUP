@@ -3,9 +3,11 @@ package service
 import (
 	"errors"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -15,6 +17,14 @@ import (
 
 // recentMatchesLimit 是最近战绩的最大条数：前端表格一屏展示，再多也没有信息量。
 const recentMatchesLimit = 10
+
+const (
+	// eloHistoryDefaultLimit 是 ELO 走势的默认点数：一屏折线 20 个点足够看清趋势。
+	eloHistoryDefaultLimit = 20
+	// eloHistoryMaxLimit 是走势条数上限：再多前端折线也画不出信息量，
+	// 只会把响应体撑大（每个点 5 个字段），故这里是硬上限、超了截断而不报错。
+	eloHistoryMaxLimit = 50
+)
 
 // PlayerTeam 是选手当前战队的公开信息。
 type PlayerTeam struct {
@@ -61,6 +71,28 @@ type PlayerRecentMatch struct {
 	Kills           int        `json:"kills"`
 	Points          int        `json:"points"`
 	PlayedAt        *time.Time `json:"playedAt"`
+}
+
+// PlayerEloHistoryItem 是 ELO 走势折线上的一个点。
+//
+// 只给「这一局结算后的分数 + 变化量」：ratingBefore 恒等于上一个点的
+// ratingAfter，单独下发只会在首点（没有上一局）时出现一个没有意义的 0。
+type PlayerEloHistoryItem struct {
+	RatingAfter float64   `json:"ratingAfter"`
+	Delta       float64   `json:"delta"`
+	CreatedAt   time.Time `json:"createdAt"`
+	// TournamentTitle 是这场结算所属赛事的标题；赛事已删 / 旧数据联表不到时
+	// 省略该字段（而非下发空串），前端按「来源未知」处理即可。
+	TournamentTitle string `json:"tournamentTitle,omitempty"`
+	// MatchID 是这一局比赛的 ID；旧版「按大厅合并结算」的历史行没有单局，
+	// 此时为 ""，前端点击时按「没有可跳转的局」处理。
+	MatchID string `json:"matchId"`
+}
+
+// PlayerEloHistory 是 GET /api/players/:id/elo-history 的响应。
+// Items 恒为非 nil 数组：JSON 输出 {"items":[]}，前端直接遍历不会崩。
+type PlayerEloHistory struct {
+	Items []PlayerEloHistoryItem `json:"items"`
 }
 
 // PlayerProfile 是 GET /api/players/:id 的响应。
@@ -110,6 +142,18 @@ type playerMatchRow struct {
 	Kills           int       `gorm:"column:kills"`
 	Points          int       `gorm:"column:points"`
 	CreatedAt       time.Time `gorm:"column:created_at"`
+}
+
+// playerEloHistoryRow 是 ELO 走势的取数行：elo_histories LEFT JOIN tournaments。
+//
+// 可空列全部在 SQL 里 COALESCE：LEFT JOIN 不到标题、旧版「大厅合并结算」
+// 留下的 match_id 为 NULL 的历史行，直接扫进 string 会报 NULL 转换错误。
+type playerEloHistoryRow struct {
+	RatingAfter     float64   `gorm:"column:rating_after"`
+	Delta           float64   `gorm:"column:delta"`
+	CreatedAt       time.Time `gorm:"column:created_at"`
+	TournamentTitle string    `gorm:"column:tournament_title"`
+	MatchID         string    `gorm:"column:match_id"`
 }
 
 // PlayerProfile 返回公开选手卡片。
@@ -181,6 +225,52 @@ func (s *Service) PlayerProfile(userID string) (*PlayerProfile, error) {
 	profile.Stats = buildPlayerStats(rows)
 	profile.RecentMatches = buildRecentMatches(rows, recentMatchesLimit)
 	return profile, nil
+}
+
+// PlayerEloHistory 返回选手最近的 ELO 走势（按结算时间升序，可直接画折线）。
+//
+// 公开只读，与选手卡片同权限：Elo 记在选手身上、与战队无关，无队选手同样有走势。
+// limit 缺省 20、上限 50；非法值（<=0 或超上限）一律归一而不报 400 ——
+// 折线少几个点，好过整个接口失败。
+func (s *Service) PlayerEloHistory(userID string, limit int) (*PlayerEloHistory, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil, NotFound("选手不存在")
+	}
+	// 先挡非法 uuid：直接塞进 WHERE 会让 Postgres 报 uuid 类型错误、变成 500；
+	// 而「这个 id 没有对应的选手」对外就是同一个 404。
+	if _, err := uuid.Parse(userID); err != nil {
+		return nil, NotFound("选手不存在")
+	}
+
+	var user model.User
+	if err := s.DB.Select("id").First(&user, "id = ?", userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NotFound("选手不存在")
+		}
+		return nil, err
+	}
+
+	rows := make([]playerEloHistoryRow, 0, eloHistoryMaxLimit)
+	err := s.DB.Table("elo_histories AS eh").
+		Select(`COALESCE(eh.rating_after, 0) AS rating_after,
+		        COALESCE(eh.delta, 0) AS delta,
+		        eh.created_at AS created_at,
+		        COALESCE(t.title, '') AS tournament_title,
+		        COALESCE(eh.match_id::text, '') AS match_id`).
+		// LEFT JOIN 而不是 JOIN：赛事被删 / 联表不到标题时，这一局的分数仍要还给选手，
+		// 不能因为「标题没了」就把整段历史吞掉。
+		Joins("LEFT JOIN tournaments t ON t.id = eh.tournament_id").
+		Where("eh.user_id = ?", userID).
+		// 取最近 N 条：走势随赛季无限增长，一次不该把全部历史读进内存；
+		// 升序整理与「保留最近 N 条」的截断在 buildEloHistory 里统一做一次（纯函数可测）。
+		Order("eh.created_at DESC, eh.id DESC").
+		Limit(normalizeEloHistoryLimit(limit)).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, ErrFromDB(err, "读取 ELO 走势失败")
+	}
+	return &PlayerEloHistory{Items: buildEloHistory(rows, limit)}, nil
 }
 
 // loadPlayerMemberships 读取该用户全部在队记录（含战队资料），按加入时间倒序。
@@ -277,6 +367,52 @@ func buildRecentMatches(rows []playerMatchRow, limit int) []PlayerRecentMatch {
 		})
 	}
 	return items
+}
+
+// buildEloHistory 把行集整理成「按时间升序」的走势（纯函数）。
+//
+// 先全量升序、再从尾部取 limit 条：先截断再排序会把最旧的点留在图上、
+// 把最近的分丢掉 —— 折线的语义是「最近 N 局怎么走」，必须按时间从左到右
+// 且只保留最近的 N 个点，这两个口径在这里一次定死，调用方只负责取数。
+func buildEloHistory(rows []playerEloHistoryRow, limit int) []PlayerEloHistoryItem {
+	limit = normalizeEloHistoryLimit(limit)
+	sorted := make([]playerEloHistoryRow, len(rows))
+	copy(sorted, rows)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if !sorted[i].CreatedAt.Equal(sorted[j].CreatedAt) {
+			return sorted[i].CreatedAt.Before(sorted[j].CreatedAt)
+		}
+		// 同一时刻的并列行（旧版大厅合并结算一次写多行）按 matchId 兜底：
+		// 顺序每次必须一致，否则前端折线每刷新一次就抖一次。
+		return sorted[i].MatchID < sorted[j].MatchID
+	})
+	if len(sorted) > limit {
+		sorted = sorted[len(sorted)-limit:]
+	}
+	items := make([]PlayerEloHistoryItem, 0, len(sorted))
+	for _, row := range sorted {
+		items = append(items, PlayerEloHistoryItem{
+			// 与选手卡片同一展示精度（见 elo.go 的 roundElo / playerEloSnapshot）：
+			// 折线最后一个点必须和卡片上的 eloRating 显示成同一个数。
+			RatingAfter:     roundElo(row.RatingAfter),
+			Delta:           roundElo(row.Delta),
+			CreatedAt:       row.CreatedAt,
+			TournamentTitle: row.TournamentTitle,
+			MatchID:         row.MatchID,
+		})
+	}
+	return items
+}
+
+// normalizeEloHistoryLimit 统一走势条数：默认 20、上限 50；非法值（<=0）按默认。
+func normalizeEloHistoryLimit(limit int) int {
+	if limit <= 0 {
+		return eloHistoryDefaultLimit
+	}
+	if limit > eloHistoryMaxLimit {
+		return eloHistoryMaxLimit
+	}
+	return limit
 }
 
 // nonNilStrings 保证 JSON 输出为 [] 而不是 null：前端契约里
