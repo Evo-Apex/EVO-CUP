@@ -1156,16 +1156,13 @@ function RoleDrawer({
     return Array.from(map, ([name, items]) => ({ name, items }));
   }, [permissions]);
 
-  /** 已勾格子数：旧模板卡右上角那颗计数。 */
-  const checkedCount = draft ? permissions.filter((item) => draft[item.key] === true).length : 0;
-
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`编辑角色 · ${detail?.role.label ?? roleKey}`}
-      description="勾的是最终生效值；保存只落「与默认不同」的差集，重置一键回收全部覆盖。"
-      className="max-w-xl"
+      title={`角色抽屉 · ${detail?.role.label ?? roleKey}`}
+      description="勾的是最终生效值；「≠ 默认」标出与基础角色默认矩阵不同的格子。保存按差集落库，重置一键回默认。"
+      className="max-w-2xl"
       footer={
         <>
           <Button
@@ -1202,8 +1199,8 @@ function RoleDrawer({
               if (draft) saveMutation.mutate(draft);
             }}
           >
-            {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-            {saveMutation.isPending ? "保存中" : dirty ? `保存（${dirtyTotal} 格改动）` : "保存"}
+            {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            {dirty && !saveMutation.isPending ? `保存（${dirtyTotal} 格改动）` : "保存"}
           </Button>
         </>
       }
@@ -1218,27 +1215,27 @@ function RoleDrawer({
         />
       ) : (
         <div className="space-y-4">
-          {/* 角色身份行：旧表单提示的排法——一行 mono 小字，不再画盒子 */}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+          {/* 角色身份行：等级分、继承、人数、覆盖数 —— 抽屉里不用翻回角色表 */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border border-line bg-void/30 px-3 py-2 text-[12px] text-muted">
             <span className="inline-flex items-center gap-1.5">
-              <span className="font-mono text-[13px] normal-case text-ink">{detail.role.key}</span>
+              <span className="font-mono text-[13px] text-ink">{detail.role.key}</span>
               <Badge tone={detail.role.builtin ? "muted" : "flare"}>
                 {detail.role.builtin ? "内置" : "自建"}
               </Badge>
             </span>
-            <span>
+            <span className="font-mono">
               等级 <span className="text-ink">{detail.role.rank || "——"}</span>
             </span>
-            <span>
+            <span className="font-mono">
               继承 <span className="text-ink">{detail.role.base || "——"}</span>
             </span>
-            <span>
+            <span className="font-mono">
               用户 <span className="text-ink">{detail.role.userCount}</span>
             </span>
-            <span>
+            <span className="font-mono">
               覆盖 <span className="text-ink">{detail.role.overrideCount}</span> 格
             </span>
-            <span className="ml-auto">
+            <span className="ml-auto font-mono text-muted/80">
               与默认不同 <span className="text-ember">{changedVsDefault}</span> / {permissions.length} 格
             </span>
           </div>
@@ -1247,19 +1244,18 @@ function RoleDrawer({
             <p className="text-[12px] leading-relaxed text-muted">{detail.role.description}</p>
           ) : null}
 
-          {/* 页面开放：旧模板卡同款壳。page.* 的角色级开关——这里关掉，
-              该角色全族人都进不去对应页面；个人可在「管理员」名单的权限
-              抽屉里单独开回（个人层压角色层）。 */}
-          <div className="border border-line bg-void/30">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 px-3 py-2">
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
-                <ListChecks className="h-3 w-3" />
+          {/* 页面开放：page.* 的角色级开关——这里关掉，该角色全族人都进不去
+              对应页面；个人可在「管理员」名单的权限抽屉里单独开回（个人层压角色层）。 */}
+          <div className="border border-line bg-void/30 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ember/80">
                 页面开放
               </span>
-              <span className="font-mono text-[11px] tabular-nums text-muted">默认开放 · 个人覆盖优先</span>
+              <span className="font-mono text-[10px] tracking-[0.14em] text-muted/70">
+                默认开放 · 个人覆盖优先
+              </span>
             </div>
-
-            <div className="space-y-2 px-3 py-2.5">
+            <div className="mt-1.5 grid gap-1 sm:grid-cols-2">
               {PAGE_ACCESS.map((page) => {
                 const checked = draft[page.key] ?? true;
                 return (
@@ -1267,14 +1263,18 @@ function RoleDrawer({
                     key={page.key}
                     className={cn(
                       "flex cursor-pointer items-start gap-1.5 border px-2 py-1 transition-colors",
-                      checked ? "border-ember/40 bg-ember/[0.06]" : "border-line bg-panel-2/30",
+                      checked
+                        ? "border-ember/40 bg-ember/[0.06]"
+                        : "border-warning/40 bg-warning/[0.05]",
                     )}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() =>
-                        setDraft((prev) => (prev ? { ...prev, [page.key]: !prev[page.key] } : prev))
+                        setDraft((prev) =>
+                          prev ? { ...prev, [page.key]: !prev[page.key] } : prev,
+                        )
                       }
                       disabled={busy}
                       className="mt-0.5 h-3.5 w-3.5 accent-[color:var(--accent)]"
@@ -1296,75 +1296,61 @@ function RoleDrawer({
                 );
               })}
             </div>
-
-            <p className="border-t border-line/70 px-3 py-2 text-[11px] leading-relaxed text-muted">
-              角色级开关：关掉后该角色全族进不去对应页面；个人可在「管理员」名单的抽屉里单独开回。
-            </p>
           </div>
 
-          {/* 权限清单：旧模板卡同款壳——逐格勾选 + 「≠ 默认」标记 */}
-          <div className="border border-line bg-void/30">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 px-3 py-2">
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
-                <ListChecks className="h-3 w-3" />
-                角色权限（可再调整）
-              </span>
-              <span className="font-mono text-[11px] tabular-nums text-muted">已勾 {checkedCount} 项</span>
-            </div>
-
-            <div className="max-h-[46vh] space-y-2 overflow-y-auto px-3 py-2.5">
-              {groups.map((group) => (
-                <div key={group.name}>
-                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-ember/80">
-                    {group.name}
-                  </div>
-                  <div className="mt-1 grid gap-1 sm:grid-cols-2">
-                    {group.items.map((item) => {
-                      const checked = draft[item.key] === true;
-                      const offDefault = checked !== (detail.basePermissions[item.key] ?? false);
-                      return (
-                        <label
-                          key={item.key}
-                          className={cn(
-                            "flex cursor-pointer items-start gap-1.5 border px-2 py-1 transition-colors",
-                            checked ? "border-ember/40 bg-ember/[0.06]" : "border-line bg-panel-2/30",
-                          )}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setDraft((prev) => (prev ? { ...prev, [item.key]: !prev[item.key] } : prev))
-                            }
-                            disabled={busy}
-                            className="mt-0.5 h-3.5 w-3.5 accent-[color:var(--accent)]"
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-1">
-                              <span className="block truncate text-[12px] text-ink">
-                                {item.label || item.key}
-                              </span>
-                              {offDefault ? (
-                                <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.12em] text-warning" title="与基础角色默认矩阵不同">
-                                  ≠默认
-                                </span>
-                              ) : null}
-                            </span>
-                            <span className="block truncate font-mono text-[10px] tracking-[0.08em] text-muted/80">
-                              {item.key}
-                            </span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
+          {/* 权限清单：逐格勾选 + 「≠ 默认」标记 */}
+          <div className="max-h-[46vh] space-y-3 overflow-y-auto pr-1">
+            {groups.map((group) => (
+              <div key={group.name}>
+                <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-ember/80">
+                  {group.name}
                 </div>
-              ))}
-            </div>
-
-            <p className="border-t border-line/70 px-3 py-2 text-[11px] leading-relaxed text-muted">
-              只保存「与默认不同」的格：勾上 = 打开，取消 = 关掉；重置一键回收该角色全部覆盖行。
-            </p>
+                <div className="mt-1 grid gap-1 sm:grid-cols-2">
+                  {group.items.map((item) => {
+                    const checked = draft[item.key] === true;
+                    const offDefault = checked !== (detail.basePermissions[item.key] ?? false);
+                    return (
+                      <label
+                        key={item.key}
+                        className={cn(
+                          "flex cursor-pointer items-start gap-1.5 border px-2 py-1 transition-colors",
+                          checked
+                            ? "border-ember/40 bg-ember/[0.06]"
+                            : offDefault
+                              ? "border-warning/40 bg-warning/[0.05]"
+                              : "border-line bg-panel-2/30",
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setDraft((prev) => (prev ? { ...prev, [item.key]: !prev[item.key] } : prev))
+                          }
+                          disabled={busy}
+                          className="mt-0.5 h-3.5 w-3.5 accent-[color:var(--accent)]"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1">
+                            <span className="block truncate text-[12px] text-ink">
+                              {item.label || item.key}
+                            </span>
+                            {offDefault ? (
+                              <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.12em] text-warning" title="与基础角色默认矩阵不同">
+                                ≠默认
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="block truncate font-mono text-[10px] tracking-[0.08em] text-muted/80">
+                            {item.key}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -1619,11 +1605,10 @@ export default function Permissions() {
                   : role.builtin
                     ? "内置基础"
                     : "未设置";
-              // 内置角色不可删（旧规则原样贴回；后端仍留墓碑归档能力，皮上不露）；
-              // 自建角色即使还有用户也允许点：让后端 409 的原话直接呈现。
-              const deleteBlocked = role.builtin;
+              // v33 · C6：内置角色也允许删（墓碑归档）；自建角色即使还有用户
+              // 也允许点：让后端 409 的原话直接呈现（本地数字可能已过期）。
               const deleteTitle = role.builtin
-                ? "内置角色不可删除"
+                ? `归档内置角色（写墓碑，重启补种不会复活）`
                 : role.userCount > 0
                   ? `还有 ${role.userCount} 个用户使用该角色：删除会由后端 409 拒绝，提示原样展示`
                   : `删除 ${role.label}`;
@@ -1631,7 +1616,22 @@ export default function Permissions() {
                 <TR key={role.key}>
                   <TD>
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-medium text-ink">{role.label}</span>
+                      <button
+                        type="button"
+                        className="truncate text-left text-[13px] font-medium text-ink transition-colors hover:text-ember"
+                        title={`打开 ${role.label} 的权限抽屉`}
+                        onClick={() => setDrawerRole(role)}
+                      >
+                        {role.label}
+                      </button>
+                      {role.rank > 0 ? (
+                        <span
+                          className="shrink-0 font-mono text-[10px] tabular-nums text-muted/70"
+                          title="身份等级分（与后端等级闸门同一张表）"
+                        >
+                          L{role.rank}
+                        </span>
+                      ) : null}
                       {isLockedRole(role.key) ? (
                         <Lock className="h-3 w-3 shrink-0 text-muted/70" />
                       ) : null}
@@ -1645,11 +1645,21 @@ export default function Permissions() {
                     {role.userCount > 0 ? role.userCount : "——"}
                   </TD>
                   <TD>
-                    {role.builtin ? (
-                      <Badge tone="muted">内置</Badge>
-                    ) : (
-                      <Badge tone="flare">自建</Badge>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {role.builtin ? (
+                        <Badge tone="muted">内置</Badge>
+                      ) : (
+                        <Badge tone="flare">自建</Badge>
+                      )}
+                      {role.overrideCount > 0 ? (
+                        <span
+                          className="font-mono text-[10px] tabular-nums text-warning/90"
+                          title={`role_permissions 里有 ${role.overrideCount} 行覆盖`}
+                        >
+                          {role.overrideCount} 覆盖
+                        </span>
+                      ) : null}
+                    </div>
                   </TD>
                   <TD className="max-w-[20rem] truncate text-[12px] text-muted">
                     {role.description || "——"}
@@ -1659,17 +1669,26 @@ export default function Permissions() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className={cn(
-                          "h-8 gap-1 px-2 text-[12px]",
-                          role.builtin && "text-muted/40",
-                        )}
+                        className="h-8 gap-1 px-2 text-[12px]"
+                        title="打开权限抽屉（逐格编辑 + 批量保存 / 重置）"
+                        aria-label={`打开角色 ${role.label} 的权限抽屉`}
+                        disabled={roleApiMissing}
+                        onClick={() => setDrawerRole(role)}
+                      >
+                        <ListChecks className="h-3.5 w-3.5" />
+                        权限
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 gap-1 px-2 text-[12px]"
                         title={
                           role.builtin
-                            ? "内置角色只读：名称与继承由代码定义"
+                            ? "编辑中文名 / 基础角色 / 说明（v33 起内置角色也落库可编辑）"
                             : "编辑中文名 / 基础角色 / 说明"
                         }
                         aria-label={`编辑角色 ${role.label}`}
-                        disabled={role.builtin || roleApiMissing}
+                        disabled={roleApiMissing}
                         onClick={() => setRoleDialog({ mode: "edit", role })}
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -1680,15 +1699,15 @@ export default function Permissions() {
                         size="sm"
                         className={cn(
                           "h-8 gap-1 px-2 text-[12px]",
-                          deleteBlocked ? "text-muted/40" : "text-ember hover:bg-ember/10",
+                          "text-ember hover:bg-ember/10",
                         )}
                         title={deleteTitle}
                         aria-label={`删除角色 ${role.label}`}
-                        disabled={deleteBlocked || roleApiMissing}
+                        disabled={roleApiMissing}
                         onClick={() => setDeletingRole(role)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        删除
+                        {role.builtin ? "归档" : "删除"}
                       </Button>
                     </div>
                   </TD>
@@ -1810,11 +1829,10 @@ export default function Permissions() {
                   const locked = isLockedRole(role.key);
                   return (
                     <TH key={role.key} className="w-[10rem] text-center">
-                      {/* 皮贴回旧版：列头看起来就是普通表头，抽屉入口只留在 hover
-                          提示里——旧观感 + 新差集保存两不耽误 */}
+                      {/* 列头即抽屉入口（v33 · C8）：矩阵看差异，抽屉改这一个角色 */}
                       <button
                         type="button"
-                        className="mx-auto flex max-w-full cursor-default flex-col items-center gap-0 px-1 py-0.5 text-center"
+                        className="mx-auto flex max-w-full flex-col items-center gap-0 px-1 py-0.5 text-center transition-colors hover:text-ember"
                         title={`打开 ${role.label} 的权限抽屉（批量保存 / 重置）`}
                         onClick={() => setDrawerRole(role)}
                       >
@@ -1896,7 +1914,8 @@ export default function Permissions() {
 
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-4 py-2">
             <Meta>
-              超管列只读 · 其余 <span className="text-ink">{editableRoles}</span> 个角色可改
+              超管列只读 · 其余 <span className="text-ink">{editableRoles}</span> 个角色可改 ·
+              点列头 / 角色名开权限抽屉
             </Meta>
             <Meta>改动写入审计流水，可在「审计日志」复查</Meta>
           </div>
