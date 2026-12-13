@@ -136,6 +136,11 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 
 	// 反馈：登录可选（支持匿名）；埋点：无需登录
 	api.POST("/feedback", authOptional(svc), feedback.create)
+	// 用户侧反馈主线（体检修补）：详情 + 提交人补充回复，需登录、
+	// 服务层校验提交人归属；后台详情另有 /admin/feedback/:id。
+	// handler 设计表里写着的这两条一直没接线——E-2 轮做了水位与角标、没做主线。
+	api.GET("/feedback/:id", authRequired(svc), feedback.detail)
+	api.POST("/feedback/:id/replies", authRequired(svc), feedback.reply)
 	api.POST("/analytics/track", authOptional(svc), analytics.track)
 
 	// 跳点板：查看公开，选点需队长登录，重置属管理员写操作（挂在下方 /admin 组）

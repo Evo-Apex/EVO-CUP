@@ -195,8 +195,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * 回复人昵称：后端 FeedbackReplyView 回的是平坦 username，
- * 别的接口形状可能给 authorName 或嵌套 user 对象；三种都认，只挑展示名。
+ * 回复人昵称：后端 FeedbackReplyView 的昵称字段是 authorName（平坦字段），
+ * 别的接口形状可能给 username 或嵌套 user 对象；三种都认，只挑展示名。
  *
  * 不认识 passwordHash / email 这些字段 —— 时间线需要的是「谁说的」，
  * 前端没有理由把整份用户对象留在内存里。
@@ -204,8 +204,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function replyAuthorName(record: Record<string, unknown>): string {
   const direct = record.authorName;
   if (typeof direct === "string" && direct.trim()) return direct.trim();
-  // 后端 FeedbackReplyView 的昵称字段是 username（平坦字段），
-  // authorName 留给别的接口形状；两种都要认，时间线才不会只剩「运营」两个字。
+  // username / name / displayName 是别的接口形状；三种都要认，
+  // 时间线才不会只剩「运营」两个字。
   for (const key of ["username", "name", "displayName"]) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) return value.trim();

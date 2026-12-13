@@ -231,10 +231,11 @@ func (h *feedbackHandler) adminReply(c *gin.Context) {
 // 反馈不存在（含 id 不是 uuid）→ 404；提交人已注销 → 仍回 200、只是没有 username，
 // 因为反馈本身还在，「当时有人举报过这个人」这件事不该随着账号注销一起消失。
 func (h *feedbackHandler) adminDetail(c *gin.Context) {
-	// 详情里有提交人昵称 / 邮箱与联系方式：要 feedback.manage，
-	// 而不是「任何 staff 都能翻」—— 反馈处置是社区治理能力，
-	// 与「维护赛事 / 资讯」是两套职责（默认 maintainer 有、organizer 没有）。
-	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermFeedbackManage); err != nil {
+	// 详情读闸门是 feedback.read 而不是 manage（体检修补 · P1#7）：导航挂
+	// [feedback.read, feedback.manage] 任一即显示，只给 read 的分诊岗进得了
+	// 队列、点开详情却必 403。读与处置分家——回复 / 改状态留在 manage，
+	// 详情只要求「读得到反馈」；提交人联系方式随详情可见是分诊的合理代价。
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermFeedbackRead); err != nil {
 		respondError(c, err)
 		return
 	}
