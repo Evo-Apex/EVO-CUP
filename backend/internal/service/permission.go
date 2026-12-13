@@ -318,7 +318,9 @@ func applyRoleOverrides(base map[string]bool, overrides []model.RolePermission) 
 	explicit := make(map[string]bool, len(overrides))
 	for _, override := range overrides {
 		key := strings.TrimSpace(override.Permission)
-		if _, ok := permissionIndex[key]; !ok {
+		// 目录键 + 页面键都算数：page.* 覆盖行存在同一张表里，
+		// 只认目录键的话角色层关掉页面会被当成脏键丢掉。
+		if _, ok := permissionIndex[key]; !ok && !isPageAccessKey(key) {
 			continue
 		}
 		base[key] = override.Allowed
@@ -429,7 +431,9 @@ func (s *Service) PermissionsForRole(role string) map[string]bool {
 	role = normalizeRoleKey(role)
 	definition, ok := s.roleDefinition(role)
 	if !ok {
-		return defaultPermissionsForRole("")
+		unknown := defaultPermissionsForRole("")
+		fillPageAccessDefaults(unknown)
+		return unknown
 	}
 	// 先查缓存再构造默认矩阵：权限判定是每个后台请求都要过的热路径，
 	// 命中缓存时不该为一个马上被替换的 28 格 map 做一次分配。
@@ -443,14 +447,19 @@ func (s *Service) PermissionsForRole(role string) map[string]bool {
 	}
 	permissions := defaultPermissionsForRole(base)
 	if s == nil || s.DB == nil {
+		fillPageAccessDefaults(permissions)
 		return permissions
 	}
 	var overrides []model.RolePermission
 	if err := s.DB.Where("role = ?", role).Find(&overrides).Error; err != nil {
 		log.Printf("permissions: 读取角色 %s 的覆盖失败: %v", role, err)
+		fillPageAccessDefaults(permissions)
 		return permissions
 	}
 	applyRoleOverrides(permissions, overrides)
+	// 页面键补默认：角色层没写 page.* 行 = 该角色这一页默认开放。
+	// 覆盖行（关掉页面）在上面已经叠进来，fill 只补缺的不翻已有的。
+	fillPageAccessDefaults(permissions)
 	rolePermissionCache.put(role, permissions, time.Now())
 	return permissions
 }

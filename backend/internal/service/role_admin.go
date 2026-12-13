@@ -974,9 +974,11 @@ func (s *Service) RoleDetail(actor *model.User, key string) (*RoleDetailView, er
 	if !model.Role(base).Valid() {
 		base = string(model.RolePlayer)
 	}
+	basePermissions := defaultPermissionsForRole(base)
+	fillPageAccessDefaults(basePermissions)
 	return &RoleDetailView{
 		Role:            roleViewFromDefinition(definition, count, overrides[definition.Key]),
-		BasePermissions: defaultPermissionsForRole(base),
+		BasePermissions: basePermissions,
 		Permissions:     s.PermissionsForRole(definition.Key),
 	}, nil
 }
@@ -996,20 +998,20 @@ func (s *Service) RoleDetail(actor *model.User, key string) (*RoleDetailView, er
 // 只处理 catalog 里存在的键；矩阵里多出来的未知键直接忽略（与
 // applyRoleOverrides 的脏键口径一致）。返回 (要写的行, 要删的键列表, 变更格数)。
 func rolePermissionDiff(role string, defaults map[string]bool, target map[string]bool, updatedBy string, now time.Time) (rows []model.RolePermission, resetKeys []string) {
-	rows = make([]model.RolePermission, 0, len(permissionCatalog))
+	rows = make([]model.RolePermission, 0, len(permissionCatalog)+len(pageAccessDefs))
 	resetKeys = make([]string, 0, 8)
-	for _, info := range permissionCatalog {
-		if _, known := target[info.Key]; !known {
+	for _, key := range diffablePermissionKeys() {
+		want, known := target[key]
+		if !known {
 			continue
 		}
-		want := target[info.Key]
-		if want == defaults[info.Key] {
-			resetKeys = append(resetKeys, info.Key)
+		if want == defaults[key] {
+			resetKeys = append(resetKeys, key)
 			continue
 		}
 		rows = append(rows, model.RolePermission{
 			Role:       role,
-			Permission: info.Key,
+			Permission: key,
 			Allowed:    want,
 			UpdatedBy:  updatedBy,
 			UpdatedAt:  now,
@@ -1046,6 +1048,9 @@ func (s *Service) BulkSetRolePermissions(actor *model.User, role string, matrix 
 		base = string(model.RolePlayer)
 	}
 	defaults := defaultPermissionsForRole(base)
+	// 页面键基准恒开放：不补默认的话「关掉页面」撞基准缺省 false 被当相等，
+	// 覆盖永远写不进去（个人层同款坑，修在一处口径）。
+	fillPageAccessDefaults(defaults)
 	updatedBy := ""
 	if actor != nil {
 		updatedBy = actor.ID

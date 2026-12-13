@@ -93,13 +93,13 @@ func TestUserPermissionDiff(t *testing.T) {
 func TestPermissionsForUser(t *testing.T) {
 	svc := &Service{}
 
-	// nil 用户 → 按空角色查：完整形状 + 全 false，不炸。
+	// nil 用户 → 按空角色查：完整形状（目录 + 页面键）+ 权限全 false，不炸。
 	anonymous := svc.PermissionsForUser(nil)
-	if len(anonymous) != len(permissionCatalog) {
+	if len(anonymous) != len(permissionCatalog)+len(pageAccessDefs) {
 		t.Fatalf("nil 用户也应是完整矩阵，got %d 格", len(anonymous))
 	}
 	for key, allowed := range anonymous {
-		if allowed {
+		if allowed && !isPageAccessKey(key) {
 			t.Fatalf("nil 用户不该有任何权限，got %s", key)
 		}
 	}

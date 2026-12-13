@@ -210,11 +210,12 @@ func TestPermissionsForRoleWithoutDB(t *testing.T) {
 	svc := permissionTestService()
 
 	player := svc.PermissionsForRole("player")
-	if len(player) != len(permissionCatalog) {
-		t.Fatalf("player 的矩阵应有 %d 格，got %d", len(permissionCatalog), len(player))
+	if len(player) != len(permissionCatalog)+len(pageAccessDefs) {
+		t.Fatalf("player 的矩阵应有 %d 格（目录 %d + 页面 %d），got %d",
+			len(permissionCatalog)+len(pageAccessDefs), len(permissionCatalog), len(pageAccessDefs), len(player))
 	}
 	for key, allowed := range player {
-		if allowed {
+		if allowed && !isPageAccessKey(key) {
 			t.Fatalf("player 不该有任何权限，got %s", key)
 		}
 	}
@@ -231,9 +232,9 @@ func TestPermissionsForRoleWithoutDB(t *testing.T) {
 		t.Fatal("PermissionsForRole 返回的 map 被调用方改掉了默认矩阵")
 	}
 
-	// 未知角色：完整形状 + 全部 false，HasPermission 自然查不到任何 true。
+	// 未知角色：完整形状（目录 + 页面键）+ 权限全 false，HasPermission 自然查不到任何 true。
 	unknown := svc.PermissionsForRole("root")
-	if len(unknown) != len(permissionCatalog) {
+	if len(unknown) != len(permissionCatalog)+len(pageAccessDefs) {
 		t.Fatalf("未知角色也应是完整矩阵，got %d 格", len(unknown))
 	}
 	if unknown[PermBackupRead] {
@@ -243,11 +244,11 @@ func TestPermissionsForRoleWithoutDB(t *testing.T) {
 	// 没有 roles 表时，自建角色的 key 也只回落全 false：
 	// 不能把任意字符串当成「内置角色」而给出默认能力。
 	custom := svc.PermissionsForRole("partner")
-	if len(custom) != len(permissionCatalog) {
+	if len(custom) != len(permissionCatalog)+len(pageAccessDefs) {
 		t.Fatalf("未登记角色也应是完整矩阵，got %d 格", len(custom))
 	}
 	for key, allowed := range custom {
-		if allowed {
+		if allowed && !isPageAccessKey(key) {
 			t.Fatalf("未登记角色不该有任何权限，got %s", key)
 		}
 	}
@@ -524,8 +525,9 @@ func TestPermissionMatrixShape(t *testing.T) {
 		if !ok {
 			t.Fatalf("矩阵缺少角色 %s", role)
 		}
-		if len(cells) != len(permissionCatalog) {
-			t.Fatalf("角色 %s 应有 %d 格，got %d", role, len(permissionCatalog), len(cells))
+		if len(cells) != len(permissionCatalog)+len(pageAccessDefs) {
+			t.Fatalf("角色 %s 应有 %d 格（目录 %d + 页面 %d），got %d",
+				role, len(permissionCatalog)+len(pageAccessDefs), len(permissionCatalog), len(pageAccessDefs), len(cells))
 		}
 	}
 

@@ -137,6 +137,10 @@ type AdminUserView struct {
 	Status      string     `json:"status"`
 	SuspendedAt *time.Time `json:"suspendedAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
+	// PageAdmins 是「管理员页」开放态（v33 页面级开放）：
+	// nil = 没有覆盖行（默认开放），false = 显式关闭。
+	// AdminAdmins 一次批量带出；Users 页不读它，保持 omitempty。
+	PageAdmins *bool `json:"pageAdmins,omitempty"`
 }
 
 func buildAdminUserView(user *model.User) *AdminUserView {

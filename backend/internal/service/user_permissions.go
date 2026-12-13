@@ -505,12 +505,13 @@ type PageAccessView struct {
 }
 
 // RequirePageAccess 页面级闸门：管理员页两个 handler（名单 + 计数卡）
-// 在 AdminAccess 之上各过一道。语义是纯减法：
+// 在 AdminAccess 之上各过一道。判定顺序（个人压角色，角色压默认）：
 //   - 超管恒过（页面键对超管恒开放，与抽屉超管列只读同一条口径）；
-//   - 没有覆盖行 → 开放（默认方向是开，角色闸门管资格、页面键管关死）；
-//   - 覆盖行 allowed=false → 403「管理员页未开放」；
-//   - 查询失败 → 退回开放：与 PermissionsForUser 的降级口径一致，
-//     一次数据库抖动不该把名单页打成 403。
+//   - 个人覆盖行 allowed=false → 403「管理员页未开放」（行 true 也是 403 放行）；
+//   - 没有个人行 → 看角色层：角色生效列把 page.* 关掉 = 整族人都进不去
+//     （个人行在上面先命中，所以角色关死仍可按人开回一个）；
+//   - 两层都没有行 / 查询失败 → 开放：默认方向是开，一次数据库抖动
+//     不该把名单页打成 403。
 func (s *Service) RequirePageAccess(actor *model.User, path string) error {
 	def, ok := pageAccessDefByPath(path)
 	if !ok {
@@ -527,10 +528,16 @@ func (s *Service) RequirePageAccess(actor *model.User, path string) error {
 	}
 	var row model.UserPermission
 	err := s.DB.Where("user_id = ? AND permission = ?", actor.ID, def.Key).First(&row).Error
-	if err != nil {
-		return nil // 没有行（404）或查询失败：都按开放处理
+	if err == nil {
+		// 个人行命中：这一层的判定就是终局，角色层不再看。
+		if !row.Allowed {
+			return Forbidden("%s未开放", def.Label)
+		}
+		return nil
 	}
-	if !row.Allowed {
+	// 没有个人行（404）或查询失败：退回角色层。角色层内部带缓存与降级，
+	// 查不到 / 查失败都按默认开放，闸门不会因抖动误伤。
+	if !s.PermissionsForRole(string(actor.Role))[def.Key] {
 		return Forbidden("%s未开放", def.Label)
 	}
 	return nil

@@ -9,6 +9,7 @@ package service
 
 import (
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -56,7 +57,47 @@ func (s *Service) AdminAdmins(q string, limit int) ([]*AdminUserView, error) {
 		}
 		return out[i].CreatedAt.Before(out[j].CreatedAt)
 	})
+	s.fillPageAdmins(out)
 	return out, nil
+}
+
+// fillPageAdmins 给名单批量带「管理员页」开放态（v33 页面级开放）。
+//
+// 送的是**解析后**的状态，不是原始行：角色层关掉时全族人的行都该显示关，
+// 只看个人行的话角色抽屉一关、名单列还是「开放」，对不上号。
+//   - 角色层：每个唯一角色查一次 PermissionsForRole（30s 缓存兜着）；
+//   - 个人行：一次 IN 查询拉完，有行压角色层；
+//   - 查询失败不拖垮名单：整体退回「按角色层」，名单还是准的。
+func (s *Service) fillPageAdmins(views []*AdminUserView) {
+	if s == nil || s.DB == nil || len(views) == 0 {
+		return
+	}
+	rolePage := make(map[string]bool, len(views))
+	for _, view := range views {
+		if _, ok := rolePage[view.Role]; !ok {
+			rolePage[view.Role] = s.PermissionsForRole(view.Role)[pageAccessDefs[0].Key]
+		}
+	}
+	ids := make([]string, 0, len(views))
+	for _, view := range views {
+		ids = append(ids, view.ID)
+	}
+	var rows []model.UserPermission
+	if err := s.DB.Where("permission = ? AND user_id IN ?", pageAccessDefs[0].Key, ids).Find(&rows).Error; err != nil {
+		log.Printf("admin_admins: 读取页面开放态失败（按角色层处理）: %v", err)
+	}
+	byUser := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		byUser[row.UserID] = row.Allowed
+	}
+	for _, view := range views {
+		allowed := rolePage[view.Role]
+		if rowAllowed, ok := byUser[view.ID]; ok {
+			allowed = rowAllowed
+		}
+		resolved := allowed
+		view.PageAdmins = &resolved
+	}
 }
 
 // AdminAdminStats 是管理员页顶部四张计数卡的数据：
