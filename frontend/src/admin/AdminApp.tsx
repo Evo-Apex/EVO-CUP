@@ -63,6 +63,12 @@ interface NavItem {
   perm?: string;
   /** 任一权限命中即可（用于「设置」这种多权限共用的页面）。 */
   perms?: string[];
+  /**
+   * 页面级开关键（page.*）：超管在别人的个人权限抽屉里逐人开关的页面对象。
+   * 与 perm/perms 是「与」关系——角色键给资格，页面键做减法（个人关掉就
+   * 导航隐藏 + gate 弹回 + 名单接口 403，三层同一判定）。
+   */
+  page?: string;
 }
 
 interface NavGroup {
@@ -121,7 +127,10 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage", "chat.delete"] },
       { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read" },
       { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage" },
-    { to: "/admin/admins", label: "管理员", hint: "staff", icon: UserCog, allow: ["admin"], perms: ["users.manage", "roles.manage"] },
+      // 管理员页挂 page.admins：超管在别人的个人权限抽屉里按人开关这个页面。
+      // users.manage/roles.manage 给资格（谁能进后台管人），page.admins 做减法
+      // （这个人被关掉了就没有）——默认开放，覆盖行 allowed=false 才关。
+      { to: "/admin/admins", label: "管理员", hint: "staff", icon: UserCog, allow: ["admin"], perms: ["users.manage", "roles.manage"], page: "page.admins" },
       // 设置页读闸门是 theme.manage（GET /site/settings 的既有口径）、写按字段
       // 分组鉴权——导航只挂 settings.manage 时，只有 theme.manage 的角色
       // （partner 模板改域名主题）进得了页面却首查必 403。两键任一即显示，
@@ -150,8 +159,10 @@ function visibleGroups(role: AdminRole, perms: Set<string> | null): NavGroup[] {
       // 弹出，比「全员闪一遍再收回去」便宜得多。没挂权限键的条目（总览这类
       // 公共页）照常显示。role 不参与这条判定，保留参数给调用方签名对齐。
       if (perms === null) {
-        return !item.perm && !item.perms;
+        return !item.perm && !item.perms && !item.page;
       }
+      // 页面级开关是纯减法：关掉的人连入口都没有，与角色键是「与」关系。
+      if (item.page && !perms.has(item.page)) return false;
       return item.perms
         ? item.perms.some((key) => perms.has(key))
         : !item.perm || perms.has(item.perm);
@@ -418,6 +429,10 @@ export function AdminApp() {
   const gate = (path: string, element: ReactNode): ReactNode => {
     const item = NAV_BY_PATH.get(path);
     if (!item || permissions === null) return element;
+    // 页面级开关与角色键同一张表：个人关掉 page.* 的人手输 URL 也弹回。
+    if (item.page && !permissions.has(item.page)) {
+      return <Navigate to={lastAllowed?.to ?? "/admin"} replace />;
+    }
     const ok = item.perms
       ? item.perms.some((key) => permissions.has(key))
       : !item.perm || permissions.has(item.perm);

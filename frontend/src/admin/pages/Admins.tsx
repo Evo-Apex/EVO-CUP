@@ -152,6 +152,8 @@ interface UserPermsView {
   /** 目标恰为 admin（超管列只读）：overrides 恒空、effective 全 true。 */
   locked: boolean;
   overrideCount: number;
+  /** 页面级开关（page.* 键，默认开放）：谁能打开哪个后台页面。 */
+  pages: { key: string; label: string; path: string; allowed: boolean }[];
 }
 
 /** 矩阵归一：只收 key → bool，非 true 一律当 false。 */
@@ -201,6 +203,20 @@ function normalizeUserPerms(raw: unknown): UserPermsView | null {
   if (!id) return null;
   const num = (value: unknown): number =>
     typeof value === "number" && Number.isFinite(value) ? value : 0;
+  // 页面开关块：坏条目直接丢；老后端没这个字段时给空数组（不画页面块）。
+  const pages = (Array.isArray(raw.pages) ? raw.pages : []).flatMap((entry: unknown) => {
+    if (!isRecord(entry)) return [];
+    const key = String(entry.key ?? "").trim();
+    if (!key) return [];
+    return [
+      {
+        key,
+        label: String(entry.label ?? "").trim(),
+        path: String(entry.path ?? "").trim(),
+        allowed: entry.allowed === true,
+      },
+    ];
+  });
   return {
     user: {
       id,
@@ -214,6 +230,7 @@ function normalizeUserPerms(raw: unknown): UserPermsView | null {
     effective: toBoolMap(raw.effective),
     locked: raw.locked === true,
     overrideCount: num(raw.overrideCount),
+    pages,
   };
 }
 
@@ -408,11 +425,14 @@ function UserPermsDialog({
     onError: (error) => toast.error((error as Error).message || "重置失败"),
   });
 
-  /** 本次草稿相对服务端生效矩阵的改动数（保存按钮的格数与 dirty 都从这来）。 */
+  /** 本次草稿相对服务端生效矩阵的改动数（权限格 + 页面开关一起数）。 */
   const dirtyCells =
     detail && draft
       ? permissions.filter(
           (item) => (draft[item.key] ?? false) !== (detail.effective[item.key] ?? false),
+        ).length +
+        detail.pages.filter(
+          (page) => (draft[page.key] ?? false) !== (detail.effective[page.key] ?? false),
         ).length
       : 0;
   const dirty = dirtyCells > 0;
@@ -509,7 +529,7 @@ function UserPermsDialog({
               个人覆盖 <span className="text-ink">{detail.overrideCount}</span> 格
             </span>
             <span className="ml-auto font-mono text-muted/80">
-              与生效不同 <span className="text-ember">{dirtyCells}</span> / {permissions.length} 格
+              与生效不同 <span className="text-ember">{dirtyCells}</span> / {permissions.length + detail.pages.length} 格
             </span>
           </div>
 
@@ -520,6 +540,67 @@ function UserPermsDialog({
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>超管列只读：它永远拥有一切能力。勾得动它等于给自己留一个「把超管也锁在后台外面」的按钮。</span>
             </p>
+          ) : null}
+
+          {/* 页面开放：page.* 键与权限格同表同差集，独立成块——超管逐人开关
+              「谁能打开这个后台页面」。关掉后三层生效：导航隐藏、gate 弹回、
+              名单接口 403（RequirePageAccess）。默认开放，个人覆盖才关。 */}
+          {detail.pages.length > 0 ? (
+            <div>
+              <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-ember/80">
+                页面开放
+              </div>
+              <div className="mt-1 grid gap-1 sm:grid-cols-2">
+                {detail.pages.map((page) => {
+                  const checked = draft[page.key] === true;
+                  // 「个人」标：有覆盖行就算（页面键没有角色基线可言，
+                  // 有行 = 被单独开关过）。
+                  const isPersonal = page.key in detail.overrides;
+                  return (
+                    <label
+                      key={page.key}
+                      className={cn(
+                        "flex cursor-pointer items-start gap-1.5 border px-2 py-1 transition-colors",
+                        checked
+                          ? "border-ember/40 bg-ember/[0.06]"
+                          : isPersonal
+                            ? "border-warning/40 bg-warning/[0.05]"
+                            : "border-line bg-panel-2/30",
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setDraft((prev) => (prev ? { ...prev, [page.key]: !prev[page.key] } : prev))
+                        }
+                        disabled={busy || locked}
+                        className="mt-0.5 h-3.5 w-3.5 accent-[color:var(--accent)]"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1">
+                          <span className="block truncate text-[12px] text-ink">
+                            {page.label || page.key}
+                          </span>
+                          {isPersonal ? (
+                            <Badge
+                              tone="ion"
+                              className="shrink-0 px-1 py-0 text-[9px] tracking-[0.12em]"
+                              title="有个人覆盖行（这个页面被单独开关过）"
+                            >
+                              个人
+                            </Badge>
+                          ) : null}
+                        </span>
+                        <span className="block truncate font-mono text-[10px] tracking-[0.08em] text-muted/80">
+                          {page.path}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           ) : null}
 
           {/* 权限清单：逐格勾选 + 「个人」小标（覆盖行存在且与角色生效列不同） */}
