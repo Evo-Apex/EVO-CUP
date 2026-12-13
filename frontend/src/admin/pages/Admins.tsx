@@ -46,6 +46,7 @@ import { isSuperAdmin, normalizeRole } from "../components/roles";
 /*   GET /api/admin/admins/stats  → AdminsStats（四张计数卡）                  */
 /*   POST /api/admin/users/:id/suspend|resume                                 */
 /*   PATCH /api/admin/users/:id   { role }（改角色沿用 Users 页端点）           */
+/*   GET/PUT/DELETE /api/admin/users/:id/permissions（个人覆盖，差集对角色列）   */
 /* -------------------------------------------------------------------------- */
 
 interface AdminRow {
@@ -125,11 +126,12 @@ function normalizeRoleMeta(raw: unknown): Map<string, RoleMeta> {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 权限抽屉（RolePermsDialog）接口形状与归一                                      */
-/*   GET /api/admin/permissions            → { permissions:[{key,label,group}] } */
-/*   GET /api/admin/roles/:key             → { role, basePermissions, permissions } */
-/*   PUT /api/admin/roles/:key/permissions { permissions }（整矩阵差集保存）      */
-/*   DELETE /api/admin/roles/:key/permissions（重置回默认）                      */
+/* 权限抽屉（UserPermsDialog）接口形状与归一                                       */
+/*   GET    /api/admin/permissions           → { permissions:[{key,label,group}] } */
+/*   GET    /api/admin/users/:id/permissions → { user, rolePermissions, overrides, */
+/*                                              effective, locked, overrideCount } */
+/*   PUT    /api/admin/users/:id/permissions { permissions }（差集对角色生效列）   */
+/*   DELETE /api/admin/users/:id/permissions （个人覆盖清零）                     */
 /* -------------------------------------------------------------------------- */
 
 interface PermissionItem {
@@ -138,24 +140,18 @@ interface PermissionItem {
   group: string;
 }
 
-/** 详情回包的角色身份块：单对象（不是数组），与权限页 RoleView 同源。 */
-interface RoleDetail {
-  key: string;
-  label: string;
-  base: string;
-  builtin: boolean;
-  userCount: number;
-  rank: number;
+/** 个人权限详情回包：这个人个人 possess 什么（差集基准是角色生效列）。 */
+interface UserPermsView {
+  user: { id: string; username: string; role: string; roleLabel: string; rank: number };
+  /** 角色生效列：目标用户当前 role possess 的能力——个人覆盖的差集基准。 */
+  rolePermissions: Record<string, boolean>;
+  /** 个人覆盖行（稀疏）：只回「有覆盖行的键」。 */
+  overrides: Record<string, boolean>;
+  /** 最终生效矩阵：角色生效列叠上个人覆盖。 */
+  effective: Record<string, boolean>;
+  /** 目标恰为 admin（超管列只读）：overrides 恒空、effective 全 true。 */
+  locked: boolean;
   overrideCount: number;
-  description: string;
-}
-
-interface RoleDetailView {
-  role: RoleDetail;
-  /** base 的默认矩阵：「≠ 默认」标记的基准线。 */
-  basePermissions: Record<string, boolean>;
-  /** 默认 + 覆盖之后的当前生效矩阵。 */
-  permissions: Record<string, boolean>;
 }
 
 /** 矩阵归一：只收 key → bool，非 true 一律当 false。 */
@@ -195,29 +191,29 @@ function pickPermissionCatalog(raw: unknown): PermissionItem[] {
 }
 
 /**
- * 角色详情归一：原始回包与权限页缓存里已归一的视图都认
- * （两边都是 {role, basePermissions, permissions}，role 都是单对象）。
+ * 个人权限详情归一：user 块缺 id 直接当坏回包（调用方抛「回包形状不对」），
+ * 三张矩阵经 toBoolMap 折叠——非 true 一律 false，缺矩阵当空表。
  */
-function normalizeRoleDetail(raw: unknown): RoleDetailView | null {
-  if (!isRecord(raw) || !isRecord(raw.role)) return null;
-  const record = raw.role;
-  const key = String(record.key ?? "").trim().toLowerCase();
-  if (!key) return null;
+function normalizeUserPerms(raw: unknown): UserPermsView | null {
+  if (!isRecord(raw) || !isRecord(raw.user)) return null;
+  const record = raw.user;
+  const id = String(record.id ?? "");
+  if (!id) return null;
   const num = (value: unknown): number =>
     typeof value === "number" && Number.isFinite(value) ? value : 0;
   return {
-    role: {
-      key,
-      label: String(record.label ?? "").trim() || key,
-      base: String(record.base ?? "").trim().toLowerCase(),
-      builtin: record.builtin === true,
-      userCount: num(record.userCount),
+    user: {
+      id,
+      username: String(record.username ?? ""),
+      role: String(record.role ?? "").trim().toLowerCase(),
+      roleLabel: String(record.roleLabel ?? "").trim(),
       rank: num(record.rank),
-      overrideCount: num(record.overrideCount),
-      description: String(record.description ?? "").trim(),
     },
-    basePermissions: toBoolMap(raw.basePermissions),
-    permissions: toBoolMap(raw.permissions),
+    rolePermissions: toBoolMap(raw.rolePermissions),
+    overrides: toBoolMap(raw.overrides),
+    effective: toBoolMap(raw.effective),
+    locked: raw.locked === true,
+    overrideCount: num(raw.overrideCount),
   };
 }
 
@@ -293,32 +289,32 @@ function StatCard({
 }
 
 /* -------------------------------------------------------------------------- */
-/* 角色权限抽屉：Admins 页每行的「权限」入口                                       */
+/* 个人权限抽屉：Admins 页每行的「权限」入口                                       */
 /*                                                                           */
-/* 角色下拉只回答「这个人是什么角色」，抽屉回答「这个角色 possess 什么」。          */
-/* 观感照权限页 RoleDrawer，代码自包含在这里（两边独立演进，谁改谁的文件）：        */
-/*   · 目录与权限页共享缓存键 qk.admin("permissions")——从管理员页开抽屉         */
+/* 角色下拉只回答「这个人是什么角色」，抽屉回答「这个人 possess 什么」：超管给      */
+/* 某个维护员个人开/关几格，不动他的角色。观感照权限页 RoleDrawer，代码自包含在    */
+/* 这里（两边独立演进，谁改谁的文件）：                                           */
+/*   · 目录与权限页共享缓存键 qk.admin("permissions")——从管理员页开抽屉          */
 /*     不再多打一次 /admin/permissions；                                       */
-/*   · 详情与权限页同键 qk.admin("role:"+key)——矩阵里改过的格与抽屉看到         */
-/*     的永远互相反映；                                                        */
-/*   · 保存 PUT 整矩阵差集、重置 DELETE 回收覆盖行——与权限页同一对端点。          */
+/*   · 详情独占 qk.admin("user-perms:"+id)——个人覆盖挂在人身上，与角色无关；     */
+/*   · 保存 PUT 全量草稿、重置 DELETE 清覆盖行——差集由服务端对角色生效列算，      */
+/*     目录外键忽略、幂等；                                                    */
+/*   · canManage 只剩一档：行内入口已按 permissions.manage 过滤，抽屉内不再有     */
+/*     只读档（服务端 403 是最终裁判），只留超管列只读的提示条。                  */
 /* -------------------------------------------------------------------------- */
 
-function RolePermsDialog({
-  roleKey,
-  username,
-  canManage,
+function UserPermsDialog({
+  user,
   open,
   onOpenChange,
 }: {
-  roleKey: string;
-  /** 行用户名：只进标题与提示语，让人知道点的是哪一行。 */
-  username: string;
-  canManage: boolean;
+  /** 行快照：id 拿去查个人覆盖详情，其余只进标题与身份行；关闭时可为 null。 */
+  user: { id: string; username: string; role: string; roleLabel: string } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
+  const userId = user?.id ?? "";
 
   // 目录查询：与权限页同键共享缓存（queryFn 只在缓存空时跑，命中时拿到的
   // 可能是权限页归一好的 payload，所以渲染端用 pickPermissionCatalog 兜两种形状）。
@@ -331,17 +327,17 @@ function RolePermsDialog({
   });
   const permissions = useMemo(() => pickPermissionCatalog(catalogQuery.data), [catalogQuery.data]);
 
-  // 详情查询：与权限页的 roleDetailKey 同键（qk.admin("role:"+roleKey)）。
+  // 详情查询：个人覆盖挂在人身上——键带用户 id，与角色页的 role:"+key" 各走各的。
   const detailQuery = useQuery({
-    queryKey: qk.admin(`role:${roleKey}`),
+    queryKey: qk.admin(`user-perms:${userId}`),
     queryFn: async () => {
-      const view = normalizeRoleDetail(
-        await api.get<unknown>(`/admin/roles/${encodeURIComponent(roleKey)}`),
+      const view = normalizeUserPerms(
+        await api.get<unknown>(`/admin/users/${encodeURIComponent(userId)}/permissions`),
       );
-      if (!view) throw new Error("角色详情回包形状不对");
+      if (!view) throw new Error("个人权限回包形状不对");
       return view;
     },
-    enabled: open && roleKey !== "",
+    enabled: open && userId !== "",
     retry: false,
   });
   const detail = detailQuery.data;
@@ -355,7 +351,7 @@ function RolePermsDialog({
       return;
     }
     if (detail) {
-      setDraft((prev) => (prev === null ? { ...detail.permissions } : prev));
+      setDraft((prev) => (prev === null ? { ...detail.effective } : prev));
     }
   }, [open, detail]);
 
@@ -366,29 +362,32 @@ function RolePermsDialog({
   }, [open]);
 
   /**
-   * 超管列锁定：admin 角色永远拥有一切能力，勾得动它等于给自己留一个
-   * 「把超管也锁在后台外面」的按钮——前端禁用，服务端也不接受对 admin 的改写。
+   * 超管列锁定：目标恰为 admin 时它永远拥有一切能力——勾得动它等于给自己留
+   * 一个「把超管也锁在后台外面」的按钮。以服务端 locked 为准（行快照的 role
+   * 只够兜底标题），锁定时前端禁用，服务端对 PUT/DELETE 回 409「超管列只读」。
    */
-  const locked = roleKey === "admin";
-  /** 只读：超管锁定或没有 permissions.manage（后者仍可打开看，看也是权利）。 */
-  const readonly = locked || !canManage;
+  const locked = detail?.locked ?? false;
 
   const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: qk.admin("permissions") });
-    void queryClient.invalidateQueries({ queryKey: qk.admin(`role:${roleKey}`) });
-    // 与页面级 invalidateAll 同的两对键：名单行的角色徽章与用户页计数也要跟着更新。
+    void queryClient.invalidateQueries({ queryKey: qk.admin(`user-perms:${userId}`) });
+    // 名单与用户页的两对键跟着刷新；个人覆盖会改「这个人」的 /me/permissions——
+    // 那是他自己会话的事，本页只失效名单与详情，不打他的缓存。
     void queryClient.invalidateQueries({ queryKey: ["admin", "admins"] });
     void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
   };
 
   const saveMutation = useMutation({
-    mutationFn: (next: Record<string, boolean>) =>
-      api.put<unknown>(`/admin/roles/${encodeURIComponent(roleKey)}/permissions`, {
+    mutationFn: async (next: Record<string, boolean>) => {
+      // 全量草稿上送：服务端拿它对角色生效列做差集——目标==角色列的键删覆盖行、
+      // ≠ 的 upsert true/false，目录外键忽略、幂等，前端不用自己算差集。
+      const raw = await api.put<unknown>(`/admin/users/${encodeURIComponent(userId)}/permissions`, {
         permissions: next,
-      }),
-    onSuccess: () => {
-      toast.success("角色权限已保存", {
-        description: `已按默认矩阵差集落库：${username} 的角色 ${roleKey} 覆盖已更新。`,
+      });
+      return normalizeUserPerms(raw);
+    },
+    onSuccess: (view) => {
+      toast.success("个人权限已保存", {
+        description: `差集已对角色生效列落库：${user?.username ?? ""} 现有 ${view?.overrideCount ?? 0} 格个人覆盖。`,
       });
       invalidate();
     },
@@ -396,26 +395,24 @@ function RolePermsDialog({
   });
 
   const resetMutation = useMutation({
-    mutationFn: () => api.del<unknown>(`/admin/roles/${encodeURIComponent(roleKey)}/permissions`),
-    onSuccess: () => {
-      toast.success("已重置为默认矩阵", { description: "全部覆盖行已回收，回到基础角色的默认能力。" });
+    mutationFn: async () =>
+      normalizeUserPerms(
+        await api.del<unknown>(`/admin/users/${encodeURIComponent(userId)}/permissions`),
+      ),
+    onSuccess: (view) => {
+      toast.success("已重置为个人覆盖", {
+        description: `全部个人覆盖行已回收：${user?.username ?? ""} 的个人覆盖 ${view?.overrideCount ?? 0} 格，回到角色生效列。`,
+      });
       invalidate();
     },
     onError: (error) => toast.error((error as Error).message || "重置失败"),
   });
 
-  /** 与默认基准不同的格子数（草稿 vs base 默认矩阵）。 */
-  const changedVsDefault =
-    detail && draft
-      ? permissions.filter(
-          (item) => (draft[item.key] ?? false) !== (detail.basePermissions[item.key] ?? false),
-        ).length
-      : 0;
-  /** 本次草稿相对服务端生效矩阵的改动数。 */
+  /** 本次草稿相对服务端生效矩阵的改动数（保存按钮的格数与 dirty 都从这来）。 */
   const dirtyCells =
     detail && draft
       ? permissions.filter(
-          (item) => (draft[item.key] ?? false) !== (detail.permissions[item.key] ?? false),
+          (item) => (draft[item.key] ?? false) !== (detail.effective[item.key] ?? false),
         ).length
       : 0;
   const dirty = dirtyCells > 0;
@@ -437,17 +434,17 @@ function RolePermsDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`权限 · ${detail?.role.label ?? roleKey}`}
-      description={`${username} 的角色 ${roleKey} possess 的能力。勾的是最终生效值；「≠ 默认」标出与基础角色默认矩阵不同的格子。保存按差集落库，重置一键回默认。`}
+      title={`个人权限 · ${user?.username ?? ""}`}
+      description={`${user?.username ?? ""} 个人 possess 的能力。勾的是最终生效值；「个人」标出覆盖行与角色生效列不同的格子。保存全量上送、服务端对角色生效列取差集；重置一键回收全部覆盖行。`}
       className="max-w-2xl"
       footer={
         <>
           <Button
             variant="ghost"
             type="button"
-            disabled={!dirty || busy || readonly}
+            disabled={!dirty || busy || locked}
             onClick={() => {
-              if (detail) setDraft({ ...detail.permissions });
+              if (detail) setDraft({ ...detail.effective });
             }}
           >
             放弃改动
@@ -455,8 +452,8 @@ function RolePermsDialog({
           <Button
             variant="outline"
             type="button"
-            disabled={busy || !detail || readonly}
-            title="清掉这个角色全部覆盖行，回到基础角色的默认矩阵"
+            disabled={busy || !detail || locked}
+            title="清掉这个人全部个人覆盖行，回到角色生效列"
             onClick={() => {
               if (!confirmReset) {
                 setConfirmReset(true);
@@ -467,11 +464,11 @@ function RolePermsDialog({
             }}
           >
             {resetMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            {confirmReset ? "确认重置？" : "重置为默认"}
+            {confirmReset ? "确认重置？" : "重置为个人覆盖"}
           </Button>
           <Button
             type="button"
-            disabled={!dirty || busy || readonly}
+            disabled={!dirty || busy || locked}
             onClick={() => {
               if (draft) saveMutation.mutate(draft);
             }}
@@ -486,7 +483,7 @@ function RolePermsDialog({
         <SkeletonRows rows={8} />
       ) : catalogQuery.isError || detailQuery.isError || !detail || !draft ? (
         <ErrorBlock
-          title="角色权限加载失败"
+          title="个人权限加载失败"
           message={
             (catalogQuery.error as Error)?.message ||
             (detailQuery.error as Error)?.message ||
@@ -499,49 +496,33 @@ function RolePermsDialog({
         />
       ) : (
         <div className="space-y-4">
-          {/* 角色身份行：key/内置徽章、等级、继承、人数、覆盖数——抽屉里不用翻回角色表 */}
+          {/* 身份行：用户名、角色徽章、等级分、个人覆盖格数——抽屉里不用翻回名单 */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border border-line bg-void/30 px-3 py-2 text-[12px] text-muted">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="font-mono text-[13px] text-ink">{detail.role.key}</span>
-              <Badge tone={detail.role.builtin ? "muted" : "flare"}>
-                {detail.role.builtin ? "内置" : "自建"}
-              </Badge>
+            <span className="font-medium text-ink">{user?.username}</span>
+            <Badge tone={detail.user.role === "admin" ? "ion" : "flare"}>
+              {user?.roleLabel || detail.user.roleLabel || detail.user.role || "未知角色"}
+            </Badge>
+            <span className="font-mono">
+              L<span className="text-ink">{detail.user.rank}</span>
             </span>
             <span className="font-mono">
-              等级 <span className="text-ink">{detail.role.rank || "——"}</span>
-            </span>
-            <span className="font-mono">
-              继承 <span className="text-ink">{detail.role.base || "——"}</span>
-            </span>
-            <span className="font-mono">
-              用户 <span className="text-ink">{detail.role.userCount}</span>
-            </span>
-            <span className="font-mono">
-              覆盖 <span className="text-ink">{detail.role.overrideCount}</span> 格
+              个人覆盖 <span className="text-ink">{detail.overrideCount}</span> 格
             </span>
             <span className="ml-auto font-mono text-muted/80">
-              与默认不同 <span className="text-ember">{changedVsDefault}</span> / {permissions.length} 格
+              与生效不同 <span className="text-ember">{dirtyCells}</span> / {permissions.length} 格
             </span>
           </div>
 
-          {/* 只读提示：超管锁定优先（它天生全能力）；没 permissions.manage 次之（仍可查看） */}
+          {/* 超管列锁定提示：admin 角色天生全能力，覆盖无从谈起。
+              canManage 已收进行内入口的过滤，抽屉内不再有「只能看」档。 */}
           {locked ? (
             <p className="flex items-start gap-2 border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-[12px] text-warning">
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>超管列只读：它永远拥有一切能力。勾得动它等于给自己留一个「把超管也锁在后台外面」的按钮。</span>
             </p>
-          ) : !canManage ? (
-            <p className="flex items-start gap-2 border border-line bg-void/30 px-3.5 py-2.5 text-[12px] text-muted">
-              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>你没有 permissions.manage，只能看：保存 / 重置已禁用，服务端 403 是最终裁判。</span>
-            </p>
           ) : null}
 
-          {detail.role.description ? (
-            <p className="text-[12px] leading-relaxed text-muted">{detail.role.description}</p>
-          ) : null}
-
-          {/* 权限清单：逐格勾选 + 「≠ 默认」标记（与权限页 RoleDrawer 同观感） */}
+          {/* 权限清单：逐格勾选 + 「个人」小标（覆盖行存在且与角色生效列不同） */}
           <div className="max-h-[46vh] space-y-3 overflow-y-auto pr-1">
             {groups.map((group) => (
               <div key={group.name}>
@@ -551,7 +532,11 @@ function RolePermsDialog({
                 <div className="mt-1 grid gap-1 sm:grid-cols-2">
                   {group.items.map((item) => {
                     const checked = draft[item.key] === true;
-                    const offDefault = checked !== (detail.basePermissions[item.key] ?? false);
+                    // 「个人」标：overrides 是稀疏回包——键得有覆盖行（in 判定），
+                    // 且值与角色生效列不同，才说明这格真是被这个人个人改出来的。
+                    const isPersonal =
+                      item.key in detail.overrides &&
+                      (detail.overrides[item.key] ?? false) !== (detail.rolePermissions[item.key] ?? false);
                     return (
                       <label
                         key={item.key}
@@ -559,7 +544,7 @@ function RolePermsDialog({
                           "flex cursor-pointer items-start gap-1.5 border px-2 py-1 transition-colors",
                           checked
                             ? "border-ember/40 bg-ember/[0.06]"
-                            : offDefault
+                            : isPersonal
                               ? "border-warning/40 bg-warning/[0.05]"
                               : "border-line bg-panel-2/30",
                         )}
@@ -570,7 +555,7 @@ function RolePermsDialog({
                           onChange={() =>
                             setDraft((prev) => (prev ? { ...prev, [item.key]: !prev[item.key] } : prev))
                           }
-                          disabled={busy || readonly}
+                          disabled={busy || locked}
                           className="mt-0.5 h-3.5 w-3.5 accent-[color:var(--accent)]"
                         />
                         <span className="min-w-0 flex-1">
@@ -578,13 +563,14 @@ function RolePermsDialog({
                             <span className="block truncate text-[12px] text-ink">
                               {item.label || item.key}
                             </span>
-                            {offDefault ? (
-                              <span
-                                className="shrink-0 font-mono text-[9px] uppercase tracking-[0.12em] text-warning"
-                                title="与基础角色默认矩阵不同"
+                            {isPersonal ? (
+                              <Badge
+                                tone="ion"
+                                className="shrink-0 px-1 py-0 text-[9px] tracking-[0.12em]"
+                                title="有个人覆盖行，且与角色生效列不同"
                               >
-                                ≠默认
-                              </span>
+                                个人
+                              </Badge>
                             ) : null}
                           </span>
                           <span className="block truncate font-mono text-[10px] tracking-[0.08em] text-muted/80">
@@ -610,8 +596,9 @@ export default function Admins() {
   const [keyword, setKeyword] = useState("");
   // 停用/恢复的两段确认：第一个点把该行按钮换成「确认」，第二个点才发请求。
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  // 权限抽屉目标：非 null 时打开；roleKey 取行的角色（不是用户 id——权限挂在角色上）。
-  const [permsTarget, setPermsTarget] = useState<{ roleKey: string; username: string } | null>(null);
+  // 权限抽屉目标：非 null 时打开；存行快照（id 查个人覆盖详情，其余进标题/身份行）。
+  const [permsTarget, setPermsTarget] =
+    useState<{ id: string; username: string; role: string; roleLabel: string } | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setKeyword(search.trim()), 300);
@@ -651,10 +638,10 @@ export default function Admins() {
   /**
    * canManage 闸门：GET /me/permissions，取法与 Settings 页同款（同缓存键）。
    *
-   * 为什么「乐观当 true」：本页已在后台闸内，服务端 403 是最终裁判——查询
-   * 出错或还没回时若按 false 处理，有权限的人会看到几秒（端点没挂时是永远）
-   * 灰按钮；拿到结论后再禁也不迟。me.role 是 admin 则直接 true：超管永远
-   * 拥有一切能力，不必等查询。
+   * 为什么是严格档（不再乐观放行）：行内「权限」按钮的入口过滤只剩这一档——
+   * 维护员能打开只读抽屉看别人的权限信息是设计漏洞，「看也是权利」档砍掉。
+   * 查询失败 / 在途一律 false 不渲染按钮，data 里明确有 permissions.manage
+   * 才渲染；真放进来了，服务端 403 是最终裁判。
    */
   const mePermsQuery = useQuery({
     queryKey: qk.admin("me-permissions"),
@@ -667,10 +654,7 @@ export default function Admins() {
     retry: false,
     staleTime: 60_000,
   });
-  const canManagePerms =
-    mySuper || mePermsQuery.isError || mePermsQuery.data === undefined
-      ? true
-      : mePermsQuery.data.includes("permissions.manage");
+  const canManagePerms = mePermsQuery.data?.includes("permissions.manage") === true;
 
   const rows = adminsQuery.data ?? [];
   const suspendedCount = rows.filter((row) => row.status === "suspended").length;
@@ -722,7 +706,7 @@ export default function Admins() {
       <PageHeader
         eyebrow="admin / admins"
         title="管理员"
-        description="AdminAccess 口径的全部账号：内置 admin / maintainer 加 base 指向它们的自建角色。停用即踢出——下一次请求就 403。每行的『权限』直接改这个角色 possess 的能力。"
+        description="AdminAccess 口径的全部账号：内置 admin / maintainer 加 base 指向它们的自建角色。停用即踢出——下一次请求就 403。行内『权限』按管理员个人开闭，角色级去权限页。"
         actions={
           <Button
             variant="outline"
@@ -890,18 +874,28 @@ export default function Admins() {
                     </TD>
                     <TD>
                       <div className="flex items-center justify-end gap-1">
-                        {/* 权限抽屉：Select 只改「这个人是什么角色」，这里改「这个角色 possess 什么」。
-                            不受 pending / isSelf 限制：看别人的权限不需要等级闸门，服务端 403 兜底。 */}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 gap-1 px-2 text-[12px] text-muted hover:text-ember"
-                          title={`查看 / 修改 ${row.username} 的角色 ${row.role} 的权限`}
-                          onClick={() => setPermsTarget({ roleKey: row.role, username: row.username })}
-                        >
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          权限
-                        </Button>
+                        {/* 个人权限抽屉：Select 只改「这个人是什么角色」，这里改「这个人 possess 什么」。
+                            仅 permissions.manage 持有者渲染：能打开只读抽屉看权限信息=设计漏洞，
+                            在途/查询失败一律不渲染（没有乐观放行）。 */}
+                        {canManagePerms ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 gap-1 px-2 text-[12px] text-muted hover:text-ember"
+                            title={`开闭 ${row.username} 的个人权限（差集对角色生效列）`}
+                            onClick={() =>
+                              setPermsTarget({
+                                id: row.id,
+                                username: row.username,
+                                role: row.role,
+                                roleLabel: row.roleLabel,
+                              })
+                            }
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            权限
+                          </Button>
+                        ) : null}
                         {/* 改角色：rank ≥ 自己禁选（超管豁免），提交走 Users 页同款 PATCH */}
                         <Select
                           aria-label={`修改 ${row.username} 的角色`}
@@ -970,7 +964,7 @@ export default function Admins() {
 
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-4 py-2">
           <Meta>
-            GET /api/admin/admins · 停用/恢复走 users/:id/suspend|resume · 改动写审计并通知本人
+            GET /api/admin/admins · 停用/恢复走 users/:id/suspend|resume · 个人权限 GET/PUT/DELETE /api/admin/users/:id/permissions · 差集对角色生效列
           </Meta>
           <Meta>
             最后一名启用中的超管不可停用（409）· 不能停用自己 · 改密码请回「用户」页
@@ -978,12 +972,10 @@ export default function Admins() {
         </div>
       </Panel>
 
-      {/* 权限抽屉：常挂载、按 permsTarget 开关——关闭时 roleKey 为空串，
+      {/* 个人权限抽屉：常挂载、按 permsTarget 开关——关闭时 user 为 null，
           detailQuery 的 enabled 挡住请求，草稿在 onOpenChange(false) 时清空。 */}
-      <RolePermsDialog
-        roleKey={permsTarget?.roleKey ?? ""}
-        username={permsTarget?.username ?? ""}
-        canManage={canManagePerms}
+      <UserPermsDialog
+        user={permsTarget}
         open={permsTarget !== null}
         onOpenChange={(next) => {
           if (!next) setPermsTarget(null);
