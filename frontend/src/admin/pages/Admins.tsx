@@ -61,6 +61,8 @@ interface AdminRow {
   suspendedAt?: string | null;
   createdAt: string;
   avatarUrl?: string;
+  /** 管理员页开放态：null/undefined = 无覆盖行（默认开放），false = 显式关闭。 */
+  pageAdmins?: boolean | null;
 }
 
 interface AdminsStats {
@@ -101,6 +103,7 @@ function normalizeAdmins(raw: unknown): AdminRow[] {
       suspendedAt: typeof entry.suspendedAt === "string" ? entry.suspendedAt : null,
       createdAt: String(entry.createdAt ?? ""),
       avatarUrl: typeof entry.avatarUrl === "string" ? entry.avatarUrl : undefined,
+      pageAdmins: typeof entry.pageAdmins === "boolean" ? entry.pageAdmins : null,
     });
   }
   return out;
@@ -780,14 +783,35 @@ export default function Admins() {
     onError: (error) => toast.error((error as Error).message || "改角色失败"),
   });
 
-  const pending = statusMutation.isPending || roleMutation.isPending;
+  // 页面开关（page.admins）：名单行的明面开关。稀疏差集——只送页面键，
+  // 其余键「这次没动」，角色矩阵与个人权限格子都不被波及。
+  const pageMutation = useMutation({
+    mutationFn: async ({ id, allowed }: { id: string; allowed: boolean }) => {
+      await api.put<unknown>(`/admin/users/${encodeURIComponent(id)}/permissions`, {
+        permissions: { "page.admins": allowed },
+      });
+      return { id, allowed };
+    },
+    onSuccess: ({ id, allowed }) => {
+      const row = rows.find((item) => item.id === id);
+      toast.success(allowed ? "管理员页已开放" : "管理员页已关闭", {
+        description: allowed
+          ? `${row?.username ?? ""} 可以打开 /admin/admins 了。`
+          : `${row?.username ?? ""} 打开 /admin/admins 会收到 403「管理员页未开放」。`,
+      });
+      invalidateAll();
+    },
+    onError: (error) => toast.error((error as Error).message || "页面开关保存失败"),
+  });
+
+  const pending = statusMutation.isPending || roleMutation.isPending || pageMutation.isPending;
 
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="admin / admins"
         title="管理员"
-        description="AdminAccess 口径的全部账号：内置 admin / maintainer 加 base 指向它们的自建角色。停用即踢出——下一次请求就 403。行内『权限』按管理员个人开闭，角色级去权限页。"
+        description="AdminAccess 口径的全部账号：内置 admin / maintainer 加 base 指向它们的自建角色。停用即踢出——下一次请求就 403。「页面」列按人开关 admin/admins 准入；角色级页面开放在权限页抽屉，行内『权限』开个人格子。"
         actions={
           <Button
             variant="outline"
@@ -886,11 +910,12 @@ export default function Admins() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[1160px]">
+          <TableWrap minWidth="min-w-[1240px]">
             <THead>
-              <TH className="w-[18%]">用户</TH>
-              <TH className="w-[16%]">邮箱</TH>
+              <TH className="w-[17%]">用户</TH>
+              <TH className="w-[15%]">邮箱</TH>
               <TH className="w-[12rem]">角色</TH>
+              {canManagePerms ? <TH className="w-[7.5rem]">页面</TH> : null}
               <TH className="w-[6rem]">状态</TH>
               <TH className="w-[10rem]">最近登录</TH>
               <TH className="w-[9.5rem] max-[1365px]:hidden">创建时间</TH>
@@ -928,6 +953,60 @@ export default function Admins() {
                     <TD>
                       <RoleBadgeCell row={row} roleMeta={roleMeta ?? new Map()} />
                     </TD>
+                    {/* 页面开关：admin/admins 的准入就在这一下。超管行恒开（页面键
+                        对超管列只读）；其余一行覆盖 false 即关，null = 默认开放。 */}
+                    {canManagePerms ? (
+                      <TD>
+                        {(() => {
+                          const isSuper = isSuperAdmin(row.role);
+                          const open = row.pageAdmins !== false;
+                          const busyThis = pageMutation.isPending && pageMutation.variables?.id === row.id;
+                          return (
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={open}
+                              aria-label={`${row.username} 的管理员页开关`}
+                              disabled={isSuper || pageMutation.isPending}
+                              title={
+                                isSuper
+                                  ? "超管恒开放（页面键对超管列只读）"
+                                  : open
+                                    ? `关闭 ${row.username} 的管理员页`
+                                    : `开放 ${row.username} 的管理员页`
+                              }
+                              onClick={() => pageMutation.mutate({ id: row.id, allowed: !open })}
+                              className={cn(
+                                "inline-flex items-center gap-1.5",
+                                (isSuper || pageMutation.isPending) && "cursor-not-allowed opacity-60",
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  "inline-flex h-5 w-9 items-center rounded-full border px-0.5 transition-colors",
+                                  open ? "border-ion/50 bg-ion/20" : "border-warning/40 bg-warning/10",
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    "h-3.5 w-3.5 rounded-full transition-transform",
+                                    open ? "translate-x-4 bg-ion" : "translate-x-0 bg-warning",
+                                  )}
+                                />
+                              </span>
+                              <span
+                                className={cn(
+                                  "font-mono text-[10px] uppercase tracking-[0.12em]",
+                                  open ? "text-muted" : "text-warning",
+                                )}
+                              >
+                                {busyThis ? "…" : isSuper ? "恒开" : open ? "开放" : "关闭"}
+                              </span>
+                            </button>
+                          );
+                        })()}
+                      </TD>
+                    ) : null}
                     <TD>
                       {suspended ? (
                         <Badge tone="ember" title={row.suspendedAt ? `停用于 ${formatDateTime(row.suspendedAt)}` : undefined}>
