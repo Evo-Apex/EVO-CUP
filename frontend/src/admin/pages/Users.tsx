@@ -2122,6 +2122,9 @@ export default function Users() {
   const [createOpen, setCreateOpen] = useState(false);
   const [passwordUser, setPasswordUser] = useState<AdminUserRow | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  // 停用/恢复的两段确认：第一个点只把该行按钮换成「确认…」，第二个点才发请求。
+  // 只存 id 不存行对象——列表刷新会换掉行引用，id 才是稳定标识（与管理员页同款）。
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   // 多选集合只存 id：列表刷新会换掉行对象，id 才是稳定标识。
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -2250,6 +2253,43 @@ export default function Users() {
     setSearch("");
     setRoleFilter("all");
   };
+
+  const queryClient = useQueryClient();
+
+  /**
+   * 停用 / 恢复：POST /admin/users/:id/suspend|resume（users.manage 闸 + 审计 + 通知本人）。
+   *
+   * 为什么前端只挡「自己」这一条：用户表动辄上千行，前端再抄一份角色 rank 口径
+   * 迟早和后端算得不一致；等级不足(403) 与「最后一名启用中的超管」(409) 都能从
+   * 服务端 message 里读清楚，直接进 toast 比灰按钮更好解释。只有「不能停用自己」
+   * 是纯前端就能判的约束（停用自己会把自己踢出后台），所以本地禁用。
+   * 恢复方向清掉停用水位，本人下一次请求即重新放行。
+   */
+  const statusMutation = useMutation({
+    mutationFn: async ({ id, suspend }: { id: string; suspend: boolean }) => {
+      await api.post<unknown>(
+        `/admin/users/${encodeURIComponent(id)}/${suspend ? "suspend" : "resume"}`,
+      );
+      return { id, suspend };
+    },
+    onSuccess: ({ id, suspend }) => {
+      const row = users.find((item) => item.id === id);
+      toast.success(suspend ? "账号已停用" : "账号已恢复", {
+        description: suspend
+          ? `${row?.username ?? ""} 的下一次请求会收到 403 account_suspended，已写审计并通知本人。`
+          : `${row?.username ?? ""} 的停用水位已清除，可以重新登录了。`,
+      });
+      setConfirmId(null);
+      // 前缀失效：列表按 keyword 分键，停用后状态徽章要跟着翻面，一次刷全部分页键
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      // 管理员页与用户页读的是同一份 status（自建管理员角色也进用户表），一起刷
+      void queryClient.invalidateQueries({ queryKey: ["admin", "admins"] });
+    },
+    onError: (error) => {
+      setConfirmId(null);
+      toast.error((error as Error).message || "操作失败");
+    },
+  });
 
   const openEdit = (user: AdminUserRow) => {
     setEditing(user);
@@ -2446,11 +2486,14 @@ export default function Users() {
                   <TH className="w-[7.5rem] max-[1365px]:hidden">最近登录</TH>
                   <TH className="w-[6rem] max-[1365px]:hidden">状态</TH>
                   <TH className="w-[8.5rem] max-[1365px]:hidden">创建时间</TH>
-                  <TH className="w-[6.5rem] text-right">操作</TH>
+                  {/* 多了一个停用/恢复图标位：6.5rem 只塞得下三颗按钮，宽到 8.5rem */}
+                  <TH className="w-[8.5rem] text-right">操作</TH>
                 </THead>
                 <tbody>
                   {filtered.map((user) => {
                     const isSelf = me?.id === user.id;
+                    // 状态口径与状态列徽章同源：后端 AdminUserView 的 status 字段
+                    const suspended = user.status === "suspended";
                     // 角色保留原值：自建角色交给 RoleBadge 显示 key，不在这里归一到「玩家」。
                     const role = user.role;
                     const team = teamByUser.get(user.id);
@@ -2514,7 +2557,7 @@ export default function Users() {
                           )}
                         </TD>
                         <TD className="max-[1365px]:hidden">
-                          {user.status === "suspended" ? (
+                          {suspended ? (
                             <Badge tone="ember" title={user.suspendedAt ? `停用于 ${formatDateTime(user.suspendedAt)}` : undefined}>
                               停用
                             </Badge>
@@ -2548,6 +2591,56 @@ export default function Users() {
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
+                            {/* 停用 / 恢复：两段确认，第二个点才发请求（与管理员页同款口径）。
+                                排在删除左边：删除是收尾动作，停用只是把会话踢出去。
+                                本页操作列是纯图标按钮，没有文字位可以改「确认停用」，
+                                所以确认态靠 title 改写 + 一圈描边提示第二击；
+                                用 border 不用 ring——按钮基类带 clip-notch-sm，
+                                clip-path 会把 ring 那圈 box-shadow 一起裁掉。 */}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className={cn(
+                                "h-8 w-8 border border-transparent",
+                                confirmId === user.id
+                                  ? suspended
+                                    ? "border-ion/60 bg-ion/10 text-ion"
+                                    : "border-ember/60 bg-ember/10 text-ember"
+                                  : suspended
+                                    ? "text-ion hover:bg-ion/10"
+                                    : isSelf
+                                      ? "text-muted/50"
+                                      : "text-ember hover:bg-ember/10",
+                              )}
+                              title={
+                                isSelf
+                                  ? "不能停用自己"
+                                  : confirmId === user.id
+                                    ? suspended
+                                      ? `确认恢复 ${user.username}`
+                                      : `确认停用 ${user.username}（下一次请求即 403）`
+                                    : suspended
+                                      ? `恢复 ${user.username}（清掉停用水位）`
+                                      : `停用 ${user.username}（下一次请求即 403）`
+                              }
+                              aria-label={suspended ? `恢复 ${user.username}` : `停用 ${user.username}`}
+                              disabled={isSelf || statusMutation.isPending}
+                              onClick={() => {
+                                if (confirmId !== user.id) {
+                                  setConfirmId(user.id);
+                                  return;
+                                }
+                                statusMutation.mutate({ id: user.id, suspend: !suspended });
+                              }}
+                            >
+                              {statusMutation.isPending && statusMutation.variables?.id === user.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : suspended ? (
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                              ) : (
+                                <ShieldX className="h-3.5 w-3.5" />
+                              )}
+                            </Button>
                             {superAdmin ? (
                               <Button
                                 variant="ghost"
@@ -2575,8 +2668,10 @@ export default function Users() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
               <Meta>
-                PATCH /api/admin/users/:id · 改密码 /:id/password · 超级管理员 {admins} 人
+                PATCH /api/admin/users/:id · 改密码 /:id/password · 停用/恢复走
+                users/:id/suspend|resume · 超级管理员 {admins} 人
                 {superAdmin ? " · 删除与批量走 /admin/bulk-delete" : " · 维护员只读角色"}
+                {" "}· 最后一名启用中的超管不可停用（409）· 不能停用自己
               </Meta>
               <Meta className="tabular-nums">
                 显示 {filtered.length} / {users.length} 人
