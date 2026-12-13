@@ -156,6 +156,13 @@ func (s *Service) ReviewTournamentApplication(actor *model.User, applicationID, 
 	if actor == nil {
 		return nil, "", Unauthorized("请先登录")
 	}
+	// 细分键闸门（体检修补）：applications.review——通过申请等于建一场
+	// draft 赛事，是整条审核链最重的一笔；此前零键判定，任何过了枚举守卫的
+	// staff 都能审。内置 admin / maintainer 默认有键，自建 staff 跟 base 默认，
+	// 个人覆盖可单独开。
+	if err := s.RequirePermissionForUser(actor, PermApplicationsReview); err != nil {
+		return nil, "", err
+	}
 	id := strings.TrimSpace(applicationID)
 	if id == "" {
 		return nil, "", BadRequest("缺少申请编号")

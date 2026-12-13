@@ -667,7 +667,12 @@ func (s *Service) AdminAppeals(filter AppealFilter) ([]*AppealView, int64, error
 //
 // 通知走事务外：通知失败只记日志，不影响已经提交的审核结果（与 notify 的语义一致）。
 func (s *Service) AdminReviewAppeal(actor *model.User, appealID, action, note string) (*AppealView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
+		return nil, err
+	}
+	// 细分键闸门（体检修补）：appeals.review——审核动作本身（通过=撤销判罚）。
+	// 只给 appeals.read 的角色能看队列、不能处理；内置 admin / maintainer 默认有键。
+	if err := s.RequirePermissionForUser(actor, PermAppealsReview); err != nil {
 		return nil, err
 	}
 	id := strings.TrimSpace(appealID)

@@ -807,7 +807,13 @@ func deletableTournamentStatus(status model.TournamentStatus) bool {
 // 事务里把报名、选点、观战一并清掉即可；checkin 之后删会连成绩一起抹掉，
 // 积分榜的历史就断了，因此一律 409 并提示改用取消。
 func (s *Service) DeleteTournament(actor *model.User, tournamentID string) error {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
+		return err
+	}
+	// 细分键闸门（体检修补）：tournaments.delete——删赛事是不可逆的硬删除，
+	// 枚举守卫之外再认一把能力键；内置 admin / maintainer 默认都有，
+	// 自建 staff 跟 base 默认，个人覆盖可单独开。
+	if err := s.RequirePermissionForUser(actor, PermTournamentsDelete); err != nil {
 		return err
 	}
 	t, err := s.loadTournament(tournamentID)
@@ -2050,7 +2056,7 @@ type CloneTournamentInput struct {
 // 报名、比赛、成绩与选点一律不复制 —— 副本的意义是「同一套规则再来一场」，
 // 把上一场的成绩带过去会让积分榜一开局就有分，等于历史数据串场。
 func (s *Service) CloneTournament(actor *model.User, tournamentID string, in CloneTournamentInput) (*TournamentView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	src, err := s.loadTournament(tournamentID)
@@ -2232,7 +2238,7 @@ func resultsCSVFilename(slug string, matchNumber int) string {
 // 该局还没成绩 → 导出「该赛事已确认队伍 + 空 placement/kills」的录入模板，
 // 裁判只需要填两列，teamId 由系统填好，避免手工拼 UUID 拼错。
 func (s *Service) ExportMatchResultsCSV(actor *model.User, tournamentRef, matchID string) (string, string, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return "", "", err
 	}
 	t, match, err := s.loadTournamentMatch(tournamentRef, matchID)
@@ -2542,7 +2548,7 @@ func csvRowBadRequest(line int, format string, args ...any) *AppError {
 // 更严的校验（名次 ≤ maxTeams、击杀 ≤ 30 / 不超过赛事上限、队伍必须已确认），
 // 保证「任何一行非法 → 400 带行号，整批不落库」。
 func (s *Service) ImportMatchResultsCSV(actor *model.User, tournamentRef, matchID, csvText string) (*StandingsView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	t, match, err := s.loadTournamentMatch(tournamentRef, matchID)
@@ -2582,7 +2588,7 @@ func (s *Service) ImportMatchResultsCSV(actor *model.User, tournamentRef, matchI
 // 为什么不写一条 placement=0 的成绩：scoring.Compute 会跳过 placement < 1 的记录，
 // 留着它只是脏数据；删掉才是「这局没有这支队」的唯一正确表达，重算结果等价 0 分。
 func (s *Service) ZeroTeamMatchResult(actor *model.User, matchID, teamID string) (*StandingsView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	teamID = strings.TrimSpace(teamID)

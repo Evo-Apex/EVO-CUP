@@ -158,6 +158,11 @@ func (s *Service) CreateNews(author *model.User, in CreateNewsInput) (*NewsView,
 	if author == nil {
 		return nil, Unauthorized("请先登录")
 	}
+	// 细分键闸门（体检修补）：news.publish——建稿 / 改稿 / 删稿是同一条
+	// 资讯生产线上的三笔，此前三条路都只过枚举守卫、零键判定。
+	if err := s.RequirePermissionForUser(author, PermNewsPublish); err != nil {
+		return nil, err
+	}
 	title, err := normalizeNewsTitle(in.Title)
 	if err != nil {
 		return nil, err
@@ -216,6 +221,9 @@ func (s *Service) CreateNews(author *model.User, in CreateNewsInput) (*NewsView,
 func (s *Service) UpdateNews(actor *model.User, newsID string, patch NewsPatch) (*NewsView, error) {
 	if actor == nil {
 		return nil, Unauthorized("请先登录")
+	}
+	if err := s.RequirePermissionForUser(actor, PermNewsPublish); err != nil {
+		return nil, err
 	}
 	var post model.NewsPost
 	if err := s.DB.First(&post, "id = ?", newsID).Error; err != nil {
@@ -309,7 +317,14 @@ func (s *Service) UpdateNews(actor *model.User, newsID string, patch NewsPatch) 
 }
 
 // DeleteNews 删除资讯。
-func (s *Service) DeleteNews(newsID string) error {
+//
+// actor 是体检修补加的：删稿与建稿 / 改稿同一条生产线，闸门也要同一条
+// （news.publish）——此前这条签名连 actor 都没有，任何过了枚举守卫的
+// staff 都能删。
+func (s *Service) DeleteNews(actor *model.User, newsID string) error {
+	if err := s.RequirePermissionForUser(actor, PermNewsPublish); err != nil {
+		return err
+	}
 	res := s.DB.Where("id = ?", newsID).Delete(&model.NewsPost{})
 	if res.Error != nil {
 		return res.Error

@@ -232,7 +232,7 @@ func runBulkDelete(ids []string, remove func(id string) error) []BulkResult {
 // 返回：results 与 ids 一一对应（顺序一致），单条失败不中断整批，也不返回 error。
 // 只有「参数非法 / 没有权限」这类整批都无法执行的情况才回 error。
 func (s *Service) BulkDelete(actor *model.User, resource string, ids []string) ([]BulkResult, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	normalized, err := normalizeBulkResource(resource)
@@ -289,7 +289,7 @@ func (s *Service) BulkDelete(actor *model.User, resource string, ids []string) (
 // 返回：results 与 ids 一一对应（顺序一致），单条失败（含「已经撤销」）不中断整批。
 // 只有「参数非法 / 没有权限」这类整批都无法执行的情况才回 error。
 func (s *Service) BulkRevokePenalties(actor *model.User, resource string, ids []string) ([]BulkResult, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	normalized, err := normalizeBulkRevokeResource(resource)
@@ -359,7 +359,7 @@ func BulkApproveResourceLabel(raw string) string {
 // 返回：results 与 ids 一一对应（顺序一致），单条失败不中断整批。
 // 只有「参数非法 / 没有权限」这类整批都无法执行的情况才回 error。
 func (s *Service) BulkApprove(actor *model.User, resource string, ids []string) ([]BulkResult, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	normalized, err := normalizeBulkApproveResource(resource)
@@ -465,7 +465,7 @@ func registrationDeleteBlocked(status model.TournamentStatus, matchResults int64
 // 先动名额系统、再落数据库、最后补副作用 —— 名额系统（Redis Lua）才是容量的唯一裁判，
 // 如果先改数据库再发现名额系统不可用，就会留下「库里说删了、Redis 里还占着」的脏状态。
 func (s *Service) AdminDeleteRegistration(actor *model.User, registrationID string) error {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return err
 	}
 	id := strings.TrimSpace(registrationID)
@@ -623,14 +623,14 @@ func (s *Service) notifyRegistrationHardDeleted(
 // 真正的删除仍走 DeleteNews：它是资讯模块里唯一的删除实现，
 // 在这里另写一条 DELETE 只会让「slug 被占用了怎么办」这类规则长出两版。
 func (s *Service) AdminDeleteNews(actor *model.User, newsID string) error {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return err
 	}
 	id := strings.TrimSpace(newsID)
 	if id == "" || !bulkIDIsUUID(id) {
 		return NotFound("资讯不存在")
 	}
-	return s.DeleteNews(id)
+	return s.DeleteNews(actor, id)
 }
 
 // AdminDeleteFeedback 后台删除一条反馈（维护员+）。
@@ -639,7 +639,7 @@ func (s *Service) AdminDeleteNews(actor *model.User, newsID string) error {
 // 它只是一行内容，没有名额、没有队伍关系、也没有 SSE 广播要补，
 // 抽一条服务方法比让 handler 自己拼 SQL 更容易被复用与审计。
 func (s *Service) AdminDeleteFeedback(actor *model.User, feedbackID string) error {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return err
 	}
 	id := strings.TrimSpace(feedbackID)
@@ -764,7 +764,7 @@ func isUniqueViolationError(err error) bool {
 // 权限：staff 可以代建普通账号；但建一个 admin 等于给权限升级，
 // 与「改用户角色」同级，因此 role = admin 只留给超管。
 func (s *Service) CreateUserByAdmin(actor *model.User, in AdminCreateUserInput) (*AdminUserView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	plan, err := normalizeAdminCreateUser(in)

@@ -87,7 +87,7 @@ func (h *newsHandler) remove(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.svc.DeleteNews(id); err != nil {
+	if err := h.svc.DeleteNews(currentUser(c), id); err != nil {
 		respondError(c, err)
 		return
 	}
