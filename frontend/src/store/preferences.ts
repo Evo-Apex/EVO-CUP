@@ -199,6 +199,9 @@ export function applySiteSettings(): void {
 if (typeof window !== "undefined" && window.matchMedia) {
   const media = window.matchMedia("(prefers-color-scheme: light)");
   const onChange = () => {
+    // 后台钉死暗色（见 AdminApp useAdminDarkMode）：人在 /admin 时系统切浅色
+    // 不跟——否则运营到一半系统翻白，后台会闪一帧。
+    if (window.location.pathname.startsWith("/admin")) return;
     const { skin, mode, language } = usePreferencesStore.getState();
     if (mode === "system") {
       applyPreferences(skin, mode, language);

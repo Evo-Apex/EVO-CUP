@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -317,11 +317,32 @@ function SidebarFoot({
   );
 }
 
+/**
+ * 后台钉死暗色（v33）：/admin 是运营舱，不跟浏览器的明暗偏好漂——
+ * 不管 localStorage 存的是 system 还是 light、Windows 恰好要求什么，
+ * 后台一律暗色起步。挂载用 layout 时机钉（首帧之前，不闪白帧），
+ * 卸载还原；刻意不写 localStorage——回前台站点仍按用户自己的偏好走。
+ */
+function useAdminDarkMode() {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const prevMode = root.dataset.mode;
+    const prevScheme = root.style.colorScheme;
+    root.dataset.mode = "dark";
+    root.style.colorScheme = "dark";
+    return () => {
+      if (prevMode) root.dataset.mode = prevMode;
+      root.style.colorScheme = prevScheme;
+    };
+  }, []);
+}
+
 export function AdminApp() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
   const location = useLocation();
+  useAdminDarkMode();
   const [drawerOpen, setDrawerOpen] = useState(false);
   // 菜单按权限收口：同角色不同授权（如只给主播开主题）看到的入口不一样。
   const [permissions, setPermissions] = useState<Set<string> | null>(null);
