@@ -76,6 +76,12 @@ export interface TeamView {
   verifyStatus?: VerifyStatus;
   verifyNote?: string;
   verifiedAt?: string | null;
+  /**
+   * 战队启用状态：suspended 冻结对外动作（申请 / 码入 / 邀请 / 审批通过一律 409），
+   * 后台管理不受限。与后端 model.Team.Status 同源（0015_team_status.sql）。
+   */
+  status?: "active" | "suspended";
+  suspendedAt?: string | null;
   memberCount: number;
   members: TeamMemberView[];
   createdAt: string;

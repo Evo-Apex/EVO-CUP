@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { TeamLogo } from "@/components/hud";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
@@ -1052,6 +1053,9 @@ export default function Teams() {
     decision: "approved" | "rejected";
   } | null>(null);
   const [deleting, setDeleting] = useState<TeamView | null>(null);
+  // 停用 / 恢复的两段确认：第一击只记下「哪一行在确认中」，第二击才发请求。
+  // 存 id 而不是整行：列表刷新会换掉行对象，id 才是稳定标识（同 selectedIds）。
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   // 多选集合只存 id：列表刷新会换掉行对象，id 才是稳定标识。
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -1073,6 +1077,36 @@ export default function Teams() {
   });
 
   const teams = teamsQuery.data?.items ?? [];
+
+  const queryClient = useQueryClient();
+
+  /**
+   * 停用 / 恢复战队：POST /admin/teams/:id/suspend|resume。
+   * 停用只冻结对外动作（申请 / 码入 / 邀请 / 审批通过一律 409），后台不受限；
+   * 两段确认模式照 Admins.tsx：第一击 setConfirmId，第二击才发请求。
+   */
+  const statusMutation = useMutation({
+    mutationFn: async ({ id, suspend }: { id: string; suspend: boolean }) => {
+      await api.post<unknown>(
+        `/admin/teams/${encodeURIComponent(id)}/${suspend ? "suspend" : "resume"}`,
+      );
+      return { id, suspend };
+    },
+    onSuccess: ({ id, suspend }) => {
+      const row = teams.find((item) => item.id === id);
+      toast.success(suspend ? "战队已停用" : "战队已恢复", {
+        description: suspend
+          ? `「${row?.name ?? ""}」停用期间申请 / 码入 / 邀请全 409，后台不受限。`
+          : `「${row?.name ?? ""}」的申请 / 入队 / 邀请已恢复。`,
+      });
+      setConfirmId(null);
+      void queryClient.invalidateQueries({ queryKey: ["admin", "teams"] });
+    },
+    onError: (error) => {
+      setConfirmId(null);
+      toast.error((error as Error).message || "操作失败");
+    },
+  });
 
   const counts = useMemo(() => {
     const total: Record<VerifyStatus, number> = { none: 0, pending: 0, approved: 0, rejected: 0 };
@@ -1146,7 +1180,7 @@ export default function Teams() {
       <PageHeader
         eyebrow="admin / teams"
         title="战队管理"
-        description="按队名 / 缩写检索，改资料、审资料、删队都在这一页；队名点开是前台战队主页。"
+        description="按队名 / 缩写检索，改资料、审资料、停用 / 恢复、删队都在这一页；队名点开是前台战队主页。停用只冻结对外动作（申请 / 码入 / 邀请 / 审批通过一律 409），后台管理不受限。"
         actions={
           <>
             <Meta>
@@ -1246,7 +1280,7 @@ export default function Teams() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[1080px]">
+          <TableWrap minWidth="min-w-[1160px]">
             <THead>
               <TH className="w-10">
                 <input
@@ -1265,12 +1299,15 @@ export default function Teams() {
               <TH className="w-[16%]">队长</TH>
               <TH className="w-[13rem]">审核状态</TH>
               <TH className="w-36 max-[1365px]:hidden">创建时间</TH>
-              <TH className="w-[8.5rem] text-right">操作</TH>
+              <TH className="w-[13.5rem] text-right">操作</TH>
             </THead>
             <tbody>
               {filtered.map((team) => {
                 const captain = captainOf(team);
                 const status = verifyStatusOf(team);
+                // 停用只在 suspended 时画徽章（active 不占列）：绝大多数队都是
+                // 正常的，每行挂一个「正常」徽章只会把真正要看的信号淹掉。
+                const suspended = team.status === "suspended";
                 return (
                   <TR key={team.id}>
                     <TD>
@@ -1296,6 +1333,21 @@ export default function Teams() {
                             <span className="truncate">{team.name}</span>
                             <ExternalLink className="h-3 w-3 shrink-0 text-muted transition-colors group-hover:text-ember" />
                           </a>
+                          {/* 停用徽章：只在 suspended 时出现，active 不占列 ——
+                              绝大多数队是正常的，每行挂个「正常」只会淹掉信号。 */}
+                          {suspended ? (
+                            <Badge
+                              tone="ember"
+                              title={
+                                team.suspendedAt
+                                  ? `停用于 ${formatDateTime(team.suspendedAt)}`
+                                  : undefined
+                              }
+                            >
+                              <ShieldX className="h-3 w-3" />
+                              停用
+                            </Badge>
+                          ) : null}
                           {team.description ? (
                             <div className="max-w-[16rem] truncate text-[12px] text-muted">
                               {team.description}
@@ -1374,6 +1426,44 @@ export default function Teams() {
                         >
                           <ShieldX className="h-3.5 w-3.5" />
                         </Button>
+                        {/* 停用 / 恢复：两段确认，第二击才发请求（照 Admins.tsx 的账号停用）。
+                            停用冻结对外动作（申请 / 码入 / 邀请 / 审批通过全 409），后台不受限。 */}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className={cn(
+                            "h-8 gap-1 px-2 text-[12px]",
+                            suspended ? "text-ion hover:bg-ion/10" : "text-ember hover:bg-ember/10",
+                          )}
+                          title={
+                            suspended
+                              ? `恢复 ${team.name}：恢复后申请 / 入队 / 邀请全部放行`
+                              : `停用 ${team.name}：停用后申请 / 入队 / 邀请全 409，后台不受限`
+                          }
+                          disabled={statusMutation.isPending}
+                          onClick={() => {
+                            if (confirmId !== team.id) {
+                              setConfirmId(team.id);
+                              return;
+                            }
+                            statusMutation.mutate({ id: team.id, suspend: !suspended });
+                          }}
+                        >
+                          {statusMutation.isPending && statusMutation.variables?.id === team.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : suspended ? (
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                          ) : (
+                            <ShieldX className="h-3.5 w-3.5" />
+                          )}
+                          {confirmId === team.id
+                            ? suspended
+                              ? "确认恢复"
+                              : "确认停用"
+                            : suspended
+                              ? "恢复"
+                              : "停用"}
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon"
@@ -1395,8 +1485,8 @@ export default function Teams() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>
-            GET/POST /api/admin/teams · PATCH/DELETE /api/admin/teams/:id · 批量走
-            /admin/bulk-delete
+            GET/POST /api/admin/teams · PATCH/DELETE /api/admin/teams/:id · 停用/恢复走
+            teams/:id/suspend|resume · 批量走 /admin/bulk-delete
           </Meta>
           <Meta className="tabular-nums">
             显示 {filtered.length} 支 · 已通过 {counts.approved} · 待审 {counts.pending} · 驳回{" "}

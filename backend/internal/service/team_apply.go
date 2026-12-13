@@ -218,6 +218,11 @@ func authorizeTeamApplication(f teamApplyFacts) error {
 	if !isTeamApproved(f.Target) {
 		return Conflict("该战队尚未通过审核")
 	}
+	// 停用闸门：申请制的主入口。放在「满员」之前 —— 停用是运营按下的、
+	// 申请人自己改不了的处置，提示语该先说这一条，而不是让他去凑名额。
+	if isTeamSuspended(f.Target) {
+		return Conflict("战队已停用，暂不接受入队申请")
+	}
 	if len(f.Target.Members) >= maxMembersPerTeam {
 		return Conflict("「%s」已满员（3 主力 + 1 替补）", f.Target.Name)
 	}
@@ -492,6 +497,12 @@ func (s *Service) ReviewTeamApplication(actor *model.User, applicationID, action
 	// 审核被撤销后仍然同意入队，会让一支队伍里混进未核对 EA ID 的人。
 	if next == teamApplicationApproved && applicant.VerifyStatus != model.VerifyApproved {
 		return nil, Conflict("该选手的赛事资料审核已失效，请让他重新提交后再同意")
+	}
+	// 停用闸门（只拦「通过」路径）：通过 = 把人写进 team_members，是与申请同级的
+	// 对外入队口子；而拒绝/驳回不拦 —— 停用中的队也要能清审批队列，
+	// 否则待审申请会把队列越积越多，恢复后一次性涌进来。
+	if next == teamApplicationApproved && isTeamSuspended(&team) {
+		return nil, Conflict("战队已停用，暂停通过入队申请（驳回不受限）")
 	}
 
 	now := time.Now().UTC()

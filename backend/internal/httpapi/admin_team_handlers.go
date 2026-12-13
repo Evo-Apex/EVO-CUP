@@ -11,6 +11,15 @@ import (
 
 // adminTeamHandler 是后台的战队 CRUD 与入队申请队列。
 //
+// 路由清单（router.go admin 组，全部 authRequired + adminOnly）：
+//
+//	POST   /api/admin/teams             代建战队（初始 approved）
+//	GET    /api/admin/teams             战队列表
+//	PATCH  /api/admin/teams/:id         改资料 / 审核结论
+//	DELETE /api/admin/teams/:id         硬删战队
+//	POST   /api/admin/teams/:id/suspend 停用战队（冻结对外动作）
+//	POST   /api/admin/teams/:id/resume  恢复战队
+//
 // 为什么和 teamHandler 分开：两边权限来源完全不同 —— 队长侧认 captain_id，
 // 后台侧认 staff（路由上统一 authRequired + adminOnly）。放在一个 struct 里
 // 很容易在新增方法时忘了加 adminOnly，结果一个普通玩家就能删战队。
@@ -109,4 +118,38 @@ func (h *adminTeamHandler) remove(c *gin.Context) {
 	}
 	h.svc.RecordAudit(actor, "team.delete", "team", id, "后台删除战队："+id)
 	noContent(c)
+}
+
+// suspendTeam 停用一支战队：POST /api/admin/teams/:id/suspend。
+// 停用即冻结语义：申请 / 码入 / 邀请 / 审批通过一律 409「战队已停用」，
+// 后台管理不受限；权限闸在 service 层（PermTeamsManage），审计在这里写。
+func (h *adminTeamHandler) suspendTeam(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	actor := currentUser(c)
+	team, err := h.svc.AdminTeamSetStatus(actor, id, true)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(actor, "team.suspend", "team", team.ID, "后台停用战队："+team.Name)
+	respondOK(c, http.StatusOK, team)
+}
+
+// resumeTeam 恢复一支战队：POST /api/admin/teams/:id/resume（清 suspended_at）。
+func (h *adminTeamHandler) resumeTeam(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	actor := currentUser(c)
+	team, err := h.svc.AdminTeamSetStatus(actor, id, false)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(actor, "team.resume", "team", team.ID, "后台恢复战队："+team.Name)
+	respondOK(c, http.StatusOK, team)
 }

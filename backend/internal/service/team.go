@@ -2,6 +2,7 @@ package service
 
 import (
 	"crypto/rand"
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
@@ -16,6 +17,15 @@ import (
 const (
 	maxStartersPerTeam = 3
 	maxMembersPerTeam  = 4 // 3 主力 + 1 替补
+)
+
+// 战队状态取值：status 列只有这两个合法值（与 User.Status 同一套口径）。
+const (
+	// TeamStatusActive 是正常战队（迁移默认值）。
+	TeamStatusActive = "active"
+	// TeamStatusSuspended 是被停用的战队：对外动作（申请 / 码入 / 邀请 /
+	// 审批通过）一律 409「战队已停用」，后台管理不受限。
+	TeamStatusSuspended = "suspended"
 )
 
 var (
@@ -65,7 +75,12 @@ type TeamView struct {
 	// 前端据此决定「能不能报名」以及给队长显示哪一句驳回理由。
 	VerifyStatus model.VerifyStatus `json:"verifyStatus"`
 	VerifyNote   string             `json:"verifyNote"`
-	CreatedAt    time.Time          `json:"createdAt"`
+	// Status / SuspendedAt 是战队启用状态（active / suspended）与最近一次停用时间：
+	// suspended 冻结对外动作（申请 / 码入 / 邀请 / 审批通过一律 409），
+	// 后台管理不受限。后台战队页据此画停用徽章与停用/恢复按钮。
+	Status      string     `json:"status"`
+	SuspendedAt *time.Time `json:"suspendedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 func buildTeamView(team *model.Team, includeInvite bool) *TeamView {
@@ -79,6 +94,8 @@ func buildTeamView(team *model.Team, includeInvite bool) *TeamView {
 		MemberCount:  len(team.Members),
 		VerifyStatus: team.VerifyStatus,
 		VerifyNote:   team.VerifyNote,
+		Status:       teamStatusOf(team),
+		SuspendedAt:  team.SuspendedAt,
 		CreatedAt:    team.CreatedAt,
 		Members:      make([]TeamMemberView, 0, len(team.Members)),
 	}
@@ -124,6 +141,27 @@ func isTeamCaptain(team *model.Team, userID string) bool {
 // 以后要加「临时冻结」之类的状态，只需要改这里。
 func isTeamApproved(team *model.Team) bool {
 	return team != nil && team.VerifyStatus == model.VerifyApproved
+}
+
+// teamStatusOf 读战队启用状态：空串按 active 算。
+//
+// 空串不是非法值而是「迁移前的老行还没回填」的形态（手工库 / 早期数据），
+// 统一在这里归一，四处闸门就不必各自写一遍 team.Status == "" 的兜底。
+func teamStatusOf(team *model.Team) string {
+	if team == nil || team.Status == "" {
+		return TeamStatusActive
+	}
+	return team.Status
+}
+
+// isTeamSuspended 判断战队是否被停用。
+//
+// 停用 = 冻结「对外动作」：申请入队 / 邀请码入队 / 邀请 / 审批通过都读这一个结论；
+// 后台管理（代建 / 改资料 / 审队 / 删队 / 停用恢复本身）不受限 ——
+// 停用中的队恰恰要能清申请、改资料，否则停用就成了单向门。
+// 抽成与 isTeamApproved 同款的纯函数，四个强制点读同一口径，不再各自写 == "suspended"。
+func isTeamSuspended(team *model.Team) bool {
+	return team != nil && teamStatusOf(team) == TeamStatusSuspended
 }
 
 func countStarters(team *model.Team) int {
@@ -397,6 +435,11 @@ func (s *Service) JoinTeamByCode(userID, code string) (*TeamView, error) {
 	var team model.Team
 	if err := s.DB.Preload("Members").Where("invite_code = ?", inviteCode).First(&team).Error; err != nil {
 		return nil, NotFound("邀请码无效或战队已解散")
+	}
+	// 停用闸门：码入是对外的入队口子之一，停用队必须和申请制一样 409 ——
+	// 只拦申请不拦码入，队长把旧邀请码发到群里就能绕过停用。
+	if isTeamSuspended(&team) {
+		return nil, Conflict("战队已停用，暂不接受入队")
 	}
 	if isTeamMember(&team, userID) {
 		return nil, Conflict("你已在「%s」战队中，不需要重复加入", team.Name)
@@ -1181,6 +1224,11 @@ func (s *Service) InviteToTeam(actor *model.User, teamID, userID string) (*Invit
 	if !isTeamCaptain(&team, actor.ID) {
 		return nil, Forbidden("仅队长可发送邀请")
 	}
+	// 停用闸门：邀请是对外拉人的口子，停用队发出去的邀请对方一接受就入队，
+	// 等于绕过申请制的 409 —— 邀请这一头必须先断。
+	if isTeamSuspended(&team) {
+		return nil, Conflict("战队已停用，暂停发送邀请")
+	}
 	if len(team.Members) >= maxMembersPerTeam {
 		return nil, Conflict("战队已满员（3 主力 + 1 替补）")
 	}
@@ -1228,4 +1276,64 @@ func (s *Service) InviteToTeam(actor *model.User, teamID, userID string) (*Invit
 		Team:      briefFromTeam(&team),
 		User:      &TeamBrief{ID: user.ID, Name: user.Username, Tag: user.Username, LogoURL: user.AvatarURL},
 	}, nil
+}
+
+// ---------------------------------------------------------------------------
+// 停用 / 恢复战队（后台）
+// ---------------------------------------------------------------------------
+
+// AdminTeamSetStatus 停用 / 恢复一支战队（POST /api/admin/teams/:id/suspend|resume）。
+//
+// 停用冻结的是「对外动作」：申请入队 / 码入 / 邀请 / 审批通过一律 409
+// 「战队已停用」（见 isTeamSuspended 的四个强制点）；后台路径不拦 ——
+// 停用中的队仍要能清申请、改资料，最后还能被恢复或删掉。
+//
+// 三处实现口径：
+//  1. 闸门用 RequirePermissionForUser(actor, PermTeamsManage)，与批量删除
+//     （BulkResourceTeams）同一条键；不走 AuthorizeTournamentAdmin，
+//     因为这是「有没有这个能力」的闸门，服务层对内部脚本调用也要兜得住；
+//     ForUser 版同时吃个人覆盖——单独给某人开 teams.manage，停队/恢复就跟着通；
+//  2. 幂等可重入：再停已停用的队 / 恢复已启用的队不报 409，直接回当前视图 ——
+//     后台按钮可能连击、脚本可能重放，重复请求不该变成失败；
+//  3. suspended_at 停用写 now、恢复清 nil：运营要在列表里看到「停用于何时」。
+func (s *Service) AdminTeamSetStatus(actor *model.User, teamID string, suspend bool) (*TeamView, error) {
+	if err := s.RequirePermissionForUser(actor, PermTeamsManage); err != nil {
+		return nil, err
+	}
+	if s.DB == nil {
+		return nil, databaseUnavailable()
+	}
+	id := strings.TrimSpace(teamID)
+	if id == "" {
+		return nil, NotFound("战队不存在")
+	}
+	var team model.Team
+	if err := s.DB.Preload("Members").First(&team, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NotFound("战队不存在")
+		}
+		return nil, err
+	}
+
+	// 幂等分支：目标状态已经是现值就不写库，直接回视图。
+	// 走 TeamDetail 回包（而不是内存对象拼）：连击第二次与第一次返回同一份完整视图。
+	if (suspend && isTeamSuspended(&team)) || (!suspend && !isTeamSuspended(&team)) {
+		return s.TeamDetail(team.ID, actor.ID)
+	}
+
+	now := time.Now().UTC()
+	updates := map[string]any{"status": TeamStatusActive, "suspended_at": nil}
+	if suspend {
+		updates["status"] = TeamStatusSuspended
+		updates["suspended_at"] = now
+	}
+	if err := s.DB.Model(&model.Team{}).Where("id = ?", team.ID).Updates(updates).Error; err != nil {
+		return nil, ErrFromDB(err, "更新战队状态失败")
+	}
+	team.Status = updates["status"].(string)
+	team.SuspendedAt = nil
+	if suspend {
+		team.SuspendedAt = &now
+	}
+	return buildTeamView(&team, true), nil
 }

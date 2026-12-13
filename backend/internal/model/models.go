@@ -556,8 +556,8 @@ type User struct {
 	EloGames   int     `gorm:"not null;default:0" json:"eloGames"`
 	EloEverTop bool    `gorm:"not null;default:false" json:"eloEverTop"`
 	// OpenToTransfer 愿意接受转会邀请；MercenaryAvailable 可作雇佣兵补位。
-	OpenToTransfer     bool      `gorm:"not null;default:false" json:"openToTransfer"`
-	MercenaryAvailable bool      `gorm:"not null;default:false" json:"mercenaryAvailable"`
+	OpenToTransfer     bool `gorm:"not null;default:false" json:"openToTransfer"`
+	MercenaryAvailable bool `gorm:"not null;default:false" json:"mercenaryAvailable"`
 	// LastLoginAt 是最近一次登录成功的时间（LoginUser 成功分支写入）。
 	// 从未登录过的账号为 nil —— 管理员页按它标「从未登录」。
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
@@ -585,9 +585,16 @@ type Team struct {
 	VerifyNote   string       `gorm:"size:300" json:"verifyNote"`
 	VerifiedAt   *time.Time   `json:"verifiedAt,omitempty"`
 	VerifiedBy   string       `gorm:"type:uuid;default:null" json:"verifiedBy,omitempty"`
-	Members      []TeamMember `gorm:"foreignKey:TeamID;constraint:OnDelete:CASCADE" json:"members,omitempty"`
-	CreatedAt    time.Time    `json:"createdAt"`
-	UpdatedAt    time.Time    `json:"updatedAt"`
+	// Status 是战队启用状态（active / suspended）：suspended 冻结的是「对外动作」——
+	// 入队申请 / 邀请码入队 / 邀请 / 审批通过一律 409「战队已停用」；
+	// 后台管理（代建 / 改资料 / 审队 / 删队 / 停用恢复本身）不受限，
+	// 停用中的队仍要能清申请、改资料。
+	Status string `gorm:"size:16;not null;default:active;index" json:"status"`
+	// SuspendedAt 是最近一次停用的时间；恢复（resume）时清回 nil。
+	SuspendedAt *time.Time   `json:"suspendedAt,omitempty"`
+	Members     []TeamMember `gorm:"foreignKey:TeamID;constraint:OnDelete:CASCADE" json:"members,omitempty"`
+	CreatedAt   time.Time    `json:"createdAt"`
+	UpdatedAt   time.Time    `json:"updatedAt"`
 }
 
 type TeamMember struct {
@@ -826,18 +833,18 @@ type AnalyticsEvent struct {
 	// ip_raw 置空（PII 收缩），脱敏列与聚合数永久保留。
 	IPRaw string `gorm:"size:45;index" json:"ipRaw"`
 	// Region 来自 CDN 的 CF-IPCountry / X-Vercel-IP-Country，没有就走语言推断。
-	Region       string    `gorm:"size:16;index" json:"region"`
-	ReferrerHost string    `gorm:"size:120" json:"referrerHost"`
+	Region       string `gorm:"size:16;index" json:"region"`
+	ReferrerHost string `gorm:"size:120" json:"referrerHost"`
 	// SourceType 是来源五分类（direct/search/social/referral/internal），
 	// 写入时由 classifySource 按 referrer host 判定；
 	// 空串表示「历史事件、还没跑 0009 回填」。来源看板按它聚合，不再数 referrer 字面量。
 	SourceType string `gorm:"size:16;index" json:"sourceType"`
 	// Bot 是爬虫/脚本标记（v33 · C10）：TrackAnalytics 按 UA 特征判定。
 	// 报表默认 WHERE bot = false 挤水分，被滤掉的量走 botCount 角标。
-	Bot          bool      `gorm:"not null;default:false;index" json:"bot"`
-	UserAgent    string    `gorm:"size:280" json:"userAgent"`
-	Device       string    `gorm:"size:16;index" json:"device"`
-	CreatedAt    time.Time `gorm:"index" json:"createdAt"`
+	Bot       bool      `gorm:"not null;default:false;index" json:"bot"`
+	UserAgent string    `gorm:"size:280" json:"userAgent"`
+	Device    string    `gorm:"size:16;index" json:"device"`
+	CreatedAt time.Time `gorm:"index" json:"createdAt"`
 }
 
 // ApplicationStatus 是社区办赛申请的审核状态。
