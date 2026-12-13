@@ -52,20 +52,20 @@ import (
 // 测试全靠它：四象限（相等跳过 / 开 / 关 / 目录外）都不需要数据库。
 // 返回 (要 upsert 的键 → 目标布尔, 要删的键列表)。
 func userPermissionDiff(rolePerms, target map[string]bool) (map[string]bool, []string) {
-	upserts := make(map[string]bool, len(permissionCatalog))
+	upserts := make(map[string]bool, len(permissionCatalog)+len(pageAccessDefs))
 	deletes := make([]string, 0, 8)
-	for _, info := range permissionCatalog {
-		want, known := target[info.Key]
+	for _, key := range diffablePermissionKeys() {
+		want, known := target[key]
 		if !known {
 			// 目标里没给的键不碰：语义是「这次没动它」，不是「回到角色列」。
-			// 目录外的键（手写错的 / 已下线的）天然进不来：遍历的是目录。
+			// 目录外的键（手写错的 / 已下线的）天然进不来：遍历的是目录+页面键。
 			continue
 		}
-		if want == rolePerms[info.Key] {
-			deletes = append(deletes, info.Key)
+		if want == rolePerms[key] {
+			deletes = append(deletes, key)
 			continue
 		}
-		upserts[info.Key] = want
+		upserts[key] = want
 	}
 	return upserts, deletes
 }
@@ -94,27 +94,47 @@ func (s *Service) PermissionsForUser(user *model.User) map[string]bool {
 	}
 	role := normalizeRoleKey(string(user.Role))
 	if role == string(model.RoleAdmin) {
-		return s.PermissionsForRole(role)
+		permissions := s.PermissionsForRole(role)
+		// 超管列只读：页面键没有覆盖行可叠，但默认开放这一格要补进去，
+		// 不然 /me/permissions 的超管回包会缺 page.* 键。
+		fillPageAccessDefaults(permissions)
+		return permissions
 	}
 	permissions := s.PermissionsForRole(role)
 	if s == nil || s.DB == nil {
+		fillPageAccessDefaults(permissions)
 		return permissions
 	}
 	var overrides []model.UserPermission
 	if err := s.DB.Where("user_id = ?", user.ID).Find(&overrides).Error; err != nil {
 		log.Printf("permissions: 读取用户 %s 的个人覆盖失败（按空覆盖处理）: %v", user.ID, err)
+		fillPageAccessDefaults(permissions)
 		return permissions
 	}
-	// 只认目录内的键：与 applyRoleOverrides 的脏键口径一致 —— 目录外的行
-	// 不进 map，否则一个手写错的 key 会永远躺在返回值里。
+	// 只认目录内的键与页面键：与 applyRoleOverrides 的脏键口径一致 ——
+	// 都不认的行不进 map，否则一个手写错的 key 会永远躺在返回值里。
 	for _, override := range overrides {
 		key := strings.TrimSpace(override.Permission)
-		if _, ok := permissionIndex[key]; !ok {
+		if _, ok := permissionIndex[key]; !ok && !isPageAccessKey(key) {
 			continue
 		}
 		permissions[key] = override.Allowed
 	}
+	fillPageAccessDefaults(permissions)
 	return permissions
+}
+
+// fillPageAccessDefaults 给页面键补默认值：没有覆盖行的页面键 = 开放（true）。
+//
+// 页面开关的默认方向是「开」：角色闸门（users.manage / roles.manage）决定
+// 有没有资格进来，页面键只负责在资格之上做「这个人关掉了」的减法——
+// 与覆盖表的稀疏语义一致（没行 = 没意见 = 跟随默认）。
+func fillPageAccessDefaults(permissions map[string]bool) {
+	for _, def := range pageAccessDefs {
+		if _, ok := permissions[def.Key]; !ok {
+			permissions[def.Key] = true
+		}
+	}
 }
 
 // PermissionKeysForUser 返回某用户实际拥有的权限键（按目录顺序）。
@@ -128,6 +148,17 @@ func (s *Service) PermissionKeysForUser(user *model.User) []string {
 	for _, info := range permissionCatalog {
 		if permissions[info.Key] {
 			keys = append(keys, info.Key)
+		}
+	}
+	// 页面键跟目录键同一个回包：前端导航按「键在不在」显隐。
+	// 只对有权限键的人（后台 staff / 超管）发：玩家连后台壳都进不去，
+	// 发 page.* 是纯噪声——而且 AdminApp 的 staffGate 用「权限非空」
+	// 兜自建角色准入，玩家口袋里躺一个键就会被当成 staff 放进后台壳。
+	if len(keys) > 0 {
+		for _, def := range pageAccessDefs {
+			if permissions[def.Key] {
+				keys = append(keys, def.Key)
+			}
 		}
 	}
 	return keys
@@ -197,6 +228,9 @@ type UserPermissionsDetail struct {
 	// OverrideCount 是覆盖行数（稀疏 Overrides 的长度）：admins 页
 	// 用它标「这个人的权限被单独改过几格」。
 	OverrideCount int `json:"overrideCount"`
+	// Pages 是页面级开关（跟权限矩阵同层、独立成块）：谁能打开哪个后台页面。
+	// 覆盖行与权限键同表同差集，只是键是合成的 page.*、默认开放。
+	Pages []PageAccessView `json:"pages"`
 }
 
 // UserPermissionsDetail 返回某个人的个人权限抽屉（permissions.manage）。
@@ -261,6 +295,12 @@ func (s *Service) userPermissionsDetail(target *model.User) (*UserPermissionsDet
 		for key, allowed := range rolePerms {
 			detail.Effective[key] = allowed
 		}
+		for _, def := range pageAccessDefs {
+			detail.Effective[def.Key] = true
+			detail.Pages = append(detail.Pages, PageAccessView{
+				Key: def.Key, Label: def.Label, Path: def.Path, Allowed: true,
+			})
+		}
 		return detail, nil
 	}
 	var overrides []model.UserPermission
@@ -269,8 +309,8 @@ func (s *Service) userPermissionsDetail(target *model.User) (*UserPermissionsDet
 	}
 	for _, override := range overrides {
 		key := strings.TrimSpace(override.Permission)
-		if _, ok := permissionIndex[key]; !ok {
-			continue // 目录外脏行不进回包（与 PermissionsForUser 同口径）
+		if _, ok := permissionIndex[key]; !ok && !isPageAccessKey(key) {
+			continue // 目录与页面之外的脏行不进回包（与 PermissionsForUser 同口径）
 		}
 		detail.Overrides[key] = override.Allowed
 	}
@@ -281,6 +321,17 @@ func (s *Service) userPermissionsDetail(target *model.User) (*UserPermissionsDet
 			allowed = overridden
 		}
 		detail.Effective[key] = allowed
+	}
+	// 页面键：覆盖行优先，没行的默认开放（与 fillPageAccessDefaults 同一条口径）。
+	for _, def := range pageAccessDefs {
+		allowed := true
+		if overridden, ok := detail.Overrides[def.Key]; ok {
+			allowed = overridden
+		}
+		detail.Effective[def.Key] = allowed
+		detail.Pages = append(detail.Pages, PageAccessView{
+			Key: def.Key, Label: def.Label, Path: def.Path, Allowed: allowed,
+		})
 	}
 	detail.OverrideCount = len(detail.Overrides)
 	return detail, nil
@@ -314,8 +365,16 @@ func (s *Service) SetUserPermissions(actor *model.User, userID string, target ma
 	if user.Role == model.RoleAdmin {
 		return nil, Conflict("超管列只读")
 	}
+	// 差集基准：角色生效列 + 页面键默认值。页面键不在角色列里（默认开放），
+	// 不补默认的话「目标 false」会撞上基准缺省的 false 被当成相等——关掉页面
+	// 变成「删一个不存在的行」，覆盖永远写不进去（实测踩过）。
 	rolePerms := s.PermissionsForRole(string(user.Role))
-	upserts, deletes := userPermissionDiff(rolePerms, target)
+	diffBase := make(map[string]bool, len(rolePerms)+len(pageAccessDefs))
+	for key, allowed := range rolePerms {
+		diffBase[key] = allowed
+	}
+	fillPageAccessDefaults(diffBase)
+	upserts, deletes := userPermissionDiff(diffBase, target)
 
 	now := time.Now().UTC()
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
@@ -382,4 +441,97 @@ func (s *Service) ResetUserPermissions(actor *model.User, userID string) (*UserP
 	s.RecordAudit(actor, "user_permissions.reset", "user", user.ID,
 		fmt.Sprintf("重置个人覆盖（%s）：回收 %d 行，回到角色生效列", user.Username, result.RowsAffected))
 	return s.userPermissionsDetail(user)
+}
+
+// ---------------------------------------------------------------------------
+// 页面级开放：page.* 合成键，同表同差集，默认开放、按人关死
+// ---------------------------------------------------------------------------
+
+// pageAccessDef 是一个「可按人开关」的后台页面。键是合成的 page.*（不进
+// permissionCatalog——它不是能力格，是页面对象），覆盖行存同一张
+// user_permissions 表、走同一套差集与解析，只是差集基准恒为 false
+// （角色列没有页面键）：目标 true → 覆盖行 true；目标 false == 基准 false
+// → 不该有行——所以「关掉」写的是 allowed=false 的行、「开回默认」删行。
+type pageAccessDef struct {
+	Key   string // 合成权限键（user_permissions.permission 里存它）
+	Label string // 抽屉展示名
+	Path  string // 后台路由路径（闸门按路径对号）
+}
+
+// pageAccessDefs 页面开关登记表：新页面要按人开关时在这里加一行，
+// 解析 / 差集 / 抽屉块 / 闸门全部自动跟上（唯一要手工同步的是前端
+// AdminApp 的 PAGE_ACCESS 与 NAV item.page）。
+var pageAccessDefs = []pageAccessDef{
+	{Key: "page.admins", Label: "管理员页", Path: "/admin/admins"},
+}
+
+func isPageAccessKey(key string) bool {
+	for _, def := range pageAccessDefs {
+		if def.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+func pageAccessDefByPath(path string) (pageAccessDef, bool) {
+	for _, def := range pageAccessDefs {
+		if def.Path == path {
+			return def, true
+		}
+	}
+	return pageAccessDef{}, false
+}
+
+// diffablePermissionKeys 目录键 + 页面键：userPermissionDiff 的遍历清单。
+// 页面键不在目录里（不是能力格），但差集规则完全同构，并进同一清单。
+func diffablePermissionKeys() []string {
+	keys := make([]string, 0, len(permissionCatalog)+len(pageAccessDefs))
+	for _, info := range permissionCatalog {
+		keys = append(keys, info.Key)
+	}
+	for _, def := range pageAccessDefs {
+		keys = append(keys, def.Key)
+	}
+	return keys
+}
+
+// PageAccessView 抽屉「页面开放」块的一行。
+type PageAccessView struct {
+	Key     string `json:"key"`
+	Label   string `json:"label"`
+	Path    string `json:"path"`
+	Allowed bool   `json:"allowed"`
+}
+
+// RequirePageAccess 页面级闸门：管理员页两个 handler（名单 + 计数卡）
+// 在 AdminAccess 之上各过一道。语义是纯减法：
+//   - 超管恒过（页面键对超管恒开放，与抽屉超管列只读同一条口径）；
+//   - 没有覆盖行 → 开放（默认方向是开，角色闸门管资格、页面键管关死）；
+//   - 覆盖行 allowed=false → 403「管理员页未开放」；
+//   - 查询失败 → 退回开放：与 PermissionsForUser 的降级口径一致，
+//     一次数据库抖动不该把名单页打成 403。
+func (s *Service) RequirePageAccess(actor *model.User, path string) error {
+	def, ok := pageAccessDefByPath(path)
+	if !ok {
+		return nil
+	}
+	if actor == nil {
+		return Unauthorized("请先登录")
+	}
+	if actor.Role == model.RoleAdmin {
+		return nil
+	}
+	if s == nil || s.DB == nil {
+		return nil
+	}
+	var row model.UserPermission
+	err := s.DB.Where("user_id = ? AND permission = ?", actor.ID, def.Key).First(&row).Error
+	if err != nil {
+		return nil // 没有行（404）或查询失败：都按开放处理
+	}
+	if !row.Allowed {
+		return Forbidden("%s未开放", def.Label)
+	}
+	return nil
 }

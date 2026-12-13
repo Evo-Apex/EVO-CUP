@@ -129,6 +129,8 @@ func TestPermissionKeysForUser(t *testing.T) {
 	svc := &Service{}
 
 	// 普通玩家回空数组（不是 nil）：JSON 里必须是 []。
+	// 页面键只对有权限键的人发——玩家拿到 page.* 是噪声，还会被
+	// AdminApp 的「权限非空」staffGate 误当成 staff。
 	if keys := svc.PermissionKeysForUser(nil); keys == nil || len(keys) != 0 {
 		t.Fatalf("nil 用户应回空数组，got %#v", keys)
 	}
@@ -136,14 +138,19 @@ func TestPermissionKeysForUser(t *testing.T) {
 		t.Fatalf("player 应回空数组，got %#v", keys)
 	}
 
-	// 超管拥有全部键，顺序跟着目录。
+	// 超管拥有全部键 + 全部页面键，顺序跟着目录、页面键垫底。
 	admin := svc.PermissionKeysForUser(userPermTestUser(model.RoleAdmin))
-	if len(admin) != len(permissionCatalog) {
-		t.Fatalf("admin 应拥有全部 %d 个键，got %d", len(permissionCatalog), len(admin))
+	if len(admin) != len(permissionCatalog)+len(pageAccessDefs) {
+		t.Fatalf("admin 应拥有全部 %d+%d 个键，got %d", len(permissionCatalog), len(pageAccessDefs), len(admin))
 	}
 	for i, info := range permissionCatalog {
 		if admin[i] != info.Key {
 			t.Fatalf("第 %d 个键应为 %s，got %s", i, info.Key, admin[i])
+		}
+	}
+	for i, def := range pageAccessDefs {
+		if admin[len(permissionCatalog)+i] != def.Key {
+			t.Fatalf("页面键第 %d 个应为 %s，got %s", i, def.Key, admin[len(permissionCatalog)+i])
 		}
 	}
 }
