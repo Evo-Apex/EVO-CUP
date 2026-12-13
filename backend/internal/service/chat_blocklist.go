@@ -432,7 +432,7 @@ func (s *Service) AdminChatBlocklist() ([]*model.ChatBlocklist, error) {
 // 先查再插 + 唯一索引兜底：并发下两个管理员同时提交同一个词时，先查会双双通过，
 // 靠数据库的唯一索引把第二个拦成 409。
 func (s *Service) AdminAddChatBlock(actor *model.User, word, category string) (*model.ChatBlocklist, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	normalizedWord, err := normalizeChatBlockWord(word)
@@ -479,7 +479,7 @@ func (s *Service) AdminAddChatBlock(actor *model.User, word, category string) (*
 // 与「解除禁言」不同，这里不做幂等：删一个不存在的词通常意味着前端拿着过期的列表，
 // 报 404 能让运营知道「刷新一下」，静默成功反而会让人以为删掉的是另一个词。
 func (s *Service) AdminRemoveChatBlock(actor *model.User, id string) error {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return err
 	}
 	target := strings.TrimSpace(id)

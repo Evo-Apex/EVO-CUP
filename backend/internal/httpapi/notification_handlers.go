@@ -62,6 +62,12 @@ func (h *notificationHandler) markAllRead(c *gin.Context) {
 
 // audit 返回最近的管理操作审计：GET /api/admin/audit?limit=50（仅管理员）
 func (h *notificationHandler) audit(c *gin.Context) {
+	// 与 summary / export / filtered 同键 audit.read（体检修补）：导航条目
+	// 只是帘子——没有键闸门时任何 staff 直接打 API 就能读全量审计流水。
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermAuditRead); err != nil {
+		respondError(c, err)
+		return
+	}
 	items, err := h.svc.AuditLogs(queryInt(c, "limit", 50))
 	if err != nil {
 		respondError(c, err)

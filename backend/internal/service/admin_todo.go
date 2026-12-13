@@ -175,7 +175,7 @@ func summarizeTodo(
 // 第 3 条把 unchecked 与今日赛事的报名计数合并成一次聚合：两者扫的是同一张表的同一个范围，
 // 拆成两条查询只是多一次往返。
 func (s *Service) AdminTodos(actor *model.User) (*AdminTodo, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	dayStart, dayEnd := todoDayBounds(time.Now())

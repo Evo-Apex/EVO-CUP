@@ -454,7 +454,7 @@ func BackupFilename(exportedAt time.Time) string {
 // 逐表全量读、不分页：备份是一个文件，分页导出的几段没法单独恢复；
 // 每张表都按主键排序，是为了同一份数据导出两次字节一致（便于 diff 两次备份）。
 func (s *Service) ExportBackup(actor *model.User) (*BackupExport, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	return s.exportBackupData()
@@ -715,7 +715,7 @@ func applyBackupWindow(db *gorm.DB, column string, from, to *time.Time) *gorm.DB
 // 返回的 PartialBackupExport 是「顶层平铺的表数组」形态（见类型注释）：
 // 恢复端把它原样当作 data 收下，下载 → 改几行 → 贴回去不用再拆一层。
 func (s *Service) ExportBackupFiltered(actor *model.User, raw BackupFilter) (*PartialBackupExport, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	filter, err := normalizeBackupFilter(raw)

@@ -226,7 +226,7 @@ func (s *Service) countSuperAdmins(excludeID string) (int64, error) {
 // 另外两条硬规则：不能改自己的角色（避免自己把自己踢出后台），
 // 不能把最后一名超级管理员降级。
 func (s *Service) AdminUpdateUser(actor *model.User, userID string, in AdminUserPatch) (*AdminUserView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 

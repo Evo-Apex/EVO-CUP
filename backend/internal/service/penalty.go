@@ -341,7 +341,7 @@ func (s *Service) AdminPenalties(filter PenaltyFilter) ([]*PenaltyView, int64, e
 // 撤销是后来发生的另一件事，两件事都要留痕，否则「当时为什么罚」会在后台消失。
 // 已撤销再撤一次回 409：这是一次没有意义的状态迁移，前端该刷新列表。
 func (s *Service) AdminRevokePenalty(actor *model.User, id string) (*PenaltyView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	penaltyID := strings.TrimSpace(id)

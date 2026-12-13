@@ -310,7 +310,7 @@ func foldAuditTargetRows(rows []auditKeyRow) []AuditTargetRank {
 //
 // 权限：与审计检索（AuditLogsFiltered）同口径，要求 staff。
 func (s *Service) AdminAuditSummary(actor *model.User, days, limit int) (*AuditSummary, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	windowDays := normalizeAuditSummaryDays(days)
@@ -392,7 +392,7 @@ type auditExportRow struct {
 // 之后本地过滤——敏感口径是纯函数（auditActionSensitive），放 SQL 里等于
 // 把清单抄一份进 WHERE，以后加动作要改两处。
 func (s *Service) AdminAuditExportCSV(actor *model.User, days int, sensitiveOnly bool) (*AuditExport, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	windowDays := normalizeAuditExportDays(days)

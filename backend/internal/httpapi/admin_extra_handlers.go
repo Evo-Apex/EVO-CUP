@@ -49,7 +49,7 @@ type bulkRegistrationInput struct {
 // 而那些「已成功」的条目会被重复施压（取消资格第二次就是 409）。
 func (h *adminExtraHandler) registrationBulkAction(c *gin.Context) {
 	actor := currentUser(c)
-	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+	if err := h.svc.RequireAdminAccess(actor); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -93,7 +93,13 @@ func describeRegistrationBulk(
 // 前端才能画分页器。
 func (h *adminExtraHandler) auditFiltered(c *gin.Context) {
 	actor := currentUser(c)
-	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+	if err := h.svc.RequireAdminAccess(actor); err != nil {
+		respondError(c, err)
+		return
+	}
+	// 与 summary / export 同键 audit.read（体检修补）：审计流水是治理数据，
+	// 检索口与直读口必须同一把锁，否则导航按 audit.read 显隐、API 却谁都能打。
+	if err := h.svc.RequirePermissionForUser(actor, service.PermAuditRead); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -196,7 +202,7 @@ func parseAuditBound(raw, field string) (*time.Time, error) {
 // todos 返回今日待办看板：GET /api/admin/todos
 func (h *adminExtraHandler) todos(c *gin.Context) {
 	actor := currentUser(c)
-	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+	if err := h.svc.RequireAdminAccess(actor); err != nil {
 		respondError(c, err)
 		return
 	}

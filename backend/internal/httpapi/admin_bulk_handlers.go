@@ -38,7 +38,7 @@ type bulkDeleteInput struct {
 // 第二次删除会全部变成「不存在」。只有参数/权限错误才走 respondError。
 func (h *adminBulkHandler) bulkDelete(c *gin.Context) {
 	actor := currentUser(c)
-	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+	if err := h.svc.RequireAdminAccess(actor); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -107,7 +107,14 @@ func describeBulkDelete(resource string, deleted, failed int) string {
 // 不必再发一次 GET 去补中文标签。
 func (h *adminBulkHandler) createUser(c *gin.Context) {
 	actor := currentUser(c)
-	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+	if err := h.svc.RequireAdminAccess(actor); err != nil {
+		respondError(c, err)
+		return
+	}
+	// 代建账号要 users.manage（体检修补）：对照停用 / 恢复走的是同一把键，
+	// 这里此前只过枚举守卫——任何 staff（含自建）都能建号，导航却按
+	// users.manage 显隐用户页。补齐后「建号」与「管号」同闸。
+	if err := h.svc.RequirePermissionForUser(actor, service.PermUsersManage); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -152,7 +159,7 @@ type bulkRevokeInput struct {
 // 第二次会全部变成 409。
 func (h *adminBulkHandler) bulkRevoke(c *gin.Context) {
 	actor := currentUser(c)
-	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+	if err := h.svc.RequireAdminAccess(actor); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -213,7 +220,7 @@ type bulkApproveInput struct {
 // 第二次会全部变成 409。
 func (h *adminBulkHandler) bulkApprove(c *gin.Context) {
 	actor := currentUser(c)
-	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+	if err := h.svc.RequireAdminAccess(actor); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -262,7 +269,7 @@ func describeBulkApprove(resource string, approved, failed int) string {
 // 「按 500 请求、实际只回 50 条」这种对不上的错位。
 func (h *adminBulkHandler) auditSummary(c *gin.Context) {
 	actor := currentUser(c)
-	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+	if err := h.svc.RequireAdminAccess(actor); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -287,7 +294,7 @@ func (h *adminBulkHandler) auditSummary(c *gin.Context) {
 // 会让「按这份文件对账」的人误以为数据就这么多，而实际上后面还有。
 func (h *adminBulkHandler) auditExportCSV(c *gin.Context) {
 	actor := currentUser(c)
-	if err := service.AuthorizeTournamentAdmin(actor); err != nil {
+	if err := h.svc.RequireAdminAccess(actor); err != nil {
 		respondError(c, err)
 		return
 	}

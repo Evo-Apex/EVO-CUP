@@ -160,7 +160,7 @@ func (s *Service) countConfirmedRegistrations(tournamentID string) (int, error) 
 // 这样做的原因是名额系统（Redis Lua）才是容量的唯一裁判，
 // 如果先改数据库再发现名额系统不可用，就会留下「库里说移出、Redis 里还占着位置」的脏状态。
 func (s *Service) AdminRegistrationAction(actor *model.User, registrationID, action, note string) (*AdminRegistrationView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	normalized, err := normalizeRegistrationAction(action)
@@ -394,7 +394,7 @@ func (s *Service) AdminRegistrationBulkAction(
 	ids []string,
 	action, note string,
 ) (applied []*AdminRegistrationView, failed []BulkFailure, err error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, nil, err
 	}
 	unique, err := normalizeRegistrationIDs(ids)

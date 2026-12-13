@@ -665,7 +665,7 @@ type AdminTeamPatch struct {
 //  2. 初始状态直接 approved，并记下 verified_by / verified_at；
 //  3. 允许指定队长，而不是把创建者自己当队长。
 func (s *Service) CreateTeamByAdmin(actor *model.User, in AdminTeamCreateInput) (*TeamView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	captainID := strings.TrimSpace(in.CaptainID)
@@ -839,7 +839,7 @@ func adminTeamPatchColumns(team *model.Team, patch AdminTeamPatch, actorID strin
 // 队长只认 captain_id，后台认 staff。审核结论变化时给队长发一条通知，
 // 否则队长只会发现「报名按钮忽然能点了」，不知道是审核通过了还是被改了规则。
 func (s *Service) UpdateTeamByAdmin(actor *model.User, teamID string, patch AdminTeamPatch) (*TeamView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	id := strings.TrimSpace(teamID)
@@ -947,7 +947,7 @@ func (s *Service) notifyTeamVerify(team *model.Team) {
 // 被数据库以 23503 外键冲突顶回来，运营看到的只是「服务器开小差」。
 // 报名与成绩一并删除 —— 战队解散后它们失去了归属主体，留着只会让积分榜算出幽灵队。
 func (s *Service) DeleteTeamByAdmin(actor *model.User, teamID string) error {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return err
 	}
 	id := strings.TrimSpace(teamID)

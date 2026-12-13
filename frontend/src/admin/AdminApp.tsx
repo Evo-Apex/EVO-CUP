@@ -122,7 +122,11 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read" },
       { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage" },
     { to: "/admin/admins", label: "管理员", hint: "staff", icon: UserCog, allow: ["admin"], perms: ["users.manage", "roles.manage"] },
-      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"], perm: "settings.manage" },
+      // 设置页读闸门是 theme.manage（GET /site/settings 的既有口径）、写按字段
+      // 分组鉴权——导航只挂 settings.manage 时，只有 theme.manage 的角色
+      // （partner 模板改域名主题）进得了页面却首查必 403。两键任一即显示，
+      // 与「一页共用读写两把键」的既有口径一致。
+      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"], perms: ["settings.manage", "theme.manage"] },
     ],
   },
 ];

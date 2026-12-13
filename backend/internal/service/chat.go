@@ -493,7 +493,7 @@ func (s *Service) DeleteChatMessage(actor *model.User, messageID string) error {
 
 // AdminDeleteChatMessage 是后台删除：跳过作者校验，但必须过 staff 守卫。
 func (s *Service) AdminDeleteChatMessage(actor *model.User, messageID string) error {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return err
 	}
 	return s.deleteChatMessage(actor, messageID, true)
@@ -691,7 +691,7 @@ func (s *Service) AdminChatMessages(roomType, q string, limit, offset int) ([]*A
 // 「先禁 1 小时、再禁 7 天」如果直接 INSERT 会撞唯一约束变成 500；
 // 先查再插则在两个管理员同时操作时会互相插队。
 func (s *Service) AdminMuteUser(actor *model.User, userID string, minutes int, reason string) (*ChatMuteView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	target := strings.TrimSpace(userID)
@@ -759,7 +759,7 @@ func (s *Service) AdminMuteUser(actor *model.User, userID string, minutes int, r
 
 // AdminUnmuteUser 解除禁言；没有记录也算成功（后台连点两次不该报错）。
 func (s *Service) AdminUnmuteUser(actor *model.User, userID string) error {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return err
 	}
 	target := strings.TrimSpace(userID)

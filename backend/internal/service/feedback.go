@@ -357,7 +357,7 @@ type AdminFeedbackView struct {
 // 一起删了，而举报的处置结论恰恰要靠这条记录支撑。
 // 所以这里只在反馈行不存在时回 404（含 id 不是 uuid 的情况）。
 func (s *Service) AdminFeedbackDetail(actor *model.User, feedbackID string) (*AdminFeedbackView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	id := strings.TrimSpace(feedbackID)

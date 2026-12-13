@@ -208,6 +208,37 @@ func AuthorizeTournamentAdmin(actor *model.User) error {
 	return nil
 }
 
+// RequireAdminAccess 是 AuthorizeTournamentAdmin 的 AdminAccess 感知版（体检修补）：
+// 内置 admin / maintainer 直接过；自建 staff 角色（base=admin/maintainer）查角色
+// 定义认血统。
+//
+// 为什么需要：路由中间件 adminOnly 走的是 AdminAccess 口径（base 指向
+// admin/maintainer 的自建角色进得了后台），服务层却只认角色枚举——自建 staff
+// 角色过得了路由组、过得了前端 staffGate、看得见全部菜单，然后在每一个服务层
+// 闸门上撞 403「仅管理员或维护员可执行此操作」：进得了门、处处 403。
+// Admins 页自己的文案都写着「AdminAccess 口径的全部账号」——产品意图站自建
+// 角色这边，枚举闸门是漏的一侧。
+//
+// 查不到定义 / 墓碑 / 无库都退回原 403：拿不准时保守不放开；roleDefinition
+// 带 30s 缓存与内置合成兜底，热路径不炸。
+func (s *Service) RequireAdminAccess(actor *model.User) error {
+	baseErr := AuthorizeTournamentAdmin(actor)
+	if baseErr == nil {
+		return nil
+	}
+	if actor == nil || actor.ID == "" {
+		return baseErr
+	}
+	def, ok := s.roleDefinition(string(actor.Role))
+	if !ok || def == nil {
+		return baseErr
+	}
+	if def.Base == string(model.RoleAdmin) || def.Base == string(model.RoleMaintainer) {
+		return nil
+	}
+	return baseErr
+}
+
 // AuthorizeSuperAdmin 是超管专属守卫：改用户角色、删用户。
 func AuthorizeSuperAdmin(actor *model.User) error {
 	if actor == nil || actor.ID == "" {

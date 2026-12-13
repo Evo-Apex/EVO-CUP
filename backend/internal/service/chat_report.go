@@ -405,7 +405,7 @@ func (s *Service) buildChatReportViews(rows []model.ChatReport) ([]*ChatReportVi
 // 一旦先写了 resolved 再失败，举报就被永久标成已处理、再也点不动。
 // 反过来重活成功、状态没落上也只留下 open（下次还能点），比数据说谎轻得多。
 func (s *Service) AdminResolveChatReport(actor *model.User, id, action string, minutes int) (*ChatReportView, error) {
-	if err := AuthorizeTournamentAdmin(actor); err != nil {
+	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
 	plan, err := resolvePlan(action)
