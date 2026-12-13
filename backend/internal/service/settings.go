@@ -129,7 +129,7 @@ func (s *Service) AdminSettings(actor *model.User) (AdminSettingsView, error) {
 		PublicSettings: PublicSettings{EVODomains: []string{}},
 		BackupKeep:     backupKeepDefault,
 	}
-	if err := s.RequirePermission(roleString(actor), PermThemeManage); err != nil {
+	if err := s.RequirePermissionForUser(actor, PermThemeManage); err != nil {
 		return empty, err
 	}
 	return s.adminSettings()
@@ -181,12 +181,12 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (AdminSett
 		return empty, BadRequest("没有要更新的设置")
 	}
 	if wantsTheme {
-		if err := s.RequirePermission(roleString(actor), PermThemeManage); err != nil {
+		if err := s.RequirePermissionForUser(actor, PermThemeManage); err != nil {
 			return empty, err
 		}
 	}
 	if wantsBackup {
-		if err := s.RequirePermission(roleString(actor), PermSettingsManage); err != nil {
+		if err := s.RequirePermissionForUser(actor, PermSettingsManage); err != nil {
 			return empty, err
 		}
 	}

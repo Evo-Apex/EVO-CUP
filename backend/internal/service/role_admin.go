@@ -75,9 +75,9 @@ type RoleView struct {
 // Key 是预设自身的 key（partner / caster / referee），不是它要建出来的角色 key：
 // 运营套用后仍可以在新建表单里改成自己的 key，预设只决定权限的起点。
 type RoleTemplate struct {
-	Key         string          `json:"key"`
-	Label       string          `json:"label"`
-	Description string          `json:"description"`
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
 	// Base 是模板建议继承的内置角色（v33 · E-3）：partner→maintainer、
 	// caster/referee→organizer。前端选中模板时填进新建表单的 base 下拉，可改。
 	Base        string          `json:"base"`
@@ -415,15 +415,15 @@ func roleViewFromDefinition(definition *model.RoleDefinition, userCount, overrid
 		baseLabel = role.Label()
 	}
 	return &RoleView{
-		Key:         definition.Key,
-		Value:       definition.Key,
-		Label:       definition.Label,
-		Base:        base,
-		BaseLabel:   baseLabel,
-		Description: definition.Description,
-		Builtin:     definition.Builtin,
-		UserCount:   userCount,
-		Rank:        roleRankForDefinition(definition),
+		Key:           definition.Key,
+		Value:         definition.Key,
+		Label:         definition.Label,
+		Base:          base,
+		BaseLabel:     baseLabel,
+		Description:   definition.Description,
+		Builtin:       definition.Builtin,
+		UserCount:     userCount,
+		Rank:          roleRankForDefinition(definition),
 		OverrideCount: overrideCount,
 	}
 }
@@ -622,7 +622,7 @@ func (s *Service) RoleMatrix() ([]*RoleView, map[string]map[string]bool, error) 
 // Base 表示继承哪一级内置权限：默认矩阵取 base 的默认矩阵，
 // 之后仍可以逐格覆盖；它不改变角色 key，也不复制内置角色的身份。
 func (s *Service) CreateRole(actor *model.User, key, label, base, description string) (*RoleView, error) {
-	if err := s.RequirePermission(roleString(actor), PermRolesManage); err != nil {
+	if err := s.RequirePermissionForUser(actor, PermRolesManage); err != nil {
 		return nil, err
 	}
 	key = normalizeRoleKey(key)
@@ -693,7 +693,7 @@ func (s *Service) CreateRole(actor *model.User, key, label, base, description st
 // 默认矩阵跟着 base 走，逐格覆盖继续生效；「代码产品口径」的口径由种子保证
 // （行被删掉墓碑挡着，不会自己回来一个旧版本）。
 func (s *Service) UpdateRole(actor *model.User, key string, label, base, description *string) (*RoleView, error) {
-	if err := s.RequirePermission(roleString(actor), PermRolesManage); err != nil {
+	if err := s.RequirePermissionForUser(actor, PermRolesManage); err != nil {
 		return nil, err
 	}
 	key = normalizeRoleKey(key)
@@ -806,7 +806,7 @@ func (s *Service) UpdateRole(actor *model.User, key string, label, base, descrip
 //     EnsureBuiltinRoleRows 与 roleDefinition 都认墓碑，
 //     否则下一次重启补种就把删掉的内置角色填回来了。
 func (s *Service) DeleteRole(actor *model.User, key string) error {
-	if err := s.RequirePermission(roleString(actor), PermRolesManage); err != nil {
+	if err := s.RequirePermissionForUser(actor, PermRolesManage); err != nil {
 		return err
 	}
 	key = normalizeRoleKey(key)
@@ -941,9 +941,9 @@ func (s *Service) EnsureBuiltinRoleRows() {
 // 抽屉要同时拿到两份：只给最终矩阵，运营看不出哪几格是改过的；
 // 只给覆盖行，运营看不出「没勾的格是默认没有还是被我关了」。
 type RoleDetailView struct {
-	Role            *RoleView         `json:"role"`
-	BasePermissions map[string]bool   `json:"basePermissions"`
-	Permissions     map[string]bool   `json:"permissions"`
+	Role            *RoleView       `json:"role"`
+	BasePermissions map[string]bool `json:"basePermissions"`
+	Permissions     map[string]bool `json:"permissions"`
 }
 
 // RoleDetail 返回一个角色的抽屉数据（adminAccess 即可，不改写）。
@@ -1027,7 +1027,10 @@ func rolePermissionDiff(role string, defaults map[string]bool, target map[string
 // 差集语义见 rolePermissionDiff：与默认相同的格清成无覆盖，
 // 所以「整份默认矩阵」提交上去等价于 ResetRolePermissions。
 func (s *Service) BulkSetRolePermissions(actor *model.User, role string, matrix map[string]bool) (*RoleDetailView, error) {
-	if err := s.RequirePermission(roleString(actor), PermPermissionsManage); err != nil {
+	// user 感知闸门（同 permission.go SetRolePermission 那条理由）：
+	// 个人覆盖开了 permissions.manage 的人在这里也要放行，
+	// 角色层与个人层不能再各判各的。
+	if err := s.RequirePermissionForUser(actor, PermPermissionsManage); err != nil {
 		return nil, err
 	}
 	role = normalizeRoleKey(role)
@@ -1090,7 +1093,7 @@ func (s *Service) BulkSetRolePermissions(actor *model.User, role string, matrix 
 // 与「提交一份默认矩阵」的 BulkSet 等价，但审计语义更直白：
 // 一条「重置」记录，而不是「写入 0 格、回收 N 格」。
 func (s *Service) ResetRolePermissions(actor *model.User, role string) (*RoleDetailView, error) {
-	if err := s.RequirePermission(roleString(actor), PermPermissionsManage); err != nil {
+	if err := s.RequirePermissionForUser(actor, PermPermissionsManage); err != nil {
 		return nil, err
 	}
 	role = normalizeRoleKey(role)

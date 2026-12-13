@@ -112,7 +112,7 @@ func (s *Service) AdminAdminsStats() AdminAdminStats {
 // 审计与通知都在服务层：与 AdminSetPassword 同一条纪律 ——
 // 账号被停用而本人不知道，等于凭空消失。
 func (s *Service) SetUserSuspended(actor *model.User, userID string, suspend bool) (*AdminUserView, error) {
-	if err := s.RequirePermission(roleString(actor), PermUsersManage); err != nil {
+	if err := s.RequirePermissionForUser(actor, PermUsersManage); err != nil {
 		return nil, err
 	}
 	if s.DB == nil {

@@ -116,21 +116,21 @@ func (s *Service) AdminStats() (*AdminStats, error) {
 // AdminUserView 是后台用户列表/编辑返回的字段集。
 // 全部是运营需要看的资料字段，密码哈希与内部字段一律不出现在这里。
 type AdminUserView struct {
-	ID              string    `json:"id"`
-	Username        string    `json:"username"`
-	Email           string    `json:"email"`
-	Role            string    `json:"role"`
-	RoleLabel       string    `json:"roleLabel"`
+	ID        string `json:"id"`
+	Username  string `json:"username"`
+	Email     string `json:"email"`
+	Role      string `json:"role"`
+	RoleLabel string `json:"roleLabel"`
 	// Rank 是角色等级分（v33 · C9，与等级闸门同一张表）：
 	// 由 service 层填充（buildAdminUserView 是纯函数，解析不到自定义角色的 base）。
-	Rank            int        `json:"rank"`
-	EAID            string     `json:"eaId"`
-	RankTier        string     `json:"rankTier"`
-	RankTierLabel   string     `json:"rankTierLabel"`
-	PreferredRoles  []string   `json:"preferredRoles"`
-	FavoriteLegends []string   `json:"favoriteLegends"`
-	AvatarURL       string     `json:"avatarUrl"`
-	Bio             string     `json:"bio"`
+	Rank            int      `json:"rank"`
+	EAID            string   `json:"eaId"`
+	RankTier        string   `json:"rankTier"`
+	RankTierLabel   string   `json:"rankTierLabel"`
+	PreferredRoles  []string `json:"preferredRoles"`
+	FavoriteLegends []string `json:"favoriteLegends"`
+	AvatarURL       string   `json:"avatarUrl"`
+	Bio             string   `json:"bio"`
 	// LastLoginAt / Status / SuspendedAt 是 v33 · C9 的账号状态三件套：
 	// 管理员页、Users 页列与前台「账号与安全」卡片都读它们。
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
@@ -368,7 +368,9 @@ const (
 // （见 docs/SECURITY.md 的已知取舍），改密码不会让已签发的 token 失效；
 // 真要立刻断开某个账号，用的是封号 / 降级，而不是改密。
 func (s *Service) AdminSetPassword(actor *model.User, userID, password string) error {
-	if err := s.RequirePermission(roleString(actor), PermUsersPassword); err != nil {
+	// user 感知闸门：个人覆盖给某人单开 users.password 时这里也要放行
+	// （按钮亮着、接口 403 的半残）；超管走 ForUser 的短路，不查覆盖行。
+	if err := s.RequirePermissionForUser(actor, PermUsersPassword); err != nil {
 		return err
 	}
 	// 长度校验在查库之前：一个 3 位密码不该先花一次数据库往返再被拒。

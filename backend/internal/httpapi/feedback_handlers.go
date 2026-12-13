@@ -145,7 +145,7 @@ type adminUpdateFeedbackInput struct {
 // 回 200 + 整条反馈（而不是 204）：前端保存后要立刻显示「谁在什么时候改的」，
 // 也要拿新的 updatedAt 更新队列里的那一行。
 func (h *feedbackHandler) adminUpdateStatus(c *gin.Context) {
-	if err := h.svc.RequirePermission(currentRole(c), service.PermFeedbackManage); err != nil {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermFeedbackManage); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -197,7 +197,9 @@ func describeFeedbackUpdate(item *model.Feedback, in adminUpdateFeedbackInput) s
 // 回 201 + 整条回复（而不是 204）：前端保存后要立刻把这条气泡追加到时间线，
 // 不能先乐观渲染一条「没有 id / 没有时间」的假回复再等刷新。
 func (h *feedbackHandler) adminReply(c *gin.Context) {
-	if err := h.svc.RequirePermission(currentRole(c), service.PermFeedbackManage); err != nil {
+	// user 感知闸门：feedback.manage 被个人覆盖打开时这里也要放行，
+	// 与 /me/permissions 的判定同源（本文件三处 currentRole 切换同一理由）。
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermFeedbackManage); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -232,7 +234,7 @@ func (h *feedbackHandler) adminDetail(c *gin.Context) {
 	// 详情里有提交人昵称 / 邮箱与联系方式：要 feedback.manage，
 	// 而不是「任何 staff 都能翻」—— 反馈处置是社区治理能力，
 	// 与「维护赛事 / 资讯」是两套职责（默认 maintainer 有、organizer 没有）。
-	if err := h.svc.RequirePermission(currentRole(c), service.PermFeedbackManage); err != nil {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermFeedbackManage); err != nil {
 		respondError(c, err)
 		return
 	}

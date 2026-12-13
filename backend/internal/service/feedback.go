@@ -420,7 +420,7 @@ func (s *Service) AdminFeedbackDetail(actor *model.User, feedbackID string) (*Ad
 // 通知放在写库成功之后：写失败却已经发了「运营回复了你」，
 // 用户点进来只会看到一句旧内容，然后以为通知发错了。
 func (s *Service) AdminCreateFeedbackReply(actor *model.User, feedbackID, body string) (*FeedbackReplyView, error) {
-	if err := s.RequirePermission(roleString(actor), PermFeedbackManage); err != nil {
+	if err := s.RequirePermissionForUser(actor, PermFeedbackManage); err != nil {
 		return nil, err
 	}
 	text, err := normalizeFeedbackReplyBody(body)

@@ -71,6 +71,9 @@ func Migrate(db *gorm.DB) error {
 		&model.Setting{},
 		&model.RoleDefinition{},
 		&model.FeedbackReply{},
+		// 个人权限覆盖（按管理员个人的开 / 关格）：紧跟 RolePermission ——
+		// 两张表是同一套「只存覆盖格」的形状，放一起读起来才是「角色一层、个人一层」。
+		&model.UserPermission{},
 	); err != nil {
 		return err
 	}

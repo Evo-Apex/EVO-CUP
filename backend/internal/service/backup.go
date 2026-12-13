@@ -764,7 +764,7 @@ func (s *Service) ExportBackupFiltered(actor *model.User, raw BackupFilter) (*Pa
 // 恢复完成后主动 drop（RestoreBackup 尾部）；没有 Redis 依赖，
 // 与 rolePermissionCache 同款形状。
 func (s *Service) EstimateBackup(actor *model.User, tables string) (*BackupEstimate, error) {
-	if err := s.RequirePermission(roleString(actor), PermBackupRead); err != nil {
+	if err := s.RequirePermissionForUser(actor, PermBackupRead); err != nil {
 		return nil, err
 	}
 	// 参数先校验再碰数据库：未知表应当在 503 / 慢查询之前就 400。

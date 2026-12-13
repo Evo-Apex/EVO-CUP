@@ -572,7 +572,12 @@ func BulkManagePermission(resource string) (string, bool) {
 // 写审计 + 清缓存：审计记录「谁把谁的哪一格改成了什么」，
 // 清缓存保证本实例的下一次判定立刻读到新值（多实例最多等一个 TTL）。
 func (s *Service) SetRolePermission(actor *model.User, role, key string, allowed bool) error {
-	if err := s.RequirePermission(roleString(actor), PermPermissionsManage); err != nil {
+	// user 感知闸门：个人覆盖开了 permissions.manage 的人也要能改矩阵，
+	// 否则「/me/permissions 里有这键、按钮亮着、这里 403」是半残。
+	// 全仓库这一批 RequirePermission(roleString(actor), X) →
+	// RequirePermissionForUser(actor, X) 的切换都是同一条理由，
+	// 旧函数保留给测试与只有角色字符串的语境。
+	if err := s.RequirePermissionForUser(actor, PermPermissionsManage); err != nil {
 		return err
 	}
 	role = normalizeRoleKey(role)

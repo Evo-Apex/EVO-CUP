@@ -51,7 +51,10 @@ func (h *adminBulkHandler) bulkDelete(c *gin.Context) {
 	// 先解析 body 再判定：资源名来自请求体，只有解析出来才知道要查哪个键；
 	// 非法资源名在这里拿不到键，跳过闸门、交给服务层回那句 400。
 	if permission, ok := service.BulkManagePermission(in.Resource); ok {
-		if err := h.svc.RequirePermission(currentRole(c), permission); err != nil {
+		// user 感知闸门：/me/permissions 已经按「角色列叠个人覆盖」回键，
+		// 这里必须用同一套判定，否则个人被开了格的按钮亮着、批量接口 403。
+		// 全仓库 handler 侧这批 currentRole 切换都是同一条理由。
+		if err := h.svc.RequirePermissionForUser(currentUser(c), permission); err != nil {
 			respondError(c, err)
 			return
 		}
@@ -156,7 +159,7 @@ func (h *adminBulkHandler) bulkRevoke(c *gin.Context) {
 	// 撤销判罚等于替申诉人改判：要 appeals.manage（与申诉处置同一个键），
 	// 而不是「任何 staff 都能撤」。闸门放在解析 body 之前：
 	// 权限是这次请求的固定属性，不该等 body 解析完才判。
-	if err := h.svc.RequirePermission(currentRole(c), service.PermAppealsManage); err != nil {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermAppealsManage); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -216,7 +219,7 @@ func (h *adminBulkHandler) bulkApprove(c *gin.Context) {
 	}
 	// 批量通过申诉是「改判罚结论」：要 appeals.manage（与单条审核同一个键），
 	// 否则任何 staff 都能一次通过 100 条申诉。
-	if err := h.svc.RequirePermission(currentRole(c), service.PermAppealsManage); err != nil {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermAppealsManage); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -265,7 +268,7 @@ func (h *adminBulkHandler) auditSummary(c *gin.Context) {
 	}
 	// 审计汇总能看到「谁在什么时候做了什么」：要 audit.read，
 	// 与「后台随便谁都能看」区分开（默认 maintainer 有、organizer 没有）。
-	if err := h.svc.RequirePermission(currentRole(c), service.PermAuditRead); err != nil {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermAuditRead); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -290,7 +293,7 @@ func (h *adminBulkHandler) auditExportCSV(c *gin.Context) {
 	}
 	// 导出是「把整份操作流水带走」：要 audit.export，比查看更窄
 	// （默认只有 admin 有 —— 审计 CSV 里有操作人、对象与时间线）。
-	if err := h.svc.RequirePermission(currentRole(c), service.PermAuditExport); err != nil {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermAuditExport); err != nil {
 		respondError(c, err)
 		return
 	}

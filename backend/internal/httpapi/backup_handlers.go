@@ -54,7 +54,10 @@ func (h *backupHandler) export(c *gin.Context) {
 	//
 	// 注意：文件现在与数据库转储同级（含可离线爆破的凭据哈希），
 	// 拿到它的人必须能直接登录全部账号 —— 下载后的保管责任由运营承担。
-	if err := h.svc.RequirePermission(currentRole(c), service.PermBackupRead); err != nil {
+	//
+	// user 感知闸门：backup.read 这格被个人覆盖打开时这里也要放行，
+	// 与 /me/permissions 的判定同源（本文件三处 currentRole 切换同一理由）。
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermBackupRead); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -94,7 +97,7 @@ func (h *backupHandler) export(c *gin.Context) {
 // 回 200 + {items:[{table,label,rows}],totalRows}：每张表给中文名与行数，
 // totalRows 由服务层加好，前端不再自己求和。
 func (h *backupHandler) estimate(c *gin.Context) {
-	if err := h.svc.RequirePermission(currentRole(c), service.PermBackupRead); err != nil {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermBackupRead); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -157,7 +160,7 @@ func (h *backupHandler) restore(c *gin.Context) {
 	// 恢复是唯一能写穿整库的后台动作（还会给用户发通知 / 写审计）：
 	// 先过 backup.restore 闸门，再解析最多 20 MB 的 body ——
 	// 没权限的人不该先让服务器把 20 MB 缓冲进内存再来拒绝。
-	if err := h.svc.RequirePermission(currentRole(c), service.PermBackupRestore); err != nil {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermBackupRestore); err != nil {
 		respondError(c, err)
 		return
 	}

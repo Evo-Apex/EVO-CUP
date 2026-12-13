@@ -266,6 +266,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/teams", adminTeam.create)
 	admin.PATCH("/teams/:id", adminTeam.update)
 	admin.DELETE("/teams/:id", adminTeam.remove)
+	// 战队停用 / 恢复（修补轮 II）：停用冻结申请 / 码入 / 邀请 / 审批通过，
+	// 后台管理不受限；服务层 AdminTeamSetStatus 幂等可重入。
+	admin.POST("/teams/:id/suspend", adminTeam.suspendTeam)
+	admin.POST("/teams/:id/resume", adminTeam.resumeTeam)
 	admin.GET("/team-applications", adminTeam.applications)
 	admin.GET("/player-verifications", adminVerify.list)
 	admin.PATCH("/player-verifications/:id", adminVerify.review)
@@ -277,6 +281,12 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/bulk-approve", adminBulk.bulkApprove)
 	admin.GET("/permissions", permissions.matrix)
 	admin.PATCH("/permissions", permissions.update)
+	// 按管理员个人的权限覆盖（admins 页抽屉）：闸门是 permissions.manage
+	// （handler → service.RequirePermissionForUser）。通配符与同段的
+	// /users/:id、/users/:id/suspend 同名 :id，gin 注册期不会冲突。
+	admin.GET("/users/:id/permissions", permissions.userPermsDetail)
+	admin.PUT("/users/:id/permissions", permissions.userPermsSet)
+	admin.DELETE("/users/:id/permissions", permissions.userPermsReset)
 	admin.PATCH("/users/:id/password", adminMgr.setPassword)
 	admin.GET("/settings", siteSettings.admin)
 	admin.PATCH("/settings", siteSettings.update)

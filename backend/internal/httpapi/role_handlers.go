@@ -131,9 +131,18 @@ func (h *roleHandler) remove(c *gin.Context) {
 //
 // v33 · C5：回 {role, basePermissions, permissions} ——
 // role 带 rank / overrideCount / userCount，两份矩阵让抽屉同时画得出
-// 「默认基准」与「当前生效」。adminAccess 即可读（与矩阵接口同级），
-// 写路径才要 permissions.manage。
+// 「默认基准」与「当前生效」。
+//
+// 闸门从 adminAccess 收紧到 permissions.manage（与矩阵接口同款）：
+// 抽屉暴露的是 basePermissions / permissions 两份完整结构，维护员
+// 「进得了 admins 页、看得到名单」不该顺带看得到权限结构 ——
+// 看也是权利。服务层 RoleDetail 内部的 AdminAccess 判定保留
+// （纵深：内部脚本直调仍有底），handler 这道是新增的收紧。
 func (h *roleHandler) detail(c *gin.Context) {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermPermissionsManage); err != nil {
+		respondError(c, err)
+		return
+	}
 	key, ok := pathID(c, "key")
 	if !ok {
 		return

@@ -38,6 +38,11 @@ func currentRole(c *gin.Context) string {
 //
 // 为什么不回中文名与分组：那是后台权限页才要的元数据，
 // 登录即读的接口越窄越好，能力清单里多带几十个中文名只是白给流量。
+//
+// user 感知（PermissionKeysForUser 而不是 ForRole）：个人覆盖在这里落地 ——
+// 管理员被单独开的格会直接出现在这串键里，前端的后台导航与按钮跟着走；
+// 服务端粗闸（RequirePermissionForUser 族）也是同一套判定，
+// 不会出现「按钮亮着、接口 403」的半残。
 func (h *permissionHandler) me(c *gin.Context) {
 	user := currentUser(c)
 	if user == nil {
@@ -45,7 +50,7 @@ func (h *permissionHandler) me(c *gin.Context) {
 		return
 	}
 	respondOK(c, http.StatusOK, gin.H{
-		"permissions": h.svc.PermissionKeysForRole(string(user.Role)),
+		"permissions": h.svc.PermissionKeysForUser(user),
 	})
 }
 
@@ -66,16 +71,14 @@ type permissionMatrixResponse struct {
 // 权限页要渲染「N 角色 × M 键」的整张表格，逐格发请求是 N×M 次往返；
 // 一次给全还能保证「表头顺序」与「矩阵列顺序」来自同一批角色。
 //
-// 权限：adminAccess（路由层已有 adminOnly，这里再兜一道服务层判定）：
-// 自建 base=admin/maintainer 的角色也能进后台，但 player 一律 403。
+// 权限：permissions.manage（从 adminAccess 收紧）。为什么收：维护员有
+// users.manage 就能进 admins 页，「能打开权限结构看整张矩阵」也必须是
+// 权利 —— 看得到矩阵的人就推断得出谁能改谁。权限页的导航项本来就挂在
+// permissions.manage 下，收紧后没有人被误伤；nil 用户由闸门回 401，
+// 不再单独判。
 func (h *permissionHandler) matrix(c *gin.Context) {
-	user := currentUser(c)
-	if user == nil {
-		respondError(c, service.Unauthorized("请先登录"))
-		return
-	}
-	if !h.svc.AdminAccess(string(user.Role)) {
-		respondError(c, service.Forbidden("仅管理员可执行此操作"))
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermPermissionsManage); err != nil {
+		respondError(c, err)
 		return
 	}
 	roles, matrix, err := h.svc.RoleMatrix()
@@ -128,4 +131,84 @@ func (h *permissionHandler) update(c *gin.Context) {
 		"allowed":    *in.Allowed,
 		"matrix":     h.svc.PermissionMatrix(),
 	})
+}
+
+// ---------------------------------------------------------------------------
+// 按管理员个人的权限覆盖（admins 页抽屉）：看 / 存 / 清
+// ---------------------------------------------------------------------------
+//
+// 三条路径挂在 permissionHandler 上而不是 adminHandler：它们与矩阵接口
+// 消费的是同一份权限结构（角色生效列 × 覆盖格），闸门也同为
+// permissions.manage —— 只是基准从「一个角色」换成「一个人」。
+// 路由由 lead 在 router.go 接线：
+//
+//	GET    /api/admin/users/:id/permissions  → 抽屉回包（含 locked）
+//	PUT    /api/admin/users/:id/permissions  {permissions:{k:bool}} → 同形状
+//	DELETE /api/admin/users/:id/permissions  → 同形状（覆盖清零）
+
+// userPermissionsInput 是 PUT /api/admin/users/:id/permissions 的入参。
+//
+// permissions 是完整目标矩阵 {key: bool}：抽屉里勾完一次全量提交，
+// 差集语义（见 service.userPermissionDiff）—— 与角色生效列相同的格
+// 清成无覆盖行，所以「整份角色列」提交上去等价于 reset。
+type userPermissionsInput struct {
+	Permissions map[string]bool `json:"permissions"`
+}
+
+// userPermsDetail 返回某个人的个人权限抽屉：GET /api/admin/users/:id/permissions
+//
+// 回包 {user, rolePermissions, overrides, effective, locked, overrideCount}：
+// 三个矩阵 + 稀疏覆盖一次给全，抽屉改完直接用 PUT 的回包重绘。
+// 目标不存在 404；目标 role 恰为 admin 时 locked=true（超管列只读）。
+func (h *permissionHandler) userPermsDetail(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := h.svc.UserPermissionsDetail(currentUser(c), id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// userPermsSet 整矩阵保存某人的个人覆盖：PUT /api/admin/users/:id/permissions
+//
+// 回包与 detail 同形状：抽屉保存完直接重绘，不用再拉一次。
+// 超管列只读 → 服务层回 409「超管列只读」，handler 不重复判。
+func (h *permissionHandler) userPermsSet(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in userPermissionsInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	if in.Permissions == nil {
+		respondError(c, service.BadRequest("permissions 必填"))
+		return
+	}
+	view, err := h.svc.SetUserPermissions(currentUser(c), id, in.Permissions)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// userPermsReset 清掉某人的全部覆盖、回到角色生效列：
+// DELETE /api/admin/users/:id/permissions
+func (h *permissionHandler) userPermsReset(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := h.svc.ResetUserPermissions(currentUser(c), id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
 }
