@@ -1,0 +1,88 @@
+ApexNexus — Apex 社区赛指挥中枢
+============================================================
+
+  Copyright 2026 YtMour（沐星）
+  模块路径：github.com/YtMour/ApexNexus（backend/internal/service/...）
+
+  1. 版权与许可
+  --------------------------------------------------------------
+  本项目整体以 GNU Affero General Public License v3.0 授权，
+  全文见仓库根目录 [LICENSE](LICENSE)。
+
+  版权链与换证记录：
+
+  - Copyright 2026 YtMour（沐星）。项目始于 2026-12-10
+    （Initial commit），此前的全部提交与贡献同属本版权行。
+  - 初始发行为 Apache License 2.0（201 行正文）。
+  - v33 起重新授权（re-license）为 AGPL-3.0：对既有贡献者
+    为追溯换证，不改变任何先前贡献者已获得的授权；Apache-2.0
+    条款第 7 节「附加条款」与 AGPL 的兼容关系按 FSF 口径处理。
+  - AGPL-3.0 第 13 节（远程网络交互）适用：以修改版提供服务时，
+    相应源码（含 EVO 皮肤素材源文件）随服务一并提供。
+
+  2. 原始作品（ApexNexus 自有）
+  --------------------------------------------------------------
+  以下为本项目原创、不含上游代码的部分：
+
+  - backend/：Go 1.25 服务（gin / GORM / PostgreSQL 16 / Redis），
+    报名与 20 队原子名额（Redis Lua）、赛前自动化（T-30/T-5/T-0）、
+    房间码保险箱、ALGS 计分引擎、SSE 跳分、判罚与申诉、
+    权限矩阵（角色层 + 个人层 + page.* 页面级）、自动备份等；
+  - frontend/：React 18 + Vite 前台与 /admin 后台、三皮肤
+    （apex / ember / evo）令牌体系、8 语言 i18n、⌘K 面板；
+  - 后台运营舱、审计流水、站点分析、备份与恢复管线。
+
+  EVO 皮肤在 ApexNexus 侧的实现（data-skin="evo"、skin-bg-media
+  工具类、evo 令牌组、欢迎幕布、域名锁）为原创代码；其所使用的
+  素材的文件级来源见下节与 [UPSTREAM](UPSTREAM.md)。
+
+  3. 第三方素材谱系 —— EVO 主题（上游：Evo-Apex/Evo）
+  --------------------------------------------------------------
+  EVO 主题素材位于 design/EVO_assets/，取自上游项目
+  Evo-Apex/Evo（https://github.com/Evo-Apex/Evo，代码许可
+  AGPL-3.0）。逐项如下：
+
+  | 路径                        | 内容                                   | 许可状态 |
+  |-----------------------------|----------------------------------------|----------|
+  | icon/evo.svg · evo.png      | EVO「横杠 E」图标（Evo 仓库 tools/make_icon.py 生成，2026-10-22 用户设计稿） | 随 Evo AGPL-3.0 |
+  | legends/*.svg（28 个）      | 传奇头像图标，源自 Apex Legends Wiki，逐字节同 wiki 文件 | **逐文件许可**，见 legends/LICENSE.txt 表（EA 版权 / CC BY-SA 3.0 / CC BY-NC-SA 3.0 / 公有领域）；该表明确「不适用 Evo 代码的 AGPL-3.0」 |
+  | ranks/*.png（7 个）         | 排位段位徽章（Bronze → Apex Predator） | 随 Evo AGPL-3.0 |
+  | sounds/evo/                 | 「简洁音效」包（Evo tools/make_sounds.py 合成） | AGPL-3.0（pack.json 声明） |
+  | sounds/manbo/               | 「曼波」包                             | AGPL-3.0（pack.json 声明） |
+  | sounds/woman/               | 「严肃女声」包                         | AGPL-3.0（pack.json 声明） |
+  | sounds/xiaoai/              | 「小艾同学」包（MiniMax 语音合成）     | AGPL-3.0（pack.json 声明） |
+  | splash/Cinzel-tagline.ttf   | Cinzel 字体（启动画面 "APEX"）         | SIL OFL 1.1（splash/OFL.txt，Copyright 2020 The Cinzel Project Authors） |
+  | splash/NotoSerifSC-ExtraLight-tagline.ttf | Noto Serif SC ExtraLight（"爱好者"） | SIL OFL 1.1（splash/OFL.txt） |
+
+  与本项目同为 AGPL-3.0 的素材按同许可合并发布；legends 图标按
+  逐文件许可表使用（社区展示用途，NC 项不作商业使用）；OFL 字体
+  允许再分发。文件级明细见 UPSTREAM.md。
+
+  4. 第三方运行时依赖（各自许可，随依赖分发）
+  --------------------------------------------------------------
+  后端：gin、GORM、pgx、go-redis、golang-jwt 等（MIT / BSD 类）；
+  前端：react、react-dom、react-router、@tanstack/react-query、
+  zustand、sonner、framer-motion、i18next、lucide-react、
+  tailwindcss、class-variance-authority、qrcode.react 等
+  （MIT / ISC / Apache-2.0 类）；构建：vite、typescript、esbuild。
+  完整清单以 backend/go.mod、backend/go.sum、frontend/package.json
+  与各自 node_modules 内 LICENSE 文件为准。
+
+  5. 商标与游戏素材声明
+  --------------------------------------------------------------
+  本项目为社区粉丝项目，与 Electronic Arts / Respawn Entertainment
+  无隶属关系。「Apex Legends」「ALGS」及相关官方标识、原画、地图
+  缩略图与武器/角色图标版权归各自权利人所有；站内素材来源包括
+  algs.ea.com、EA CDN、GameMaps 公开地图缩略图与 GitHub
+  ApexLegendsImages 等，仅作社区展示与学习用途。
+
+  6. 各声明文件所在
+  --------------------------------------------------------------
+  LICENSE                                      AGPL-3.0 全文
+  NOTICE                                       本文件
+  UPSTREAM.md                                  与 Evo-Apex/Evo 的关系
+  design/EVO_assets/legends/LICENSE.txt        传奇图标逐文件许可表
+  design/EVO_assets/splash/OFL.txt             字体 SIL OFL 1.1
+  design/EVO_assets/sounds/*/pack.json         声音包许可声明
+  design/EVO_assets/icon/README.md             图标生成与重设计约定
+  design/EVO_assets/sounds/README.md           声音包结构与播放时机
