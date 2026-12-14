@@ -1,7 +1,6 @@
 # UPSTREAM · ApexNexus 与 Evo 的项目关系
 
 > 记录 ApexNexus 里哪些东西来自上游、上游是谁、许可怎么咬合。
-> 初始版本：2026-12-14（v33 换证 AGPL-3.0 时建立）。
 
 ## 上游
 
@@ -16,7 +15,7 @@
 
 | 路径 | 内容 | 上游来源 | 许可 |
 |---|---|---|---|
-| `icon/evo.svg`、`icon/evo.png` | EVO「横杠 E」图标（一竖笔 + 三条右斜横杠，顶条蓝色） | Evo 仓库 `tools/make_icon.py` 生成；形稿为 2026-10-22 用户设计稿（见 `icon/README.md`） | 随 Evo AGPL-3.0 |
+| `icon/evo.svg`、`icon/evo.png` | EVO「横杠 E」图标（一竖笔 + 三条右斜横杠，顶条蓝色） | Evo 仓库 `tools/make_icon.py` 生成；形稿为用户设计稿（见 `icon/README.md`） | 随 Evo AGPL-3.0 |
 | `legends/*.svg` ×28 | 传奇面板头像（Alter → Wraith） | Apex Legends Wiki（`apexlegends.wiki.gg`），逐字节同 wiki 文件；经 Evo 面板收集 | **逐文件许可**：EA 版权 / CC BY-SA 3.0 / CC BY-NC-SA 3.0 / 公有领域——全表见 [legends/LICENSE.txt](design/EVO_assets/legends/LICENSE.txt)；**明确不适用 Evo 的 AGPL-3.0** |
 | `ranks/*.png` ×7 | 段位徽章 Bronze → Apex Predator | Evo 仓库素材 | 随 Evo AGPL-3.0 |
 | `sounds/evo/` | 「简洁音效」包（match_end / summary / xp） | Evo `tools/make_sounds.py` 合成（pack.json `by` 字段） | AGPL-3.0（pack.json） |

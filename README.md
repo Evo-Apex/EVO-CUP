@@ -245,7 +245,7 @@ React 路由 `/admin`，与前台共享登录态与设计 token，通过懒加�
 
 ## 许可
 
-**GNU Affero General Public License v3.0**，全文见 [LICENSE](LICENSE)；版权归属、换证记录（Apache-2.0 → AGPL-3.0）与第三方素材谱系见 [NOTICE](NOTICE)；EVO 主题素材的上游项目关系（Evo-Apex/Evo）见 [UPSTREAM.md](UPSTREAM.md)。
+**GNU Affero General Public License v3.0**，全文见 [LICENSE](LICENSE)；版权归属与第三方素材谱系见 [NOTICE](NOTICE)；EVO 主题素材的上游项目关系（Evo-Apex/Evo）见 [UPSTREAM.md](UPSTREAM.md)。
 
 本项目为社区粉丝项目，与 EA / Respawn Entertainment 无隶属关系；Apex Legends、ALGS 及相关官方素材版权归其权利人所有，站内素材（含 algs.ea.com、EA CDN、GameMaps 公开地图缩略图与 GitHub ApexLegendsImages 武器/角色图标）仅作社区展示与学习用途。
 

@@ -9,14 +9,8 @@ ApexNexus — Apex 社区赛指挥中枢
   本项目整体以 GNU Affero General Public License v3.0 授权，
   全文见仓库根目录 [LICENSE](LICENSE)。
 
-  版权链与换证记录：
-
-  - Copyright 2026 YtMour（沐星）。项目始于 2026-12-10
-    （Initial commit），此前的全部提交与贡献同属本版权行。
-  - 初始发行为 Apache License 2.0（201 行正文）。
-  - v33 起重新授权（re-license）为 AGPL-3.0：对既有贡献者
-    为追溯换证，不改变任何先前贡献者已获得的授权；Apache-2.0
-    条款第 7 节「附加条款」与 AGPL 的兼容关系按 FSF 口径处理。
+  - Copyright 2026 YtMour（沐星）。项目的全部提交与贡献同属
+    本版权行。
   - AGPL-3.0 第 13 节（远程网络交互）适用：以修改版提供服务时，
     相应源码（含 EVO 皮肤素材源文件）随服务一并提供。
 
@@ -44,7 +38,7 @@ ApexNexus — Apex 社区赛指挥中枢
 
   | 路径                        | 内容                                   | 许可状态 |
   |-----------------------------|----------------------------------------|----------|
-  | icon/evo.svg · evo.png      | EVO「横杠 E」图标（Evo 仓库 tools/make_icon.py 生成，2026-10-22 用户设计稿） | 随 Evo AGPL-3.0 |
+  | icon/evo.svg · evo.png      | EVO「横杠 E」图标（Evo 仓库 tools/make_icon.py 生成，用户设计稿） | 随 Evo AGPL-3.0 |
   | legends/*.svg（28 个）      | 传奇头像图标，源自 Apex Legends Wiki，逐字节同 wiki 文件 | **逐文件许可**，见 legends/LICENSE.txt 表（EA 版权 / CC BY-SA 3.0 / CC BY-NC-SA 3.0 / 公有领域）；该表明确「不适用 Evo 代码的 AGPL-3.0」 |
   | ranks/*.png（7 个）         | 排位段位徽章（Bronze → Apex Predator） | 随 Evo AGPL-3.0 |
   | sounds/evo/                 | 「简洁音效」包（Evo tools/make_sounds.py 合成） | AGPL-3.0（pack.json 声明） |
