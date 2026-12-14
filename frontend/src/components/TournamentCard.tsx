@@ -1,0 +1,211 @@
+import { useCallback, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowUpRight, Flame, Timer, Trophy, Users } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/misc";
+import { TournamentStatusBadge } from "@/components/hud";
+import {
+  tournamentKindLabel,
+  tournamentKindTone,
+  tournamentModeBadge,
+  tournamentModeMeta,
+  tournamentModeSummary,
+} from "@/features/applications/meta";
+import { useSecondTick } from "@/features/tournament/useTournamentStream";
+import { api, qk } from "@/lib/api";
+import { countdown, formatDateTime, formatLabel, hasStarted } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import type { TournamentView } from "@/lib/types";
+
+/** 赛事没有封面时，按阶段挑一张同批素材，保证卡片永远有真实画面。 */
+function fallbackCover(tournament: TournamentView): string {
+  if (tournament.status === "finished") return "/assets/covers/legends-lineup.webp";
+  if (tournament.status === "checkin" || tournament.status === "ongoing") {
+    return "/assets/covers/community-cup.webp";
+  }
+  return "/assets/covers/rookie-ladder.webp";
+}
+
+export function TournamentCard({ tournament, className }: { tournament: TournamentView; className?: string }) {
+  const [coverBroken, setCoverBroken] = useState(false);
+  const [fallbackBroken, setFallbackBroken] = useState(false);
+  const queryClient = useQueryClient();
+
+  // 卡片自带倒计时，列表页不需要再向子组件传时间。
+  useSecondTick();
+
+  /** 悬停/聚焦即预取详情，点进去时首屏数据已经在缓存里。 */
+  const prefetchDetail = useCallback(() => {
+    void queryClient.prefetchQuery({
+      queryKey: qk.tournament(tournament.id),
+      queryFn: () => api.get(`/tournaments/${tournament.id}`),
+      staleTime: 30_000,
+    });
+  }, [queryClient, tournament.id]);
+
+  const capacity = Math.max(1, tournament.maxTeams);
+  const slotPct = Math.min(100, (tournament.confirmedCount / capacity) * 100);
+  const remainingSeats = Math.max(0, tournament.maxTeams - tournament.confirmedCount);
+  const full = remainingSeats === 0;
+  const started = hasStarted(tournament.startsAt);
+  const phaseText =
+    tournament.status === "finished" ? "已结束" : started ? "已开赛" : countdown(tournament.startsAt);
+  const cover = coverBroken ? fallbackCover(tournament) : tournament.coverUrl || fallbackCover(tournament);
+  const modeMeta = tournamentModeMeta(tournament.mode);
+  const modeSummary = tournamentModeSummary(
+    tournament.mode,
+    tournament.maxTeams,
+    tournament.teamSize,
+  );
+  const thirdCellLabel = tournament.format === "match_point" ? "赛点门槛" : "击杀上限";
+  const thirdCellValue =
+    tournament.format === "match_point"
+      ? `${tournament.matchPointThreshold} 分`
+      : tournament.killsCapPerMatch > 0
+        ? `${tournament.killsCapPerMatch} 分`
+        : "不限";
+
+  return (
+    <Link
+      to={`/tournaments/${tournament.id}`}
+      onMouseEnter={prefetchDetail}
+      onFocus={prefetchDetail}
+      className={cn("group block h-full", className)}
+    >
+      <article className="hud-frame clip-notch-sm relative flex h-full flex-col overflow-hidden border border-line/80 bg-panel/70 transition-all duration-300 group-hover:-translate-y-1 group-hover:border-ember/50 group-hover:shadow-[0_26px_70px_-34px_var(--accent)]">
+        {/* 顶部边缘光 */}
+        <span className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-transparent to-transparent transition-all duration-300 group-hover:via-ember/90" />
+
+        {/* 封面带：EVO 下整块折叠（skin-bg-media，v33 · F）—— 固定高度容器藏 img 会留空壳，
+            所以类挂在容器上；折叠后卡片首元素变标题，间距沿用现有 padding。 */}
+        <div className="skin-bg-media relative h-36 shrink-0 overflow-hidden">
+          {fallbackBroken ? (
+            <div className="absolute inset-0 bg-[radial-gradient(26rem_14rem_at_20%_0%,color-mix(in_srgb,var(--accent)_32%,transparent),transparent_65%),radial-gradient(22rem_12rem_at_90%_10%,color-mix(in_srgb,var(--accent-3)_18%,transparent),transparent_60%)]" />
+          ) : (
+            <img
+              src={cover}
+              alt=""
+              className="h-full w-full object-cover opacity-75 saturate-[0.92] transition-transform duration-700 group-hover:scale-[1.07]"
+              loading="lazy"
+              decoding="async"
+              onError={() => {
+                if (tournament.coverUrl && !coverBroken) setCoverBroken(true);
+                else setFallbackBroken(true);
+              }}
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/55 to-transparent" />
+          <div className="scanline absolute inset-0" />
+
+          {/* 徽章：状态优先，其次是来源与模式。标题才是卡片主角，所以这里最多三枚；
+              赛制徽章让位给下方信息格里的「赛制」单元格，避免封面被四枚徽章挤满。 */}
+          <div className="absolute inset-x-2.5 top-2.5 z-10 flex flex-wrap items-center gap-1.5">
+            <TournamentStatusBadge status={tournament.status} />
+            <Badge tone={tournamentKindTone(tournament.kind)}>
+              {tournamentKindLabel(tournament.kind, tournament.kindLabel)}
+            </Badge>
+            <Badge tone={modeMeta.tone} title={modeMeta.rule}>
+              {tournamentModeBadge(tournament.mode, tournament.maxTeams, tournament.teamSize)}
+            </Badge>
+          </div>
+
+          <div className="absolute inset-x-2.5 bottom-2 z-10 flex items-end justify-between gap-2">
+            <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
+              {formatDateTime(tournament.startsAt)}
+            </span>
+            <ArrowUpRight className="h-4 w-4 shrink-0 text-muted transition-all duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ember" />
+          </div>
+        </div>
+
+        <div className="flex flex-1 flex-col gap-2.5 p-3.5">
+          <div>
+            <h3 className="line-clamp-1 font-display text-lg font-bold leading-tight text-ink transition-colors group-hover:text-ember">
+              {tournament.title}
+            </h3>
+            <p className="mt-1 line-clamp-2 min-h-[2.1rem] text-[13px] leading-relaxed text-muted">
+              {tournament.description ||
+                `${formatLabel(tournament.format)} · ${modeSummary} · ${tournament.totalMatches} 局赛程`}
+            </p>
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2 font-mono text-[12px] uppercase tracking-[0.14em]">
+              <span className="inline-flex items-center gap-1.5 text-muted">
+                <Users className="h-3 w-3 text-ember" />
+                名额
+              </span>
+              <span className="tabular-nums text-ink">
+                {tournament.confirmedCount}
+                <span className="text-muted"> / {tournament.maxTeams}</span>
+              </span>
+            </div>
+            <Progress value={slotPct} className="h-1" />
+            <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[12px] tracking-[0.1em]">
+              <span className={full ? "text-flare" : "text-muted"}>
+                {full ? "名额已满 · 进候补队列" : `剩余 ${remainingSeats} 席`}
+              </span>
+              <span className={tournament.waitlistCount > 0 ? "text-flare" : "text-muted/70"}>
+                候补 {tournament.waitlistCount}
+              </span>
+            </div>
+          </div>
+
+          <dl className="grid grid-cols-3 gap-px border border-line/60 bg-line/40">
+            <div className="bg-void/75 px-1 py-1.5 text-center">
+              <dt className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">局数</dt>
+              <dd className="mt-0.5 font-display text-sm font-bold leading-none tabular-nums text-ink">
+                {tournament.roundsPlayed}
+                <span className="text-[12px] font-medium text-muted">/{tournament.totalMatches}</span>
+              </dd>
+            </div>
+            <div className="bg-void/75 px-1 py-1.5 text-center">
+              <dt className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">赛制</dt>
+              <dd className="mt-0.5 font-display text-sm font-bold leading-none text-ink">
+                {tournament.format === "match_point" ? "赛点" : "积分"}
+              </dd>
+            </div>
+            <div className="bg-void/75 px-1 py-1.5 text-center">
+              <dt className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">{thirdCellLabel}</dt>
+              <dd className="mt-0.5 font-display text-sm font-bold leading-none tabular-nums text-ink">
+                {thirdCellValue}
+              </dd>
+            </div>
+          </dl>
+
+          {tournament.champion ? (
+            <div className="flex items-center gap-1.5 border border-ember/30 bg-ember/[0.07] px-2 py-1.5">
+              <Trophy className="h-3 w-3 shrink-0 text-ember" />
+              <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ember/80">CHAMPION</span>
+              <span className="truncate font-display text-xs font-semibold tracking-wide text-ink">
+                {tournament.champion.name}
+              </span>
+            </div>
+          ) : null}
+
+          <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/60 pt-2.5">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.14em]">
+              {started ? (
+                <>
+                  <Flame className="h-3 w-3 text-ember" />
+                  <span className="text-ember/90">{phaseText}</span>
+                </>
+              ) : (
+                <>
+                  <Timer className="h-3 w-3 text-flare" />
+                  <span className="tabular-nums text-ink">{phaseText}</span>
+                </>
+              )}
+            </span>
+            <span className="shrink-0 font-display text-[12px] uppercase tracking-[0.2em] text-muted transition-colors group-hover:text-ember">
+              进入赛场 →
+            </span>
+          </div>
+        </div>
+      </article>
+    </Link>
+  );
+}
+
+export default TournamentCard;

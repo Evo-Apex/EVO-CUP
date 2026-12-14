@@ -1,0 +1,49 @@
+{
+  "name": "EVO CUP 玩家社区",
+  "short_name": "EVO CUP",
+  "description": "Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录与积分榜。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "/?utm_source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#06070a",
+  "theme_color": "#06070a",
+  "categories": ["sports", "games", "entertainment"],
+  "icons": [
+    {
+      "src": "/assets/evo/evo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/evo/evo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "赛事矩阵",
+      "short_name": "赛事",
+      "description": "报名中与进行中的社区赛",
+      "url": "/tournaments"
+    },
+    {
+      "name": "赛程日历",
+      "short_name": "赛程",
+      "description": "赛季时间轴与签到节点",
+      "url": "/calendar"
+    },
+    {
+      "name": "赛事积分",
+      "short_name": "积分",
+      "description": "ALGS 积分榜与选手数据",
+      "url": "/points"
+    }
+  ]
+}

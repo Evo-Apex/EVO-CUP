@@ -1,0 +1,107 @@
+name: apexnexus
+
+# 端口全部走冷门高位端口，避免与本机常见 5432 / 6379 / 8080 冲突。
+# 需要改端口时改 .env 里的 POSTGRES_PORT / REDIS_PORT / API_PORT 即可。
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: apexnexus-postgres
+    environment:
+      POSTGRES_USER: apex
+      POSTGRES_PASSWORD: apex
+      POSTGRES_DB: apexnexus
+    ports:
+      - "${POSTGRES_PORT:-48532}:5432"
+    volumes:
+      - apexnexus-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apex -d apexnexus"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: apexnexus-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-48379}:6379"
+    volumes:
+      - apexnexus-redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ./backend
+    container_name: apexnexus-api
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://apex:apex@postgres:5432/apexnexus?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-apexnexus}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:48773,http://127.0.0.1:48773}
+      # 生产默认不写演示数据；本地要种子数据时用 SEED_DEMO=true docker compose up -d
+      SEED_DEMO: ${SEED_DEMO:-false}
+      # 首次部署的初始超级管理员（空库没它就没法登录后台）
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      # 本地联调用：设置后任何有效验证码 id + 该固定答案可通过（生产必须留空）
+      CAPTCHA_DEV_CODE: ${CAPTCHA_DEV_CODE:-}
+      SIGNUP_DAILY_LIMIT: ${SIGNUP_DAILY_LIMIT:-5}
+      # 端到端压测时可临时关掉限流（生产必须为 true）
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      # 用户上传（头像 / 队徽 / 资讯封面）的落盘目录与单文件上限。
+      # 目录挂在命名卷上，重建 / 升级 api 容器都不会丢图。
+      UPLOAD_DIR: /app/uploads
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-2097152}
+    ports:
+      - "${API_PORT:-48880}:8080"
+    # 健康检查让 web 等 API 真正能响应再起，避免首屏就 502
+    # 进程意外退出（数据库抖动、迁移报错修好后）自动拉起，不用人守着
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    volumes:
+      - apexnexus-uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./frontend
+    container_name: apexnexus-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-48773}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # 一次性初始化容器：命名卷第一次创建时是 root:root 0755，
+  # 而 api 镜像以非 root 的 apex(10001) 运行，直接挂载会「能读目录、写不进文件」。
+  # 先把卷属主改成 10001，api 才等它成功退出后启动；chown 幂等，重复启动无副作用。
+  uploads-init:
+    image: alpine:3.20
+    container_name: apexnexus-uploads-init
+    command: ["sh", "-c", "mkdir -p /app/uploads && chown -R 10001:10001 /app/uploads && chmod 755 /app/uploads"]
+    volumes:
+      - apexnexus-uploads:/app/uploads
+    restart: "no"
+
+
+volumes:
+  apexnexus-pgdata:
+  apexnexus-redisdata:
+  apexnexus-uploads:

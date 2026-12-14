@@ -1,0 +1,473 @@
+package service
+
+import (
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/YtMour/ApexNexus/backend/internal/lobby"
+	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"gorm.io/gorm"
+)
+
+// 本文件是后台「报名管理」的服务层：把人工调整报名状态（取消资格 / 移出报名 / 恢复）
+// 收成一个入口，并保证它与选手侧退赛、签到判负共用同一套名额规则。
+//
+// 为什么把状态迁移单独抽成纯函数 planRegistrationTransition：
+//   - 「状态怎么变、要不要重新查名额」是这条业务里唯一的真规则，
+//     抽出来就能用表驱动单测钉死全部组合，不需要为了跑测试起一个 Postgres；
+//   - 名额副作用（分配器、候补重排、通知）留在用例里，纯函数既不读库也不碰 Redis。
+
+// RegistrationAction 是后台对一条报名可执行的动作。
+type RegistrationAction string
+
+const (
+	// ActionDisqualify 取消资格：违规、代打、弃赛等人工判罚，队伍失去名额且不再候补。
+	ActionDisqualify RegistrationAction = "disqualify"
+	// ActionWithdraw 移出报名：等价于管理员代队长退赛，同样释放名额。
+	ActionWithdraw RegistrationAction = "withdraw"
+	// ActionRestore 恢复报名：撤销上面两种处理，按当前名额决定回到正选还是候补。
+	ActionRestore RegistrationAction = "restore"
+)
+
+// 后台报名操作的通知类型。
+//
+// 为什么不直接在 notification.go 的常量表里加：那份清单归别处维护，这里只声明本文件用到的两个新值。
+// 取值沿用 "registration_*" 前缀，前端通知铃铛对未知类型会原样回显（不会错标成「未签到判负」），
+// 后续在铃铛的类型字典里补两条中文即可。
+const (
+	notifyRegistrationDisqualified = "registration_disqualified" // 后台取消资格
+	notifyRegistrationWithdrawn    = "registration_withdrawn"    // 后台移出报名
+)
+
+// registrationActionNoteMax 是备注的字符上限。
+//
+// 备注会原样拼进站内通知正文（notificationBodyMax = 280 字），这里先收窄：
+// 让「工作人员的说明」整段可见，而不是被截断成半句话。
+const registrationActionNoteMax = 120
+
+// normalizeRegistrationAction 校验动作取值，容忍大小写与首尾空白。
+// 返回中文错误：这句话会直接回给后台前端，运营看得懂才有意义。
+func normalizeRegistrationAction(raw string) (RegistrationAction, error) {
+	action := RegistrationAction(strings.ToLower(strings.TrimSpace(raw)))
+	switch action {
+	case ActionDisqualify, ActionWithdraw, ActionRestore:
+		return action, nil
+	default:
+		return "", BadRequest("未知的报名操作：%s（可选 disqualify / withdraw / restore）", strings.TrimSpace(raw))
+	}
+}
+
+// RegistrationActionLabel 返回动作的中文名。
+// handler 拼审计摘要、前端提示都复用它，避免同一个动作在两处写成不同的中文。
+func RegistrationActionLabel(action RegistrationAction) string {
+	switch action {
+	case ActionDisqualify:
+		return "取消资格"
+	case ActionWithdraw:
+		return "移出报名"
+	case ActionRestore:
+		return "恢复报名"
+	default:
+		return string(action)
+	}
+}
+
+// registrationStatusLabel 把报名状态翻成中文，只用于错误与提示文案。
+func registrationStatusLabel(status model.RegistrationStatus) string {
+	switch status {
+	case model.RegPending:
+		return "待审核"
+	case model.RegConfirmed:
+		return "已确认"
+	case model.RegWaitlist:
+		return "候补中"
+	case model.RegDisqualified:
+		return "已取消资格"
+	case model.RegWithdrawn:
+		return "已退赛"
+	default:
+		return string(status)
+	}
+}
+
+// planRegistrationTransition 计算一次状态迁移的落点。
+//
+// 返回值：
+//   - next：迁移后的目标状态；
+//   - needSlotCheck：这次迁移是否需要重新向名额系统要位置（只有 restore 需要）；
+//   - err：业务错误，直接映射 HTTP 状态码。
+//
+// 三条规则刻意写得很直白：
+//  1. disqualify / withdraw 是「单向」动作，除了已经处在目标状态（409，避免误点两次）以外都放行；
+//  2. restore 只接 withdrawn / disqualified：pending 还没审、confirmed 本来就占着名额、
+//     waitlist 还在队列里，恢复它们都没有语义，一律 409；
+//  3. restore 的目标取决于名额：capacity > 0 且已满则进候补，否则回正选。
+//     capacity <= 0 按「不限名额」处理 —— 历史数据里 MaxTeams 可能是 0，
+//     那种情况下把人卡进候补比放进来更糟。
+func planRegistrationTransition(
+	current model.RegistrationStatus,
+	action RegistrationAction,
+	confirmedCount, capacity int,
+) (next model.RegistrationStatus, needSlotCheck bool, err error) {
+	switch action {
+	case ActionDisqualify:
+		if current == model.RegDisqualified {
+			return current, false, Conflict("该报名已经是「已取消资格」状态，无需重复操作")
+		}
+		return model.RegDisqualified, false, nil
+
+	case ActionWithdraw:
+		if current == model.RegWithdrawn {
+			return current, false, Conflict("该报名已经是「已退赛」状态，无需重复操作")
+		}
+		return model.RegWithdrawn, false, nil
+
+	case ActionRestore:
+		switch current {
+		case model.RegWithdrawn, model.RegDisqualified:
+			// 合法起点，落到下面按名额决定去向。
+		default:
+			return current, false, Conflict(
+				"只有已退赛或已取消资格的报名可以恢复（当前状态：%s）",
+				registrationStatusLabel(current),
+			)
+		}
+		if capacity > 0 && confirmedCount >= capacity {
+			return model.RegWaitlist, true, nil
+		}
+		return model.RegConfirmed, true, nil
+
+	default:
+		return current, false, BadRequest("未知的报名操作")
+	}
+}
+
+// countConfirmedRegistrations 统计某场赛事当前的已确认队伍数。
+// 用 COUNT 而不是读分配器快照：判定的基准必须是「数据库里真实的状态」，
+// 分配器只是它的运行期镜像，服务重启后还要靠数据库重建。
+func (s *Service) countConfirmedRegistrations(tournamentID string) (int, error) {
+	var count int64
+	err := s.DB.Model(&model.Registration{}).
+		Where("tournament_id = ? AND status = ?", tournamentID, model.RegConfirmed).
+		Count(&count).Error
+	return int(count), err
+}
+
+// AdminRegistrationAction 是后台对单条报名的状态调整（取消资格 / 移出报名 / 恢复）。
+//
+// 时序与选手侧 WithdrawFromTournament 保持一致：先动名额系统、再落数据库、最后补通知与广播。
+// 这样做的原因是名额系统（Redis Lua）才是容量的唯一裁判，
+// 如果先改数据库再发现名额系统不可用，就会留下「库里说移出、Redis 里还占着位置」的脏状态。
+func (s *Service) AdminRegistrationAction(actor *model.User, registrationID, action, note string) (*AdminRegistrationView, error) {
+	if err := s.RequireAdminAccess(actor); err != nil {
+		return nil, err
+	}
+	normalized, err := normalizeRegistrationAction(action)
+	if err != nil {
+		return nil, err
+	}
+	note = strings.TrimSpace(note)
+	if len([]rune(note)) > registrationActionNoteMax {
+		return nil, BadRequest("备注最多 %d 个字符", registrationActionNoteMax)
+	}
+
+	registrationID = strings.TrimSpace(registrationID)
+	if registrationID == "" {
+		return nil, NotFound("报名不存在")
+	}
+	var reg model.Registration
+	err = s.DB.Preload("Team").First(&reg, "id = ?", registrationID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, NotFound("报名不存在")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	t, err := s.loadTournament(reg.TournamentID)
+	if err != nil {
+		return nil, err
+	}
+	// 赛事结束后名次与积分已经封存，再改报名只会让榜单和名单对不上。
+	if t.Status == model.TStatusFinished {
+		return nil, Conflict("已结束的赛事不能再调整报名")
+	}
+
+	confirmedCount, err := s.countConfirmedRegistrations(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	next, needSlotCheck, err := planRegistrationTransition(reg.Status, normalized, confirmedCount, t.MaxTeams)
+	if err != nil {
+		return nil, err
+	}
+
+	// restore 是唯一要「把队伍重新塞回名额系统」的动作。
+	// 先让分配器原子判位，再用它的结论覆盖 plan 的结果：
+	// plan 看的是数据库快照，分配器看的是实时容量，两者冲突时以能真正防止超卖的一方为准。
+	slotReserved := false
+	if needSlotCheck && s.Alloc != nil {
+		outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
+		if allocErr != nil {
+			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+		}
+		slotReserved = true
+		if outcome.Status == lobby.StatusWaitlist {
+			next = model.RegWaitlist
+		} else {
+			next = model.RegConfirmed
+		}
+	}
+
+	// 原来占着位置的队伍被移出时必须通知名额系统：
+	// 正选被移出会触发候补自动递补，候补被移出则只是从队列里摘掉（不会递补）。
+	previous := reg.Status
+	promoted := ""
+	occupiedSlot := previous == model.RegConfirmed || previous == model.RegWaitlist
+	releasing := next == model.RegDisqualified || next == model.RegWithdrawn
+	if occupiedSlot && releasing && s.Alloc != nil {
+		teamID, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
+		if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
+			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+		}
+		promoted = teamID
+	}
+
+	// 状态与签到标记一起改：被取消资格 / 移出的队伍不该再留着「已签到」，
+	// 否则房间码、签到统计与积分榜会各说各话。候补位次先置 0，事务提交后统一重排。
+	updates := map[string]any{"status": next}
+	switch next {
+	case model.RegDisqualified, model.RegWithdrawn:
+		updates["is_checked_in"] = false
+		updates["waitlist_pos"] = 0
+	case model.RegConfirmed, model.RegWaitlist:
+		updates["waitlist_pos"] = 0
+	}
+
+	if err := s.DB.Transaction(func(tx *gorm.DB) error {
+		return tx.Model(&model.Registration{}).Where("id = ?", reg.ID).Updates(updates).Error
+	}); err != nil {
+		// 事务失败就把刚才对名额系统做的改动倒回去，尽量不留半截状态。
+		// 补偿本身也只尽力而为：真正的一致性由下次 HydrateFromDB 兜底。
+		if s.Alloc != nil {
+			if slotReserved {
+				_, _ = s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
+			} else if occupiedSlot && releasing {
+				_, _ = s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
+			}
+		}
+		return nil, ErrFromDB(err, "更新报名状态失败")
+	}
+
+	reg.Status = next
+	reg.WaitlistPos = 0
+	if next == model.RegDisqualified || next == model.RegWithdrawn {
+		reg.IsCheckedIn = false
+	}
+
+	// 事务提交后再补副作用：递补、候补重排、缓存失效、通知、SSE 广播。
+	// 任何一项失败都不该把已经落库的状态回滚，所以全部走「尽力而为 + 内部记日志」。
+	if promoted != "" {
+		s.markPromoted(t.ID, promoted, time.Now().UTC())
+	}
+	// 候补位次是队列的镜面：只要这次操作动了队列（恢复进候补、从候补里摘人），
+	// 就要按分配器的真实顺序重排一次，否则列表里会出现两个「第 2 位」。
+	if next == model.RegWaitlist || (previous == model.RegWaitlist && releasing) {
+		s.syncWaitlistPositions(t.ID)
+	}
+	s.InvalidateTournaments(t.ID)
+	s.notifyRegistrationAction(t, &reg, normalized, next, note)
+	s.publishTournament(t.ID)
+
+	// 判罚总账：取消资格 / 移出报名是「对这支队发生过的惩罚」，记进统一时间线。
+	// 为什么不在这里处理 restore：撤销判罚必须留下「谁撤的、什么时候撤」，
+	// 那是后台的显式动作（AdminRevokePenalty），不能由一次恢复报名自动抹掉事实。
+	// 写账失败只记日志，绝不回滚上面已经提交的报名状态 —— 名额系统也已经动过了。
+	switch normalized {
+	case ActionDisqualify, ActionWithdraw:
+		penaltyType := model.PenaltyWithdraw
+		if normalized == ActionDisqualify {
+			penaltyType = model.PenaltyDisqualify
+		}
+		_ = s.recordPenalty(actor, PenaltyInput{
+			Type:         penaltyType,
+			TournamentID: t.ID,
+			TeamID:       reg.TeamID,
+			Reason:       note,
+		})
+	}
+
+	return s.adminRegistrationView(t, &reg), nil
+}
+
+// adminRegistrationView 取回调整后的最新视图。
+//
+// 优先复用 AdminRegistrations 里那一条：它与后台列表用的是同一个组装函数
+// （含阵容、QQ、积分名次），前端拿到后可以直接替换列表行，不会出现两套字段。
+func (s *Service) adminRegistrationView(t *model.Tournament, reg *model.Registration) *AdminRegistrationView {
+	views, err := s.AdminRegistrations(t.ID)
+	if err == nil {
+		for _, view := range views {
+			if view.ID == reg.ID {
+				return view
+			}
+		}
+	}
+	// 兜底：列表刚写成功就查不到属于异常情况，这时按相同结构手工拼一条，
+	// 至少让前端能正常关闭对话框，而不是白屏等一个 500。
+	rv := s.registrationView(reg, true)
+	return &AdminRegistrationView{
+		RegistrationView: *rv,
+		TournamentID:     t.ID,
+		TournamentTitle:  t.Title,
+	}
+}
+
+// BulkFailure 是批量动作里单条失败的记录。
+//
+// 只带 id 与一句人话：批量操作的失败原因千差万别（已结束、状态冲突、名额系统繁忙），
+// 前端要做的只是把它们列进「以下 N 条没处理成功」的清单，不需要错误码分级。
+type BulkFailure struct {
+	ID      string `json:"id"`
+	Message string `json:"message"`
+}
+
+// registrationBulkMax 是一次批量动作能处理的最大条数。
+//
+// 为什么设上限：每条都要动一次名额系统（Redis）并各自重排候补、写通知、广播 SSE，
+// 100 条大约是一次运营自查的合理批量；再大就会把一次 HTTP 请求拖成十几秒，
+// 前端超时后重试又会对同一批数据重复施压。
+const registrationBulkMax = 100
+
+// normalizeRegistrationIDs 清洗批量动作的 id 列表：去空、去重、查上限。
+//
+// 为什么先去重再判上限：运营从列表里勾选时很难避免重复（翻页后重新勾、Ctrl+A 再补选），
+// 去重后的条数才是「真正要处理几支队伍」，用它判上限才不会误伤。
+func normalizeRegistrationIDs(ids []string) ([]string, error) {
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return nil, BadRequest("请至少选择一条报名")
+	}
+	if len(unique) > registrationBulkMax {
+		return nil, BadRequest("一次最多处理 %d 条", registrationBulkMax)
+	}
+	return unique, nil
+}
+
+// bulkFailureMessage 把单条失败的错误翻成可以直接展示的文案。
+//
+// 业务错误（*AppError）自带中文原因，原样透出；
+// 其它错误一律换成通用话术 —— 数据库/驱动层的原始报错既看不懂，也不该出现在运营界面。
+func bulkFailureMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	var appErr *AppError
+	if errors.As(err, &appErr) && appErr.Message != "" {
+		return appErr.Message
+	}
+	return "处理失败，请稍后重试"
+}
+
+// AdminRegistrationBulkAction 对多条报名执行同一个动作（取消资格 / 移出报名 / 恢复）。
+//
+// 为什么逐条复用 AdminRegistrationAction，而不是拼一条 UPDATE ... WHERE id IN (...)：
+// 每条报名背后都有名额系统的原子判位、候补自动递补、队列重排、站内通知与 SSE 广播。
+// 批量 UPDATE 会把这些副作用全部跳过，留下「库里说移出了、Redis 里还占着位置」的脏状态，
+// 比分 100 次快几秒重要得多。
+//
+// 失败语义：单条失败不中断整批（运营最怕「处理到第 7 条报错，前 6 条到底改没改」），
+// 失败条目以 {id, message} 回传；全部失败时依然返回 nil error + 非空 failed，
+// 由 handler 决定回 200 还是 409 之外的文案 —— 服务层不替前端做这个决定。
+func (s *Service) AdminRegistrationBulkAction(
+	actor *model.User,
+	ids []string,
+	action, note string,
+) (applied []*AdminRegistrationView, failed []BulkFailure, err error) {
+	if err := s.RequireAdminAccess(actor); err != nil {
+		return nil, nil, err
+	}
+	unique, err := normalizeRegistrationIDs(ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	// 动作与备注先整体校验一次。
+	// 否则 100 条都带同一条超长备注时，要跑到最后一条才炸 —— 那时前 99 条已经落库，
+	// 「整批失败但数据改了」是最难跟运营解释的状态。
+	if _, err := normalizeRegistrationAction(action); err != nil {
+		return nil, nil, err
+	}
+	note = strings.TrimSpace(note)
+	if len([]rune(note)) > registrationActionNoteMax {
+		return nil, nil, BadRequest("备注最多 %d 个字符", registrationActionNoteMax)
+	}
+
+	applied = make([]*AdminRegistrationView, 0, len(unique))
+	failed = make([]BulkFailure, 0)
+	for _, id := range unique {
+		view, itemErr := s.AdminRegistrationAction(actor, id, action, note)
+		if itemErr != nil {
+			failed = append(failed, BulkFailure{ID: id, Message: bulkFailureMessage(itemErr)})
+			continue
+		}
+		applied = append(applied, view)
+	}
+	return applied, failed, nil
+}
+
+// notifyRegistrationAction 给队长写一条站内通知，说明「谁的报名被怎么处理了、为什么」。
+//
+// 通知失败只记日志（notify 的语义），绝不影响已经落库的状态。
+// 报名被取消/移出、队伍被恢复，都必须让队长第一时间知道：
+// 否则选手只会在比赛开始前才发现自己「不见了」。
+func (s *Service) notifyRegistrationAction(
+	t *model.Tournament,
+	reg *model.Registration,
+	action RegistrationAction,
+	next model.RegistrationStatus,
+	note string,
+) {
+	if t == nil || reg == nil {
+		return
+	}
+	captainID := s.teamCaptainID(reg.TeamID)
+	if captainID == "" {
+		return
+	}
+	link := "/tournaments/" + t.ID
+	prefix := "「" + t.Title + "」"
+
+	var notifType, title, body string
+	switch {
+	case action == ActionDisqualify:
+		notifType = notifyRegistrationDisqualified
+		title = "报名资格已取消"
+		body = prefix + "的报名已被工作人员取消资格，名额已释放，队伍不再进入候补队列。"
+	case action == ActionWithdraw:
+		notifType = notifyRegistrationWithdrawn
+		title = "报名已被移出"
+		body = prefix + "的报名已被工作人员移出，名额已释放，候补队伍将依次递补。"
+	case next == model.RegWaitlist:
+		notifType = NotifyWaitlist
+		title = "报名已恢复（候补）"
+		body = prefix + "的报名已恢复，当前名额已满，队伍进入候补队列。"
+	default:
+		notifType = NotifyPromoted
+		title = "报名已恢复"
+		body = prefix + "的报名已恢复为正选，请在签到窗口内完成签到。"
+	}
+	if note != "" {
+		body += "工作人员说明：" + note
+	}
+	s.notify(captainID, notifType, title, body, link)
+}

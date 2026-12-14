@@ -1,0 +1,28 @@
+# 行尾策略：文本文件入库统一 LF，检出时按平台自动转换；
+# 二进制（图片 / 字体 / 归档）按扩展名显式钉死，防止被当文本做行尾替换。
+* text=auto
+
+*.go text
+*.ts text
+*.tsx text
+*.mjs text
+*.css text
+*.json text
+*.md text
+*.yml text
+*.yaml text
+*.html text
+*.svg text
+NOTICE text
+LICENSE text
+Makefile text
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.gz binary

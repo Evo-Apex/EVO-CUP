@@ -1,0 +1,238 @@
+package httpapi
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/YtMour/ApexNexus/backend/internal/service"
+)
+
+// adminHandler 是管理后台的联动接口（全部走 authRequired + adminOnly）。
+type adminHandler struct {
+	svc *service.Service
+}
+
+// stats 返回后台看板计数。
+func (h *adminHandler) stats(c *gin.Context) {
+	res, err := h.svc.AdminStats()
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, res)
+}
+
+// users 返回用户列表，q 支持用户名/邮箱/EA ID 模糊匹配。
+func (h *adminHandler) users(c *gin.Context) {
+	items, err := h.svc.AdminUsers(c.Query("q"), queryInt(c, "limit", 100))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// suspendUser 停用账号：POST /api/admin/users/:id/suspend（v33 · C9）。
+// 停用即踢出语义：下一次请求 403 account_suspended。
+func (h *adminHandler) suspendUser(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := h.svc.SetUserSuspended(currentUser(c), id, true)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// resumeUser 恢复账号：POST /api/admin/users/:id/resume（v33 · C9）。
+func (h *adminHandler) resumeUser(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := h.svc.SetUserSuspended(currentUser(c), id, false)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// updateUser 编辑用户资料（PATCH /api/admin/users/:id）。
+//
+// 入参用 AdminUserPatch 的全量可选语义：只有出现在 body 里的字段才写库。
+// 角色是其中一项，但权限更高 —— service 层会拦下「maintainer 改角色」「改自己」
+// 与「把最后一名超管降级」三种情况，handler 只负责绑定与审计。
+func (h *adminHandler) updateUser(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in service.AdminUserPatch
+	if !bindJSON(c, &in) {
+		return
+	}
+	user, err := h.svc.AdminUpdateUser(currentUser(c), id, in)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(currentUser(c), "user.update", "user", user.ID, describeUserPatch(in, user))
+	respondOK(c, http.StatusOK, user)
+}
+
+// describeUserPatch 把「改了哪些字段」写成一句人话，审计里能直接看懂。
+// 只写字段名不写值：邮箱、段位这类资料不适合整段抄进审计流水。
+func describeUserPatch(in service.AdminUserPatch, saved *service.AdminUserView) string {
+	fields := make([]string, 0, 5)
+	if in.Username != nil {
+		fields = append(fields, "用户名")
+	}
+	if in.Email != nil {
+		fields = append(fields, "邮箱")
+	}
+	if in.EAID != nil {
+		fields = append(fields, "EA ID")
+	}
+	if in.RankTier != nil {
+		fields = append(fields, "段位")
+	}
+	detail := "更新用户资料：" + saved.Username
+	if len(fields) > 0 {
+		detail += "；" + strings.Join(fields, "、")
+	}
+	if in.Role != nil {
+		detail += "；角色改为 " + string(saved.Role) + "（" + saved.RoleLabel + "）"
+	}
+	return detail
+}
+
+// deleteUser 删除用户（DELETE /api/admin/users/:id，仅超管）。
+func (h *adminHandler) deleteUser(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.svc.AdminDeleteUser(currentUser(c), id); err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(currentUser(c), "user.delete", "user", id, "删除用户："+id)
+	noContent(c)
+}
+
+// setPasswordInput 是 PATCH /api/admin/users/:id/password 的入参。
+//
+// 字段名与自助改密不同：这里只有一个 password（后台不需要、也不该知道
+// 用户当前的密码），前端表单也只填一个「新密码」。
+type setPasswordInput struct {
+	Password string `json:"password"`
+}
+
+// setPassword 后台替用户重置登录密码：PATCH /api/admin/users/:id/password
+//
+// 回 200 + {ok:true}：这条接口只换登录凭据，回一份用户资料会让前端
+// 误以为资料字段也被动了；新密码本身永远不回显。
+//
+// 权限与审计都在服务层（service.AdminSetPassword 里的 users.password
+// 闸门 + user.password 审计 + 通知本人）：那里同时被后台脚本调用，
+// 闸门与留痕不能只长在 handler 上。handler 只负责绑定与回包。
+func (h *adminHandler) setPassword(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in setPasswordInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	if err := h.svc.AdminSetPassword(currentUser(c), id, in.Password); err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"ok": true})
+}
+
+// teams 返回战队列表（含成员）。
+func (h *adminHandler) teams(c *gin.Context) {
+	items, err := h.svc.AdminTeams(c.Query("q"), queryInt(c, "limit", 100))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// registrations 返回报名列表；省略 tournamentId 时取最近 10 场赛事。
+func (h *adminHandler) registrations(c *gin.Context) {
+	items, err := h.svc.AdminRegistrations(c.Query("tournamentId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// tournaments 返回全量赛事（含草稿/取消），供管理后台使用。
+func (h *adminHandler) tournaments(c *gin.Context) {
+	items, err := h.svc.AdminTournaments()
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// registrationActionInput 是 POST /api/admin/registrations/:id/actions 的入参。
+// note 是可选的「给队长的说明」，会原样带进站内通知，所以要原样进审计。
+type registrationActionInput struct {
+	Action string `json:"action"`
+	Note   string `json:"note"`
+}
+
+// registrationAction 调整单条报名的状态：取消资格 / 移出报名 / 恢复。
+//
+// 三种动作共用一个入口：它们的前置条件、名额处理与通知口径完全一致，
+// 拆成三个路由只会让「谁能做什么」散落在三处。动作取值与状态机在 service 层校验，
+// handler 只负责绑定、审计与回包。
+func (h *adminHandler) registrationAction(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in registrationActionInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	view, err := h.svc.AdminRegistrationAction(currentUser(c), id, in.Action, in.Note)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(currentUser(c), "registration.action", "registration", id,
+		describeRegistrationAction(in, view))
+	respondOK(c, http.StatusOK, view)
+}
+
+// describeRegistrationAction 把一次报名调整写成一句人话：动作中文 + 队伍名 + 备注。
+// 只写队伍名字不写 ID，审计日志是给运营复查用的，一串 uuid 看不出来是谁。
+func describeRegistrationAction(in registrationActionInput, view *service.AdminRegistrationView) string {
+	label := service.RegistrationActionLabel(
+		service.RegistrationAction(strings.ToLower(strings.TrimSpace(in.Action))))
+	detail := label
+	if view != nil && view.Team != nil && view.Team.Name != "" {
+		detail += "：" + view.Team.Name
+	}
+	if view != nil && view.TournamentTitle != "" {
+		detail += "（" + view.TournamentTitle + "）"
+	}
+	if note := strings.TrimSpace(in.Note); note != "" {
+		detail += "；备注：" + note
+	}
+	return detail
+}

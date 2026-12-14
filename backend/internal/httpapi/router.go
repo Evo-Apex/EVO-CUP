@@ -1,0 +1,308 @@
+package httpapi
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/YtMour/ApexNexus/backend/internal/config"
+	"github.com/YtMour/ApexNexus/backend/internal/service"
+	"github.com/YtMour/ApexNexus/backend/internal/upload"
+)
+
+// NewRouter 装配全部 HTTP 路由。
+//
+// 中间件顺序是安全语义的一部分，不要随手调换：
+//  1. requestID        先发 ID，后面所有日志/错误都能带上它；
+//  2. accessLog        包住整条链，才能记到最终状态码与耗时；
+//  3. gin.Recovery     panic 后转 500，日志里仍有请求 ID；
+//  4. hideServer       抹掉 Server / X-Powered-By；
+//  5. securityHeaders  安全基线头（HSTS 只在 https 上下发）；
+//  6. cors             严格放行配置内的 origin，预检直接 204，不进后续逻辑；
+//  7. bodyLimit        JSON 1MB 上限，超限 413；
+//  8. rateLimit        内存令牌桶，按 IP + 路由组记账，超限 429 + Retry-After。
+//
+// uploadStore 为 nil 时上传接口回 503（路由仍存在，避免前端 404 误判为「接口没上线」）。
+func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Store) *gin.Engine {
+	gin.SetMode(gin.ReleaseMode)
+	router := gin.New()
+
+	resolver := newIPResolver(cfg.TrustedProxies)
+	limiter := newRateLimiter(resolver, cfg.RateLimitEnabled)
+
+	router.Use(
+		requestID(),
+		accessLog(resolver),
+		gin.Recovery(),
+		hideServer(),
+		securityHeaders(),
+		cors(cfg.CORSOrigins),
+		bodyLimit(maxJSONBody),
+		limiter.middleware(),
+	)
+
+	auth := &authHandler{svc: svc, ip: resolver}
+	teams := &teamHandler{svc: svc}
+	lft := &lftHandler{svc: svc}
+	tournaments := &tournamentHandler{svc: svc}
+	calendar := &calendarHandler{svc: svc}
+	news := &newsHandler{svc: svc}
+	points := &pointsHandler{svc: svc}
+	adminMgr := &adminHandler{svc: svc}
+	notices := &notificationHandler{svc: svc}
+	hall := &hallHandler{svc: svc}
+	feedback := &feedbackHandler{svc: svc}
+	analytics := &analyticsHandler{svc: svc}
+	spectators := &spectatorHandler{svc: svc}
+	drops := &dropHandler{svc: svc}
+	players := &playerHandler{svc: svc}
+	organizers := &organizerHandler{svc: svc}
+	adminExtra := &adminExtraHandler{svc: svc}
+	adminTeam := &adminTeamHandler{svc: svc}
+	adminVerify := &adminVerifyHandler{svc: svc}
+	transfers := &transferHandler{svc: svc}
+	merc := &mercenaryHandler{svc: svc}
+	adminBulk := &adminBulkHandler{svc: svc}
+	appeals := &appealHandler{svc: svc}
+	penaltyView := &penaltyViewHandler{svc: svc}
+	permissions := &permissionHandler{svc: svc}
+	roles := &roleHandler{svc: svc}
+	siteSettings := &settingsHandler{svc: svc}
+	backups := &backupHandler{svc: svc}
+	penalties := &penaltyHandler{svc: svc}
+	uploads := &uploadHandler{svc: svc, store: uploadStore}
+
+	router.GET("/api/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"data": gin.H{
+				"status": "ok",
+				"time":   time.Now().UTC(),
+			},
+		})
+	})
+
+	api := router.Group("/api")
+
+	// 公开：赛事与积分榜（列表类带 ETag，见 respondPublicJSON）
+	api.GET("/tournaments", tournaments.list)
+	api.GET("/tournaments/:id", authOptional(svc), tournaments.detail)
+	api.GET("/tournaments/:id/registrations", tournaments.registrations)
+	api.GET("/tournaments/:id/standings", tournaments.standings)
+	api.GET("/tournaments/:id/matches", tournaments.matches)
+	api.GET("/tournaments/:id/stream", tournaments.stream)
+	api.GET("/calendar", authOptional(svc), calendar.list)
+	api.GET("/calendar.ics", authOptional(svc), calendar.ics)
+	api.GET("/lft", lft.list)
+	api.GET("/invite-codes/:code", teams.lookup)
+	// 选手卡片：公开只读（只暴露公开资料，邮箱/Steam/密码一律不出网）。
+	api.GET("/tournaments/divisions", tournaments.divisions)
+	// 租借名单公开只读：战队页与赛事详情都要显示「本场雇佣兵」
+	api.GET("/tournaments/:id/mercenaries", tournaments.mercenaries)
+	api.GET("/tournaments/:id/elo-standings", tournaments.eloStandings)
+	api.GET("/players/:id", players.profile)
+	api.GET("/players/:id/elo-history", players.eloHistory)
+
+	// 转会：大厅公开只读，池子与报价需要登录
+	api.GET("/transfers", transfers.hall)
+	api.GET("/transfers/pool", authRequired(svc), transfers.pool)
+	api.POST("/transfers/offers", authRequired(svc), transfers.createOffer)
+	api.POST("/transfers/offers/:id/accept", authRequired(svc), transfers.accept)
+	api.POST("/transfers/offers/:id/decline", authRequired(svc), transfers.decline)
+
+	// 公开：资讯（只返回 published）
+	api.GET("/news", news.list)
+	api.GET("/news/:slug", news.detail)
+
+	// 公开：积分中心（跨赛事聚合，空组别返回空数组）
+	api.GET("/points/overview", points.overview)
+	api.GET("/points/standings", points.standings)
+	api.GET("/points/players", points.players)
+
+	// 社区大厅：列表/详情公开，写操作需登录
+	api.GET("/hall", authOptional(svc), hall.list)
+	api.GET("/hall/:id", authOptional(svc), hall.detail)
+	api.POST("/hall", authRequired(svc), hall.create)
+	api.POST("/hall/:id/like", authRequired(svc), hall.like)
+	api.POST("/hall/:id/comments", authRequired(svc), hall.comment)
+	api.DELETE("/hall/:id", authRequired(svc), hall.remove)
+
+	// 反馈：登录可选（支持匿名）；埋点：无需登录
+	api.POST("/feedback", authOptional(svc), feedback.create)
+	// 用户侧反馈主线（体检修补）：详情 + 提交人补充回复，需登录、
+	// 服务层校验提交人归属；后台详情另有 /admin/feedback/:id。
+	// handler 设计表里写着的这两条一直没接线——E-2 轮做了水位与角标、没做主线。
+	api.GET("/feedback/:id", authRequired(svc), feedback.detail)
+	api.POST("/feedback/:id/replies", authRequired(svc), feedback.reply)
+	api.POST("/analytics/track", authOptional(svc), analytics.track)
+
+	// 跳点板：查看公开，选点需队长登录，重置属管理员写操作（挂在下方 /admin 组）
+	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
+	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
+
+	// 图片上传：写接口需登录，读走下面的静态目录（生产由 nginx 直接反代 /uploads/）
+	api.POST("/uploads", authRequired(svc), uploads.create)
+	if uploadStore != nil {
+		// 本地开发时由 API 直接托管；容器里 nginx 会先命中它自己的 /uploads/。
+		router.Static("/uploads", uploadStore.UploadDir())
+	}
+
+	// 认证：验证码先行，注册接口一次一码
+	api.GET("/auth/captcha", auth.captcha)
+	api.POST("/auth/register", auth.register)
+	api.POST("/auth/login", auth.login)
+	api.GET("/auth/me", authRequired(svc), auth.me)
+
+	// 当前用户
+	me := api.Group("/me", authRequired(svc))
+	me.PATCH("", auth.updateProfile)
+	me.PATCH("/password", auth.changePassword)
+	me.GET("/teams", teams.mine)
+	me.GET("/lft", lft.me)
+	me.PUT("/lft", lft.upsert)
+	me.DELETE("/lft", lft.close)
+	me.GET("/invites", lft.invites)
+	me.GET("/team-applications", teams.myApplications)
+	me.POST("/verify", adminVerify.submit)
+	me.GET("/transfers", transfers.mine)
+	me.GET("/mercenary-loans", merc.mine)
+	me.GET("/appeals", appeals.mine)
+	me.GET("/permissions", permissions.me)
+	me.GET("/penalties", penaltyView.mine)
+	// 反馈已读水位（v33 · E-2）：角标读未读数，反馈页把运营回复刷成已读
+	me.GET("/feedback/unread", feedback.unread)
+	me.POST("/feedback/seen", feedback.markSeen)
+
+	// 战队
+	api.GET("/teams", teams.list)
+	api.POST("/teams", authRequired(svc), teams.create)
+	api.GET("/teams/:id", authOptional(svc), teams.detail)
+	api.POST("/teams/join", authRequired(svc), teams.join)
+	api.PATCH("/teams/:id/members/:userId", authRequired(svc), teams.updateMemberRole)
+	api.DELETE("/teams/:id/members/:userId", authRequired(svc), teams.removeMember)
+	// 队长改战队资料 / 直接邀请某人入队（组队闭环）
+	api.PATCH("/teams/:id", authRequired(svc), teams.update)
+	// 入队改为申请制：玩家申请 → 队长同意（邀请码接口保留但不再暴露）
+	api.POST("/teams/:id/applications", authRequired(svc), teams.apply)
+	api.GET("/teams/:id/applications", authRequired(svc), teams.applications)
+	api.PATCH("/teams/:id/applications/:appId", authRequired(svc), teams.reviewApplication)
+	api.GET("/teams/:id/mercenary-loans", authRequired(svc), merc.teamLoans)
+	api.POST("/teams/:id/leave", authRequired(svc), teams.leave)
+	api.POST("/penalties/:id/appeals", authRequired(svc), appeals.create)
+	api.POST("/teams/:id/dissolve", authRequired(svc), teams.dissolve)
+	api.POST("/teams/:id/invites", authRequired(svc), teams.invite)
+
+	// 求组队邀请
+	api.POST("/lft/invites", authRequired(svc), lft.invite)
+	api.POST("/invites/:id/accept", authRequired(svc), lft.accept)
+	api.POST("/invites/:id/decline", authRequired(svc), lft.decline)
+
+	// 报名 / 签到 / 房间码
+	api.POST("/tournaments/:id/register", authRequired(svc), tournaments.register)
+	api.POST("/tournaments/:id/withdraw", authRequired(svc), tournaments.withdraw)
+	api.POST("/tournaments/:id/checkin", authRequired(svc), tournaments.checkin)
+	api.GET("/tournaments/:id/room-code", authRequired(svc), tournaments.roomCode)
+
+	// 观战：与报名参赛分流；申请自动通过，房间码仅对已通过者下发
+	api.POST("/tournaments/:id/spectate", authRequired(svc), spectators.apply)
+	api.GET("/tournaments/:id/spectate", authRequired(svc), spectators.status)
+	api.DELETE("/tournaments/:id/spectate", authRequired(svc), spectators.withdraw)
+
+	// 通知中心（需登录）
+	notifications := api.Group("/notifications", authRequired(svc))
+	notifications.GET("", notices.list)
+	notifications.POST("/read-all", notices.markAllRead)
+	notifications.POST("/:id/read", notices.markRead)
+
+	// 组织者工作台（主播 / 爱好者）：只能碰自己名下的赛事，
+	// 具体归属由 service.AuthorizeTournamentManage 按 created_by 判定。
+	org := api.Group("/organizer", authRequired(svc))
+	org.GET("/tournaments", organizers.list)
+	org.PATCH("/tournaments/:id", organizers.update)
+	org.POST("/tournaments/:id/drop-board/reset", organizers.resetDrop)
+
+	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
+	admin := api.Group("/admin", authRequired(svc), adminOnly(svc))
+	admin.POST("/tournaments", tournaments.create)
+	admin.PATCH("/tournaments/:id", tournaments.update)
+	admin.DELETE("/tournaments/:id", tournaments.remove)
+	admin.POST("/tournaments/:id/clone", tournaments.clone)
+	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
+	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
+	admin.POST("/matches/:id/results", tournaments.submitResults)
+	admin.DELETE("/matches/:id", tournaments.deleteMatch)
+	// 成绩 CSV 导入导出与单队判负置零（:id 与既有 /matches/:id/results 的通配符同名，避免 gin 注册期 panic）
+	admin.GET("/tournaments/:id/matches/:matchId/results.csv", tournaments.exportMatchResultsCSV)
+	admin.POST("/tournaments/:id/matches/:matchId/results/import", tournaments.importMatchResults)
+	admin.POST("/matches/:id/results/:teamId/zero", tournaments.zeroTeamResult)
+
+	// 管理员：后台联动
+	admin.GET("/tournaments", adminMgr.tournaments)
+	admin.GET("/tournaments/:id/spectators", spectators.adminList)
+	admin.GET("/stats", adminMgr.stats)
+	admin.GET("/users", adminMgr.users)
+	admin.PATCH("/users/:id", adminMgr.updateUser)
+	admin.DELETE("/users/:id", adminMgr.deleteUser)
+	admin.POST("/users/:id/suspend", adminMgr.suspendUser)
+	admin.POST("/users/:id/resume", adminMgr.resumeUser)
+	admin.GET("/teams", adminMgr.teams)
+	admin.POST("/teams", adminTeam.create)
+	admin.PATCH("/teams/:id", adminTeam.update)
+	admin.DELETE("/teams/:id", adminTeam.remove)
+	// 战队停用 / 恢复（修补轮 II）：停用冻结申请 / 码入 / 邀请 / 审批通过，
+	// 后台管理不受限；服务层 AdminTeamSetStatus 幂等可重入。
+	admin.POST("/teams/:id/suspend", adminTeam.suspendTeam)
+	admin.POST("/teams/:id/resume", adminTeam.resumeTeam)
+	admin.GET("/team-applications", adminTeam.applications)
+	admin.GET("/player-verifications", adminVerify.list)
+	admin.PATCH("/player-verifications/:id", adminVerify.review)
+	admin.GET("/transfers", transfers.adminList)
+	admin.GET("/mercenary-loans", merc.adminList)
+	// 后台批量删除与代建账号
+	admin.POST("/bulk-delete", adminBulk.bulkDelete)
+	admin.POST("/bulk-revoke", adminBulk.bulkRevoke)
+	admin.POST("/bulk-approve", adminBulk.bulkApprove)
+	admin.PATCH("/users/:id/password", adminMgr.setPassword)
+	admin.GET("/settings", siteSettings.admin)
+	admin.PATCH("/settings", siteSettings.update)
+
+	// 角色定义只读：内置五级 + 运营自建（用户页的角色选项靠它）
+	admin.GET("/roles", roles.list)
+
+	admin.GET("/appeals", appeals.adminList)
+	admin.PATCH("/appeals/:id", appeals.review)
+	admin.GET("/audit/summary", adminBulk.auditSummary)
+	admin.GET("/audit/export.csv", adminBulk.auditExportCSV)
+	admin.GET("/feedback/:id", feedback.adminDetail)
+	admin.POST("/feedback/:id/replies", feedback.adminReply)
+	admin.GET("/role-templates", roles.templates)
+	admin.GET("/backup/estimate", backups.estimate)
+	admin.GET("/backup", backups.export)
+	admin.POST("/restore", backups.restore)
+	admin.POST("/users", adminBulk.createUser)
+	admin.GET("/registrations", adminMgr.registrations)
+	// 批量判罚 / 审计检索 / 今日待办：后台运营三件套
+	admin.POST("/registrations/actions", adminExtra.registrationBulkAction)
+	admin.GET("/audit/filtered", adminExtra.auditFiltered)
+	admin.GET("/todos", adminExtra.todos)
+	// 报名判罚/移出/恢复：一个端点带 action，避免为每个动作各开一条路由
+	admin.POST("/registrations/:id/actions", adminMgr.registrationAction)
+	admin.GET("/audit", notices.audit)
+
+	// 判罚总账
+	admin.GET("/penalties", penalties.list)
+	admin.POST("/penalties/:id/revoke", penalties.revoke)
+
+	// 管理员：资讯增删改（含草稿）
+	admin.GET("/news", news.adminList)
+	admin.POST("/news", news.create)
+	admin.PATCH("/news/:id", news.update)
+	admin.DELETE("/news/:id", news.remove)
+
+	// 管理员：反馈处理与流量看板
+	admin.GET("/feedback", feedback.adminList)
+	admin.PATCH("/feedback/:id", feedback.adminUpdateStatus)
+	admin.GET("/analytics", analytics.report)
+
+	return router
+}

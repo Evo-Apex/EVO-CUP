@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>卡片与铭牌 · Evo Tracker 设计系统标本库</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("evo-ds-theme");
+        if (t === "official" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    /* 1. 官网 .feature-wide + .shot */
+    .feature-wide {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 24px;
+      padding: 24px;
+      background: var(--plane);
+      border: 1px solid var(--line);
+      clip-path: polygon(0 0, calc(100% - 28px * var(--cut)) 0, 100% 28px, 100% 100%, 0 100%);
+    }
+    @media (max-width: 780px) { .feature-wide { grid-template-columns: 1fr; } }
+    .shot {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      background: #1B2130;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+    }
+    .shot .r {
+      position: absolute;
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      background: rgba(107, 152, 242, 0.22);
+    }
+    .shot .r.soft {
+      border-color: rgba(255, 255, 255, 0.35);
+      background: transparent;
+    }
+
+    /* 2. 素材池 .ecard */
+    .lv0 { --c: var(--blue); --t: var(--white); }
+    .lv1 { --c: rgba(15, 71, 196, 0.62); --t: var(--white); }
+    .lv2 { --c: rgba(15, 71, 196, 0.20); --t: var(--fg); }
+    .lv3 { --c: var(--line-strong); --t: var(--muted); }
+    .ecards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 14px;
+    }
+    .ecard {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 18px 18px 16px;
+      border: 2px solid transparent;
+      background: var(--plane);
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.15s, transform 0.15s var(--ease);
+    }
+    .ecard:hover { border-color: var(--fg); transform: translateY(-2px); }
+    .ecard.need::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 56px;
+      height: 6px;
+      background: var(--blue);
+      clip-path: polygon(0 0, 100% 0, calc(100% - 6px * var(--cut)) 100%, 0 100%);
+    }
+    .ecard-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ecard-badge { padding: 0 8px; background: var(--c); color: var(--t); font-size: 12px; font-weight: 700; line-height: 22px; }
+    .ecard h3 { font-size: 17px; font-weight: 700; }
+    .ecard-what { font-size: 13px; color: var(--muted); }
+    .meter { height: 6px; background: var(--line); }
+    .meter span { display: block; height: 100%; background: var(--blue); }
+    .ecard-foot { display: flex; align-items: baseline; justify-content: space-between; margin-top: auto; font-size: 13px; color: var(--muted); }
+    .ecard-foot b { font-family: var(--latin); font-size: 20px; color: var(--fg); }
+
+    /* 3. Backstage Hero KPI */
+    .kpi-band {
+      padding: 20px;
+      background: var(--black);
+      border: 1px solid var(--line);
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi {
+      position: relative;
+      text-align: left;
+      padding: 12px 12px 10px;
+      background: var(--k2);
+      border: 1px solid rgba(255, 255, 255, 0.20);
+      border-inline-start: 3px solid var(--kpi-bar, rgba(255, 255, 255, 0.36));
+      color: var(--white);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: background-color 0.14s, border-color 0.14s;
+    }
+    .kpi:hover { background: var(--k3); }
+    .kpi[aria-pressed="true"] {
+      background: #131B2E;
+      border-color: var(--blue-hi);
+      border-inline-start-color: var(--blue-hi);
+    }
+    .kpi[aria-pressed="true"]::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 44px;
+      height: 4px;
+      background: var(--blue-hi);
+      clip-path: polygon(0 0, 100% 0, calc(100% - 4px * var(--cut)) 100%, 0 100%);
+    }
+    .kpi[data-tone="focus"] { --kpi-bar: var(--blue-hi); }
+    .kpi[data-tone="ok"] { --kpi-bar: var(--green-hi); }
+    .kpi[data-tone="warn"] { --kpi-bar: var(--amber-hi); }
+    .kpi[data-tone="danger"] { --kpi-bar: var(--red-hi); }
+    .kpi .label { font-size: 12px; color: #A8B3C4; font-weight: 600; }
+    .kpi-val { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+    .kpi .num { font-family: var(--latin); font-size: 26px; font-weight: 700; line-height: 1; }
+    .kpi .sub { font-size: 11px; font-weight: 700; padding: 1px 6px; border: 1px solid rgba(255, 255, 255, 0.3); color: #A8B3C4; }
+    .kpi .sub.s-danger { color: var(--red-hi); border-color: rgba(255, 120, 120, 0.45); background: rgba(217, 54, 54, 0.16); }
+
+    /* 4. 运营后台紧凑审核卡片 */
+    .ops-mod-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 12px;
+    }
+    .ops-mod-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      background: var(--plane);
+    }
+    .ops-mod-card:hover { border-color: var(--line-strong); }
+    .ops-mod-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ops-mod-title { font-size: 15px; font-weight: 700; }
+    .ops-mod-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted); }
+    .ops-mod-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+
+    /* 5. 电竞转播级渐变队徽铭牌 .ops-team-plate */
+    .plate-showcase {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .plate-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+    .ops-team-plate {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: #10141E;
+      color: #FFFFFF;
+      vertical-align: middle;
+      transition: border-color 0.16s, background-color 0.16s;
+    }
+    html[data-theme="official"] .ops-team-plate {
+      border-color: rgba(10, 11, 13, 0.28);
+      background: #141926;
+    }
+    .ops-team-plate-bg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .ops-team-plate-bg img {
+      position: absolute;
+      inset-inline-start: -4px;
+      inset-block-start: 50%;
+      width: 54px;
+      height: 54px;
+      transform: translateY(-50%) scale(1.22);
+      object-fit: contain;
+      display: block;
+      -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 30%, rgba(0,0,0,0.42) 60%, rgba(0,0,0,0.08) 84%, transparent 100%);
+      mask-image: linear-gradient(90deg, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 30%, rgba(0,0,0,0.42) 60%, rgba(0,0,0,0.08) 84%, transparent 100%);
+      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+    }
+    .ops-team-plate-wm {
+      position: absolute;
+      inset-inline-start: 5px;
+      inset-block-start: 50%;
+      transform: translateY(-52%);
+      font-family: var(--latin);
+      font-size: 36px;
+      font-weight: 900;
+      line-height: 1;
+      color: rgba(154, 174, 210, 0.48);
+      letter-spacing: -0.04em;
+      user-select: none;
+      -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, transparent 100%);
+      mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, transparent 100%);
+    }
+    .ops-team-plate-scrim {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(90deg, rgba(16,20,30,0.02) 0%, rgba(16,20,30,0.22) 26%, rgba(16,20,30,0.78) 48%, rgba(16,20,30,0.96) 72%);
+    }
+    .ops-team-plate-label {
+      position: relative;
+      z-index: 2;
+      color: #FFFFFF;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92), 0 0 10px rgba(10, 14, 22, 0.78);
+    }
+    .ops-team-plate-editable {
+      inline-size: 212px;
+      block-size: 34px;
+    }
+    .ops-team-plate-editable:focus-within {
+      border-color: var(--blue-hi);
+      box-shadow: inset 0 0 0 1px var(--blue-hi);
+    }
+    .ops-team-plate-input {
+      position: relative;
+      z-index: 2;
+      inline-size: 100%;
+      block-size: 100%;
+      padding: 4px 10px 4px 52px;
+      border: 0;
+      background: transparent;
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 700;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+      outline: none;
+    }
+    .ops-team-plate-card {
+      min-inline-size: 218px;
+      max-inline-size: 290px;
+      block-size: 38px;
+      padding: 0 12px 0 60px;
+      cursor: pointer;
+    }
+    .ops-team-plate-card .ops-team-plate-label { font-size: 13.5px; }
+    .ops-team-plate-chip {
+      block-size: 27px;
+      padding: 0 10px 0 40px;
+      max-inline-size: 218px;
+    }
+    .ops-team-plate-chip .ops-team-plate-bg img {
+      width: 38px;
+      height: 38px;
+    }
+    .ops-team-plate-chip .ops-team-plate-wm { font-size: 24px; inset-inline-start: 4px; }
+    .ops-team-plate-chip .ops-team-plate-label { font-size: 11.5px; }
+  </style>
+</head>
+<body>
+  <header class="ds-top">
+    <div class="wrap ds-top-inner">
+      <a class="ds-brand" href="index.html">
+        <svg class="ds-logo" viewBox="256 240 512 544" aria-hidden="true">
+          <path fill="currentColor" d="M256 240L384 240L384 456L664 456L600 568L384 568L384 672L568 672L504 784L256 784Z" />
+          <path class="logo-top" d="M384 240L768 240L704 352L384 352Z" />
+        </svg>
+        <span class="ds-brand-name">EVO TRACKER</span>
+        <span class="ds-brand-tag">DESIGN SYSTEM</span>
+      </a>
+      <nav class="ds-nav" aria-label="标本库导航">
+        <a href="index.html">总览</a>
+        <a href="button.html">按钮</a>
+        <a href="card.html" aria-current="page">卡片与铭牌</a>
+        <a href="chip.html">徽标与色标</a>
+        <a href="tabs.html">导航与页签</a>
+        <a href="table.html">表格与排行</a>
+        <a href="curtain.html">欢迎幕布</a>
+      </nav>
+      <button type="button" class="ds-theme-btn" id="theme-toggle" aria-label="切换暗黑与官网浅色主题">
+        <span class="ds-theme-dot" aria-hidden="true"></span>
+        <span id="theme-label">暗黑 #0A0B0D</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="ds-hero">
+      <div class="ds-eyebrow">
+        <span class="slash" aria-hidden="true"></span>
+        <span>COMPONENTS · CARDS &amp; TEAM PLATES</span>
+      </div>
+      <h1 class="ds-title">卡片体系与电竞战队铭牌</h1>
+      <p class="ds-lead">
+        覆盖官网斜切示意图卡、素材池四级缺口卡、Backstage 深黑 KPI 卡片、后台审核紧凑卡以及电竞转播级渐变队徽铭牌。
+      </p>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 1. 官网斜切示意图卡</h2>
+        <span class="ds-class-ref">.feature-wide · .shot</span>
+      </div>
+      <div class="feature-wide">
+        <div class="shot" aria-label="战绩识别示意图">
+          <div class="r soft" style="left:6%; top:10%; width:88%; height:14%;"></div>
+          <div class="r" style="left:8%; top:32%; width:38%; height:52%;"></div>
+          <div class="r" style="left:54%; top:32%; width:38%; height:52%;"></div>
+          <div style="position:absolute; left:10%; top:38%; font-family:var(--latin); font-size:12px; font-weight:700; color:#FFFFFF;">TEAM A · ROI REGION</div>
+          <div style="position:absolute; left:56%; top:38%; font-family:var(--latin); font-size:12px; font-weight:700; color:#FFFFFF;">TEAM B · ROI REGION</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:12px; justify-content:center;">
+          <span class="badge b-blue" style="align-self:flex-start;">0.571 右上斜切</span>
+          <h3 style="font-size:22px; font-weight:700;">无真图依赖的 HUD 采样示意框</h3>
+          <p class="muted" style="font-size:14px;">
+            用深蓝灰底板与高亮矩形框标出游戏画面中的有效识别区域，右上角采用 28px × 0.571 斜切裁边，保持纯色扁平质感。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 2. 素材池缺口卡片</h2>
+        <span class="ds-class-ref">.ecard.need · .lv0 ~ .lv3</span>
+      </div>
+      <div class="ecards-grid">
+        <button type="button" class="ecard need lv0">
+          <div class="ecard-top"><span class="ecard-badge">Lv0 极缺</span><span class="latin muted" style="font-size:12px;">ZH-CN</span></div>
+          <h3>赛后结算总榜</h3>
+          <p class="ecard-what">需完整 16:9 结算画面，含双方队标与击杀数。</p>
+          <div class="meter"><span style="width:14%"></span></div>
+          <div class="ecard-foot"><span>已收集 <b>7</b> / 50</span><span class="latin" style="color:var(--accent); font-weight:700;">上传 →</span></div>
+        </button>
+        <button type="button" class="ecard need lv1">
+          <div class="ecard-top"><span class="ecard-badge">Lv1 急缺</span><span class="latin muted" style="font-size:12px;">EN-US</span></div>
+          <h3>Ban / Pick 禁用面板</h3>
+          <p class="ecard-what">英雄禁用阶段完整界面，避免弹幕遮挡名称。</p>
+          <div class="meter"><span style="width:42%"></span></div>
+          <div class="ecard-foot"><span>已收集 <b>21</b> / 50</span><span class="latin" style="color:var(--accent); font-weight:700;">上传 →</span></div>
+        </button>
+        <button type="button" class="ecard lv2">
+          <div class="ecard-top"><span class="ecard-badge">Lv2 接近</span><span class="latin muted" style="font-size:12px;">KO-KR</span></div>
+          <h3>局内记分板 Tab</h3>
+          <p class="ecard-what">对局中按下 Tab 呼出的实时经济与技能统计。</p>
+          <div class="meter"><span style="width:78%"></span></div>
+          <div class="ecard-foot"><span>已收集 <b>39</b> / 50</span><span class="latin" style="color:var(--accent); font-weight:700;">上传 →</span></div>
+        </button>
+        <button type="button" class="ecard lv3">
+          <div class="ecard-top"><span class="ecard-badge">Lv3 充足</span><span class="latin muted" style="font-size:12px;">JA-JP</span></div>
+          <h3>首局阵容加载界面</h3>
+          <p class="ecard-what">样本已达训练阈值，仍欢迎补充高码率原图。</p>
+          <div class="meter"><span style="width:96%"></span></div>
+          <div class="ecard-foot"><span>已收集 <b>48</b> / 50</span><span class="latin muted" style="font-weight:700;">达标</span></div>
+        </button>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 3. Backstage 深黑 Hero KPI 卡</h2>
+        <span class="ds-class-ref">.kpi · [aria-pressed="true"]</span>
+      </div>
+      <div class="kpi-band">
+        <div class="kpis" id="kpi-demo">
+          <button type="button" class="kpi" data-tone="focus" aria-pressed="true">
+            <span class="label">待我审阅</span>
+            <div class="kpi-val"><span class="num">14</span><span class="sub">P0 / P1 优先</span></div>
+          </button>
+          <button type="button" class="kpi" data-tone="ok" aria-pressed="false">
+            <span class="label">可一键合并</span>
+            <div class="kpi-val"><span class="num">06</span><span class="sub">CI 全绿</span></div>
+          </button>
+          <button type="button" class="kpi" data-tone="warn" aria-pressed="false">
+            <span class="label">待复核变更</span>
+            <div class="kpi-val"><span class="num">09</span><span class="sub">已更新提交</span></div>
+          </button>
+          <button type="button" class="kpi" data-tone="danger" aria-pressed="false">
+            <div class="label">CI 阻断</div>
+            <div class="kpi-val"><span class="num">03</span><span class="sub s-danger">需处理</span></div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 4. 运营后台审核紧凑卡片</h2>
+        <span class="ds-class-ref">.ops-mod-card</span>
+      </div>
+      <div class="ops-mod-grid">
+        <article class="ops-mod-card">
+          <div class="ops-mod-head">
+            <span class="latin" style="font-size:12px; font-weight:700; color:var(--accent);">#MOD-1042</span>
+            <span class="badge b-warn"><span class="sq"></span>待审核</span>
+          </div>
+          <div class="ops-mod-title">低延迟赛事推流与帧率锁定方案</div>
+          <div class="ops-mod-meta">
+            <span>作者：Kestrel_CN</span>
+            <span>·</span>
+            <span class="latin">2026-12-09 18:10</span>
+          </div>
+          <div class="ops-mod-foot">
+            <span class="badge b-info">启动项方案</span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-primary btn-xs">通过</button>
+              <button type="button" class="btn btn-danger-outline btn-xs">驳回</button>
+            </div>
+          </div>
+        </article>
+        <article class="ops-mod-card">
+          <div class="ops-mod-head">
+            <span class="latin" style="font-size:12px; font-weight:700; color:var(--accent);">#USR-8831</span>
+            <span class="badge b-ok"><span class="sq"></span>已上架</span>
+          </div>
+          <div class="ops-mod-title">网友自建：4K 观赛锐化滤镜参数</div>
+          <div class="ops-mod-meta">
+            <span>作者：LumenLab</span>
+            <span>·</span>
+            <span class="latin">2026-12-09 16:45</span>
+          </div>
+          <div class="ops-mod-foot">
+            <span class="badge">网友启动项</span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-ghost btn-xs">详情</button>
+              <button type="button" class="btn btn-danger-outline btn-xs">下线</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="ds-sec">
+      <div class="ds-sec-head">
+        <h2><span class="slash" aria-hidden="true"></span> 5. 电竞转播级渐变队徽铭牌</h2>
+        <span class="ds-class-ref">.ops-team-plate · editable / card / chip / 水印态</span>
+      </div>
+      <div class="ds-box plate-showcase">
+        <div>
+          <div style="font-size:12.5px; font-weight:700; color:var(--muted); margin-bottom:10px;">A. 可编辑输入槽 .ops-team-plate-editable（直接点击输入可编辑）</div>
+          <div class="plate-row">
+            <div class="ops-team-plate ops-team-plate-editable">
+              <div class="ops-team-plate-bg" id="plate-bg-df"></div>
+              <div class="ops-team-plate-scrim"></div>
+              <input class="ops-team-plate-input" type="text" value="DreamFire" aria-label="战队名称输入" />
+            </div>
+            <div class="ops-team-plate ops-team-plate-editable">
+              <div class="ops-team-plate-bg"><span class="ops-team-plate-wm">NV</span></div>
+              <div class="ops-team-plate-scrim"></div>
+              <input class="ops-team-plate-input" type="text" value="NovaEsports" aria-label="无队徽水印态输入" />
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size:12.5px; font-weight:700; color:var(--muted); margin-bottom:10px;">B. 宽版战队卡 .ops-team-plate-card</div>
+          <div class="plate-row">
+            <div class="ops-team-plate ops-team-plate-card" id="plate-card-df">
+              <div class="ops-team-plate-bg"></div>
+              <div class="ops-team-plate-scrim"></div>
+              <span class="ops-team-plate-label">DreamFire · CN</span>
+            </div>
+            <div class="ops-team-plate ops-team-plate-card" id="plate-card-fl">
+              <div class="ops-team-plate-bg"></div>
+              <div class="ops-team-plate-scrim"></div>
+              <span class="ops-team-plate-label">Team Falcons · EMEA</span>
+            </div>
+            <div class="ops-team-plate ops-team-plate-card" id="plate-card-lq">
+              <div class="ops-team-plate-bg"></div>
+              <div class="ops-team-plate-scrim"></div>
+              <span class="ops-team-plate-label">Team Liquid · NA</span>
+            </div>
+            <div class="ops-team-plate ops-team-plate-card">
+              <div class="ops-team-plate-bg"><span class="ops-team-plate-wm">EVO</span></div>
+              <div class="ops-team-plate-scrim"></div>
+              <span class="ops-team-plate-label">无队徽水印回退态</span>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div style="font-size:12.5px; font-weight:700; color:var(--muted); margin-bottom:10px;">C. 赛程紧凑芯片 .ops-team-plate-chip</div>
+          <div class="plate-row">
+            <div class="ops-team-plate ops-team-plate-chip" id="plate-chip-df">
+              <div class="ops-team-plate-bg"></div>
+              <div class="ops-team-plate-scrim"></div>
+              <span class="ops-team-plate-label">DF</span>
+            </div>
+            <span class="latin muted" style="font-weight:700;">VS</span>
+            <div class="ops-team-plate ops-team-plate-chip" id="plate-chip-fl">
+              <div class="ops-team-plate-bg"></div>
+              <div class="ops-team-plate-scrim"></div>
+              <span class="ops-team-plate-label">FLCN</span>
+            </div>
+            <div class="ops-team-plate ops-team-plate-chip" id="plate-chip-lq">
+              <div class="ops-team-plate-bg"></div>
+              <div class="ops-team-plate-scrim"></div>
+              <span class="ops-team-plate-label">TL</span>
+            </div>
+            <div class="ops-team-plate ops-team-plate-chip">
+              <div class="ops-team-plate-bg"><span class="ops-team-plate-wm">TBD</span></div>
+              <div class="ops-team-plate-scrim"></div>
+              <span class="ops-team-plate-label">待定</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap ds-footer">
+    <span>Evo Tracker 设计系统标本库 · 卡片与战队铭牌</span>
+    <span class="mono">design-system/components/card.html</span>
+  </footer>
+
+  <script>
+    (function () {
+      var KEY = "evo-ds-theme";
+      var root = document.documentElement;
+      var btn = document.getElementById("theme-toggle");
+      var label = document.getElementById("theme-label");
+      function apply(theme) {
+        var next = theme === "official" ? "official" : "dark";
+        root.setAttribute("data-theme", next);
+        if (label) label.textContent = next === "dark" ? "暗黑 #0A0B0D" : "官网浅色 #FFFFFF";
+        try { localStorage.setItem(KEY, next); } catch (e) {}
+      }
+      apply(root.getAttribute("data-theme"));
+      if (btn) {
+        btn.addEventListener("click", function () {
+          apply(root.getAttribute("data-theme") === "dark" ? "official" : "dark");
+        });
+      }
+
+      document.querySelectorAll("#kpi-demo .kpi").forEach(function (card) {
+        card.addEventListener("click", function () {
+          document.querySelectorAll("#kpi-demo .kpi").forEach(function (peer) {
+            peer.setAttribute("aria-pressed", peer === card ? "true" : "false");
+          });
+        });
+      });
+
+      var svgs = {
+        df: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><polygon points="32,4 58,16 52,48 32,60 12,48 6,16" fill="#D93636"/><polygon points="32,12 46,24 38,50 32,42 24,50 18,24" fill="#F4C464"/><polygon points="32,20 39,30 32,44 25,30" fill="#FFFFFF"/></svg>',
+        fl: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><polygon points="32,4 58,14 54,44 32,60 10,44 6,14" fill="#147D50"/><polygon points="18,20 46,16 38,32 50,36 22,50 28,34" fill="#5CE0A6"/></svg>',
+        lq: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><polygon points="32,4 58,16 52,48 32,60 12,48 6,16" fill="#0F47C4"/><polygon points="22,18 42,18 46,28 34,34 42,48 26,48 20,32" fill="#6B98F2"/><circle cx="34" cy="24" r="3" fill="#FFFFFF"/></svg>'
+      };
+      function injectLogo(selector, key) {
+        var host = document.querySelector(selector);
+        if (!host) return;
+        var img = document.createElement("img");
+        img.alt = "";
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgs[key]);
+        host.appendChild(img);
+      }
+      injectLogo("#plate-bg-df", "df");
+      injectLogo("#plate-card-df .ops-team-plate-bg", "df");
+      injectLogo("#plate-chip-df .ops-team-plate-bg", "df");
+      injectLogo("#plate-card-fl .ops-team-plate-bg", "fl");
+      injectLogo("#plate-chip-fl .ops-team-plate-bg", "fl");
+      injectLogo("#plate-card-lq .ops-team-plate-bg", "lq");
+      injectLogo("#plate-chip-lq .ops-team-plate-bg", "lq");
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,760 @@
+@import "tailwindcss";
+
+/* Alibaba PuHuiTi 3.0 —— 免费商用中文字体（本地子集，按站点字符集裁剪）。 */
+@font-face {
+  font-family: "Alibaba PuHuiTi";
+  src: url("/fonts/AlibabaPuHuiTi-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Alibaba PuHuiTi";
+  src: url("/fonts/AlibabaPuHuiTi-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Alibaba PuHuiTi";
+  src: url("/fonts/AlibabaPuHuiTi-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Alibaba PuHuiTi";
+  src: url("/fonts/AlibabaPuHuiTi-Heavy.woff2") format("woff2");
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+ * 设计 token 全部走 CSS 变量：
+ * data-skin = evo（站点唯一皮肤）
+ * data-mode = dark | light
+ * 组件只消费 bg-void / bg-panel / text-ember 等语义类。
+ */
+@theme inline {
+  --color-void: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ember: var(--accent);
+  --color-ember-soft: var(--accent-soft);
+  --color-flare: var(--accent-2);
+  --color-ion: var(--accent-3);
+  --color-ink: var(--fg);
+  --color-muted: var(--muted);
+  /* 不再向 Tailwind 暴露纯黑/纯白：white 跟随前景，black 跟随最底层背景。
+     text-white / bg-black 在明暗两套模式下都会自动落回“有色中性”层级。 */
+  --color-white: var(--fg);
+  --color-black: var(--bg);
+  --color-success: var(--success, #10b981);
+  --color-warning: var(--warning, #f59e0b);
+  --color-muted-weak: var(--muted-weak, #525866);
+
+  --font-display: var(--font-display-family);
+  --font-sans: var(--font-sans-family);
+  --font-mono: var(--font-mono-family);
+
+  /*
+   * 字号基线（全站可读性下限）：
+   *   text-xs 由 12px 抬到 13px —— 正文、表格单元格、说明文字的最小档；
+   *   再小的信息一律走显式的 text-[11px]/text-[12px]（mono 标签、表头、单位），
+   *   全站不再出现 9px / 10px 这种“看得见但读不动”的尺寸。
+   */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.4;
+}
+
+/*
+ * 主题色板：EVO 一套皮肤 = 深色 / 亮色两张表。
+ * 层级逻辑（参考 Linear / Vercel / Raycast / GitHub 的有色中性）：
+ *   bg（页面底） < panel（卡片） < panel2（悬浮/输入/次级面）
+ *   line（分隔） < line-strong（控件描边）
+ * 深色不用纯黑，亮色不用纯白；所有正文色与底色对比度 ≥ 4.5:1。
+ * --accent-text 是 accent 的可读文本变体（用于 text-ember），
+ * --accent 本身保持品牌色，用于实心填充与描边。
+ */
+/* EVO · 深海军石墨 —— 冷白字、结构蓝 */
+:root,
+[data-skin="evo"] {
+  color-scheme: dark;
+  --bg: #0f141b;
+  --panel: #161d26;
+  --panel2: #1e2733;
+  --line: rgba(232, 238, 246, 0.12);
+  --line-strong: rgba(232, 238, 246, 0.24);
+  --accent: #2f7bff;
+  --accent-text: #4a8cff;
+  --accent-soft: #6aa4ff;
+  --accent-2: #6b9cff;
+  --accent-3: #2ec4a6;
+  --on-accent: #08111c;
+  --fg: #e8eef6;
+  --muted: #94a3b6;
+  /* v33 · F：EVO 三平面纯色语言 —— body 三层径向光晕整组退场。
+     glow-3 本来就是 transparent，1/2 也置透明，渐变从 token 源头消失
+     （EVO 覆盖段里还有一条 body background-image: none 双保险）。 */
+  --glow-1: transparent;
+  --glow-2: transparent;
+  --glow-3: transparent;
+  --radius-sm: 0px;
+  --radius-lg: 0px;
+  --font-display-family: "Alibaba PuHuiTi", "Noto Sans SC", ui-sans-serif, sans-serif;
+  --font-sans-family: "Alibaba PuHuiTi", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+}
+
+/* EVO · 冷纸 —— 深墨字、克制蓝 */
+[data-skin="evo"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #e9edf2;
+  --panel: #f8fafc;
+  --panel2: #dde4ec;
+  --line: rgba(17, 24, 32, 0.13);
+  --line-strong: rgba(17, 24, 32, 0.25);
+  --accent: #1d5fd1;
+  --accent-text: #1a54ba;
+  --accent-soft: #174ea8;
+  --accent-2: #123f8a;
+  --accent-3: #0d6b5a;
+  --on-accent: #f8fbff;
+  --fg: #111820;
+  --muted: #566274;
+  /* v33 · F：亮色档同暗色档，光晕整组退场。 */
+  --glow-1: transparent;
+  --glow-2: transparent;
+  --glow-3: transparent;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-void text-ink font-sans antialiased;
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(60rem 40rem at 12% -10%, var(--glow-1), transparent 60%),
+      radial-gradient(50rem 34rem at 96% 0%, var(--glow-2), transparent 55%),
+      radial-gradient(40rem 30rem at 50% 110%, var(--glow-3), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  /* 输入控件默认落在 panel2 与 bg 之间的层级，不再用纯白/纯黑；
+     组件显式写的 bg-* 工具类优先级更高，可继续覆盖。 */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    background-color: color-mix(in srgb, var(--panel2) 62%, var(--bg));
+    border-color: var(--line-strong);
+    color: var(--fg);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: color-mix(in srgb, var(--muted) 92%, transparent);
+    opacity: 1;
+  }
+
+  select option {
+    background-color: var(--panel);
+    color: var(--fg);
+  }
+
+  hr {
+    border-color: var(--line);
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 55%, transparent);
+    color: var(--fg);
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--bg);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--panel2);
+    border: 2px solid var(--bg);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--muted) 55%, var(--panel2));
+  }
+
+@layer components {
+  .hud-grid {
+    background-image:
+      linear-gradient(color-mix(in srgb, var(--fg) 4.5%, transparent) 1px, transparent 1px),
+      linear-gradient(90deg, color-mix(in srgb, var(--fg) 4.5%, transparent) 1px, transparent 1px);
+    background-size: 44px 44px;
+  }
+
+  .hud-noise {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  }
+
+  .hud-frame {
+    position: relative;
+  }
+  .hud-frame::before,
+  .hud-frame::after {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+    transition: border-color 180ms ease;
+  }
+  .hud-frame::before {
+    top: -1px;
+    left: -1px;
+    border-top: 2px solid color-mix(in srgb, var(--accent) 85%, transparent);
+    border-left: 2px solid color-mix(in srgb, var(--accent) 85%, transparent);
+  }
+  .hud-frame::after {
+    bottom: -1px;
+    right: -1px;
+    border-bottom: 2px solid color-mix(in srgb, var(--accent-3) 62%, transparent);
+    border-right: 2px solid color-mix(in srgb, var(--accent-3) 62%, transparent);
+  }
+
+  .clip-notch {
+    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+  }
+
+  .clip-notch-sm {
+    clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+  }
+
+  .scanline {
+    position: relative;
+    overflow: hidden;
+  }
+  .scanline::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--fg) 3%, transparent) 0px,
+      color-mix(in srgb, var(--fg) 3%, transparent) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+    mix-blend-mode: overlay;
+  }
+
+  .text-glow {
+    text-shadow:
+      0 0 18px color-mix(in srgb, var(--accent) 55%, transparent),
+      0 0 44px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+
+  .ember-underline {
+    background-image: linear-gradient(
+      90deg,
+      var(--accent),
+      color-mix(in srgb, var(--accent-2) 15%, transparent)
+    );
+    background-repeat: no-repeat;
+    background-position: 0 100%;
+    background-size: 100% 2px;
+  }
+
+  .panel-sheen {
+    background-image: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent) 5%, transparent),
+      transparent 42%
+    );
+  }
+}
+
+@keyframes apex-flicker {
+  0%, 100% { opacity: 1; }
+  48% { opacity: 0.92; }
+  50% { opacity: 0.62; }
+  52% { opacity: 0.94; }
+}
+
+@keyframes apex-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes apex-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes apex-scan {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(220%); }
+}
+
+@keyframes apex-drift {
+  from { background-position: 0 0; }
+  to { background-position: 44px 44px; }
+}
+
+.animate-flicker { animation: apex-flicker 6s steps(1, end) infinite; }
+.animate-hud-pulse { animation: apex-pulse 2.4s ease-in-out infinite; }
+.animate-rise { animation: apex-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.animate-scan { animation: apex-scan 3.4s linear infinite; }
+.animate-drift { animation: apex-drift 18s linear infinite; }
+
+/* ==========================================================================
+   FX LAYER（仅追加）：Aurora 光斑 / 颗粒噪点 / 扫光 / 渐变文字 / 漂浮
+   与上面的 token、组件类完全独立，不覆盖任何既有样式。
+   ========================================================================== */
+
+@keyframes fx-aurora-a {
+  0%, 100% { transform: translate3d(-4%, -3%, 0) scale(1); }
+  50% { transform: translate3d(10%, 8%, 0) scale(1.16); }
+}
+
+@keyframes fx-aurora-b {
+  0%, 100% { transform: translate3d(6%, 4%, 0) scale(1.08); }
+  50% { transform: translate3d(-9%, -6%, 0) scale(0.94); }
+}
+
+@keyframes fx-aurora-c {
+  0%, 100% { transform: translate3d(-6%, 2%, 0) scale(1.02); }
+  50% { transform: translate3d(8%, -8%, 0) scale(1.22); }
+}
+
+@keyframes fx-gradient-pan {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes fx-sweep-move {
+  0% { transform: translateX(-140%) skewX(-18deg); opacity: 0; }
+  15% { opacity: 0.55; }
+  70% { opacity: 0.18; }
+  100% { transform: translateX(240%) skewX(-18deg); opacity: 0; }
+}
+
+@keyframes fx-float-soft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@layer components {
+  .fx-aurora-blob {
+    position: absolute;
+    display: block;
+    border-radius: 9999px;
+    pointer-events: none;
+    opacity: var(--fx-aurora-intensity, 1);
+    mix-blend-mode: screen;
+    will-change: transform;
+  }
+
+  .fx-aurora-a {
+    top: -18%;
+    left: -14%;
+    width: min(72rem, 86vw);
+    height: min(44rem, 58vh);
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--accent) 32%, transparent),
+      color-mix(in srgb, var(--accent) 9%, transparent) 56%,
+      transparent 74%
+    );
+    animation: fx-aurora-a 26s ease-in-out infinite;
+  }
+
+  .fx-aurora-b {
+    top: -12%;
+    right: -16%;
+    width: min(58rem, 72vw);
+    height: min(40rem, 52vh);
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--accent-2) 26%, transparent),
+      color-mix(in srgb, var(--accent-2) 8%, transparent) 56%,
+      transparent 74%
+    );
+    animation: fx-aurora-b 34s ease-in-out infinite;
+  }
+
+  .fx-aurora-c {
+    bottom: -26%;
+    left: 22%;
+    width: min(64rem, 78vw);
+    height: min(36rem, 46vh);
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--accent-3) 20%, transparent),
+      color-mix(in srgb, var(--accent-3) 5%, transparent) 56%,
+      transparent 74%
+    );
+    animation: fx-aurora-c 42s ease-in-out infinite;
+  }
+
+  /* 颗粒噪点：叠在图片或渐变上，给数字 HUD 一点胶片感 */
+  .fx-grain {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.55'/%3E%3C/svg%3E");
+    background-repeat: repeat;
+    mix-blend-mode: overlay;
+    opacity: 0.07;
+    pointer-events: none;
+  }
+
+  /* 扫光：面板上一条斜向高光周期性掠过 */
+  .fx-sweep {
+    position: relative;
+    overflow: hidden;
+  }
+  .fx-sweep::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 34%;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--fg) 12%, transparent),
+      color-mix(in srgb, var(--accent) 8%, transparent),
+      transparent
+    );
+    transform: translateX(-140%) skewX(-18deg);
+    animation: fx-sweep-move 7.5s ease-in-out infinite;
+  }
+  .fx-sweep-slow::after { animation-duration: 12s; }
+
+  /* 渐变文字：背景渐变裁剪 + 缓慢横向流动 */
+  .fx-gradient-text {
+    background-size: 220% 100%;
+    background-position: 0% 50%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    animation: fx-gradient-pan 9s ease-in-out infinite;
+  }
+
+  .fx-float { animation: fx-float-soft 7s ease-in-out infinite; }
+
+  /* 细遥测线：发丝级渐变，不抢视线 */
+  .fx-tel-line {
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--accent) 65%, transparent) 18%,
+      color-mix(in srgb, var(--accent-2) 55%, transparent) 52%,
+      color-mix(in srgb, var(--accent-3) 45%, transparent) 82%,
+      transparent
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-aurora-blob,
+  .fx-gradient-text,
+  .fx-float,
+  .fx-sweep::after {
+    animation: none !important;
+  }
+  .fx-sweep::after { opacity: 0; }
+}
+
+/* ---------------------------------------------------------------------------
+ * 皮肤形状与质感覆盖
+ * ------------------------------------------------------------------------- */
+.clip-notch-sm {
+  border-radius: var(--radius-sm);
+}
+.clip-notch {
+  border-radius: var(--radius-lg);
+}
+
+/* EVO：0 圆角、0 投影、0.571 斜切 */
+[data-skin="evo"] .clip-notch-sm {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  border-radius: 0;
+}
+[data-skin="evo"] .clip-notch {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
+  border-radius: 0;
+}
+[data-skin="evo"] .hud-frame::before,
+[data-skin="evo"] .hud-frame::after {
+  display: none;
+}
+[data-skin="evo"] .scanline::after {
+  display: none;
+}
+[data-skin="evo"] .panel-sheen {
+  background-image: none;
+}
+[data-skin="evo"] * {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+[data-skin="evo"] .hud-grid {
+  background-size: 64px 64px;
+  opacity: 0.5;
+}
+
+/* ---- v33 · F：EVO 三平面纯色语言 —— 卡片内容里的装饰背景媒体一律退场 ----
+ * 判据（F-2）：拿掉之后卡片信息仍然完整 = 装饰媒体，挂 skin-bg-media 类；
+ * 头像 / 队徽 / 段位截图 / 审核图 / 品牌 logo（含 evo.svg）/ 正文图 = 内容媒体，不挂。
+ * 类加在容器上而不是 img 上：封面块是固定高度容器（h-36 / aspect-*），
+ * 只藏 img 会留一个空壳。规则集中在这一个块里，组件只留类名、不留皮肤分支
+ * （CSS-first：封面与 hero 散落在列表、卡片、portal 多处，逐组件接 preferences
+ * store 漏一个就残留）。 */
+[data-skin="evo"] .skin-bg-media {
+  display: none !important;
+}
+/* 全屏质感三件套：噪点 / 网格 / 颗粒都是纯叠加层（pointer-events: none），整层藏掉；
+   原先的 hud-grid 64px 覆盖规则随「隐藏」一并作废。 */
+[data-skin="evo"] .hud-noise,
+[data-skin="evo"] .hud-grid,
+[data-skin="evo"] .fx-grain {
+  display: none !important;
+}
+/* 扫光挂在 .fx-sweep::after 上，而 fx-sweep 元素本身可能带面板内容 —— 只藏伪元素。 */
+[data-skin="evo"] .fx-sweep::after {
+  display: none;
+}
+/* body 三层径向光晕：token 已置 transparent，这里再从 background-image 源头切一刀。 */
+[data-skin="evo"] body {
+  background-image: none;
+}
+
+/* 亮色模式：弱化深色叠加层 */
+[data-mode="light"] .hud-noise {
+  opacity: 0.25;
+}
+[data-mode="light"] img {
+  color-scheme: light;
+}
+
+/* 长页面渲染优化 */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 720px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 首屏媒体区始终使用深色 token，保证亮色模式下图片上的文字对比度。
+   这里也使用石墨层级，而不是 #000 纯黑。 */
+.hero-dark {
+  --bg: #0d1014;
+  --panel: #151a21;
+  --panel2: #1c222b;
+  --line: rgba(240, 237, 228, 0.14);
+  --line-strong: rgba(240, 237, 228, 0.26);
+  --fg: #f2efe7;
+  --muted: #a7adb7;
+  --accent-text: color-mix(in srgb, var(--accent) 72%, #f2efe7);
+  --accent-soft: color-mix(in srgb, var(--accent) 68%, #f2efe7);
+  --glow-1: color-mix(in srgb, var(--accent) 16%, transparent);
+  --glow-2: color-mix(in srgb, var(--accent-2) 10%, transparent);
+  --glow-3: color-mix(in srgb, var(--accent-3) 6%, transparent);
+  color: var(--fg);
+}
+
+[data-skin="evo"] .hero-dark {
+  --accent: #2f7bff;
+  --accent-text: #4a8cff;
+  --accent-2: #6b9cff;
+  --accent-3: #2ec4a6;
+  --on-accent: #08111c;
+}
+
+/* -------------------------------------------------------------------------- */
+/* EVO · 三平面                                                               */
+/* -------------------------------------------------------------------------- */
+
+/* 平面一：黑（暗色）/ 白（亮色）—— 跟随 --bg，始终是页面的“底色平面” */
+.evo-plane-ink {
+  background-color: var(--bg);
+  color: var(--fg);
+  --evo-hairline: color-mix(in srgb, var(--fg) 22%, transparent);
+}
+
+/* 平面二：白（暗色）/ 黑（亮色）—— 与底色互相反转，保证任何模式下都是黑白对置 */
+.evo-plane-paper {
+  background-color: var(--fg);
+  color: var(--bg);
+  --evo-hairline: color-mix(in srgb, var(--bg) 24%, transparent);
+}
+
+/* 平面三：EVO 蓝 */
+.evo-plane-blue {
+  background-color: var(--accent);
+  color: var(--bg);
+  --evo-hairline: color-mix(in srgb, var(--bg) 34%, transparent);
+}
+
+/* 平面内部的分隔线：永远用当前平面的对置色，不会在纸上画出看不见的线 */
+.evo-hairline {
+  border-color: var(--evo-hairline, var(--line));
+}
+
+/* CountUp 的单位后缀自带 text-muted，在纸面平面上要换成对置色，否则白底浅灰看不清 */
+.evo-plane-paper .tabular-nums > .text-muted {
+  color: color-mix(in srgb, var(--bg) 62%, transparent);
+}
+
+/* 0.571 斜切：竖向倒角 34px → 横向 34 × 0.571 ≈ 19.4px */
+.evo-slant-right {
+  --evo-bevel: 26px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--evo-bevel)),
+    calc(100% - var(--evo-bevel) * 0.571) 100%,
+    0 100%
+  );
+}
+
+.evo-slant-left {
+  --evo-bevel: 26px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 100%,
+    calc(var(--evo-bevel) * 0.571) 100%,
+    0 calc(100% - var(--evo-bevel))
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* 页脚：亮色模式只允许 bg-panel / bg-panel-2 / 纯色平面                      */
+/* -------------------------------------------------------------------------- */
+[data-mode="light"] footer {
+  background-color: var(--panel);
+}
+
+/* -------------------------------------------------------------------------- */
+/* 小屏字号下限（<640px 生效，桌面完全不受影响）                              */
+/*   桌面基线已经是 11/12/13：text-[11px]→12px、text-[12px]→13px、text-xs→14px */
+/*   手机上再抬一档，保证 320–390px 宽度下不用凑近屏幕                          */
+/* -------------------------------------------------------------------------- */
+@media (max-width: 639px) {
+  .text-\[11px\] {
+    font-size: 12px !important;
+  }
+
+  .text-\[12px\],
+  .text-\[13px\] {
+    font-size: 13px !important;
+  }
+
+  .text-xs {
+    font-size: 14px !important;
+  }
+}
+
+/* ==========================================================================
+ * 语义表面层：卡片 / 悬浮层 / 输入框，用层级差而不是纯白纯黑
+ * ========================================================================== */
+.surface-card {
+  background-color: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.surface-raised {
+  background-color: var(--panel2);
+  border: 1px solid var(--line-strong);
+}
+
+.surface-float {
+  background-color: color-mix(in srgb, var(--panel) 88%, var(--panel2));
+  border: 1px solid var(--line-strong);
+  box-shadow:
+    0 24px 70px -36px color-mix(in srgb, var(--bg) 85%, transparent),
+    0 1px 0 0 color-mix(in srgb, var(--fg) 6%, transparent) inset;
+}
+
+.surface-input {
+  background-color: color-mix(in srgb, var(--panel2) 62%, var(--bg));
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+}
+
+/* 亮色模式的悬浮层需要一层淡墨投影才能从象牙底上浮起来。
+   阴影使用前景色的低透明度，不引入纯黑。 */
+[data-mode="light"] .surface-float {
+  box-shadow:
+    0 24px 70px -40px color-mix(in srgb, var(--fg) 22%, transparent),
+    0 1px 0 0 color-mix(in srgb, var(--fg) 6%, transparent) inset;
+}
+
+/* 历史类名的明暗修正：
+   --color-white 已映射到 --fg、--color-black 已映射到 --bg，
+   bg-black/20 这类透明度变体也会跟着走；这里再补无透明度类的显式覆盖。 */
+[data-mode="light"] .text-white {
+  color: var(--fg);
+}
+[data-mode="light"] .bg-black {
+  background-color: var(--bg);
+}
+[data-mode="light"] .border-white {
+  border-color: var(--line-strong);
+}
+
+/* 固定深色区域（首屏媒体）里的强调文字，跟随局部 accent-text，
+   避免亮色模式把浅蓝带到深底上。 */
+.hero-dark .text-ember {
+  color: var(--accent-text);
+}
+
+@layer utilities {
+  /* accent 作正文色时使用 AA 变体（EVO 深色的原 accent 在 panel 上不足 4.5:1）；
+     实心 bg-ember 仍使用原始品牌色。 */
+  [data-skin="evo"][data-mode="dark"] .text-ember {
+    color: var(--accent-text);
+  }
+}
+
+/* 赛点 / 吃鸡高亮：红→橙渐变，暗色带微光。 */
+.matchpoint-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  background: linear-gradient(135deg, #da292a 0%, #ff5500 100%);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 0 12px rgba(255, 85, 0, 0.45);
+}
+[data-mode="light"] .matchpoint-badge {
+  box-shadow: none;
+}

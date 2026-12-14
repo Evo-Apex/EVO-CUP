@@ -1,0 +1,127 @@
+package service
+
+import (
+	"strings"
+
+	"github.com/YtMour/ApexNexus/backend/internal/model"
+)
+
+// 本文件是「组织者（主播 / 爱好者）自助办赛」的服务层。
+//
+// 背景：办赛申请审核通过时会创建一条 draft 赛事，CreatedBy = 申请人
+// （见 tournament_application.go），但 /api/admin/* 的路由全站只放行 staff，
+// 组织者因此连自己申请下来的那场都改不了。这里把「谁能管理哪场赛事」抽成
+// 一个纯函数，并给组织者开一条只作用于本人赛事的更新通道；
+// 状态、组别、来源与计分参数这类需要全站统一口径的字段仍然只有 staff 能改。
+
+// AuthorizeTournamentManage 判断 actor 能否管理赛事 t。
+//
+// 规则分三档：
+//   - admin / maintainer：全站赛事都能管，与 /api/admin/* 的 staff 口径保持一致；
+//   - organizer：只能管自己申请办赛创建的那一场（t.CreatedBy == actor.ID）；
+//   - 其它角色：一律拒绝，哪怕他恰好是赛事的 CreatedBy。
+//
+// 单独抽成纯函数是为了不起数据库就能断言权限矩阵；返回 *AppError 可直接映射成 HTTP 状态码。
+func AuthorizeTournamentManage(actor *model.User, t *model.Tournament) error {
+	if actor == nil || actor.ID == "" {
+		return Unauthorized("请先登录")
+	}
+	// t 为 nil 只可能是调用方漏了 loadTournament；按「不存在」处理，避免后面读 CreatedBy 空指针。
+	if t == nil {
+		return NotFound("赛事不存在")
+	}
+	if IsStaff(actor) {
+		return nil
+	}
+	if actor.Role == model.RoleOrganizer {
+		if t.CreatedBy == actor.ID {
+			return nil
+		}
+		// 文案要点明「自己的」：组织者最容易误以为拿到 organizer 角色就能管全站赛事。
+		return Forbidden("只能管理自己申请办赛的赛事")
+	}
+	return Forbidden("仅管理员、维护员或主办人可执行此操作")
+}
+
+// staffOnlyPatchFields 返回 patch 里被修改的后台专属字段（JSON 字段名）。
+//
+// 这几类字段不能下放给组织者：
+//   - status：注册 / 签到 / 进行中 / 完赛的切换会影响全站列表与报名时序；
+//   - division：组别决定积分榜归属，改错会让成绩串榜；
+//   - kind：官方 / 社区来源决定列表分组与筛选口径，组织者只能办社区赛，
+//     放开就等于允许自助「转正」成官方赛事；
+//   - matchPointThreshold / killsCapPerMatch：计分口径必须全站统一，不能由单场主办人自定。
+//
+// 返回请求里的原始字段名（而非数据库列名），这样 403 文案能直接指到客户端传错的那个 key。
+func staffOnlyPatchFields(patch TournamentPatch) []string {
+	var fields []string
+	if patch.Status != nil {
+		fields = append(fields, "status")
+	}
+	if patch.Division != nil {
+		fields = append(fields, "division")
+	}
+	if patch.Kind != nil {
+		fields = append(fields, "kind")
+	}
+	if patch.MatchPointThreshold != nil {
+		fields = append(fields, "matchPointThreshold")
+	}
+	if patch.KillsCapPerMatch != nil {
+		fields = append(fields, "killsCapPerMatch")
+	}
+	return fields
+}
+
+// OrganizerTournaments 返回某用户创建的全部赛事（组织者工作台「我的赛事」）。
+//
+// 直接按 created_by 查，而不是按角色判断：一个用户被降级 / 升级后，
+// 他历史上申请通过的赛事归属不应该跟着角色漂移。列表按开赛时间倒序，
+// 让最近排期的场次排在最前，与后台赛事列表的时间口径保持一致。
+//
+// 视图统一复用 TournamentDetail：确认数、轮次、冠军等派生字段只在这里维护一份，
+// 组织者看到的数字和公开详情页永远一致。某场详情生成失败时直接返回错误，
+// 而不是静默跳过 —— 否则工作台会「少一场」，组织者却以为赛事被删了。
+func (s *Service) OrganizerTournaments(userID string) ([]*TournamentView, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil, Unauthorized("请先登录")
+	}
+	var tournaments []model.Tournament
+	if err := s.DB.Where("created_by = ?", userID).
+		Order("starts_at DESC").
+		Find(&tournaments).Error; err != nil {
+		return nil, err
+	}
+	views := make([]*TournamentView, 0, len(tournaments))
+	for i := range tournaments {
+		view, _, err := s.TournamentDetail(tournaments[i].ID, userID)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+// UpdateOrganizerTournament 是组织者更新自己赛事的入口。
+//
+// 与 UpdateTournament 的区别只有两点：先按 CreatedBy 判权，再把后台专属字段
+// 明确拒绝（403）而不是静默丢弃 —— 静默丢弃会让前端提示「已保存」，实际却没改，
+// 是比报错更难排查的坑。staff 走同一入口时行为与后台 PATCH 完全一致。
+func (s *Service) UpdateOrganizerTournament(actor *model.User, id string, patch TournamentPatch) (*TournamentView, error) {
+	t, err := s.loadTournament(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := AuthorizeTournamentManage(actor, t); err != nil {
+		return nil, err
+	}
+	if !IsStaff(actor) {
+		if fields := staffOnlyPatchFields(patch); len(fields) > 0 {
+			return nil, Forbidden("状态、组别、来源与计分参数由后台统一管理：%s", strings.Join(fields, "、"))
+		}
+	}
+	// 委托给后台同一套更新逻辑：校验、签到窗口重算、缓存失效与 SSE publish 都不重复实现。
+	return s.UpdateTournament(actor.ID, t.ID, patch)
+}

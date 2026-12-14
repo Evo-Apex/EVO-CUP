@@ -1,0 +1,191 @@
+package database
+
+import (
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+// Open 建立 PostgreSQL 连接池。
+func Open(url string) (*gorm.DB, error) {
+	db, err := gorm.Open(postgres.Open(url), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Warn),
+		NowFunc: func() time.Time {
+			return time.Now().UTC()
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("connect postgres: %w", err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, fmt.Errorf("unwrap sql.DB: %w", err)
+	}
+	sqlDB.SetMaxOpenConns(24)
+	sqlDB.SetMaxIdleConns(8)
+	sqlDB.SetConnMaxLifetime(time.Hour)
+	return db, nil
+}
+
+// Migrate 执行 AutoMigrate；生产环境可替换为独立迁移工具。
+func Migrate(db *gorm.DB) error {
+	if err := db.AutoMigrate(
+		&model.User{},
+		&model.Team{},
+		&model.TeamMember{},
+		&model.LFTPost{},
+		&model.TeamInvite{},
+		&model.Tournament{},
+		&model.NewsPost{},
+		&model.Registration{},
+		&model.Match{},
+		&model.MatchResult{},
+		&model.Notification{},
+		&model.AuditLog{},
+		&model.HallPost{},
+		&model.HallLike{},
+		&model.HallComment{},
+		&model.Feedback{},
+		&model.DropPick{},
+		&model.AnalyticsEvent{},
+		&model.SpectatorApplication{},
+		&model.Penalty{},
+		&model.TeamApplication{},
+		&model.TransferOffer{},
+		&model.Transfer{},
+		&model.MercenaryLoan{},
+		&model.Appeal{},
+		&model.EloHistory{},
+		&model.RolePermission{},
+		&model.Setting{},
+		&model.RoleDefinition{},
+		&model.FeedbackReply{},
+		// 个人权限覆盖（按管理员个人的开 / 关格）：紧跟 RolePermission ——
+		// 两张表是同一套「只存覆盖格」的形状，放一起读起来才是「角色一层、个人一层」。
+		&model.UserPermission{},
+	); err != nil {
+		return err
+	}
+	// 赛事列表默认查询是「status NOT IN (draft, cancelled) ORDER BY starts_at LIMIT n」，
+	// 走 (status, starts_at) 复合索引会退化成全表扫 + top-N 排序；部分索引才是它的正解。
+	// GORM 的 index 标签表达不了 WHERE 谓词，所以在这里补一条幂等 DDL。
+	// 200k 行实测：无该索引 22.5ms → 有 0.035ms。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_tournaments_active_starts_at
+		 ON tournaments (starts_at) WHERE status NOT IN ('draft', 'cancelled')`,
+	).Error; err != nil {
+		return err
+	}
+
+	// 一人一队：team_members 的唯一索引原本只有 (team_id, user_id)，
+	// 等于「同一支队不能重复加人」，却允许同一个人同时出现在多支队里。
+	// 这会让报名归属、观战互斥、队长判定全部含糊（见 docs/PERMISSIONS.md BUG-03），
+	// 所以在数据库层补一条 user_id 单列唯一。
+	// 先清历史重复（保留最早加入的那条），否则老库上建索引会直接失败。
+	if err := db.Exec(
+		`DELETE FROM team_members a
+		 USING team_members b
+		 WHERE a.user_id = b.user_id
+		   AND (a.joined_at > b.joined_at
+		        OR (a.joined_at = b.joined_at AND a.id > b.id))`,
+	).Error; err != nil {
+		return err
+	}
+	if err := db.Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_team_members_user_unique
+		 ON team_members (user_id)`,
+	).Error; err != nil {
+		return err
+	}
+
+	// 选手卡片按队伍聚合成绩：loadPlayerMatchRows 的谓词是 `mr.team_id IN (...)`
+	// （见 service/player.go）。match_results 现有索引都以 match_id / tournament_id
+	// 打头，(match_id, team_id) 唯一索引的第二列用不上 —— 查一个选手的历史战绩
+	// 只能全表扫。补 team_id 单列索引后按队伍直接走 index scan。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_match_results_team ON match_results (team_id)`,
+	).Error; err != nil {
+		return err
+	}
+
+	// 跳点板整场重置与「清理残留选点」都是 `WHERE tournament_id = ?` 的批量删/全量读
+	// （见 service/drop.go resetDrop / loadDropState）。唯一索引 idx_drop_pick_team
+	// 虽然以 tournament_id 打头，但它服务于「一队一赛事一点」的约束，planner 对它做
+	// 单列前缀过滤的代价估算不稳；补独立单列索引让 tournament_id 条件稳定命中。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_drop_picks_tournament ON drop_picks (tournament_id)`,
+	).Error; err != nil {
+		return err
+	}
+
+	// 后台审计流水按时间倒序取最近 N 条（service.AuditLogs：ORDER BY created_at DESC
+	// LIMIT 200）。audit_logs 没有时间索引，行数涨上来后每次都要全表排序；
+	// DESC 索引让「倒序 + top-N」变成一次索引扫描。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs (created_at DESC)`,
+	).Error; err != nil {
+		return err
+	}
+	// 战队标签唯一：应用层按 UPPER(tag) 判重，并发下用表达式唯一索引兜底。
+	// 但老库里可能已经有重复标签（历史测试数据），此时建索引会直接失败、
+	// 把整个启动流程卡死（表现就是 api 容器反复退出、前端 502）。
+	// 这里改成「有重复就跳过并告警」：应用层校验仍然生效，不值得为一条辅助索引拒绝启动。
+	var dupTags int64
+	if err := db.Raw(
+		`SELECT COUNT(*) FROM (SELECT UPPER(tag) FROM teams GROUP BY 1 HAVING COUNT(*) > 1) AS dup`,
+	).Scan(&dupTags).Error; err != nil {
+		log.Printf("migrate: 检查重复战队标签失败（跳过唯一索引）：%v", err)
+	} else if dupTags > 0 {
+		log.Printf("migrate: 发现 %d 组重复战队标签，跳过 idx_teams_tag_unique（应用层仍会拦截）", dupTags)
+	} else if err := db.Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_tag_unique ON teams (UPPER(tag))`,
+	).Error; err != nil {
+		log.Printf("migrate: 创建战队标签唯一索引失败（跳过）：%v", err)
+	}
+
+	// v14：段位枚举化 + 移除 RP。
+	//
+	// 顺序很重要：先归一化文本再删列 —— 老库里 rank_tier 存的是 "Master" / "Apex Predator"
+	// 这类自由文本，不归一化的话新枚举校验会把所有老用户判成非法。
+	if err := db.Exec(
+		`UPDATE users SET rank_tier = CASE
+			WHEN LOWER(rank_tier) LIKE '%predator%' THEN 'predator'
+			WHEN LOWER(rank_tier) LIKE '%master%' THEN 'master'
+			WHEN LOWER(rank_tier) LIKE '%diamond%' THEN 'diamond'
+			WHEN LOWER(rank_tier) LIKE '%platinum%' THEN 'platinum'
+			WHEN LOWER(rank_tier) LIKE '%gold%' THEN 'gold'
+			WHEN LOWER(rank_tier) LIKE '%silver%' THEN 'silver'
+			WHEN LOWER(rank_tier) LIKE '%bronze%' THEN 'bronze'
+			WHEN LOWER(rank_tier) LIKE '%rookie%' OR rank_tier LIKE '%菜鸟%' THEN 'rookie'
+			ELSE ''
+		END
+		WHERE rank_tier IS NOT NULL AND rank_tier <> ''`,
+	).Error; err != nil {
+		return err
+	}
+	if err := db.Exec(
+		`UPDATE lft_posts SET rank_tier = CASE
+			WHEN LOWER(rank_tier) LIKE '%predator%' THEN 'predator'
+			WHEN LOWER(rank_tier) LIKE '%master%' THEN 'master'
+			WHEN LOWER(rank_tier) LIKE '%diamond%' THEN 'diamond'
+			WHEN LOWER(rank_tier) LIKE '%platinum%' THEN 'platinum'
+			WHEN LOWER(rank_tier) LIKE '%gold%' THEN 'gold'
+			WHEN LOWER(rank_tier) LIKE '%silver%' THEN 'silver'
+			WHEN LOWER(rank_tier) LIKE '%bronze%' THEN 'bronze'
+			WHEN LOWER(rank_tier) LIKE '%rookie%' OR rank_tier LIKE '%菜鸟%' THEN 'rookie'
+			ELSE ''
+		END
+		WHERE rank_tier IS NOT NULL AND rank_tier <> ''`,
+	).Error; err != nil {
+		return err
+	}
+	if err := db.Exec(`ALTER TABLE users DROP COLUMN IF EXISTS rank_rp`).Error; err != nil {
+		return err
+	}
+	return nil
+}

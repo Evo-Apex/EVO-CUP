@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+frontend/node_modules/
+
+# build output
+dist/
+frontend/dist/
+backend/bin/
+*.exe
+*.test
+
+# env & secrets
+.env
+.env.local
+*.local
+
+# tooling
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+coverage.out
+coverage.html
+# 本地上传的图片（容器里走命名卷，不进仓库）
+backend/uploads/
+tmp/
+.tmp/
+dsh-image-gen/
+
+# tsc -b 增量构建信息（构建工件，不进版本库）
+*.tsbuildinfo
