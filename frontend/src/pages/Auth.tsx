@@ -29,9 +29,11 @@ import { Card } from "@/components/ui/card";
 import { Field, FieldError, Input, Label } from "@/components/ui/form";
 import { Skeleton, Spinner } from "@/components/ui/misc";
 import { api, qk } from "@/lib/api";
+import { brandForSkin } from "@/lib/brand";
 import type { AuthResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
+import { usePreferencesStore } from "@/store/preferences";
 
 export type AuthMode = "login" | "register";
 
@@ -145,6 +147,8 @@ function useAuthenticated() {
 }
 
 function LogoMark({ className }: { className?: string }) {
+  const skin = usePreferencesStore((state) => state.skin);
+  const brand = brandForSkin(skin);
   const [broken, setBroken] = useState(false);
 
   if (broken) {
@@ -162,8 +166,8 @@ function LogoMark({ className }: { className?: string }) {
 
   return (
     <img
-      src="/assets/brand/apexnexus.png"
-      alt="ApexNexus"
+      src={brand.logo}
+      alt={brand.name}
       className={cn("object-contain", className)}
       onError={() => setBroken(true)}
     />
@@ -171,6 +175,10 @@ function LogoMark({ className }: { className?: string }) {
 }
 
 function Wordmark({ compact = false }: { compact?: boolean }) {
+  const skin = usePreferencesStore((state) => state.skin);
+  const brand = brandForSkin(skin);
+  const first = brand.id === "evo-cup" ? "EVO" : "Apex";
+  const second = brand.id === "evo-cup" ? "CUP" : "NEXUS";
   return (
     <div className="leading-none">
       <div
@@ -179,7 +187,8 @@ function Wordmark({ compact = false }: { compact?: boolean }) {
           compact ? "text-lg" : "text-2xl",
         )}
       >
-        EVO<span className="text-ember">CUP</span>
+        {first}
+        <span className="text-ember">{second}</span>
       </div>
       <div
         className={cn(

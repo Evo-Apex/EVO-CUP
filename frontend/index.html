@@ -11,11 +11,13 @@
     -->
     <link rel="canonical" href="https://apexnexus.example/" />
 
-    <!-- 图标：SVG 优先，PNG 兜底；iOS 走 apple-touch-icon。PNG 用新品牌图标（1024²） -->
-    <link rel="icon" type="image/svg+xml" href="/assets/brand/favicon.svg" />
+    <!-- 图标：SVG 优先（内嵌 192 PNG 像素复刻），各尺寸 PNG 兜底；iOS 走 apple-touch-icon。新品牌图标 apexnexus.png（白锐角 A + 蓝斜杠） -->
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/assets/brand/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/assets/brand/favicon-192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/brand/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="1024x1024" href="/assets/brand/apexnexus.png" />
-    <link rel="apple-touch-icon" sizes="1024x1024" href="/assets/brand/apexnexus.png" />
-    <link rel="mask-icon" href="/assets/brand/favicon.svg" color="#ff2e43" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/brand/apple-touch-icon.png" />
+    <link rel="mask-icon" href="/assets/brand/favicon.svg" color="#e8edf4" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
