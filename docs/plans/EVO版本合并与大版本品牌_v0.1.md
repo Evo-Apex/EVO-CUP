@@ -121,7 +121,8 @@ git diff f9e3fa9 ba25da5 --binary | git apply --3way --index
 ### 4.4 品牌裁决（合并后的最终态）
 
 - **皮肤级品牌**（大版本 `f8916b1` 体系）：evo 皮肤 → EVO CUP 档案；apex/ember → ApexNexus 档案。Seo / JSON-LD / og / 页签图标全部随皮肤
-- **赛事级品牌**（尝试#1 的 `Tournament.Brand`）：**不带入**——大版本后端没有 Brand 字段，管理端表单没有品牌下拉，合并后维持皮肤级单轨
+- **赛事级品牌**（尝试#1 `07ff6e7`）：**2026-12-15 维护者定案——不撤回**。合并 ba25da5 之后，把 07ff6e7 的赛事级品牌层**移植进大版本**（Tournament.Brand 字段 + BRANDS 注册表 + 管理端品牌下拉 + SharePoster/TournamentDetail 按赛事品牌出图），它就是对 apex/ember 两个主题的品牌修改层。最终大版本四层：EVO 规则（ba25da5）+ 皮肤级品牌（f8916b1）+ 赛事级品牌（07ff6e7 移植）+ 新图标
+- **主题借鉴**：规则措辞「战队」、首页结构、中文地图名等，apex/ember 主题可直接借鉴或跟随 EVO 主题
 - 图标：`apexnexus.png` 全站统一（favicon PNG / apple-touch / JSON-LD logo / 顶栏 / 侧栏 / 登录页 / 后台 / manifest）
 
 ### 4.5 数据库
@@ -132,22 +133,23 @@ git diff f9e3fa9 ba25da5 --binary | git apply --3way --index
 
 ### 4.6 执行顺序
 
-1. `git checkout -b merge/evo-logic`（基于 `f8916b1` + 图标补全）
+1. `git checkout -b merge/evo-logic`（基于 `3759c28`）
 2. `git diff f9e3fa9 ba25da5 --binary | git apply --3way --index`
 3. 逐冲突裁决（按 4.2 / 4.3 表）
-4. `hero-arena.webp` 从 `f9e3fa9` checkout 回来（若 4.3 判定保留）
-5. `go vet && go test ./...`（后端）+ `npm run typecheck && npm run build`（前端）
-6. `scripts/api-smoke.mjs` 12/12；api-e2e 对照基线（EVO 版自带 60 项已知失败，无新增即可）
-7. `docker compose up -d --build` 部署 + 浏览器逐页：首页 / 战队（邀请制）/ 赛事详情（无签到）/ 雇佣兵 / 转会大厅 / 后台
-8. 皮肤切换回归：apex / ember / evo 三皮肤 × 品牌档案 × 页签图标
-9. commit + push + CG 落档
+4. `hero-arena.webp` 从 `f9e3fa9` checkout 回来（维护者看图后定去留）
+5. **移植 07ff6e7 赛事级品牌层**：`git diff ba25da5 07ff6e7 --binary | git apply --3way --index`（Tournament.Brand / BRANDS / 管理端下拉 / SharePoster；与 f8916b1 皮肤级品牌共存，冲突处品牌可见值取 f8916b1 体系）
+6. `go vet && go test ./...`（后端）+ `npm run typecheck && npm run build`（前端）
+7. `scripts/api-smoke.mjs` 12/12；api-e2e 对照基线（EVO 版自带 60 项已知失败，无新增即可）
+8. `docker compose up -d --build` 部署 + 浏览器逐页：首页 / 战队（邀请制）/ 赛事详情（无签到）/ 雇佣兵 / 转会大厅 / 后台
+9. 皮肤切换回归：apex / ember / evo 三皮肤 × 品牌档案 × 页签图标 × 赛事级品牌
+10. commit + push + CG 落档
 
-## 5. 待议问题（与爸爸讨论）
+## 5. 待议问题（2026-12-15 维护者表态）
 
-1. **撤回范围**：「撤回 EVO 版本前面我们做的尝试」我的理解 = 撤尝试#1（EVO 仓库的赛事级品牌 `07ff6e7`，不带入合并），保留尝试#2（大版本皮肤品牌 `f8916b1`，今天刚定的设计）。对吗？还是两边都回滚、合并后重做品牌？
-2. **hero-arena.webp**：EVO 版删了它（首页改纯色底），但大版本的默认分享图靠它。合并后**保留**（我的建议，分享图不 404）还是随 EVO 删、分享图改 evo.png？
-3. **「三人小队」→「战队」措辞**：EVO 版全局统一叫「战队」，大版本三皮肤并存。合并后措辞跟 EVO（我的建议，规则是 EVO 定的）？
-4. **站名静态壳**：EVO 版 index.html/manifest/sitemap 全改 EVO CUP；合并后静态壳用 ApexNexus（皮肤品牌运行时切）——爬虫只看到 ApexNexus。接受，还是上 SSR？
+1. **撤回范围**（已定）：合并进大版本的是 **ba25da5**（EVO 版本逻辑）。**07ff6e7 不撤**——它是合并后在大版本里重贴的赛事级品牌层，即对其他两个主题（apex/ember）的修改。f8916b1 皮肤级品牌保留。有些地方 apex/ember 直接借鉴或跟随 EVO 主题。
+2. **hero-arena.webp**（待看图定）：三名传奇 + 奖杯 + 红色舞台 + 底部三块空 ALGS 队名牌，1536×1024。被 EVO 版删除（首页改纯色底），大版本引用 8 处（默认分享图 / 静态壳 og / 首页与战队详情兜底封面）。建议保留。
+3. **静态壳站名后果**（已解释，待表态）：无 JS 爬虫与社交分享卡片只看静态壳 → 一律 ApexNexus；Googlebot 跑 JS 但无 localStorage → 默认 apex 皮肤 → ApexNexus，**evo 子域名靠 Host 检测例外出 EVO CUP**；带 JS 浏览器切 evo 皮肤 → 运行时 Seo 出 EVO CUP。要爬虫/分享卡片也分品牌：evo 子域名（免费）或 SSR/按 Host 双壳（贵）。
+4. **「三人小队」→「战队」措辞**（倾向已定）：跟随 EVO（规则是 EVO 定的，apex/ember 借鉴）。
 
 ---
 
