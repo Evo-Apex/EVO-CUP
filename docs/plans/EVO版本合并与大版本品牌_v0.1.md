@@ -66,7 +66,7 @@
 
 ## 3. 我们做过的两次品牌尝试
 
-### 尝试 #1：赛事级品牌（EVO 仓库 `07ff6e7`，32 文件 +340/−125）——**已撤回**（EVO 仓库 `f82e64a` revert，树回到 `ba25da5`；内容已移植进大版本 `4673370`）
+### 尝试 #1：赛事级品牌（EVO 仓库 `07ff6e7`，32 文件 +340/−125）——**已撤回**（EVO 仓库 `f08ee8f` revert，树回到 `ba25da5`；内容已移植进大版本 `af2ee7b`，原 `4673370`）
 - 后端：`Tournament.Brand` 字段（`TBrand` 常量 + `normalizeTournamentBrand` + 管理端审计 + 迁移 `0020_tournament_brand`）+ seed 两场演示赛事 + calendar PRODID 改 ApexNexus
 - 前端：`lib/brand.ts` BRANDS 注册表 + `Seo` 加 `brand` prop + 管理端赛事表单品牌下拉 + SharePoster/TournamentDetail/AppShell/WelcomeCurtain/index.html 共 16 文件扫品牌字面量
 - 新图标 `public/assets/brand/apexnexus.png`（白蓝 A 锐角标 1024²）首发于此
@@ -151,7 +151,7 @@ git diff f9e3fa9 ba25da5 --binary | git apply --3way --index
 3. **静态壳站名后果**（已解释，待表态）：无 JS 爬虫与社交分享卡片只看静态壳 → 一律 ApexNexus；Googlebot 跑 JS 但无 localStorage → 默认 apex 皮肤 → ApexNexus，**evo 子域名靠 Host 检测例外出 EVO CUP**；带 JS 浏览器切 evo 皮肤 → 运行时 Seo 出 EVO CUP。要爬虫/分享卡片也分品牌：evo 子域名（免费）或 SSR/按 Host 双壳（贵）。
 4. **「三人小队」→「战队」措辞**（倾向已定）：跟随 EVO（规则是 EVO 定的，apex/ember 借鉴）。
 
-## 6. 执行结果（2026-12-15，合并提交 `4673370`）
+## 6. 执行结果（2026-12-15，合并提交 `af2ee7b`，原 `4673370`）
 
 ### 6.1 执行记录（对应 4.6 十步）
 
@@ -177,7 +177,7 @@ git diff f9e3fa9 ba25da5 --binary | git apply --3way --index
 - `go vet` 0 · `go test ./...` 全绿 · `tsc --noEmit` 0 · `vite build` 3.87s + 87 gz
 - API 冒烟：health / tournaments / teams / **site-stats** / hall / public/settings 全 200
 - DB：match_legend_picks · mercenary_contracts · team_applications 三新表 + `brand` 列 + `sub` 列已删 + registrations.roster jsonb 含 userId/mercenary（0016 是 users.preferred_roles 数据清理，非新列）
-- 容器 Home chunk grep 到 site-stats 与 EVO CUP；`push origin main`（1060c0f..4673370）
+- 容器 Home chunk grep 到 site-stats 与 EVO CUP；`push origin main`（1060c0f..af2ee7b，trailer 重写后 tip `7059c7c`）
 - CG：`mem_1797326306584_e0736b`（verified）
 
 ### 6.4 完成度审计（187 文件逐个对 EVO 版比对）
@@ -188,10 +188,17 @@ git diff f9e3fa9 ba25da5 --binary | git apply --3way --index
 
 ### 6.5 EVO 仓库撤回
 
-- `07ff6e7` → `git revert` → **`f82e64a`**，树与 `ba25da5` 逐字节一致；push origin（07ff6e7..f82e64a）
+- `07ff6e7` → `git revert` → **`f08ee8f`**（trailer 重写后；原 `f82e64a`），树与 `ba25da5` 逐字节一致；push origin（ba25da5..f08ee8f）
 - EVO 仓库 = 纯 EVO 版本；赛事级品牌层只活在大版本里
 
-### 6.6 遗留可选项
+### 6.6 Co-Authored-By trailer 重写（2026-12-15 补）
+
+- 发现 6 个品牌/合并提交（`f8916b1→0368715`）缺 `Co-Authored-By: 沐星 <92254553+YtMour@users.noreply.github.com>`；EVO 仓库 `07ff6e7`/`f82e64a` 同缺
+- 重写：大版本 `git rebase 6b95056 --trailer`（六连 `34ec2c4→7059c7c`，树不变，force push）；EVO 仓库 cherry-pick + `commit --amend --trailer` 手工链（`8643f92`/`f08ee8f`，filter-branch 的 sh 环境吃参数 + 非交互 rebase 吞提交，两条弯路）
+- 防复发：两仓库 `.git/hooks/prepare-commit-msg` 自动补 trailer（merge/amend 除外，已有则不重复）
+- `ba25da5`（AugustHuang，自带 Claude Opus 5.5 trailer）与 `f9e3fa9` 不动
+
+### 6.7 遗留可选项
 
 1. nginx 双壳 `index-evo.html` + `map $host`（§5 方案；evo 子域名 Host 检测已覆盖 JS 场景）
 2. 删 `merge/evo-logic` 分支 + `git remote remove evo`
@@ -200,4 +207,4 @@ git diff f9e3fa9 ba25da5 --binary | git apply --3way --index
 
 ---
 
-*关联：`frontend/src/lib/brand.ts` · `frontend/src/lib/seo.ts` · `frontend/src/components/Seo.tsx` · 大版本 `f8916b1` · 合并提交 `4673370` · EVO 仓库 `f82e64a`(revert)/`07ff6e7`/`ba25da5`/`f9e3fa9` · CG `mem_1797324537828_9010c5`（尝试#1）· `mem_1797324825841_5e571b`（尝试#2）· `mem_1797326306584_e0736b`（合并执行）*
+*关联：`frontend/src/lib/brand.ts` · `frontend/src/lib/seo.ts` · `frontend/src/components/Seo.tsx` · 大版本 `f8916b1` · 合并提交 `af2ee7b`（原 `4673370`）· EVO 仓库 `f08ee8f`(revert)/`8643f92`(brand)/`ba25da5`/`f9e3fa9` · CG `mem_1797324537828_9010c5`（尝试#1）· `mem_1797324825841_5e571b`（尝试#2）· `mem_1797326306584_e0736b`（合并执行）*
