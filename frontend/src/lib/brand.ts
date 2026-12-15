@@ -66,7 +66,7 @@ export const BRAND_EVO_CUP: BrandProfile = {
   name: "EVO CUP",
   shortName: "EVO CUP",
   tagline: "Apex 社区赛指挥中心",
-  defaultTitle: "EVO CUP · Apex 社区赛指挥中心",
+  defaultTitle: "EVO CUP 玩家社区",
   defaultDescription:
     "EVO CUP 是面向 Apex 英雄玩家的社区赛平台：战队集结、20 队名额锁定、候补自动递补、赛程日历与 ALGS 实时积分榜。",
   defaultImage: "/assets/evo/evo.png",
