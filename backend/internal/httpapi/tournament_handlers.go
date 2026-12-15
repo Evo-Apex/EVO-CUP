@@ -549,9 +549,6 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	if in.Kind != nil {
 		parts = append(parts, "来源→"+*in.Kind)
 	}
-	if in.Brand != nil {
-		parts = append(parts, "品牌→"+*in.Brand)
-	}
 	if in.Mode != nil {
 		parts = append(parts, "模式→"+*in.Mode)
 	}

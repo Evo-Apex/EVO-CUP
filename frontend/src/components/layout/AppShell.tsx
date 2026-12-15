@@ -32,7 +32,7 @@ import { NotificationBell } from "@/components/notifications/NotificationBell";
  * 品牌资源：站点只有一套 EVO 三平面图标
  * -------------------------------------------------------------------------- */
 
-const EVO_LOGO = "/assets/brand/apexnexus.png";
+const EVO_LOGO = "/assets/evo/evo.svg";
 
 /**
  * 不做的模块：组队大厅。
@@ -108,7 +108,7 @@ function EvoFooter() {
             <div className="flex items-center gap-3">
               <img src={EVO_LOGO} alt="" className="h-9 w-9" loading="lazy" decoding="async" />
               <div className="font-display text-3xl font-bold uppercase leading-none tracking-[0.08em] sm:text-4xl">
-                ApexNexus
+                EVO CUP
               </div>
             </div>
             <p className="mt-5 max-w-md text-[13px] leading-relaxed opacity-75">
@@ -162,7 +162,7 @@ function EvoFooter() {
               <li>20 队 · 名额锁定</li>
             </ul>
             <div className="mt-6 font-mono text-[12px] uppercase tracking-[0.2em] opacity-90">
-              © {new Date().getFullYear()} ApexNexus
+              © {new Date().getFullYear()} EVO CUP
             </div>
           </div>
         </div>
@@ -251,7 +251,7 @@ export function AppShell() {
               <Link
                 to="/"
                 className="group flex shrink-0 items-center gap-3"
-                aria-label="ApexNexus 玩家社区首页"
+                aria-label="EVO CUP 玩家社区首页"
               >
                 <span className="relative flex h-10 w-10 items-center justify-center">
                   <span className="absolute inset-0 bg-ember/25 blur-lg opacity-60 transition-opacity duration-300 group-hover:opacity-100" />
@@ -265,7 +265,7 @@ export function AppShell() {
                 </span>
                 <span className="leading-none">
                   <span className="block font-display text-lg font-bold uppercase tracking-[0.18em] text-white">
-                    ApexNexus
+                    EVO CUP
                   </span>
                   <span className="mt-1 hidden font-mono text-[11px] uppercase tracking-[0.32em] text-muted sm:block">
                     玩家社区 · player community

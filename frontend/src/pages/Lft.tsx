@@ -295,7 +295,7 @@ export default function Lft() {
                         我的战队
                       </Button>
                     </Link>
-                    <ShareMenu title="ApexNexus 自由人市场" text="ApexNexus 自由人市场：正在找队的自由人列表" />
+                    <ShareMenu title="EVO CUP 自由人市场" text="EVO CUP 自由人市场：正在找队的自由人列表" />
                   </>
                 ) : (
                   <Link to="/login">

@@ -11,55 +11,57 @@
     -->
     <link rel="canonical" href="https://apexnexus.example/" />
 
-    <!-- 图标：站点默认品牌 ApexNexus 的方图标；iOS 走 apple-touch-icon -->
-    <link rel="icon" type="image/png" sizes="1024x1024" href="/assets/brand/apexnexus.png" />
-    <link rel="apple-touch-icon" sizes="1024x1024" href="/assets/brand/apexnexus.png" />
+    <!-- 图标：SVG 优先，PNG 兜底；iOS 走 apple-touch-icon -->
+    <link rel="icon" type="image/svg+xml" href="/assets/evo/evo.svg" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/assets/evo/evo.png" />
+    <link rel="apple-touch-icon" sizes="512x512" href="/assets/evo/evo.png" />
+    <link rel="mask-icon" href="/assets/evo/evo.svg" color="#2f7bff" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#06070a" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="application-name" content="ApexNexus" />
-    <meta name="apple-mobile-web-app-title" content="ApexNexus" />
+    <meta name="application-name" content="EVO CUP" />
+    <meta name="apple-mobile-web-app-title" content="EVO CUP" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
-    <title>ApexNexus · Apex 英雄社区赛平台</title>
+    <title>EVO CUP · Apex 英雄社区赛平台</title>
     <meta
       name="description"
-      content="ApexNexus 是 Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录、积分榜与 ALGS 实时计分。"
+      content="EVO CUP 是 Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录、积分榜与 ALGS 实时计分。"
     />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1" />
 
     <!-- Open Graph：绝对地址 + 尺寸 + 类型，社媒抓取才不会被截断或当无图 -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="ApexNexus" />
+    <meta property="og:site_name" content="EVO CUP" />
     <meta property="og:locale" content="zh_CN" />
-    <meta property="og:title" content="ApexNexus · Apex 英雄社区赛平台" />
+    <meta property="og:title" content="EVO CUP · Apex 英雄社区赛平台" />
     <meta
       property="og:description"
       content="赛事矩阵、作战日历、战队名录、积分榜与 ALGS 实时计分。"
     />
     <meta property="og:url" content="https://apexnexus.example/" />
-    <meta property="og:image" content="https://apexnexus.example/assets/brand/apexnexus.png" />
-    <meta property="og:image:secure_url" content="https://apexnexus.example/assets/brand/apexnexus.png" />
+    <meta property="og:image" content="https://apexnexus.example/assets/evo/evo.png" />
+    <meta property="og:image:secure_url" content="https://apexnexus.example/assets/evo/evo.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1024" />
     <meta property="og:image:height" content="1024" />
-    <meta property="og:image:alt" content="ApexNexus · Apex 英雄社区赛平台 分享图" />
+    <meta property="og:image:alt" content="EVO CUP · Apex 英雄社区赛平台 分享图" />
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="ApexNexus · Apex 英雄社区赛平台" />
+    <meta name="twitter:title" content="EVO CUP · Apex 英雄社区赛平台" />
     <meta
       name="twitter:description"
       content="赛事矩阵、作战日历、战队名录、积分榜与 ALGS 实时计分。"
     />
-    <meta name="twitter:image" content="https://apexnexus.example/assets/brand/apexnexus.png" />
-    <meta name="twitter:image:alt" content="ApexNexus · Apex 英雄社区赛平台 分享图" />
+    <meta name="twitter:image" content="https://apexnexus.example/assets/evo/evo.png" />
+    <meta name="twitter:image:alt" content="EVO CUP · Apex 英雄社区赛平台 分享图" />
 
     <!--
       私密路由（后台 / 个人中心 / 登录注册）在静态壳阶段就先标 noindex：
@@ -88,23 +90,23 @@
           {
             "@type": "Organization",
             "@id": "https://apexnexus.example/#organization",
-            "name": "ApexNexus",
+            "name": "EVO CUP",
             "alternateName": "Apex 社区赛指挥中枢",
             "url": "https://apexnexus.example/",
-            "description": "ApexNexus 是面向 Apex 英雄玩家的社区赛平台：战队集结、20 队名额锁定、候补自动递补、赛程日历与 ALGS 实时积分榜。",
+            "description": "EVO CUP 是面向 Apex 英雄玩家的社区赛平台：战队集结、20 队名额锁定、候补自动递补、赛程日历与 ALGS 实时积分榜。",
             "logo": {
               "@type": "ImageObject",
-              "url": "https://apexnexus.example/assets/brand/apexnexus.png",
+              "url": "https://apexnexus.example/assets/evo/evo.png",
               "width": 1024,
               "height": 1024,
-              "caption": "ApexNexus"
+              "caption": "EVO CUP"
             }
           },
           {
             "@type": "WebSite",
             "@id": "https://apexnexus.example/#website",
             "url": "https://apexnexus.example/",
-            "name": "ApexNexus",
+            "name": "EVO CUP",
             "alternateName": "Apex 社区赛指挥中枢",
             "description": "EVO CUP 是面向 Apex 英雄玩家的社区赛平台：战队集结、20 队名额锁定、候补自动递补、赛程日历与 ALGS 实时积分榜。",
             "inLanguage": "zh-CN",

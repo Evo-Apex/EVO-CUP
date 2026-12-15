@@ -46,9 +46,7 @@ type CreateTournamentInput struct {
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
 	CoverURL    string    `json:"coverUrl"`
-	// Brand 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。缺省 apexnexus。
-	Brand     string    `json:"brand"`
-	StartsAt  time.Time `json:"startsAt"`
+	StartsAt    time.Time `json:"startsAt"`
 	// Kind / Mode / TeamSize：赛事来源、比赛模式与每队人数。
 	// 三个字段都可缺省：official / battle_royale / 3 人，与模型默认值一致。
 	Kind     string `json:"kind"`
@@ -76,9 +74,7 @@ type TournamentPatch struct {
 	Title       *string    `json:"title"`
 	Description *string    `json:"description"`
 	CoverURL    *string    `json:"coverUrl"`
-	// Brand 品牌主题：传了才改，取值同 CreateTournamentInput.Brand。
-	Brand     *string    `json:"brand"`
-	StartsAt  *time.Time `json:"startsAt"`
+	StartsAt    *time.Time `json:"startsAt"`
 	// Kind 只有 staff 能改：服务层拿不到 actor 角色，因此由 handler 按角色拦截。
 	Kind     *string `json:"kind"`
 	Mode     *string `json:"mode"`
@@ -137,7 +133,6 @@ type TournamentView struct {
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
 	CoverURL    string    `json:"coverUrl"`
-	Brand       string    `json:"brand"`
 	StartsAt    time.Time `json:"startsAt"`
 	// RegistrationClosesAt 报名截止时间（开赛前 3 小时）。
 	RegistrationClosesAt time.Time `json:"registrationClosesAt"`
@@ -169,21 +164,6 @@ type TournamentView struct {
 	CreatedAt           time.Time         `json:"createdAt"`
 }
 
-// normalizeTournamentBrand 品牌主题归一：空值落站点默认 apexnexus，
-// 其余只认注册过的两个值（前端 BRANDS 注册表的 id）。
-func normalizeTournamentBrand(raw string) (string, error) {
-	brand := strings.ToLower(strings.TrimSpace(raw))
-	if brand == "" {
-		brand = model.TBrandApexNexus
-	}
-	switch brand {
-	case model.TBrandApexNexus, model.TBrandEvoCup:
-		return brand, nil
-	default:
-		return "", BadRequest("未知赛事品牌")
-	}
-}
-
 // CreateTournament 管理员建赛。
 func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*TournamentView, error) {
 	title := strings.TrimSpace(in.Title)
@@ -212,10 +192,6 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		return nil, err
 	}
 	maxTeams, err := normalizeTournamentMaxTeams(in.MaxTeams, mode)
-	if err != nil {
-		return nil, err
-	}
-	brand, err := normalizeTournamentBrand(in.Brand)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +246,6 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		Title:           title,
 		Description:     strings.TrimSpace(in.Description),
 		CoverURL:        strings.TrimSpace(in.CoverURL),
-		Brand:           brand,
 		StartsAt:        startsAt,
 		CheckinOpensAt:  registrationCloseTime(startsAt), // 旧列名：现在存报名截止时间
 		CheckinClosesAt: startsAt.Add(-roomCodeLead),     // 旧列名：现在存房间码解锁时间
@@ -735,13 +710,6 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	if patch.CoverURL != nil {
 		updates["cover_url"] = strings.TrimSpace(*patch.CoverURL)
 	}
-	if patch.Brand != nil {
-		brand, err := normalizeTournamentBrand(*patch.Brand)
-		if err != nil {
-			return nil, err
-		}
-		updates["brand"] = brand
-	}
 	if patch.StartsAt != nil {
 		startsAt := patch.StartsAt.UTC()
 		if startsAt.IsZero() {
@@ -1074,7 +1042,6 @@ func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit
 			Title:                t.Title,
 			Description:          t.Description,
 			CoverURL:             t.CoverURL,
-			Brand:                t.Brand,
 			StartsAt:             t.StartsAt,
 			RegistrationClosesAt: registrationCloseTime(t.StartsAt),
 			MaxTeams:             t.MaxTeams,

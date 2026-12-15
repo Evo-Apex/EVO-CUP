@@ -269,7 +269,7 @@ function GuestPanel() {
                 创建属于你的战队！
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-muted">
-                登录后即可创建、加入战队，组建你的最强三人组，征战 ApexNexus 吧！
+                登录后即可创建、加入战队，组建你的最强三人组，征战 Evo Cup 吧！
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -409,7 +409,7 @@ export default function Teams() {
     <div className="space-y-9">
       <Seo
         title="我的战队"
-        description="创建或加入 ApexNexus 战队：人数不限，满 3 人就能报名 20 队社区赛事；入队走转会邀请。"
+        description="创建或加入 EVO CUP 战队：人数不限，满 3 人就能报名 20 队社区赛事；入队走转会邀请。"
         canonicalPath="/teams"
       />
       <TeamsHero
@@ -508,7 +508,7 @@ export default function Teams() {
         ) : community.length === 0 ? (
           <EmptyState
             title="还没有登记在册的战队"
-            description="成为第一支在 ApexNexus 登记的战队。"
+            description="成为第一支在 EVO CUP 登记的战队。"
             action={<CreateTeamButton verified={verified} onOpen={openCreate} />}
           />
         ) : (

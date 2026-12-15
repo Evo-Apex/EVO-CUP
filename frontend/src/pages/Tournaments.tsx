@@ -207,7 +207,7 @@ export default function Tournaments() {
     <div className="space-y-6">
       <Seo
         title="赛事矩阵 · 官方/社区赛事与报名"
-        description="浏览 ApexNexus 官方与社区赛事：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3，候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。"
+        description="浏览 EVO CUP 官方与社区赛事：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3，候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。"
         canonicalPath="/tournaments"
       />
       {/* 全宽页头 */}

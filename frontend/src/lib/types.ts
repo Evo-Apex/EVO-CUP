@@ -172,8 +172,6 @@ export interface TournamentView {
   title: string;
   description: string;
   coverUrl: string;
-  /** 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。 */
-  brand: string;
   startsAt: string;
   /** 报名截止时间：开赛前 3 小时。 */
   registrationClosesAt: string;

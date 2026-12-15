@@ -226,7 +226,7 @@ function EvoHero({ live }: { live: LiveProps }) {
               </div>
 
               <h1 className="mt-6 font-display text-[clamp(2.5rem,8vw,6.8rem)] font-bold uppercase leading-[1.02] tracking-[0.01em]">
-                ApexNexus
+                EVO CUP
                 <br />
                 <span className="text-ember">玩家社区</span>
               </h1>
@@ -246,7 +246,7 @@ function EvoHero({ live }: { live: LiveProps }) {
               </div>
 
               <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-                <span>ApexNexus · PLAYER COMMUNITY</span>
+                <span>EVO CUP · PLAYER COMMUNITY</span>
                 <span className="hidden h-3 w-px bg-line sm:block" />
                 <span>SSE 实时跳分</span>
                 <span className="hidden h-3 w-px bg-line sm:block" />
@@ -577,18 +577,18 @@ export default function Home() {
   };
 
   /*
-    首页 meta：<Seo /> 会自动补「 · ApexNexus」后缀，这里只传品牌名前半段。
+    首页 meta：<Seo /> 会自动补「 · EVO CUP」后缀，这里只传品牌名前半段。
   */
   const seo = (
     <Seo
-      title="ApexNexus 玩家社区"
+      title="EVO CUP 玩家社区"
       description="Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录与积分榜。"
       canonicalPath="/"
       jsonLd={{
         "@context": "https://schema.org",
         "@type": "WebSite",
-        name: "ApexNexus",
-        description: "ApexNexus 玩家社区：Apex 英雄社区赛事、战队与积分",
+        name: "EVO CUP",
+        description: "EVO CUP 玩家社区：Apex 英雄社区赛事、战队与积分",
         inLanguage: "zh-CN",
       }}
     />

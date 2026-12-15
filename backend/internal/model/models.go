@@ -647,11 +647,7 @@ type Tournament struct {
 	Title       string    `gorm:"size:120;not null" json:"title"`
 	Description string    `gorm:"type:text" json:"description"`
 	CoverURL    string    `gorm:"size:512" json:"coverUrl"`
-	// Brand 是赛事的品牌主题：apexnexus = 站点默认（我们自己的品牌），
-	// evo-cup = EVO CUP 专门主题。前端按它挑品牌档案（名称/logo/文案）渲染
-	// 赛事页与 SEO；站点其余页面一律用站点默认品牌。
-	Brand     string    `gorm:"size:32;not null;default:apexnexus;index" json:"brand"`
-	StartsAt  time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
+	StartsAt    time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
 	// 两个旧列名沿用签到时代的叫法（2026-12-15 取消签到）：现在 CheckinOpensAt 存报名截止时间
 	// （开赛前 3 小时），CheckinClosesAt 存房间码解锁时间（开赛前 5 分钟）。只为数据好查，
 	// 程序里一律按 StartsAt 现算（registrationCloseTime / roomCodeLead），不读这两列。
@@ -685,15 +681,6 @@ type Tournament struct {
 	CreatedAt      time.Time        `json:"createdAt"`
 	UpdatedAt      time.Time        `json:"updatedAt"`
 }
-
-// 赛事品牌主题（Tournament.Brand）。
-//
-// 站点级品牌由前端默认（apexnexus，我们自己的）；EVO CUP 是专门主题，
-// 只有挂了 evo-cup 的赛事页面才用 EVO CUP 的名称、logo 与文案。
-const (
-	TBrandApexNexus = "apexnexus"
-	TBrandEvoCup    = "evo-cup"
-)
 
 // NewsPost 是站点资讯/公告。公开接口只暴露 published，草稿仅管理员可见。
 type NewsPost struct {
