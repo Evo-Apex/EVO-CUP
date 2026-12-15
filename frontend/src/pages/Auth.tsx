@@ -162,7 +162,7 @@ function LogoMark({ className }: { className?: string }) {
 
   return (
     <img
-      src="/assets/brand/app-icon-512.png"
+      src="/assets/brand/apexnexus.png"
       alt="ApexNexus"
       className={cn("object-contain", className)}
       onError={() => setBroken(true)}

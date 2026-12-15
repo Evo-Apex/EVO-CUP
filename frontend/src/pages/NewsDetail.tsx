@@ -116,7 +116,7 @@ export default function NewsDetail() {
         name: "ApexNexus",
         logo: {
           "@type": "ImageObject",
-          url: `${origin}/assets/brand/app-icon-512.png`,
+          url: `${origin}/assets/brand/apexnexus.png`,
         },
       },
       mainEntityOfPage: {

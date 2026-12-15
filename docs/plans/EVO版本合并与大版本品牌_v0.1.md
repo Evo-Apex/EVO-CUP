@@ -1,0 +1,154 @@
+# EVO 版本合并与大版本品牌 · v0.1
+
+> 2026-12-15 · 维护者定了三件事：① 品牌图标全面换成 `apexnexus.png`；② 把「合并进来的 EVO 版本到底做了什么」写成文档；③ 准备把 `D:\ApexNexus-EVO` 的 EVO 逻辑合并进大版本 `D:\ApexNexus`，并撤回我们先前做的品牌尝试。本文是合并前的完整底账与执行方案。
+
+---
+
+## 0. 一句话总结
+
+两个仓库同源：**大版本**（`D:\ApexNexus`，YtMour/ApexNexus）是主开发线，走到了 v33 legal；**合并版**（`D:\ApexNexus-EVO`）是维护者拿接近 v33 的快照重新初始化出去的 EVO 分支，上游 PR #1（`ba25da5`）把 EVO CUP 的规则改动（战队不限人数、取消签到、雇佣兵合同、传奇记录等）合了进去；我们又在两边各做了一次品牌尝试。合并 = 把 `ba25da5` 相对分叉点的增量搬进大版本，品牌以**大版本的皮肤品牌注册表**（`f8916b1`）为准，EVO 仓库那边的赛事级品牌尝试（`07ff6e7`）撤回不带入。
+
+---
+
+## 1. 仓库拓扑
+
+| | 大版本 | 合并版（EVO） |
+|---|---|---|
+| 路径 | `D:\ApexNexus` | `D:\ApexNexus-EVO` |
+| remote | `YtMour/ApexNexus` | `YtMuxiao/ApexNexus-EVO`（PR #1 上游） |
+| 历史 | 完整开发史，HEAD `f8916b1`（皮肤品牌）← `6b95056`（legal v33） | 重新初始化，仅 3 提交：`f9e3fa9` root 快照 → `ba25da5` PR #1 → `07ff6e7` 我们的尝试#1 |
+| 分叉点 | `f9e3fa9` 的 tree 与大版本任何提交**不精确相等**（EVO root 自带改动），最接近 v33 头（差 197 文件）——EVO 作者从接近 v33 的状态拿的快照 | |
+| compose | 两边 `docker-compose.yml` 都写死 `name: apexnexus` → **同项目同卷**，从哪个目录 `up` 哪个目录的代码接管栈；端口 WEB 48773 / API 48880 / PG 48532 / Redis 48379 | |
+| 合并通道 | 大版本已 `git remote add evo D:\ApexNexus-EVO && git fetch evo`，`evo/main` 的全部对象（含 `f9e3fa9` 的 blob）都在大版本对象库里，**跨仓库 diff/apply 不需要再开第二台机器** | |
+
+## 2. EVO 版本（PR #1，`f9e3fa9 → ba25da5`）做了哪些
+
+187 文件，+7086 / −4829。提交信息原文就是功能清单，分类如下：
+
+### 站点
+- 站名改 EVO CUP；去掉 4 张 AI 插画（赛事封面、资讯默认封面、首页大图、页头背景）改纯色底
+- 首页去掉几块说明和「从报名到冠军」流程；赛事统计改显示注册的战队 / 选手 / 已举办的比赛
+- 地图名改中文；「三人小队」统一叫「战队」
+
+### 战队
+- 人数不限、不分主力替补；入队只走**队长邀请 + 选手同意**（入队申请整套删掉）
+- 常用定位改一号位 / 二号位 / 三号位；只有未过审的战队显示红色标记
+
+### 赛事
+- **取消签到**；报名在开赛前 3 小时截止（建赛事时开赛时间必须 ≥ 3 小时 10 分后）
+- 报名时选 3～4 人上场；裁判录分可记每人用的传奇（`match_legend_picks`）
+- 赛事详情去掉信息行和分享按钮
+
+### 雇佣兵
+- 一名选手最多给 3 支战队当雇佣兵：队长邀请、选手同意，双方可解除，比赛结束前不能解除
+- 每队上场最多 2 名雇佣兵，算进报名人数；同一场比赛不能给两支队上场
+
+### 转会大厅
+- 选手卡片显示 ELO 和参赛场数，不显示审核标记和 EA ID
+
+### 数据库
+- AutoMigrate 自动处理；新增迁移 `0016_positions_slots` / `0017_match_legend_picks` / `0018_no_subs` / `0019_mercenary_contracts`
+
+### 代码增量（新增文件）
+- 后端：`model/legends.go`、`service/maps.go`、`service/match_legends.go`、`service/mercenary_contract.go`、`service/site_stats.go`、`httpapi/site_stats_handlers.go` + 各自测试
+- 前端资产：`public/assets/legends/*_Icon.svg`（约 30 个传奇 SVG 图标 + LICENSE.txt）
+- 文档：`UPSTREAM.md`
+
+### 资产清理（删除文件）——⚠️ 合并冲突重灾区
+- `assets/brand/app-icon-512.png`（旧品牌图标）
+- `assets/hero-arena.webp`（首页大图 / 默认分享图）
+- `assets/covers/community-cup.webp` / `legends-lineup.webp` / `rookie-ladder.webp`
+- `assets/legends/` 5 张旧 webp 图标（被 SVG 取代）
+
+### 验证基线（EVO 仓库侧）
+- go vet、go test ./... 通过；前端 typecheck、vite build 通过
+- `scripts/api-e2e.mjs` 按新规则改过；**原版代码跑它本来就有 60 项失败**（聊天、自定义角色等接口代码里没有），改完后失败还是这 60 项，无新增；`api-smoke.mjs` 12/12 通过
+
+## 3. 我们做过的两次品牌尝试
+
+### 尝试 #1：赛事级品牌（EVO 仓库 `07ff6e7`，32 文件 +340/−125）——**拟撤回**
+- 后端：`Tournament.Brand` 字段（`TBrand` 常量 + `normalizeTournamentBrand` + 管理端审计 + 迁移 `0020_tournament_brand`）+ seed 两场演示赛事 + calendar PRODID 改 ApexNexus
+- 前端：`lib/brand.ts` BRANDS 注册表 + `Seo` 加 `brand` prop + 管理端赛事表单品牌下拉 + SharePoster/TournamentDetail/AppShell/WelcomeCurtain/index.html 共 16 文件扫品牌字面量
+- 新图标 `public/assets/brand/apexnexus.png`（白蓝 A 锐角标 1024²）首发于此
+- **撤回理由**：品牌挂在赛事上是第一版设计；维护者随后定案「品牌跟皮肤走」（尝试 #2），赛事级品牌被取代
+
+### 尝试 #2：皮肤级品牌（大版本 `f8916b1` + 图标补全，6+6 文件）——**保留**
+- `lib/brand.ts`：BRAND_APEXNEXUS / BRAND_EVO_CUP + `brandForSkin(skin)`——evo 皮肤出 EVO CUP，apex/ember 出 ApexNexus
+- `seo.ts`：SITE 展开站点默认品牌；organizationNode / websiteNode / withSiteSuffix / buildSiteGraph 加 `brandId` 参数
+- `Seo.tsx`：订阅偏好 store 的 skin，标题后缀 / description / og / JSON-LD 全按皮肤品牌出
+- `AppShell`：BRAND_ICON + 侧栏 logo 换新图标（useSkinIcon 页签图标随皮肤机制生效）
+- `index.html`：PNG 图标 / apple-touch-icon / JSON-LD logo 换 `apexnexus.png` 1024²
+- 图标补全（同日）：Auth 登录页、NewsDetail JSON-LD、manifest PWA、AppShell 顶栏 + 页脚、AdminApp 后台侧栏——共 6 处 `app-icon-512.png` → `apexnexus.png`
+- 大版本已有的皮肤品牌化保留：WelcomeCurtain BRANDING map、Home 首页 skin 条件 Seo、EvoFooter EVO CUP 字标、useSkinIcon
+
+## 4. 合并方案（EVO 逻辑 → 大版本）
+
+### 4.1 策略：增量 patch，不是整树覆盖
+
+EVO root 重新初始化过、无共享历史，`git merge` 拿不到正确 base。用分叉点内容当 base：
+
+```powershell
+cd D:\ApexNexus
+git checkout -b merge/evo-logic            # 合并分支
+git diff f9e3fa9 ba25da5 --binary | git apply --3way --index
+# --3way 用 f9e3fa9 的 blob（已在对象库）做逐文件三方合并，
+# 大版本在分叉后改过的文件出冲突标记，人工裁决
+```
+
+**为什么不是 `git checkout evo/main -- .`**：那会把 EVO 版本的全部差异（含大版本分叉后 197 文件的进步）整体倒回来。
+
+### 4.2 已知冲突热点（两边都动过的文件）
+
+| 文件 | 裁决方向 |
+|---|---|
+| `frontend/index.html` | EVO 版站名 EVO CUP + 删 hero-arena 引用 vs 大版本 ApexNexus 壳 + 新图标 → **大版本为准**（静态壳 = ApexNexus，皮肤品牌运行时切换） |
+| `frontend/src/components/Seo.tsx` / `lib/seo.ts` | EVO 版（尝试#1 之前无品牌，但 PR#1 改过）vs 大版本皮肤品牌版 → **大版本皮肤品牌版为准** |
+| `frontend/src/components/layout/AppShell.tsx` | 双方大改（EVO 规则字面量「战队」+ 大版本皮肤品牌 + 图标）→ 逐块合，品牌/图标取大版本，规则字面量取 EVO |
+| `frontend/src/pages/Home.tsx` | EVO 版首页瘦身（去流程块、统计改三项）+ 大版本皮肤品牌 Seo → 结构取 EVO，Seo 块取大版本 |
+| `frontend/src/admin/pages/Tournaments.tsx` | EVO 版表单改动 vs 大版本品牌下拉（尝试#1 不在大版本，冲突小）→ EVO 为准 |
+| `frontend/public/manifest.webmanifest` / `robots.txt` / `sitemap.xml` | 站名与图标 → 大版本为准 |
+| `backend/internal/httpapi/router.go` / `model/models.go` / `service/*` | EVO 规则增量（签到取消、邀请制、雇佣兵合同、传奇记录）→ EVO 为准，大版本分叉后的改动保留 |
+
+### 4.3 资产冲突（PR#1 的删除清单 vs 大版本引用）
+
+| 被 EVO 删的资产 | 大版本引用 | 裁决 |
+|---|---|---|
+| `hero-arena.webp` | `SITE.defaultImage`（默认分享图 1536×1024）、index.html og/twitter | **保留**（apply 后从 `f9e3fa9` 单独 checkout 回来），否则分享图 404 |
+| `app-icon-512.png` | 大版本已全部换成 `apexnexus.png`（尝试#2 + 图标补全） | 随 EVO 删，无引用 |
+| `covers/*.webp` ×3 | seo.ts knownImagePrefixes 有 `/assets/covers/`、NewsDetail 可能引用 | 检查引用后决定：有引用则保留，无则随 EVO 删 |
+| `legends/*Icon.webp` ×5 | 被 SVG 取代 | 随 EVO 删 |
+
+### 4.4 品牌裁决（合并后的最终态）
+
+- **皮肤级品牌**（大版本 `f8916b1` 体系）：evo 皮肤 → EVO CUP 档案；apex/ember → ApexNexus 档案。Seo / JSON-LD / og / 页签图标全部随皮肤
+- **赛事级品牌**（尝试#1 的 `Tournament.Brand`）：**不带入**——大版本后端没有 Brand 字段，管理端表单没有品牌下拉，合并后维持皮肤级单轨
+- 图标：`apexnexus.png` 全站统一（favicon PNG / apple-touch / JSON-LD logo / 顶栏 / 侧栏 / 登录页 / 后台 / manifest）
+
+### 4.5 数据库
+
+- EVO 新增迁移 `0016～0019`：AutoMigrate 自动跑（`db.go` 的迁移清单要随 patch 进来）
+- 大版本线上库（`apexnexus-postgres`，3 天卷）已有 owner + 演示赛事；0016～0019 是加列/加表，无破坏
+- 尝试#1 的 `0020_tournament_brand` **不进大版本**（随尝试#1 撤回；线上库 tournament 表已有 brand 列，多余列无害，留着）
+
+### 4.6 执行顺序
+
+1. `git checkout -b merge/evo-logic`（基于 `f8916b1` + 图标补全）
+2. `git diff f9e3fa9 ba25da5 --binary | git apply --3way --index`
+3. 逐冲突裁决（按 4.2 / 4.3 表）
+4. `hero-arena.webp` 从 `f9e3fa9` checkout 回来（若 4.3 判定保留）
+5. `go vet && go test ./...`（后端）+ `npm run typecheck && npm run build`（前端）
+6. `scripts/api-smoke.mjs` 12/12；api-e2e 对照基线（EVO 版自带 60 项已知失败，无新增即可）
+7. `docker compose up -d --build` 部署 + 浏览器逐页：首页 / 战队（邀请制）/ 赛事详情（无签到）/ 雇佣兵 / 转会大厅 / 后台
+8. 皮肤切换回归：apex / ember / evo 三皮肤 × 品牌档案 × 页签图标
+9. commit + push + CG 落档
+
+## 5. 待议问题（与爸爸讨论）
+
+1. **撤回范围**：「撤回 EVO 版本前面我们做的尝试」我的理解 = 撤尝试#1（EVO 仓库的赛事级品牌 `07ff6e7`，不带入合并），保留尝试#2（大版本皮肤品牌 `f8916b1`，今天刚定的设计）。对吗？还是两边都回滚、合并后重做品牌？
+2. **hero-arena.webp**：EVO 版删了它（首页改纯色底），但大版本的默认分享图靠它。合并后**保留**（我的建议，分享图不 404）还是随 EVO 删、分享图改 evo.png？
+3. **「三人小队」→「战队」措辞**：EVO 版全局统一叫「战队」，大版本三皮肤并存。合并后措辞跟 EVO（我的建议，规则是 EVO 定的）？
+4. **站名静态壳**：EVO 版 index.html/manifest/sitemap 全改 EVO CUP；合并后静态壳用 ApexNexus（皮肤品牌运行时切）——爬虫只看到 ApexNexus。接受，还是上 SSR？
+
+---
+
+*关联：`frontend/src/lib/brand.ts` · `frontend/src/lib/seo.ts` · `frontend/src/components/Seo.tsx` · 大版本 `f8916b1` · EVO 仓库 `07ff6e7`/`ba25da5`/`f9e3fa9` · CG `mem_1797324537828_9010c5`（尝试#1）· `mem_1797324825841_5e571b`（尝试#2）*

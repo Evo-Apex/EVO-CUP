@@ -262,7 +262,7 @@ function ApexFooter() {
         <div className="grid gap-8 md:grid-cols-12">
           <div className="md:col-span-6 lg:col-span-5">
             <div className="flex items-center gap-3">
-              <img src="/assets/brand/app-icon-512.png" alt="" className="h-8 w-8 opacity-80" loading="lazy" decoding="async" />
+              <img src="/assets/brand/apexnexus.png" alt="" className="h-8 w-8 opacity-80" loading="lazy" decoding="async" />
               <div>
                 <div className="font-display text-base font-bold uppercase tracking-[0.2em] text-ink">
                   Apex<span className="text-ember">Nexus</span>
@@ -323,7 +323,7 @@ function EmberFooter() {
       <div className="ember-divider h-[3px] w-full opacity-80" />
       <div className="mx-auto w-full max-w-[1100px] px-4 py-14 text-center sm:px-6 lg:px-10">
         <div className="flex flex-col items-center gap-3">
-          <img src="/assets/brand/app-icon-512.png" alt="" className="h-11 w-11 opacity-90" loading="lazy" decoding="async" />
+          <img src="/assets/brand/apexnexus.png" alt="" className="h-11 w-11 opacity-90" loading="lazy" decoding="async" />
           <div className="font-display text-xl font-bold uppercase tracking-[0.3em] text-ink">
             Apex<span className="text-ember">Nexus</span>
           </div>
