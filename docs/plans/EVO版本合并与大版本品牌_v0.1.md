@@ -66,7 +66,7 @@
 
 ## 3. 我们做过的两次品牌尝试
 
-### 尝试 #1：赛事级品牌（EVO 仓库 `07ff6e7`，32 文件 +340/−125）——**拟撤回**
+### 尝试 #1：赛事级品牌（EVO 仓库 `07ff6e7`，32 文件 +340/−125）——**已撤回**（EVO 仓库 `f82e64a` revert，树回到 `ba25da5`；内容已移植进大版本 `4673370`）
 - 后端：`Tournament.Brand` 字段（`TBrand` 常量 + `normalizeTournamentBrand` + 管理端审计 + 迁移 `0020_tournament_brand`）+ seed 两场演示赛事 + calendar PRODID 改 ApexNexus
 - 前端：`lib/brand.ts` BRANDS 注册表 + `Seo` 加 `brand` prop + 管理端赛事表单品牌下拉 + SharePoster/TournamentDetail/AppShell/WelcomeCurtain/index.html 共 16 文件扫品牌字面量
 - 新图标 `public/assets/brand/apexnexus.png`（白蓝 A 锐角标 1024²）首发于此
@@ -151,6 +151,53 @@ git diff f9e3fa9 ba25da5 --binary | git apply --3way --index
 3. **静态壳站名后果**（已解释，待表态）：无 JS 爬虫与社交分享卡片只看静态壳 → 一律 ApexNexus；Googlebot 跑 JS 但无 localStorage → 默认 apex 皮肤 → ApexNexus，**evo 子域名靠 Host 检测例外出 EVO CUP**；带 JS 浏览器切 evo 皮肤 → 运行时 Seo 出 EVO CUP。要爬虫/分享卡片也分品牌：evo 子域名（免费）或 SSR/按 Host 双壳（贵）。
 4. **「三人小队」→「战队」措辞**（倾向已定）：跟随 EVO（规则是 EVO 定的，apex/ember 借鉴）。
 
+## 6. 执行结果（2026-12-15，合并提交 `4673370`）
+
+### 6.1 执行记录（对应 4.6 十步）
+
+- 分支 `merge/evo-logic`（基于 `1060c0f`）；两段 patch 均 `git diff --binary --output` + `git apply --3way --index`：
+  - `.evo-merge.patch`（`f9e3fa9→ba25da5`，3.4MB）：187 文件 = 175 clean + 12 冲突（18 hunk）
+  - `.brand.patch`（`ba25da5→07ff6e7`，925KB）：9 文件冲突
+- 冲突裁决按 4.2 表执行：品牌壳 / 图标 / SEO（index.html · AppShell · Auth · NewsDetail · seo.ts · Seo.tsx · WelcomeCurtain · Settings）→ 大版本皮肤系统；规则措辞 / 结构（README · router · admin_todo · team_apply · Dashboard · TeamDetail · Home FLOW 区）→ EVO；Home.tsx 双收（ApexEditorial 骨架 ours + SiteStats theirs）
+- `hero-arena.webp` 从 `f9e3fa9` checkout 恢复（PR#1 删过；维护者看图后定保留）
+- Seo.tsx 合流形态：`brand` prop（赛事级）优先，未挂按 `brandForSkin(skin)` 回落；brand.ts = 皮肤注册表 + `BrandContext`/`useBrand`/`DEFAULT_BRAND_ID`
+
+### 6.2 漂移捞回（大版本有、EVO 不知道的功能）
+
+| 文件 | 捞回内容 |
+| --- | --- |
+| `router.go` | `me/tournament-applications`（社区办赛申请；路由守卫测试逼出来的） |
+| `tournament_application.go` | `checkinLead`/`checkinCutoff` → `registrationCloseTime` + `roomCodeLead`（EVO 新语义） |
+| `Home.tsx` | GradientText / SpotlightCard / newsCover / MODULES / STEPS / POSITIONS / LEGEND_ICONS / withFallback / POSITION_ICONS（EVO 删了定义，保留区块还在用） |
+| `shared.tsx` / `format.ts` | `RankTag`（ChatPanel 依赖）/ `POSITION_ICONS` |
+| `admin.go` | `SetUserSuspended` 等早已随漂移搬进 `admin_staff.go`——审计确认非丢失 |
+
+### 6.3 验证
+
+- `go vet` 0 · `go test ./...` 全绿 · `tsc --noEmit` 0 · `vite build` 3.87s + 87 gz
+- API 冒烟：health / tournaments / teams / **site-stats** / hall / public/settings 全 200
+- DB：match_legend_picks · mercenary_contracts · team_applications 三新表 + `brand` 列 + `sub` 列已删 + registrations.roster jsonb 含 userId/mercenary（0016 是 users.preferred_roles 数据清理，非新列）
+- 容器 Home chunk grep 到 site-stats 与 EVO CUP；`push origin main`（1060c0f..4673370）
+- CG：`mem_1797326306584_e0736b`（verified）
+
+### 6.4 完成度审计（187 文件逐个对 EVO 版比对）
+
+- **EVO 有 / 我们缺 = 0**；我们新增 = 1（hero-arena.webp）
+- 内容差异 47 文件，全部为：品牌壳 / 皮肤系统 / 漂移功能 / 注释重构——超集或等价，无误删（抽查 admin.go · admin_bulk.go · types.ts · zh-CN.json · backup.go 确认）
+- 其余 ~130 文件 0 行差异 = CRLF/LF 换行差（提交时已归一化）
+
+### 6.5 EVO 仓库撤回
+
+- `07ff6e7` → `git revert` → **`f82e64a`**，树与 `ba25da5` 逐字节一致；push origin（07ff6e7..f82e64a）
+- EVO 仓库 = 纯 EVO 版本；赛事级品牌层只活在大版本里
+
+### 6.6 遗留可选项
+
+1. nginx 双壳 `index-evo.html` + `map $host`（§5 方案；evo 子域名 Host 检测已覆盖 JS 场景）
+2. 删 `merge/evo-logic` 分支 + `git remote remove evo`
+3. ApexCompete 静态文案里的「签到开启/截止」「3 主力 + 1 替补」行随新规则更新（区别文档 §6 恢复锚点范畴）
+4. api-e2e 对照 60 项已知失败基线
+
 ---
 
-*关联：`frontend/src/lib/brand.ts` · `frontend/src/lib/seo.ts` · `frontend/src/components/Seo.tsx` · 大版本 `f8916b1` · EVO 仓库 `07ff6e7`/`ba25da5`/`f9e3fa9` · CG `mem_1797324537828_9010c5`（尝试#1）· `mem_1797324825841_5e571b`（尝试#2）*
+*关联：`frontend/src/lib/brand.ts` · `frontend/src/lib/seo.ts` · `frontend/src/components/Seo.tsx` · 大版本 `f8916b1` · 合并提交 `4673370` · EVO 仓库 `f82e64a`(revert)/`07ff6e7`/`ba25da5`/`f9e3fa9` · CG `mem_1797324537828_9010c5`（尝试#1）· `mem_1797324825841_5e571b`（尝试#2）· `mem_1797326306584_e0736b`（合并执行）*
