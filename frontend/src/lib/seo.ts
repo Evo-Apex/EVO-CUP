@@ -1,3 +1,5 @@
+import { BRAND_APEXNEXUS, brandById, type BrandId } from "./brand";
+
 /**
  * SEO 基础设施：站点常量 / 路由默认 meta / 绝对 URL / 站点级结构化数据。
  *
@@ -7,26 +9,22 @@
  * 3. Organization + WebSite 两份全站 JSON-LD 只在这里定义一次，任何页面挂 <Seo /> 都自动带上。
  */
 
-/** 站点级常量。换正式域名只改 placeholderOrigin，或构建时注入 VITE_SITE_URL。 */
+/**
+ * 站点级常量。品牌可见值（名称 / 标语 / logo / 分享图）来自品牌注册表的
+ * **站点默认品牌**（ApexNexus）；evo 皮肤的品牌档案见 lib/brand.ts，
+ * <Seo /> 按当前皮肤取档案覆盖。换正式域名只改 placeholderOrigin。
+ */
 export const SITE = {
-  name: "ApexNexus",
-  shortName: "ApexNexus",
-  tagline: "Apex 社区赛指挥中枢",
-  defaultTitle: "ApexNexus · Apex 社区赛指挥中枢",
-  defaultDescription:
-    "ApexNexus 是面向 Apex 英雄玩家的社区赛平台：三人小队集结、20 队名额锁定、自动签到递补、赛程日历与 ALGS 实时积分榜。",
-  /** 默认分享图（1536×1024，3:2）。补一张 1200×630 的专用 OG 图后改这里即可。 */
-  defaultImage: "/assets/hero-arena.webp",
-  defaultImageWidth: 1536,
-  defaultImageHeight: 1024,
+  ...BRAND_APEXNEXUS,
   /** 已知尺寸的站内图片前缀：只有这些才敢声明 og:image:width / height。 */
-  knownImagePrefixes: ["/assets/hero-arena.webp", "/assets/covers/"],
-  logo: "/assets/brand/app-icon-512.png",
-  logoWidth: 512,
-  logoHeight: 512,
+  knownImagePrefixes: [
+    "/assets/hero-arena.webp",
+    "/assets/covers/",
+    "/assets/brand/apexnexus.png",
+    "/assets/evo/evo.png",
+  ],
   locale: "zh_CN",
   lang: "zh-CN",
-  themeColor: "#06070a",
   contactEmail: "ops@apexnexus.example",
   /**
    * 占位域名：robots.txt / sitemap.xml / index.html 里写死的都是它。
@@ -104,12 +102,13 @@ export function clampText(text: string, max = 160): string {
   return `${(lastStop > max * 0.6 ? cut.slice(0, lastStop) : cut).trim()}…`;
 }
 
-/** 标题补站点后缀；已经带站点名的（首页那种）不重复加。 */
-export function withSiteSuffix(title: string): string {
+/** 标题补站点后缀；已经带站点名的（首页那种）不重复加。brandId 缺省站点默认品牌。 */
+export function withSiteSuffix(title: string, brandId?: BrandId): string {
+  const brand = brandById(brandId);
   const clean = (title ?? "").trim();
-  if (!clean) return SITE.defaultTitle;
-  if (clean.includes(SITE.name)) return clean;
-  return `${clean} · ${SITE.name}`;
+  if (!clean) return brand.defaultTitle;
+  if (clean.includes(brand.name)) return clean;
+  return `${clean} · ${brand.name}`;
 }
 
 /** 私密路由：后台、个人中心、登录注册。这些路径一律 noindex。 */
@@ -227,23 +226,24 @@ export function resolveRouteMeta(input: string): RouteMeta | null {
   return null;
 }
 
-/** 站点级 Organization 节点：全站共用一份，页面节点用 @id 引用它。 */
-export function organizationNode(): JsonLdNode {
+/** 站点级 Organization 节点：全站共用一份，页面节点用 @id 引用它。brandId 缺省站点默认品牌。 */
+export function organizationNode(brandId?: BrandId): JsonLdNode {
   const origin = siteOrigin();
+  const brand = brandById(brandId);
   return {
     "@type": "Organization",
     "@id": `${origin}/#organization`,
-    name: SITE.name,
-    alternateName: SITE.tagline,
+    name: brand.name,
+    alternateName: brand.tagline,
     url: `${origin}/`,
-    description: SITE.defaultDescription,
+    description: brand.defaultDescription,
     logo: {
       "@type": "ImageObject",
       "@id": `${origin}/#logo`,
-      url: absoluteUrl(SITE.logo),
-      width: SITE.logoWidth,
-      height: SITE.logoHeight,
-      caption: SITE.name,
+      url: absoluteUrl(brand.logo),
+      width: brand.logoWidth,
+      height: brand.logoHeight,
+      caption: brand.name,
     },
     image: { "@id": `${origin}/#logo` },
     contactPoint: [
@@ -258,15 +258,16 @@ export function organizationNode(): JsonLdNode {
 }
 
 /** 站点级 WebSite 节点。没做站内搜索 URL，所以不写 SearchAction（写了也走不通）。 */
-export function websiteNode(): JsonLdNode {
+export function websiteNode(brandId?: BrandId): JsonLdNode {
   const origin = siteOrigin();
+  const brand = brandById(brandId);
   return {
     "@type": "WebSite",
     "@id": `${origin}/#website`,
     url: `${origin}/`,
-    name: SITE.name,
-    alternateName: SITE.tagline,
-    description: SITE.defaultDescription,
+    name: brand.name,
+    alternateName: brand.tagline,
+    description: brand.defaultDescription,
     inLanguage: SITE.lang,
     publisher: { "@id": `${origin}/#organization` },
   };
@@ -316,8 +317,12 @@ function sanitizeNode(raw: JsonLdNode): JsonLdNode | null {
  * 组装一个页面的完整 @graph：Organization + WebSite + 页面自己的节点。
  * 页面传 WebSite / Organization 时会被丢掉（站点级已经覆盖），其余节点按 @type+name 去重。
  */
-export function buildSiteGraph(page?: JsonLdNode | JsonLdNode[] | null, pageUrl?: string): JsonLdNode {
-  const nodes: JsonLdNode[] = [organizationNode(), websiteNode()];
+export function buildSiteGraph(
+  page?: JsonLdNode | JsonLdNode[] | null,
+  pageUrl?: string,
+  brandId?: BrandId,
+): JsonLdNode {
+  const nodes: JsonLdNode[] = [organizationNode(brandId), websiteNode(brandId)];
   const incoming = Array.isArray(page) ? page : page ? [page] : [];
   const seen = new Set<string>(nodes.map((node) => `${node["@type"]}|${node["@id"] ?? ""}`));
 

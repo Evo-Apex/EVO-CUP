@@ -38,7 +38,7 @@ import { NotificationBell } from "@/components/notifications/NotificationBell";
  * 品牌资源：EVO 分站用自己的三平面图标，apex / ember 仍用品牌 app 图标
  * -------------------------------------------------------------------------- */
 
-const BRAND_ICON = "/assets/brand/app-icon-512.png";
+const BRAND_ICON = "/assets/brand/apexnexus.png";
 const EVO_LOGO = "/assets/evo/evo.svg";
 const EVO_ICON_PNG = "/assets/evo/evo.png";
 /** 复用 index.css 里 EVO 的 --accent（#2f7bff），不新造色值。 */
@@ -685,7 +685,7 @@ export function AppShell() {
 
           <Link to="/" className="algs-side-logo shrink-0" aria-label="ApexNexus 首页">
             <img
-              src="/assets/brand/app-icon-512.png"
+              src="/assets/brand/apexnexus.png"
               alt=""
               className="h-7 w-7 shrink-0"
               loading="lazy"
