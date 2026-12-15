@@ -45,7 +45,6 @@ import {
 } from "@/features/news/NewsCard";
 import { api, qk } from "@/lib/api";
 import {
-  POSITION_ICONS,
   POSITION_LABELS,
   countdown,
   formatDateTime,
@@ -1845,10 +1844,6 @@ export default function Home() {
     magazine ? "xl:grid-cols-4" : "sm:grid-cols-3 xl:grid-cols-6",
   );
   const calendarEmpty = magazine ? "col-span-2 xl:col-span-3" : "col-span-2 sm:col-span-2 xl:col-span-5";
-  const positionsGrid = cn(
-    "grid gap-3",
-    magazine ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-5",
-  );
   const modulesGrid = cn(
     "grid gap-4",
     magazine ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-3",
@@ -1998,121 +1993,6 @@ export default function Home() {
               进入 <ArrowRight className="h-3 w-3" />
             </span>
           </Link>
-        </div>
-      </section>
-
-      {/* 05 · LEGENDS */}
-      <section className=" relative -mx-4 overflow-hidden border-y border-line/60 sm:-mx-6 lg:-mx-10">
-        <img
-          src="/assets/covers/legends-lineup.webp"
-          alt="五名传奇列队"
-          className="absolute inset-0 h-full w-full object-cover object-center opacity-45 [[data-mode=light]_&]:opacity-30"
-          loading="lazy"
-          decoding="async"
-          onError={hideImage}
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/30 [[data-mode=light]_&]:via-void/78" />
-        <div className="absolute inset-0 bg-gradient-to-t from-void via-transparent to-void/60 [[data-mode=light]_&]:to-void/45" />
-        <div className="scanline absolute inset-0" />
-
-        <div className="relative mx-auto w-full max-w-[1680px] px-4 py-14 sm:px-6 lg:px-10 lg:py-16">
-          <div className="grid grid-cols-12 gap-y-8 gap-x-2 lg:gap-8">
-            <div className={cn("col-span-12 min-w-0", magazine ? "lg:col-span-5" : "lg:col-span-4")}>
-              <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ion">
-                05 / LEGEND LINEUP
-              </div>
-              <h2 className="mt-2 font-display text-3xl font-bold uppercase leading-[1.02] text-ink sm:text-4xl">
-                五大定位
-                <br />
-                <GradientText>一支完整小队</GradientText>
-              </h2>
-              <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted">
-                三个人上场，五个位置各司其职：突击开团、游击切后、侦察喂信息、控制切圈、支援兜底。
-              </p>
-              {/* 组队大厅（含「找队友」入口）在 EVO 分站是隐藏模块，链接直接不渲染 */}
-              {flat ? null : (
-                <Link
-                  to="/hall?type=lfg"
-                  className="mt-6 inline-flex items-center gap-2 font-display text-xs uppercase tracking-[0.2em] text-ember transition-colors hover:text-ember-soft"
-                >
-                  去组队大厅补位 <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              )}
-            </div>
-
-            <div className={cn("col-span-12", magazine ? "lg:col-span-7" : "lg:col-span-8")}>
-              <div className={positionsGrid}>
-                {POSITIONS.map((position) => (
-                  <div
-                    key={position.key}
-                    className="hud-frame clip-notch-sm border border-line/70 bg-void/75 p-4 backdrop-blur-sm transition-colors hover:border-ember/40"
-                  >
-                    <img
-                      src={LEGEND_ICONS[position.key]}
-                      alt=""
-                      loading="lazy"
-                      className="mb-2 h-16 w-16 object-contain object-left opacity-90"
-                    />
-                    <div className="font-display text-2xl leading-none text-ember">
-                      {POSITION_ICONS[position.key]}
-                    </div>
-                    <div className="mt-2.5 font-display text-base font-bold text-ink">
-                      {POSITION_LABELS[position.key]}
-                    </div>
-                    <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
-                      {position.en}
-                    </div>
-                    <p className="mt-2 text-[13px] leading-relaxed text-muted">{position.desc}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 06 · MODULES */}
-      <section className={cn(flat && "border-y border-line/60 bg-panel-2 py-8")}>
-        <SectionTitle
-          index="06 / SYSTEM MODULES"
-          title="作战模块"
-          hint="赛事、战队、积分、资讯、工具与反馈。"
-          action={
-            <Link
-              to="/tournaments"
-              className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
-            >
-              去赛事里验证 <ChevronRight className="h-3 w-3" />
-            </Link>
-          }
-        />
-
-        <div className={modulesGrid}>
-          {MODULES.map((module) => {
-            const Icon = module.icon;
-            return (
-              <SpotlightCard
-                key={module.title}
-                className="hud-frame clip-notch-sm p-5"
-                spotlightColor={spotlightColor}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center border border-line/80 bg-void/60 text-ember">
-                    <Icon className="h-5 w-5" />
-                  </span>
-                  <span className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">
-                    {module.tag}
-                  </span>
-                </div>
-                <h3 className="mt-4 font-display text-lg font-semibold text-ink">{module.title}</h3>
-                <p className="mt-2 text-xs leading-relaxed text-muted">{module.desc}</p>
-                <div className="mt-4 flex items-center gap-2 border-t border-line/60 pt-3 font-mono text-[11px] uppercase tracking-[0.16em] text-ember/80">
-                  <span className="h-1 w-1 rounded-full bg-ember" />
-                  {module.meta}
-                </div>
-              </SpotlightCard>
-            );
-          })}
         </div>
       </section>
 

@@ -60,14 +60,6 @@ export const POSITION_LABELS: Record<string, string> = {
   slot3: "三号位",
 };
 
-export const POSITION_ICONS: Record<string, string> = {
-  assault: "⚔",
-  skirmisher: "➤",
-  recon: "◎",
-  controller: "▣",
-  support: "✚",
-};
-
 export function positionLabel(pos?: string | null): string {
   if (!pos) return "未定";
   return POSITION_LABELS[pos] ?? pos;
