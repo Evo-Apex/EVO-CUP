@@ -205,6 +205,16 @@ git diff f9e3fa9 ba25da5 --binary | git apply --3way --index
 3. ApexCompete 静态文案里的「签到开启/截止」「3 主力 + 1 替补」行随新规则更新（区别文档 §6 恢复锚点范畴）
 4. api-e2e 对照 60 项已知失败基线
 
+### 6.8 补合并：ba25da5 被冲突解决吞掉的 Home 两节（2026-12-15 晚，提交 `8cbea55`）
+
+Papa 截图发现 evo 皮肤首页仍有「05 / LEGEND LINEUP 五大定位」区块——EVO 仓库 `ba25da5` 删过它。复查：
+
+- **根因**：合并时 Home.tsx 是 12 个冲突文件之一，ba25da5 的两处删除 hunk（`05 · LEGENDS` 全幅区块 + `06 · MODULES` 作战模块）被冲突解决以 ours 压回；EVO Home（779 行）flat 变体只剩 01 HERO → 02 LIVE OPS → 03 TOURNAMENT MATRIX → 04 BATTLE CALENDAR → CTA。
+- **全量审计**（EVO→main 逐文件 EVO-only 行扫描）：其余 EVO-only 行全部判定为「ours 赢」或注释——`lib/seo.ts`/`components/Seo.tsx`/`main.tsx`/`store/preferences.ts` 的 EVO-only 是品牌系统重写前的旧单皮肤版；`index.css` 的 EVO-only 是注释（`.hero-dark .text-ember` AA 规则 main 已是多选择器超集）；`WelcomeCurtain`/`AppShell` EVO-only=0（main 超集）；locales 与 Tournaments 的 EVO-only 是重写前旧文案。
+- **删除**：Home.tsx flat 变体 115 行（两节）+ 孤儿 `positionsGrid` 常量 + `POSITION_ICONS` import；`lib/format.ts` 的 `POSITION_ICONS` 导出同删（EVO 版无此导出）。2170→2050 行。
+- **保留**：Apex 编辑变体（apex 皮肤首页）的 `06 WHAT IS` 右侧 legends-lineup.webp 视觉卡 + `07 SYSTEM` 内五大定位 Grid——EVO 仓库 Home 没有 Apex 变体，这两处属大版本侧设计，不在 ba25da5 删除范围。
+- **验证**：容器 `Home-DcQVFqx0.js` grep `05 / LEGEND LINEUP`=0、`一支完整小队`=0、`SYSTEM MODULES`=0、`LEGEND LINEUP · 5 ROLES`=1（Apex 视觉卡残留即设计）；tsc 0；`d5d754c..8cbea55` push。
+
 ---
 
 *关联：`frontend/src/lib/brand.ts` · `frontend/src/lib/seo.ts` · `frontend/src/components/Seo.tsx` · 大版本 `f8916b1` · 合并提交 `af2ee7b`（原 `4673370`）· EVO 仓库 `f08ee8f`(revert)/`8643f92`(brand)/`ba25da5`/`f9e3fa9` · CG `mem_1797324537828_9010c5`（尝试#1）· `mem_1797324825841_5e571b`（尝试#2）· `mem_1797326306584_e0736b`（合并执行）*
