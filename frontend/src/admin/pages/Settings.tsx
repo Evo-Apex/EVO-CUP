@@ -579,7 +579,7 @@ export default function Settings() {
           <div className="px-4 py-2.5">
             <InfoRow label="前端版本" value={`v${APP_VERSION}`} />
             <InfoRow label="API 地址" value={apiBase} />
-            <InfoRow label="外观" value="evo · 深色（固定，不可切换）" />
+            <InfoRow label="外观" value="ApexNexus 站点品牌 · 深色（赛事品牌按赛事设置）" />
             <InfoRow label="运行环境" value={import.meta.env.MODE} />
             <InfoRow label="后台入口" value="/admin" />
             <InfoRow

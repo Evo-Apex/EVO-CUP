@@ -57,7 +57,7 @@ interface TransferPoolItem {
   teamName: string;
   /** 个人 ELO，没打过比赛的是起评分 2400。 */
   eloRating: number;
-  /** 打过至少一局的 EVO CUP 赛事数。 */
+  /** 打过至少一局的 ApexNexus 赛事数。 */
   tournamentsPlayed: number;
 }
 
@@ -268,7 +268,7 @@ export default function Transfers() {
     <div className="space-y-6">
       <Seo
         title="转会大厅 · 选人池与转会收件箱"
-        description="EVO CUP 转会大厅：公开的转会流水、队长可挖角的选人池，以及选手处理转会邀请的收件箱。"
+        description="ApexNexus 转会大厅：公开的转会流水、队长可挖角的选人池，以及选手处理转会邀请的收件箱。"
         canonicalPath="/transfers"
       />
 

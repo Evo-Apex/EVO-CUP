@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { formatLabel } from "@/lib/format";
+import { brandById } from "@/lib/brand";
 import type { StandingRow, TournamentView } from "@/lib/types";
 
 const POSTER_WIDTH = 1080;
@@ -196,7 +197,7 @@ export function SharePoster({
                           扫码查看实时积分榜与对局战绩
                         </p>
                         <p className="mt-4 font-mono text-[14px] leading-relaxed tracking-[0.18em] text-[#5b6377]">
-                          EVO CUP · ALGS SCORING ENGINE
+                          {brandById(tournament.brand).name} · ALGS SCORING ENGINE
                           <br />
                           社区驱动的非官方粉丝赛事平台
                         </p>

@@ -709,7 +709,7 @@ export default function TeamDetail() {
         title={team.name}
         description={
           team.description ||
-          `${team.name}（${team.tag}）· EVO CUP 战队档案：${memberCount} 名队员。`
+          `${team.name}（${team.tag}）· ApexNexus 战队档案：${memberCount} 名队员。`
         }
         canonicalPath={`/teams/${team.id}`}
         type="profile"
@@ -790,7 +790,7 @@ export default function TeamDetail() {
                     报名赛事
                   </Button>
                 </Link>
-                <ShareMenu title={`${team.name} · ${team.tag}`} text={`${team.name} · EVO CUP 战队主页`} compact />
+                <ShareMenu title={`${team.name} · ${team.tag}`} text={`${team.name} · ApexNexus 战队主页`} compact />
               </div>
             </div>
           </div>

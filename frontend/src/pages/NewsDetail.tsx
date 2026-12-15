@@ -108,11 +108,11 @@ export default function NewsDetail() {
       keywords: tags.join(", ") || undefined,
       author: {
         "@type": "Person",
-        name: post.authorName || "EVO CUP 编辑部",
+        name: post.authorName || "ApexNexus 编辑部",
       },
       publisher: {
         "@type": "Organization",
-        name: "EVO CUP",
+        name: "ApexNexus",
         logo: {
           "@type": "ImageObject",
           url: `${origin}/assets/evo/evo.png`,

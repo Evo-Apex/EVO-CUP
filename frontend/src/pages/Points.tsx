@@ -77,7 +77,7 @@ export default function Points() {
     () => ({
       "@context": "https://schema.org",
       "@type": "CollectionPage",
-      name: `${t("points.title", "赛事积分中心")} · EVO CUP`,
+      name: `${t("points.title", "赛事积分中心")} · ApexNexus`,
       description,
       url:
         typeof window === "undefined"
@@ -85,7 +85,7 @@ export default function Points() {
           : `${window.location.origin}/points`,
       isPartOf: {
         "@type": "WebSite",
-        name: "EVO CUP",
+        name: "ApexNexus",
         url: typeof window === "undefined" ? "/" : window.location.origin,
       },
     }),

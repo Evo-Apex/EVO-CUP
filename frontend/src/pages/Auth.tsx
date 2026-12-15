@@ -163,7 +163,7 @@ function LogoMark({ className }: { className?: string }) {
   return (
     <img
       src="/assets/evo/evo.svg"
-      alt="EVO CUP"
+      alt="ApexNexus"
       className={cn("object-contain", className)}
       onError={() => setBroken(true)}
     />
@@ -755,7 +755,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-4 font-mono text-[12px] uppercase tracking-[0.22em] text-muted/60">
-            <span>© 2026 EVO CUP · 社区驱动</span>
+            <span>© 2026 ApexNexus · 社区驱动</span>
             <span>与 EA / Respawn 无隶属关系</span>
           </div>
         </section>
