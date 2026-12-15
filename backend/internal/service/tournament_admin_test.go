@@ -58,7 +58,9 @@ func TestParseMatchResultsCSVValid(t *testing.T) {
 		{TeamID: "team-3", Placement: 3, Kills: 0},
 	}
 	for i := range want {
-		if inputs[i] != want[i] {
+		// ResultInput 带了传奇列表（切片），不能整体比较，逐个字段比。
+		got := inputs[i]
+		if got.TeamID != want[i].TeamID || got.Placement != want[i].Placement || got.Kills != want[i].Kills || len(got.Legends) != 0 {
 			t.Fatalf("第 %d 行解析错误：got %+v，want %+v", i+1, inputs[i], want[i])
 		}
 	}
@@ -93,7 +95,7 @@ func TestParseMatchResultsCSVExtraColumnsIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("多余列应被忽略：%v", err)
 	}
-	if len(inputs) != 1 || inputs[0] != (ResultInput{TeamID: "team-1", Placement: 2, Kills: 5}) {
+	if len(inputs) != 1 || (inputs[0].TeamID != "team-1" || inputs[0].Placement != 2 || inputs[0].Kills != 5) {
 		t.Fatalf("列顺序打乱后解析错误：%+v", inputs)
 	}
 }
@@ -421,7 +423,7 @@ func TestDefaultCloneStartsAt(t *testing.T) {
 		t.Fatalf("源赛事太旧应回落到现在 +7 天，got %s，want %s", got, want)
 	}
 	// 边界：源 +7 天刚好落在 5 分钟后，仍然算「太近」，必须回落，
-	// 否则副本一建出来签到窗口就已经过去了。
+	// 否则副本一建出来报名就已经截止了（开赛前 3 小时截止）。
 	near := now.Add(-cloneDefaultOffset).Add(5 * time.Minute)
 	if got, want := defaultCloneStartsAt(near, now), now.Add(cloneDefaultOffset); !got.Equal(want) {
 		t.Fatalf("过近的开赛时间应回落，got %s，want %s", got, want)
@@ -479,9 +481,9 @@ func TestNewTournamentCloneCopiesFields(t *testing.T) {
 	if !clone.StartsAt.Equal(startsAt) {
 		t.Fatalf("开赛时间不符：%s", clone.StartsAt)
 	}
-	if !clone.CheckinOpensAt.Equal(startsAt.Add(-checkinLead)) ||
-		!clone.CheckinClosesAt.Equal(startsAt.Add(-checkinCutoff)) {
-		t.Fatalf("签到窗口应按新开赛时间重算：%s ~ %s", clone.CheckinOpensAt, clone.CheckinClosesAt)
+	if !clone.CheckinOpensAt.Equal(registrationCloseTime(startsAt)) ||
+		!clone.CheckinClosesAt.Equal(startsAt.Add(-roomCodeLead)) {
+		t.Fatalf("报名截止 / 房间码解锁时间应按新开赛时间重算：%s ~ %s", clone.CheckinOpensAt, clone.CheckinClosesAt)
 	}
 	if clone.MaxTeams != 20 || clone.Kind != model.KindCommunity || clone.Mode != model.ModeCasual ||
 		clone.TeamSize != 2 || clone.Format != model.FormatMatchPoint {

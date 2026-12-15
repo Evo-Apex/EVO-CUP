@@ -18,10 +18,12 @@ const TYPE_LABELS: Record<string, string> = {
   registration: "报名成功",
   registration_waitlist: "候补",
   registration_promoted: "候补转正",
-  checkin_disqualified: "未签到判负",
+  checkin_disqualified: "未签到判负", // 2026-12-15 取消签到后不再有新的，只给以前的通知用
   registration_disqualified: "取消资格",
   registration_withdrawn: "移出报名",
   team_invite: "战队邀请",
+  mercenary_invite: "雇佣兵邀请",
+  mercenary_contract: "雇佣兵",
   match_settled: "已结算",
   // 频道里有人 @ 了你：后端 type=chat_mention，正文带消息摘要，link 指向对应频道。
   chat_mention: "有人@你",

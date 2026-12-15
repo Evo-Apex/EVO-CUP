@@ -71,22 +71,21 @@ func TestTodoDayBounds(t *testing.T) {
 	}
 }
 
-// TestBuildTodoTournamentCounts 钉住一行明细的三个计数：
-// 已确认数只算 confirmed、已签到数只算「confirmed 且已签到」、打了几局只认 completed。
+// TestBuildTodoTournamentCounts 钉住一行明细的计数：
+// 已确认数只算 confirmed、打了几局只认 completed。
 func TestBuildTodoTournamentCounts(t *testing.T) {
 	tour := todoTestTournament("t1", "春季邀请赛", model.TStatusCheckin,
 		time.Date(2026, 3, 14, 12, 0, 0, 0, time.UTC))
 	tour.TotalMatches = 6
 
 	regs := []todoRegCount{
-		{TournamentID: "t1", Status: model.RegConfirmed, IsCheckedIn: true, Total: 3},
-		{TournamentID: "t1", Status: model.RegConfirmed, IsCheckedIn: false, Total: 4},
+		{TournamentID: "t1", Status: model.RegConfirmed, Total: 7},
 		// 候补 / 待审 / 已取消资格都不该进「已确认」：他们不占正选名额。
-		{TournamentID: "t1", Status: model.RegWaitlist, IsCheckedIn: false, Total: 5},
-		{TournamentID: "t1", Status: model.RegPending, IsCheckedIn: false, Total: 1},
-		{TournamentID: "t1", Status: model.RegDisqualified, IsCheckedIn: false, Total: 2},
+		{TournamentID: "t1", Status: model.RegWaitlist, Total: 5},
+		{TournamentID: "t1", Status: model.RegPending, Total: 1},
+		{TournamentID: "t1", Status: model.RegDisqualified, Total: 2},
 		// 别的赛事的聚合行必须被忽略（聚合查询是全局的，一次扫回来按 ID 过滤）。
-		{TournamentID: "t2", Status: model.RegConfirmed, IsCheckedIn: false, Total: 9},
+		{TournamentID: "t2", Status: model.RegConfirmed, Total: 9},
 	}
 	matches := []todoMatchCount{
 		{TournamentID: "t1", Status: model.MatchCompleted, Total: 2},
@@ -108,9 +107,6 @@ func TestBuildTodoTournamentCounts(t *testing.T) {
 	if got.ConfirmedCount != 7 {
 		t.Fatalf("confirmedCount = %d, want 7", got.ConfirmedCount)
 	}
-	if got.CheckedInCount != 3 {
-		t.Fatalf("checkedInCount = %d, want 3", got.CheckedInCount)
-	}
 	if got.MatchesPlayed != 2 {
 		t.Fatalf("matchesPlayed = %d, want 2 (live / scheduled 不算打完)", got.MatchesPlayed)
 	}
@@ -124,12 +120,12 @@ func TestBuildTodoTournamentWithoutRows(t *testing.T) {
 	tour := todoTestTournament("empty", "空场", model.TStatusRegistering,
 		time.Date(2026, 3, 14, 9, 0, 0, 0, time.UTC))
 	got := buildTodoTournament(&tour, nil, nil)
-	if got.ConfirmedCount != 0 || got.CheckedInCount != 0 || got.MatchesPlayed != 0 {
+	if got.ConfirmedCount != 0 || got.MatchesPlayed != 0 {
 		t.Fatalf("empty tournament should be all zero: %+v", got)
 	}
 }
 
-// TestSummarizeTodo 覆盖四件事：今天的边界、取消赛事剔除、排序、两个全局计数。
+// TestSummarizeTodo 覆盖四件事：今天的边界、取消赛事剔除、排序、未录成绩的单局计数。
 func TestSummarizeTodo(t *testing.T) {
 	dayStart := time.Date(2026, 3, 14, 0, 0, 0, 0, time.UTC)
 	dayEnd := dayStart.Add(24 * time.Hour)
@@ -146,13 +142,9 @@ func TestSummarizeTodo(t *testing.T) {
 		todoTestTournament("next", "明天", model.TStatusRegistering, dayStart.Add(26*time.Hour)),
 	}
 	regs := []todoRegCount{
-		{TournamentID: "early", Status: model.RegConfirmed, IsCheckedIn: true, Total: 2},
-		{TournamentID: "early", Status: model.RegConfirmed, IsCheckedIn: false, Total: 3},
-		{TournamentID: "mid", Status: model.RegConfirmed, IsCheckedIn: false, Total: 4},
-		{TournamentID: "late", Status: model.RegWaitlist, IsCheckedIn: false, Total: 6},
-		// 调用方（SQL）已经限定「今天及之后」，这里模拟一场明天的赛事也有漏签到：
-		// 它同样要计入 unchecked —— 口径是「今天及之后」，不是「只有今天」。
-		{TournamentID: "next", Status: model.RegConfirmed, IsCheckedIn: false, Total: 1},
+		{TournamentID: "early", Status: model.RegConfirmed, Total: 5},
+		{TournamentID: "mid", Status: model.RegConfirmed, Total: 4},
+		{TournamentID: "late", Status: model.RegWaitlist, Total: 6},
 	}
 	matches := []todoMatchCount{
 		{TournamentID: "early", Status: model.MatchCompleted, Total: 3},
@@ -177,12 +169,11 @@ func TestSummarizeTodo(t *testing.T) {
 			t.Fatalf("tournaments[%d].id = %q, want %q（按开赛时间升序）", i, todo.Tournaments[i].ID, want)
 		}
 	}
-	if got := todo.Tournaments[0]; got.ConfirmedCount != 5 || got.CheckedInCount != 2 || got.MatchesPlayed != 3 {
+	if got := todo.Tournaments[0]; got.ConfirmedCount != 5 || got.MatchesPlayed != 3 {
 		t.Fatalf("early 行计数不对: %+v", got)
 	}
-	// confirmed 且未签到：early 3 + mid 4 + next 1 = 8
-	if todo.UncheckedTeams != 8 {
-		t.Fatalf("uncheckedTeams = %d, want 8", todo.UncheckedTeams)
+	if got := todo.Tournaments[2]; got.ConfirmedCount != 0 {
+		t.Fatalf("late 只有候补，已确认应为 0: %+v", got)
 	}
 	// scheduled 的单局：early 1 + prev 2 = 3（口径不限今天，历史没录的也要催）
 	if todo.MatchesWithoutResults != 3 {
@@ -217,7 +208,7 @@ func TestSummarizeTodoEmpty(t *testing.T) {
 	if todo.Tournaments == nil {
 		t.Fatal("tournaments should be an empty slice, not nil")
 	}
-	if len(todo.Tournaments) != 0 || todo.TodayTournaments != 0 || todo.UncheckedTeams != 0 {
+	if len(todo.Tournaments) != 0 || todo.TodayTournaments != 0 || todo.MatchesWithoutResults != 0 {
 		t.Fatalf("empty input should stay zero: %+v", todo)
 	}
 }

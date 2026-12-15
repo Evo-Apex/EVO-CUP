@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Send } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
@@ -9,15 +9,12 @@ import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
+import { Field, FieldError, Input, Label, Textarea } from "@/components/ui/form";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { POSITION_VALUES, PositionPicker } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
-import { RANK_TIERS, normalizeRank } from "@/lib/ranks";
-import type { LFTView, RankTier, TeamApplicationView, TeamView } from "@/lib/types";
+import type { LFTView, TeamView } from "@/lib/types";
 
-/** z.enum 需要字面量元组，RANK_TIERS 是数组，这里收窄一次。 */
-const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
 
 interface DialogControl {
   open: boolean;
@@ -70,7 +67,7 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
       void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
       // 新队一律落 pending（后端 CreateTeam 里写死），所以文案要说「等审核」，
       // 否则队长会以为队员立刻能申请进来。
-      toast.success("战队已创建，等赛事组通过审核后即可接受入队申请");
+      toast.success("战队已创建，等赛事组审核通过");
       form.reset();
       onOpenChange(false);
       navigate(`/teams/${team.id}`);
@@ -91,7 +88,6 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
       open={open}
       onOpenChange={onOpenChange}
       title="创建战队"
-      description="3 名主力 + 1 名替补；队名只收英文字母，提交后需赛事组审核通过才会进入可申请列表。"
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
@@ -144,11 +140,11 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
             render={({ field }) => (
               <ImageUpload
                 kind="team-logo"
-                label="队徽（可留空）"
+                label="队徽（可选）"
                 value={field.value}
                 onChange={field.onChange}
                 disabled={mutation.isPending}
-                hint="建队后暂不支持更换队徽，建议这次就选好，单张不超过 2MB"
+                hint="单张不超过 2MB"
               />
             )}
           />
@@ -156,7 +152,7 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
         </Field>
 
         <Field>
-          <Label htmlFor="team-desc">战术简介（可留空）</Label>
+          <Label htmlFor="team-desc">战队简介（选填）</Label>
           <Textarea
             id="team-desc"
             placeholder="惯用打法、训练时段、招募要求……"
@@ -165,123 +161,6 @@ export function CreateTeamDialog({ open, onOpenChange }: DialogControl) {
           />
           <FieldError>{form.formState.errors.description?.message}</FieldError>
         </Field>
-      </form>
-    </Dialog>
-  );
-}
-
-/** 申请入队的目标战队：列表卡片与详情页都只需要这几个字段。 */
-export interface ApplyTeamTarget {
-  id: string;
-  name: string;
-  tag: string;
-  description?: string;
-}
-
-const applySchema = z.object({
-  // 留言是选填的（后端上限 200 字）：强制必填只会让所有人都写「1」，
-  // 队长反而更难判断这人到底想干什么。
-  message: z.string().trim().max(200, "申请说明最多 200 个字"),
-});
-
-type ApplyFormValues = z.infer<typeof applySchema>;
-
-/**
- * 申请加入战队。
- *
- * 已废弃：旧的邀请码弹窗（JoinTeamDialog）已删除，入队一律走申请 + 队长审批。
- * 为什么换成申请制：邀请码是单向凭据，队长不知道谁在用、也拦不住凑数的人；
- * 申请有留言、有审批、有留痕，入队这件事的责任落在队长身上。
- */
-export function ApplyTeamDialog({
-  open,
-  onOpenChange,
-  team,
-}: DialogControl & { team: ApplyTeamTarget | null }) {
-  const queryClient = useQueryClient();
-
-  const form = useForm<ApplyFormValues>({
-    resolver: zodResolver(applySchema),
-    defaultValues: { message: "" },
-  });
-
-  // 换一支战队就清空草稿：否则会把写给 A 队的自我介绍原样发给 B 队。
-  useEffect(() => {
-    if (open) form.reset({ message: "" });
-  }, [open, team?.id, form]);
-
-  const mutation = useMutation({
-    mutationFn: (values: ApplyFormValues) => {
-      if (!team) throw new Error("请先选择要申请的战队");
-      return api.post<TeamApplicationView>(`/teams/${team.id}/applications`, {
-        message: values.message,
-      });
-    },
-    onSuccess: () => {
-      // 「我的入队申请」决定战队卡片 / 详情页的按钮是「申请加入」还是「申请已提交」。
-      void queryClient.invalidateQueries({ queryKey: ["my-team-applications"] });
-      toast.success("申请已提交，等队长审批");
-      onOpenChange(false);
-    },
-    onError: (error) => {
-      toast.error((error as Error).message);
-    },
-  });
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={team ? `申请加入 ${team.name}` : "申请加入战队"}
-      description="队长会在入队申请面板里看到你的昵称与段位，通过后自动占一个席位。"
-      footer={
-        <>
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button type="submit" form="apply-team-form" disabled={!team || mutation.isPending}>
-            {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            提交申请
-          </Button>
-        </>
-      }
-    >
-      <form
-        id="apply-team-form"
-        className="space-y-4"
-        onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
-      >
-        <div className="clip-notch-sm border border-ember/30 bg-ember/[0.06] p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-display text-lg font-bold uppercase tracking-[0.08em] text-ink">
-              {team?.name ?? "未选择战队"}
-            </span>
-            {team ? (
-              <span className="border border-ember/40 bg-ember/10 px-1.5 font-mono text-[12px] tracking-[0.2em] text-ember">
-                {team.tag}
-              </span>
-            ) : null}
-          </div>
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            {team?.description ? team.description : "队长还没有填写战术简介。"}
-          </p>
-        </div>
-
-        <Field>
-          <Label htmlFor="apply-message">申请说明（选填，最多 200 字）</Label>
-          <Textarea
-            id="apply-message"
-            placeholder="擅长定位、在线时段、可接受的训练强度……"
-            maxLength={200}
-            className="min-h-24"
-            {...form.register("message")}
-          />
-          <FieldError>{form.formState.errors.message?.message}</FieldError>
-        </Field>
-
-        <p className="border border-line/70 bg-panel-2/40 px-3 py-2 text-[12px] leading-relaxed text-muted">
-          提交前请留意：选手资料需要已通过赛事组审核，且你当前没有其他战队，队长才能批你入队。
-        </p>
       </form>
     </Dialog>
   );
@@ -297,12 +176,6 @@ const lftSchema = z.object({
     .array(z.enum(POSITION_VALUES))
     .min(1, "至少选择一个常用定位")
     .max(3, "最多选择三个常用定位"),
-  // 求组队必须带段位（队长靠它筛人），但 Select 的初始值可能为空，所以用 refine 而不是 enum 必填。
-  // 显式标注返回 boolean：TS 5.5 会把 `value !== ""` 推断成类型谓词，
-  // 那会把 zod 的输出类型窄化成 RankTier，"" 就塞不进表单默认值了。
-  rankTier: z
-    .union([z.literal(""), z.enum(RANK_TIER_VALUES)])
-    .refine((value): boolean => value !== "", "请选择当前段位"),
 });
 
 export type LftFormValues = z.infer<typeof lftSchema>;
@@ -319,8 +192,6 @@ export function LftEditorDialog({
     defaultValues: {
       note: initial?.note ?? "",
       preferredRoles: initial?.preferredRoles ?? [],
-      // 老 LFT 记录里可能存着中文段位名，统一收敛成枚举。
-      rankTier: normalizeRank(initial?.rankTier),
     },
   });
 
@@ -329,9 +200,8 @@ export function LftEditorDialog({
     form.reset({
       note: initial?.note ?? "",
       preferredRoles: initial?.preferredRoles ?? [],
-      rankTier: normalizeRank(initial?.rankTier),
     });
-  }, [open, initial?.id, form, initial?.note, initial?.rankTier]);
+  }, [open, initial?.id, form, initial?.note]);
 
   const mutation = useMutation({
     mutationFn: (values: LftFormValues) => api.put<LFTView>("/me/lft", values),
@@ -351,7 +221,7 @@ export function LftEditorDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={initial ? "编辑求组队卡片" : "发布求组队"}
-      description="公开定位与段位后，队长可直接发出入队邀请。"
+      description="公开定位后，队长可直接发出入队邀请。"
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
@@ -370,20 +240,7 @@ export function LftEditorDialog({
         onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
       >
         <Field>
-          <Label htmlFor="lft-tier">当前段位</Label>
-          <Select id="lft-tier" {...form.register("rankTier")}>
-            <option value="">未填写</option>
-            {RANK_TIERS.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label} · {item.hint}
-              </option>
-            ))}
-          </Select>
-          <FieldError>{form.formState.errors.rankTier?.message}</FieldError>
-        </Field>
-
-        <Field>
-          <Label>常用定位（最多 3 个）</Label>
+          <Label>常用定位（可多选）</Label>
           <Controller
             control={form.control}
             name="preferredRoles"

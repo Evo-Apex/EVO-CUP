@@ -15,6 +15,8 @@ const badgeVariants = cva(
         success: "border-success/40 bg-success/10 text-success",
         warning: "border-warning/40 bg-warning/10 text-warning",
         muted: "border-line bg-void/40 text-muted",
+        // 红框：要玩家注意的问题（如战队还没通过审核），和按钮的 danger 同一套红
+        danger: "border-red-500/40 bg-red-500/10 text-red-400 [[data-mode=light]_&]:text-red-700",
       },
     },
     defaultVariants: { tone: "default" },

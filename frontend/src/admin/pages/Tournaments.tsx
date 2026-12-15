@@ -147,7 +147,7 @@ function divisionLabel(division?: string | null): string {
 /** 后端 PATCH 只接受这几种状态（draft 不在可写集合里）。 */
 const PATCHABLE_STATUSES: { value: TournamentStatus; label: string }[] = [
   { value: "registering", label: "报名中" },
-  { value: "checkin", label: "签到中" },
+  { value: "checkin", label: "报名已截止" },
   { value: "ongoing", label: "进行中" },
   { value: "finished", label: "已结束" },
   { value: "cancelled", label: "已取消" },
@@ -172,13 +172,18 @@ function toLocalInput(date: Date): string {
   ].join("");
 }
 
+/** 报名在开赛前 3 小时截止（2026-12-15 起），所以开赛时间至少在 3 小时 10 分钟之后，和后端 minStartLead 一致。 */
+const MIN_START_LEAD_MS = (3 * 60 + 10) * 60 * 1000;
+const MIN_START_LEAD_TEXT = "开赛时间至少需在 3 小时 10 分钟之后（报名在开赛前 3 小时截止）";
+
 const startsAtField = z
   .string()
   .min(1, "请选择开赛时间")
   .refine((value) => !Number.isNaN(new Date(value).getTime()), "开赛时间格式无效")
   .refine(
-    (value) => new Date(value).getTime() > Date.now() + 9 * 60 * 1000,
-    "开赛时间至少需在 10 分钟之后",
+    // 少算 1 分钟：填表到提交之间会过去一点时间，交给后端做最后判断。
+    (value) => new Date(value).getTime() > Date.now() + MIN_START_LEAD_MS - 60 * 1000,
+    MIN_START_LEAD_TEXT,
   );
 
 /**
@@ -247,6 +252,8 @@ const createSchema = z
   .object({
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
+    /** 品牌主题：站点默认 ApexNexus 或专门主题 EVO CUP。 */
+    brand: z.enum(["apexnexus", "evo-cup"]),
     startsAt: startsAtField,
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
@@ -286,6 +293,7 @@ const editSchema = z
   .object({
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
+    brand: z.enum(["apexnexus", "evo-cup"]),
     format: z.enum(["points", "match_point"]),
     division: z.enum(DIVISION_SELECT_VALUES),
     customDivision: z.string().trim().max(24, "自定义组别最多 24 个字符"),
@@ -334,6 +342,7 @@ type EditValues = z.infer<typeof editSchema>;
  */
 const cloneSchema = z.object({
   title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
+  brand: z.enum(["apexnexus", "evo-cup"]),
   startsAt: startsAtField,
 });
 
@@ -349,6 +358,7 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
   const title = base ? `${base.slice(0, 60 - CLONE_SUFFIX.length)}${CLONE_SUFFIX}` : "";
   return {
     title,
+    brand: tournament?.brand === "evo-cup" ? "evo-cup" : "apexnexus",
     startsAt: toLocalInput(new Date(Date.now() + CLONE_START_OFFSET_MS)),
   };
 }
@@ -357,6 +367,7 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
 interface EditSnapshot {
   title: string;
   description: string;
+  brand: string;
   format: string;
   division: string;
   kind: string;
@@ -376,6 +387,7 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
   return {
     title: tournament?.title ?? "",
     description: tournament?.description ?? "",
+    brand: tournament?.brand ?? "apexnexus",
     format: tournament?.format ?? "match_point",
     division,
     // 老赛事（改造前落库）没有 kind/mode 字段，按接口默认值兜底：
@@ -397,6 +409,7 @@ function buildCreateDefaults(): CreateValues {
   return {
     title: "",
     description: "",
+    brand: "apexnexus",
     startsAt: toLocalInput(new Date(Date.now() + 24 * 60 * 60 * 1000)),
     // 后台是官方控制台，默认建官方赛；社区赛走办赛申请流程，也能在这里手动改。
     kind: "official",
@@ -418,6 +431,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
   return {
     title: snapshot.title,
     description: snapshot.description,
+    brand: snapshot.brand === "evo-cup" ? "evo-cup" : "apexnexus",
     format: snapshot.format === "points" ? "points" : "match_point",
     // 库里是自定义组别时，下拉自动切到「自定义」并把原值回填进输入框。
     division: divisionSelectOf(snapshot.division),
@@ -495,6 +509,7 @@ function NewTournamentDialog({
   const mutation = useMutation({
     mutationFn: (payload: {
       title: string;
+      brand: string;
       description?: string;
       startsAt: string;
       kind: TournamentKind;
@@ -525,6 +540,7 @@ function NewTournamentDialog({
     const roomCode = values.roomCode.trim();
     mutation.mutate({
       title: values.title.trim(),
+      brand: values.brand,
       startsAt: new Date(values.startsAt).toISOString(),
       kind: values.kind,
       mode: values.mode,
@@ -551,7 +567,7 @@ function NewTournamentDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="新建赛事"
-      description="创建后为筹备中；开赛时间至少需在 10 分钟之后。"
+      description="创建后为筹备中；开赛时间至少需在 3 小时 10 分钟之后（报名在开赛前 3 小时截止）。"
       className="max-w-2xl"
       footer={
         <>
@@ -570,8 +586,20 @@ function NewTournamentDialog({
           <Label htmlFor="nt-title">
             赛事标题 <span className="text-ember">*</span>
           </Label>
-          <Input id="nt-title" placeholder="例：ApexNexus 冬季邀请赛" maxLength={60} {...register("title")} />
+          <Input id="nt-title" placeholder="例：EVO CUP 冬季邀请赛" maxLength={60} {...register("title")} />
           <FieldError>{errors.title?.message}</FieldError>
+        </Field>
+
+        <Field>
+          <Label htmlFor="nt-brand">品牌主题</Label>
+          <Select id="nt-brand" {...register("brand")}>
+            <option value="apexnexus">ApexNexus（站点默认）</option>
+            <option value="evo-cup">EVO CUP（专门主题）</option>
+          </Select>
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            专门主题的赛事页与 SEO 用 EVO CUP 的名称 / logo / 文案
+          </p>
+          <FieldError>{errors.brand?.message}</FieldError>
         </Field>
 
         <Field>
@@ -619,7 +647,7 @@ function NewTournamentDialog({
               ))}
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              每队固定 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
+              每局上场 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
             </p>
             <FieldError>{errors.mode?.message}</FieldError>
           </Field>
@@ -866,6 +894,7 @@ function EditTournamentDialog({
     // 直接比下拉值会把「没改过」误判成改动、每次都发一次 division。
     const division = resolveDivision(values.division, values.customDivision);
     if (values.title.trim() !== original.title) payload.title = values.title.trim();
+    if (values.brand !== original.brand) payload.brand = values.brand;
     if (values.description.trim() !== original.description) {
       payload.description = values.description.trim();
     }
@@ -963,6 +992,15 @@ function EditTournamentDialog({
           </Label>
           <Input id="et-title" maxLength={60} {...register("title")} />
           <FieldError>{errors.title?.message}</FieldError>
+        </Field>
+
+        <Field>
+          <Label htmlFor="et-brand">品牌主题</Label>
+          <Select id="et-brand" {...register("brand")}>
+            <option value="apexnexus">ApexNexus（站点默认）</option>
+            <option value="evo-cup">EVO CUP（专门主题）</option>
+          </Select>
+          <FieldError>{errors.brand?.message}</FieldError>
         </Field>
 
         <Field>
@@ -1070,7 +1108,7 @@ function EditTournamentDialog({
               ))}
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              每队固定 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
+              每局上场 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
             </p>
             <FieldError>{errors.mode?.message}</FieldError>
           </Field>
@@ -1146,7 +1184,7 @@ function EditTournamentDialog({
               {...register("roomCode")}
             />
             <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
-              保存后选手端签到完成才可见
+              保存后已确认的队伍开赛前 5 分钟可见
             </p>
             <FieldError>{errors.roomCode?.message}</FieldError>
           </Field>
@@ -1306,7 +1344,7 @@ function CloneTournamentDialog({
   }, [open, tournament?.id, reset]);
 
   const mutation = useMutation({
-    mutationFn: (vars: { id: string; payload: { title: string; startsAt: string } }) =>
+    mutationFn: (vars: { id: string; payload: { title: string; brand: string; startsAt: string } }) =>
       api.post<TournamentView>(`/admin/tournaments/${vars.id}/clone`, vars.payload),
     onSuccess: (created) => {
       toast.success(`已复制为《${created.title}》，去编辑里补资料就能开放报名`);
@@ -1327,6 +1365,7 @@ function CloneTournamentDialog({
       id: tournament.id,
       payload: {
         title: values.title.trim(),
+        brand: values.brand,
         startsAt: new Date(values.startsAt).toISOString(),
       },
     });
@@ -1375,7 +1414,7 @@ function CloneTournamentDialog({
           </Label>
           <Input
             id="ct-title"
-            placeholder="例：ApexNexus 冬季邀请赛（副本）"
+            placeholder="例：EVO CUP 冬季邀请赛（副本）"
             maxLength={60}
             {...register("title")}
           />
@@ -1386,7 +1425,7 @@ function CloneTournamentDialog({
           <Label htmlFor="ct-start">开赛时间</Label>
           <Input id="ct-start" type="datetime-local" {...register("startsAt")} />
           <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-            默认现在 +7 天，至少需在 10 分钟之后
+            默认现在 +7 天，至少需在 3 小时 10 分钟之后
           </p>
           <FieldError>{errors.startsAt?.message}</FieldError>
         </Field>
@@ -1644,7 +1683,7 @@ function BulkDeleteTournamentsDialog({
 
         <p className="text-[13px] leading-relaxed text-muted">删除赛事会连同这些数据一起清掉：</p>
         <ul className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
-          <li>· 报名名单、候补顺位与签到记录</li>
+          <li>· 报名名单与候补顺位</li>
           <li>· 对局、单局名次 / 击杀与积分记录</li>
           <li>· 跳点选点与顺位</li>
         </ul>
@@ -1721,7 +1760,7 @@ export default function Tournaments() {
     let draft = 0;
     let finished = 0;
     for (const item of tournaments) {
-      if (item.status === "ongoing" || item.status === "checkin") ongoing += 1;
+      if (item.status === "ongoing") ongoing += 1;
       else if (item.status === "draft") draft += 1;
       else if (item.status === "finished") finished += 1;
     }
@@ -2106,7 +2145,7 @@ export default function Tournaments() {
             <EmptyBlock
               icon={Trophy}
               title="还没有赛事"
-              hint="建一场赛事后即可开放报名、签到与逐局录分。"
+              hint="建一场赛事后即可开放报名与逐局录分。"
               action={
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <Plus className="h-3.5 w-3.5" /> 新建赛事

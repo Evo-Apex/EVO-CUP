@@ -2,7 +2,6 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import {
   ArrowLeft,
   ArrowLeftRight,
-  Check,
   ChevronRight,
   Clock4,
   Crown,
@@ -21,7 +20,6 @@ import {
   Trophy,
   UserRoundMinus,
   UserRoundPlus,
-  X,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -41,27 +39,19 @@ import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Label, Textarea } from "@/components/ui/form";
 import { ImageUpload } from "@/components/ui/image-upload";
-import { Progress, Skeleton } from "@/components/ui/misc";
+import { Skeleton } from "@/components/ui/misc";
+import {
+  MIN_PLAYERS_TO_REGISTER,
+  mercenaryKeys,
+  registrableCount,
+} from "@/features/mercenary/shared";
+import { TeamMercenaries } from "@/features/mercenary/TeamMercenaries";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
-import { ApplyTeamDialog } from "@/features/team/dialogs";
-import {
-  MemberAvatar,
-  PositionBadge,
-  RankTag,
-  RoleBadge,
-  TeamSlotGrid,
-} from "@/features/team/shared";
+import { MemberAvatar, PositionBadge, RoleBadge } from "@/features/team/shared";
 import { ApiError, api, qk } from "@/lib/api";
 import { formatDateTime, formatFullDateTime, fromNow } from "@/lib/format";
-import type {
-  MercenaryLoanView,
-  RankTier,
-  TeamApplicationView,
-  TeamMemberView,
-  TeamView,
-  VerifyStatus,
-} from "@/lib/types";
+import type { MercenaryContractView, MercenaryLoanView, TeamMemberView, TeamView } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
 type MemberRole = "captain" | "member" | "sub";
@@ -76,47 +66,27 @@ interface PendingAction {
 }
 
 /**
- * 入队申请行。
- *
- * lib/types.ts 里的 TeamApplicationView 只声明了最小字段集，而后端在顶层
- * 还回了申请人昵称 / EA ID / 段位 / 审核状态与处理备注（队长审批要看的正是这些）。
- * 放本地扩展类型，既不改公共类型文件，也不用 any 抹掉字段。
+ * 战队审核状态 → 红框徽章；文案要和「选手审核」区分开，否则队长会以为自己没通过。
+ * 2026-12-15 起已通过的不显示（维护者定的），只在还没通过时用红框提示；返回 null 就是不显示。
  */
-interface TeamApplicationRow extends TeamApplicationView {
-  nickname?: string;
-  eaId?: string;
-  rankTier?: RankTier | "";
-  rankTierLabel?: string;
-  verifyStatus?: VerifyStatus;
-  note?: string;
-}
-
-const VERIFY_META: Record<VerifyStatus, { label: string; tone: BadgeProps["tone"] }> = {
-  none: { label: "未提交审核", tone: "muted" },
-  pending: { label: "待审核", tone: "warning" },
-  approved: { label: "审核通过", tone: "success" },
-  rejected: { label: "已驳回", tone: "ember" },
-};
-
-/** 战队审核状态沿用同一套色系，但文案要和「选手审核」区分开，否则队长会以为自己没通过。 */
-function teamVerifyMeta(status?: string | null): { label: string; tone: BadgeProps["tone"] } {
-  if (status === "approved") return { label: "战队已通过审核", tone: "success" };
-  if (status === "rejected") return { label: "战队审核未通过", tone: "ember" };
-  return { label: "战队待赛事组审核", tone: "warning" };
+function teamVerifyMeta(status?: string | null): { label: string; tone: BadgeProps["tone"] } | null {
+  if (status === "approved") return null;
+  if (status === "rejected") return { label: "战队审核未通过", tone: "danger" };
+  return { label: "战队待赛事组审核", tone: "danger" };
 }
 
 const BRIEFS = [
   {
     title: "入队方式",
-    text: "选手在战队主页提交入队申请，队长在审批面板里同意后自动占位，双方都留痕。",
+    text: "队长在转会大厅向选手发转会邀请，选手同意后入队。想被邀请，先在个人档案里开启「接受转会」。",
   },
   {
     title: "赛事须知",
-    text: "满 3 名主力才具备报名资格；签到通常在开赛前 30 分钟开启，未签到会被候补顶替。",
+    text: "队里满 3 人就能报名，报名时选 3～4 人上场；开赛前 3 小时截止报名，不用签到，房间码开赛前 5 分钟解锁。",
   },
   {
-    title: "替补轮换",
-    text: "替补席位独立于主力编制，可在成员名单里随时切换主力 / 替补，不改变入队时间。",
+    title: "人数不限",
+    text: "战队人数不限，也不分主力替补。每场比赛报名时选好上场的人，每局谁上由队长安排。",
   },
 ];
 
@@ -342,7 +312,7 @@ function EditTeamDialog({
         </Field>
 
         <Field>
-          <Label htmlFor="edit-team-desc">战术简介</Label>
+          <Label htmlFor="edit-team-desc">战队简介（选填）</Label>
           <Textarea
             id="edit-team-desc"
             value={description}
@@ -484,10 +454,6 @@ export default function TeamDetail() {
   const [dissolving, setDissolving] = useState(false);
   // 编辑资料弹窗：只在打开时挂载，初值取当前 team，关掉即卸载（见 EditTeamDialog 注释）
   const [editing, setEditing] = useState(false);
-  // 申请入队弹窗（非成员可见）与「拒绝理由」弹窗（队长可见）。
-  const [applyOpen, setApplyOpen] = useState(false);
-  const [rejecting, setRejecting] = useState<TeamApplicationRow | null>(null);
-  const [rejectNote, setRejectNote] = useState("");
   // 选手卡片弹窗状态：成员行点击后按 userId 拉取，列表里的公开字段作为兜底。
   const playerCard = usePlayerCardDialog();
 
@@ -514,6 +480,12 @@ export default function TeamDetail() {
    * 「还在借」只由 releasedAt 判定 —— 后端的 status 也是这么推导的。
    * 查询键挂在 myTeams 前缀下，refresh() 刷战队时这片租借会跟着一起刷。
    */
+  const mercenaryQuery = useQuery({
+    queryKey: mercenaryKeys.team(id ?? ""),
+    queryFn: () => api.get<{ items: MercenaryContractView[] }>(`/teams/${id}/mercenaries`),
+    enabled: Boolean(id),
+  });
+
   const mercenaryLoansQuery = useQuery({
     queryKey: [...qk.myTeams(), "team", id ?? "", "mercenary-loans"],
     queryFn: () => api.get<{ items: MercenaryLoanView[] }>(`/teams/${id}/mercenary-loans`),
@@ -595,63 +567,14 @@ export default function TeamDetail() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // 队长审批面板：只有队长会请求，免得普通玩家每开一次详情页就吃一条 403。
-  const applicationsQuery = useQuery({
-    queryKey: ["team-applications", id ?? ""],
-    queryFn: () => api.get<{ items: TeamApplicationRow[] }>(`/teams/${id}/applications`),
-    enabled: Boolean(id) && isCaptain,
-  });
-
-  // 非成员需要知道「我是不是已经申请过」：按钮据此变成不可点的「申请已提交」。
-  const myApplicationsQuery = useQuery({
-    queryKey: ["my-team-applications"],
-    queryFn: () => api.get<{ items: TeamApplicationView[] }>("/me/team-applications"),
-    enabled: Boolean(user && id) && !isMember,
-  });
-
-  const pendingApplications = (applicationsQuery.data?.items ?? []).filter(
-    (item) => item.status === "pending",
-  );
-  const myApplication = (myApplicationsQuery.data?.items ?? []).find((item) => item.teamId === id);
-  const appliedPending = myApplication?.status === "pending";
   const teamVerify = teamVerifyMeta(team?.verifyStatus);
-
-  const reviewMutation = useMutation({
-    mutationFn: (vars: { appId: string; action: "approve" | "reject"; note?: string }) =>
-      api.patch<unknown>(`/teams/${id}/applications/${vars.appId}`, {
-        action: vars.action,
-        note: vars.note,
-      }),
-    onSuccess: (_data, vars) => {
-      void queryClient.invalidateQueries({ queryKey: ["team-applications", id ?? ""] });
-      void queryClient.invalidateQueries({ queryKey: ["my-team-applications"] });
-      if (vars.action === "approve") {
-        // 同意后成员与席位都变了：队伍、战队列表都要重拉一次。
-        refresh();
-        toast.success("已通过申请，该选手已入队");
-      } else {
-        toast.success("已拒绝该申请");
-      }
-      setRejecting(null);
-      setRejectNote("");
-    },
-    onError: (error) => {
-      toast.error((error as Error).message);
-    },
-  });
 
   const roleMutation = useMutation({
     mutationFn: (vars: { userId: string; role: MemberRole }) =>
       api.patch<unknown>(`/teams/${id}/members/${vars.userId}`, { role: vars.role }),
-    onSuccess: (_data, vars) => {
+    onSuccess: () => {
       refresh();
-      if (vars.role === "captain") {
-        toast.success("队长已转让，当前账号变为普通成员");
-      } else if (vars.role === "sub") {
-        toast.success("已调整到替补席位");
-      } else {
-        toast.success("已调整到主力席位");
-      }
+      toast.success("队长已转让，当前账号变为普通队员");
     },
     onError: (error) => {
       toast.error((error as Error).message);
@@ -683,7 +606,6 @@ export default function TeamDetail() {
       // staleTime 60s：只失效 /me/teams 的话，后退回详情页会继续拿旧缓存，
       // 仍然把当前账号画成在队成员，所以详情那份也要一起失效。
       void queryClient.invalidateQueries({ queryKey: [...qk.myTeams(), "team", id ?? ""] });
-      void queryClient.invalidateQueries({ queryKey: ["my-team-applications"] });
       void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
       toast.success("已退出战队");
       navigate("/teams");
@@ -693,16 +615,21 @@ export default function TeamDetail() {
     },
   });
 
-  const starters = team ? team.members.filter((member) => member.role !== "sub") : [];
-  const subs = team ? team.members.filter((member) => member.role === "sub") : [];
   const captain = team ? team.members.find((member) => member.userId === team.captainId) ?? null : null;
-  const qualified = starters.length >= 3;
+  // 2026-12-15 起不分主力替补、人数不限：队里满 3 人就能报名；雇佣兵也算人数，最多算 2 人。
+  // 雇佣兵人数跟「雇佣兵」一节用同一个查询，邀请、解除后这里马上跟着变。
+  const memberCount = team ? team.members.length : 0;
+  const mercenaryCount = mercenaryQuery.data
+    ? mercenaryQuery.data.items.filter((item) => item.status === "active").length
+    : (team?.mercenaryCount ?? 0);
+  const playable = registrableCount(memberCount, mercenaryCount);
+  const qualified = playable >= MIN_PLAYERS_TO_REGISTER;
 
   const askChangeRole = (member: TeamMemberView, role: MemberRole) => {
     if (role === "captain") {
       setPending({
         title: "转让队长",
-        description: `转让后原队长变为普通主力成员，${member.username} 会获得成员管理与申请审批权限，此操作不可撤销。`,
+        description: `转让后原队长变为普通队员，${member.username} 会获得成员管理与报名权限，此操作不可撤销。`,
         confirmLabel: "确认转让",
         run: () => roleMutation.mutate({ userId: member.userId, role }),
       });
@@ -714,19 +641,19 @@ export default function TeamDetail() {
   const askRemove = (member: TeamMemberView) => {
     setPending({
       title: "移除成员",
-      description: `移除后 ${member.username} 需要重新提交入队申请才能回到战队。`,
-      body: "移除后席位立即空出，历史战绩不受影响。",
+      description: `移除后 ${member.username} 要等队长重新发转会邀请才能回到战队。`,
+      body: "历史战绩不受影响。",
       confirmLabel: "确认移除",
       run: () => removeMutation.mutate(member.userId),
     });
   };
 
-  // 退队走危险区：二次确认里再说明一次席位会立刻空出
+  // 退队走危险区：二次确认里再说明一次怎么回来
   const askLeave = () => {
     setPending({
       title: "退出战队",
-      description: `退出后离开 ${team?.name ?? "该战队"}，席位立即空出。`,
-      body: "退出后需要重新提交入队申请，队长同意才能回到战队。",
+      description: `退出后离开 ${team?.name ?? "该战队"}。`,
+      body: "退出后要等队长重新发转会邀请才能回到战队。",
       confirmLabel: "确认退出",
       run: () => leaveMutation.mutate(),
     });
@@ -782,23 +709,13 @@ export default function TeamDetail() {
         title={team.name}
         description={
           team.description ||
-          `${team.name}（${team.tag}）· ApexNexus 战队档案：阵容 ${team.memberCount}/4 人，主力 ${starters.length}/3，替补 ${subs.length}/1。`
+          `${team.name}（${team.tag}）· ApexNexus 战队档案：${memberCount} 名队员。`
         }
         canonicalPath={`/teams/${team.id}`}
         type="profile"
       />
       {/* 队头大横幅 */}
       <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
-        <img
-          src="/assets/hero-arena.webp"
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover opacity-30 [[data-mode=light]_&]:opacity-18"
-          loading="eager"
-          decoding="async"
-          onError={(event) => {
-            event.currentTarget.style.display = "none";
-          }}
-        />
         <div className="absolute inset-0 bg-gradient-to-r from-void via-void/88 to-void/45 [[data-mode=light]_&]:via-void/78 [[data-mode=light]_&]:to-void/25" />
         <div className="absolute inset-0 bg-gradient-to-t from-void via-transparent to-void/60 [[data-mode=light]_&]:to-void/45" />
         <Aurora className="absolute inset-0" intensity={0.35} />
@@ -829,18 +746,17 @@ export default function TeamDetail() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="ember">{team.tag}</Badge>
-                  <Badge tone="muted">{team.memberCount}/4 人</Badge>
-                  {qualified ? (
-                    <Badge tone="success">具备报名资格</Badge>
-                  ) : (
-                    <Badge tone="flare">主力还差 {3 - starters.length} 人</Badge>
+                  <Badge tone="muted">{memberCount} 人</Badge>
+                  {/* 2026-12-15 起不显示「具备报名资格」，人不够时才提示（维护者定的） */}
+                  {qualified ? null : (
+                    <Badge tone="flare">还差 {MIN_PLAYERS_TO_REGISTER - playable} 人才能报名</Badge>
                   )}
                 </div>
                 <h1 className="mt-2 font-display text-4xl font-bold uppercase leading-none tracking-[0.04em] text-ink sm:text-5xl">
                   <GradientText>{team.name}</GradientText>
                 </h1>
                 <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-muted">
-                  {team.description ? team.description : "队长还没有填写战术简介。"}
+                  {team.description ? team.description : "队长还没有填写战队简介。"}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                   <span>队长 {captain ? captain.username : "待指定"}</span>
@@ -851,8 +767,8 @@ export default function TeamDetail() {
             </div>
 
             <div className="flex flex-col items-start gap-2.5 lg:items-end">
-              {/* 邀请码已废弃：入队走申请制，这里只回显赛事组对本队的审核结论 */}
-              <Badge tone={teamVerify.tone}>{teamVerify.label}</Badge>
+              {/* 入队只走转会邀请（2026-12-15 起入队申请停用）；还没通过审核时这里挂红框 */}
+              {teamVerify ? <Badge tone={teamVerify.tone}>{teamVerify.label}</Badge> : null}
               <div className="flex flex-wrap gap-2">
                 {isCaptain ? (
                   <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
@@ -876,28 +792,6 @@ export default function TeamDetail() {
                     </Button>
                   </Link>
                 ) : null}
-                {!isMember ? (
-                  user ? (
-                    appliedPending ? (
-                      <Button size="sm" variant="outline" disabled title="申请已提交，等待队长审批">
-                        <Check className="h-3.5 w-3.5" />
-                        申请已提交
-                      </Button>
-                    ) : (
-                      <Button size="sm" onClick={() => setApplyOpen(true)}>
-                        <UserRoundPlus className="h-3.5 w-3.5" />
-                        申请加入
-                      </Button>
-                    )
-                  ) : (
-                    <Link to="/login" state={{ from: `/teams/${team.id}` }}>
-                      <Button size="sm" variant="secondary">
-                        <UserRoundPlus className="h-3.5 w-3.5" />
-                        登录后申请加入
-                      </Button>
-                    </Link>
-                  )
-                ) : null}
                 <Link to="/tournaments">
                   <Button size="sm">
                     <Swords className="h-3.5 w-3.5" />
@@ -909,19 +803,20 @@ export default function TeamDetail() {
             </div>
           </div>
 
-          <div className="mt-6 grid gap-4 border-t border-line/60 pt-5 sm:grid-cols-3">
+          <div className="mt-6 flex flex-wrap items-baseline gap-x-6 gap-y-2 border-t border-line/60 pt-5">
             <div className="flex items-baseline gap-2">
-              <CountUp to={team.memberCount} className="font-display text-3xl font-bold leading-none text-ink tabular-nums" />
-              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">阵容 / 4</span>
+              <CountUp to={memberCount} className="font-display text-3xl font-bold leading-none text-ink tabular-nums" />
+              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">名队员</span>
             </div>
-            <div className="flex items-baseline gap-2">
-              <CountUp to={starters.length} className="font-display text-3xl font-bold leading-none text-ember tabular-nums" />
-              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">主力 / 3</span>
-            </div>
-            <div className="flex items-baseline gap-2">
-              <CountUp to={subs.length} className="font-display text-3xl font-bold leading-none text-flare tabular-nums" />
-              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">替补 / 1</span>
-            </div>
+            {mercenaryCount > 0 ? (
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-3xl font-bold leading-none text-ink tabular-nums">
+                  {mercenaryCount}
+                </span>
+                <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">名雇佣兵</span>
+              </div>
+            ) : null}
+            <span className="text-[13px] text-muted">满 3 人就能报名，雇佣兵最多算 2 人；报名时选 3～4 人上场</span>
           </div>
         </div>
       </header>
@@ -933,23 +828,7 @@ export default function TeamDetail() {
             <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">01 / SLOTS</span>
-                  <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
-                </div>
-                <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
-                  席位编制
-                </h2>
-              </div>
-              <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">3 主力 + 1 替补</span>
-            </div>
-            <TeamSlotGrid members={team.members} />
-          </section>
-
-          <section>
-            <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">02 / MEMBERS</span>
+                  <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">01 / MEMBERS</span>
                   <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
                 </div>
                 <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
@@ -958,7 +837,7 @@ export default function TeamDetail() {
               </div>
               {isCaptain ? (
                 <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-                  队长可调整角色与移除成员
+                  队长可转让队长、移除成员
                 </span>
               ) : null}
             </div>
@@ -966,7 +845,7 @@ export default function TeamDetail() {
             {team.members.length === 0 ? (
               <EmptyState
                 title="阵容还是空的"
-                description="成员都是通过入队申请进来的，队长可在下方审批面板处理申请。"
+                description="队长在转会大厅向选手发转会邀请，选手同意后入队。"
                 icon={<UserRoundPlus className="h-6 w-6" />}
               />
             ) : (
@@ -987,7 +866,6 @@ export default function TeamDetail() {
                             playerCard.openPlayer(member.userId, {
                               username: member.username,
                               avatarUrl: member.avatarUrl,
-                              rankTier: member.rankTier,
                               teamName: team.name,
                             })
                           }
@@ -1005,12 +883,6 @@ export default function TeamDetail() {
                                 {member.username}
                               </span>
                               <RoleBadge role={member.role} />
-                              {isTeamCaptain ? (
-                                <span className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.18em] text-ember">
-                                  <Crown className="h-3 w-3" />
-                                  掌队
-                                </span>
-                              ) : null}
                               {isSelf ? (
                                 <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">本人</span>
                               ) : null}
@@ -1020,7 +892,6 @@ export default function TeamDetail() {
                               <span className="font-mono text-[12px] text-muted">
                                 EA ID：{member.eaId.length > 0 ? member.eaId : "未填写"}
                               </span>
-                              <RankTag tier={member.rankTier} className="text-[12px]" />
                             </span>
                             <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               {member.preferredRoles && member.preferredRoles.length > 0 ? (
@@ -1042,22 +913,6 @@ export default function TeamDetail() {
 
                       {isCaptain && !isTeamCaptain ? (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            variant={member.role === "member" ? "primary" : "outline"}
-                            disabled={roleMutation.isPending}
-                            onClick={() => askChangeRole(member, "member")}
-                          >
-                            主力
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant={member.role === "sub" ? "primary" : "outline"}
-                            disabled={roleMutation.isPending}
-                            onClick={() => askChangeRole(member, "sub")}
-                          >
-                            替补
-                          </Button>
                           <Button
                             size="sm"
                             variant="ion"
@@ -1085,135 +940,23 @@ export default function TeamDetail() {
             )}
           </section>
 
-          {/* 队长审批面板：只有队长挂载请求，队员与游客完全看不到这块 */}
-          {isCaptain ? (
-            <section>
-              <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">03 / APPLICATIONS</span>
-                    <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
-                  </div>
-                  <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
-                    入队申请
-                  </h2>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={pendingApplications.length > 0 ? "ember" : "muted"}>
-                    {pendingApplications.length} 条待审批
-                  </Badge>
-                  <Link to="/transfers?tab=pool">
-                    <Button variant="secondary" size="sm">
-                      <ArrowLeftRight className="h-3.5 w-3.5" />
-                      转会选人
-                    </Button>
-                  </Link>
-                </div>
-              </div>
+          {/* 雇佣兵关系（2026-12-15）：队长邀请、选手同意，一人最多 3 支队，双方都能解除 */}
+          <TeamMercenaries teamId={team.id} isCaptain={isCaptain} viewerId={user?.id} />
 
-              {applicationsQuery.isLoading ? (
-                <Card className="space-y-2 p-4">
-                  <Skeleton className="h-4 w-1/3" />
-                  <Skeleton className="h-4 w-1/2" />
-                </Card>
-              ) : applicationsQuery.isError ? (
-                <EmptyState
-                  title="申请列表读取失败"
-                  description={(applicationsQuery.error as Error).message}
-                  icon={<ShieldAlert className="h-6 w-6" />}
-                  action={
-                    <Button variant="secondary" size="sm" onClick={() => void applicationsQuery.refetch()}>
-                      重新加载
-                    </Button>
-                  }
-                />
-              ) : pendingApplications.length === 0 ? (
-                <EmptyState
-                  title="没有待审批的入队申请"
-                  description="选手在战队页提交申请后会出现在这里，同意后自动占一个席位。"
-                  icon={<UserRoundPlus className="h-6 w-6" />}
-                />
-              ) : (
-                <Card className="divide-y divide-line/60 p-0">
-                  {pendingApplications.map((application) => {
-                    const name = application.nickname?.trim() || application.user?.username || "申请人";
-                    const eaId = application.eaId || application.user?.eaId || "";
-                    const rank = application.rankTier || application.user?.rankTier || "";
-                    const verify =
-                      VERIFY_META[(application.verifyStatus ?? "none") as VerifyStatus] ?? VERIFY_META.none;
-                    return (
-                      <div key={application.id} className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-start">
-                        <MemberAvatar
-                          name={name}
-                          avatarUrl={application.user?.avatarUrl}
-                          className="h-11 w-11 text-sm"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink">
-                              {name}
-                            </span>
-                            <RankTag tier={rank} className="text-[12px]" />
-                            <Badge tone={verify.tone}>{verify.label}</Badge>
-                          </div>
-                          <div className="mt-0.5 font-mono text-[12px] text-muted">
-                            EA ID：{eaId.length > 0 ? eaId : "未填写"} · 提交于 {fromNow(application.createdAt)}
-                          </div>
-                          <p className="mt-1.5 text-xs leading-relaxed text-muted">
-                            {application.message && application.message.trim().length > 0
-                              ? application.message
-                              : "没有填写申请说明。"}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Button
-                            size="sm"
-                            disabled={reviewMutation.isPending}
-                            onClick={() =>
-                              reviewMutation.mutate({ appId: application.id, action: "approve" })
-                            }
-                          >
-                            {reviewMutation.isPending ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Check className="h-3.5 w-3.5" />
-                            )}
-                            同意
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={reviewMutation.isPending}
-                            onClick={() => {
-                              setRejecting(application);
-                              setRejectNote("");
-                            }}
-                          >
-                            <X className="h-3.5 w-3.5" />
-                            拒绝
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </Card>
-              )}
-            </section>
-          ) : null}
-
-          {/* 队长专属：本队雇佣兵 — 谁在为哪场赛事临时补位，以及从什么时候开始占用席位 */}
-          {isCaptain ? (
+          {/* 队长专属：雇佣兵在各场赛事的上场记录。2026-12-15 起没有记录时整节不出现，
+              免得和上面「雇佣兵」一节出现两个「暂无」。 */}
+          {isCaptain && (activeMercenaries.length > 0 || releasedMercenaries.length > 0) ? (
             <section>
               <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">
-                      04 / MERCENARIES
+                      03 / LOANS
                     </span>
                     <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
                   </div>
                   <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
-                    雇佣兵租借
+                    雇佣兵上场记录
                   </h2>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1306,7 +1049,7 @@ export default function TeamDetail() {
                               {overdue ? (
                                 <Badge
                                   tone="warning"
-                                  title="按赛事开赛时间与总局数估算已结束，等待服务端释放席位"
+                                  title="按赛事开赛时间与总局数估算已结束，等待服务端结束租借"
                                 >
                                   待释放
                                 </Badge>
@@ -1399,17 +1142,15 @@ export default function TeamDetail() {
               <span className="flex items-start gap-2 text-xs leading-relaxed text-muted">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-flare" />
                 <span>
-                  当前账号不是这支战队的成员，只能查看公开信息。入队需要在右侧 / 页头点「申请加入」，由队长审批。
+                  当前账号不是这支战队的成员，只能查看公开信息。想加入的话，先在个人档案里开启「接受转会」，等队长发转会邀请。
                 </span>
               </span>
-              {appliedPending ? (
-                <Badge tone="warning">申请已提交，等待队长审批</Badge>
-              ) : (
-                <Button size="sm" variant="secondary" onClick={() => setApplyOpen(true)}>
-                  <UserRoundPlus className="h-3.5 w-3.5" />
-                  申请加入
+              <Link to="/transfers">
+                <Button size="sm" variant="secondary">
+                  <ArrowLeftRight className="h-3.5 w-3.5" />
+                  转会大厅
                 </Button>
-              )}
+              </Link>
             </div>
           ) : null}
 
@@ -1432,13 +1173,14 @@ export default function TeamDetail() {
             <div className="relative p-5">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-ink">战队信息</h2>
-                <Badge tone={qualified ? "success" : "flare"}>{qualified ? "可报名" : "缺主力"}</Badge>
+                {/* 2026-12-15 起不显示「可报名」，人不够时才提示（维护者定的） */}
+                {qualified ? null : <Badge tone="flare">人数不够</Badge>}
               </div>
 
               <div className="mt-4 space-y-3">
                 <div className="flex items-center justify-between gap-3 border-b border-line/60 pb-2.5">
                   <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">入队方式</span>
-                  <span className="text-[12px] text-muted">申请制 · 队长审批</span>
+                  <span className="text-[12px] text-muted">转会邀请 · 选手同意</span>
                 </div>
 
                 <div className="flex items-center justify-between gap-3 border-b border-line/60 pb-2.5">
@@ -1462,19 +1204,9 @@ export default function TeamDetail() {
                   <span className="text-right text-[12px] leading-relaxed text-ink">{formatFullDateTime(team.createdAt)}</span>
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                    <span>主力席位</span>
-                    <span className="text-ember">
-                      {starters.length} / 3
-                    </span>
-                  </div>
-                  <Progress value={(starters.length / 3) * 100} className="mt-1.5 h-1" />
-                  <div className="mt-3 flex items-center justify-between font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                    <span>替补席位</span>
-                    <span className="text-flare">{subs.length} / 1</span>
-                  </div>
-                  <Progress value={subs.length * 100} className="mt-1.5 h-1" />
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">队员</span>
+                  <span className="text-xs text-ink">{memberCount} 人</span>
                 </div>
               </div>
             </div>
@@ -1502,7 +1234,7 @@ export default function TeamDetail() {
               >
                 <span className="inline-flex items-center gap-2 text-xs text-ink">
                   <Timer className="h-3.5 w-3.5 text-ion" />
-                  作战日历与签到
+                  作战日历
                 </span>
                 <ChevronRight className="h-3.5 w-3.5 text-muted transition-colors group-hover:text-ember" />
               </Link>
@@ -1522,8 +1254,8 @@ export default function TeamDetail() {
               </h3>
               <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
                 {qualified
-                  ? "已满 3 名主力，队长可直接在赛事页报名并锁定参赛名额。"
-                  : "补满 3 名主力后即可报名赛事，替补不占用主力名额。"}
+                  ? "人数够了，队长可在赛事页报名，报名时选 3～4 人上场。"
+                  : "队员加雇佣兵满 3 人后就能报名赛事（雇佣兵最多算 2 人）。"}
               </p>
               <Link to="/tournaments" className="mt-4 block">
                 <Button size="md" className="w-full">
@@ -1550,7 +1282,7 @@ export default function TeamDetail() {
             <div className="min-w-0">
               <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.28em] text-red-400 [[data-mode=light]_&]:text-red-700">
                 <ShieldAlert className="h-3.5 w-3.5" />
-                05 / DANGER ZONE
+                03 / DANGER ZONE
               </div>
               <h2
                 id="team-danger-title"
@@ -1561,7 +1293,7 @@ export default function TeamDetail() {
               <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
                 {isCaptain
                   ? "注销会清空成员、报名、跳点与租借，不可恢复。"
-                  : "退出后席位立即空出，回队需队长重新审批。"}
+                  : "退出后要等队长重新发转会邀请才能回到战队。"}
               </p>
             </div>
 
@@ -1636,62 +1368,6 @@ export default function TeamDetail() {
       {dissolving && isCaptain ? (
         <DissolveTeamDialog team={team} onClose={() => setDissolving(false)} />
       ) : null}
-
-      {/* 拒绝申请：理由会随通知发给申请人，所以留一个可填的输入框 */}
-      <Dialog
-        open={rejecting !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setRejecting(null);
-            setRejectNote("");
-          }
-        }}
-        title="拒绝入队申请"
-        description={rejecting ? `拒绝 ${rejecting.nickname || rejecting.user?.username || "该选手"} 的入队申请。` : undefined}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setRejecting(null)} disabled={reviewMutation.isPending}>
-              取消
-            </Button>
-            <Button
-              variant="danger"
-              disabled={reviewMutation.isPending || !rejecting}
-              onClick={() => {
-                if (!rejecting) return;
-                reviewMutation.mutate({
-                  appId: rejecting.id,
-                  action: "reject",
-                  note: rejectNote.trim(),
-                });
-              }}
-            >
-              {reviewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
-              确认拒绝
-            </Button>
-          </>
-        }
-      >
-        <Field>
-          <Label htmlFor="reject-note">拒绝理由（选填，最多 300 字）</Label>
-          <Textarea
-            id="reject-note"
-            value={rejectNote}
-            onChange={(event) => setRejectNote(event.target.value)}
-            placeholder="例如：主力席位已满，欢迎下赛季再来；或段位截图不清晰……"
-            maxLength={300}
-            className="min-h-24"
-          />
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
-            {rejectNote.trim().length}/300 · 申请人会在通知里看到这段理由
-          </p>
-        </Field>
-      </Dialog>
-
-      <ApplyTeamDialog
-        open={applyOpen}
-        onOpenChange={setApplyOpen}
-        team={{ id: team.id, name: team.name, tag: team.tag, description: team.description }}
-      />
 
       <PlayerCardDialog {...playerCard.dialogProps} />
     </div>

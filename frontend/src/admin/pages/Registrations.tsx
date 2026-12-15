@@ -55,7 +55,6 @@ interface AdminRegistrationRow {
   id: string;
   status: string;
   waitlistPos: number;
-  isCheckedIn: boolean;
   createdAt: string;
   team: TeamBrief | null;
   teamSize?: number;
@@ -87,7 +86,7 @@ const ACTION_META: Record<
   disqualify: {
     label: "取消资格",
     dialogTitle: "取消报名资格",
-    effect: "报名转为「已取消资格」，已签到的记录一并撤销。",
+    effect: "报名转为「已取消资格」，队伍不再进入候补队列。",
     caution: "正选名额会立刻释放，候补第一顺位将自动递补；队长会收到站内通知。",
     success: "已取消资格",
   },
@@ -102,7 +101,7 @@ const ACTION_META: Record<
     label: "恢复",
     dialogTitle: "恢复报名",
     effect: "队伍重新回到名单：名额还有空位就转正，否则进入候补队列。",
-    caution: "恢复后队长会收到站内通知；转正的队伍需要重新签到。",
+    caution: "恢复后队长会收到站内通知。",
     success: "已恢复报名",
   },
 };
@@ -367,7 +366,7 @@ function ActionDialog({
               value={note}
               maxLength={NOTE_MAX}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="例如：第三局使用了未报备的替补，按规则取消本场资格。"
+              placeholder="例如：第三局上场了报名阵容以外的队员，按规则取消本场资格。"
               className="min-h-20 text-[13px]"
             />
             <div className="mt-1 flex justify-between font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
@@ -882,7 +881,6 @@ export default function Registrations() {
               <TH className="w-[18%]">队伍</TH>
               <TH className="w-[20%]">赛事</TH>
               <TH className="w-[8rem]">状态</TH>
-              <TH className="w-[6rem]">签到</TH>
               <TH className="w-[5rem]">候补位</TH>
               <TH className="w-[9rem] max-[1365px]:hidden">提交时间</TH>
               <TH className="w-[16rem] text-right">操作</TH>
@@ -928,15 +926,6 @@ export default function Registrations() {
                   </TD>
                   <TD>
                     <StatusBadge status={row.status} />
-                  </TD>
-                  <TD>
-                    {row.status === "confirmed" ? (
-                      <Badge tone={row.isCheckedIn ? "success" : "muted"}>
-                        {row.isCheckedIn ? "已签到" : "未签到"}
-                      </Badge>
-                    ) : (
-                      <span className="text-muted">——</span>
-                    )}
                   </TD>
                   <TD className="font-mono text-[12px] tabular-nums text-muted">
                     {row.status === "waitlist" && row.waitlistPos > 0 ? `#${row.waitlistPos}` : "——"}

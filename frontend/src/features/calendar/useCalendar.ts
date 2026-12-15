@@ -87,26 +87,15 @@ export interface EventTypeStyle {
   chip: string;
   /** 不可点击徽标的完整配色 */
   badge: string;
-  /** 是否需要脉冲动效（我的签到提醒） */
+  /** 是否需要脉冲动效（2026-12-15 去掉签到提醒后暂时都不用） */
   pulse: boolean;
   /** 一句人话解释，用于图例与提示 */
   hint: string;
 }
 
 export const EVENT_TYPE_STYLE: Record<CalendarEventType, EventTypeStyle> = {
-  checkin_open: {
-    label: "签到开启",
-    short: "开签",
-    accent: "text-ion",
-    dot: "bg-ion",
-    bar: "bg-ion",
-    chip: "border-ion/50 bg-ion/10 text-ion hover:bg-ion/20",
-    badge: "border-ion/40 bg-ion/10 text-ion",
-    pulse: false,
-    hint: "签到通道开闸，队长确认参赛",
-  },
-  checkin_close: {
-    label: "签到截止",
+  registration_close: {
+    label: "报名截止",
     short: "截止",
     accent: "text-flare",
     dot: "bg-flare",
@@ -114,7 +103,7 @@ export const EVENT_TYPE_STYLE: Record<CalendarEventType, EventTypeStyle> = {
     chip: "border-flare/50 bg-flare/10 text-flare hover:bg-flare/20",
     badge: "border-flare/40 bg-flare/10 text-flare",
     pulse: false,
-    hint: "未签到的正选自动失去名额，候补依次递补",
+    hint: "开赛前 3 小时截止报名，之后不能再报",
   },
   start: {
     label: "开赛",
@@ -125,7 +114,7 @@ export const EVENT_TYPE_STYLE: Record<CalendarEventType, EventTypeStyle> = {
     chip: "border-ember/50 bg-ember/10 text-ember hover:bg-ember/20",
     badge: "border-ember/40 bg-ember/10 text-ember",
     pulse: false,
-    hint: "首局发车，房间码对已签到队伍解锁",
+    hint: "首局发车，房间码开赛前 5 分钟对已确认的队伍解锁",
   },
   match: {
     label: "对局",
@@ -138,35 +127,12 @@ export const EVENT_TYPE_STYLE: Record<CalendarEventType, EventTypeStyle> = {
     pulse: false,
     hint: "单局开打时间点，赛后积分榜实时跳动",
   },
-  my_checkin: {
-    label: "我的签到提醒",
-    short: "我的",
-    accent: "text-amber-300",
-    dot: "bg-amber-400",
-    bar: "bg-amber-400",
-    chip: "border-amber-400/60 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20",
-    badge: "border-amber-400/50 bg-amber-400/10 text-amber-300",
-    pulse: true,
-    hint: "你已确认报名但还没签到，别让系统替你判负",
-  },
 };
 
-/** 图例 / 统计卡片展示顺序：先我的，再赛事节点。 */
-export const EVENT_TYPE_ORDER: CalendarEventType[] = [
-  "my_checkin",
-  "start",
-  "checkin_open",
-  "checkin_close",
-  "match",
-];
+/** 图例 / 统计卡片展示顺序。2026-12-15 取消签到：没有签到开启 / 截止 / 我的签到提醒了。 */
+export const EVENT_TYPE_ORDER: CalendarEventType[] = ["start", "registration_close", "match"];
 
-const EVENT_TYPES: CalendarEventType[] = [
-  "checkin_open",
-  "checkin_close",
-  "start",
-  "match",
-  "my_checkin",
-];
+const EVENT_TYPES: CalendarEventType[] = ["registration_close", "start", "match"];
 
 export function isCalendarEventType(value: unknown): value is CalendarEventType {
   return typeof value === "string" && (EVENT_TYPES as string[]).includes(value);
@@ -181,24 +147,17 @@ export function eventStyle(type: string): EventTypeStyle {
 /* 筛选                                                                        */
 /* -------------------------------------------------------------------------- */
 
-export type CalendarFilter = "all" | "mine" | "nodes";
+export type CalendarFilter = "all" | "mine";
 
 export const CALENDAR_FILTERS: { key: CalendarFilter; label: string; hint: string }[] = [
-  { key: "all", label: "全部", hint: "赛事节点 + 我的提醒" },
+  { key: "all", label: "全部", hint: "所有公开赛事节点" },
   { key: "mine", label: "我的赛事", hint: "只保留我报名 / 有队伍的场次" },
-  { key: "nodes", label: "仅赛事节点", hint: "隐藏我的签到提醒" },
 ];
 
 export function matchesFilter(event: CalendarEvent, filter: CalendarFilter): boolean {
   switch (filter) {
-    case "nodes":
-      return event.type !== "my_checkin";
     case "mine":
-      return (
-        event.type === "my_checkin" ||
-        Boolean(event.myStatus) ||
-        Boolean(event.teamName)
-      );
+      return Boolean(event.myStatus) || Boolean(event.teamName);
     case "all":
     default:
       return true;
@@ -250,33 +209,26 @@ export function upcomingDays(items: CalendarEvent[], days = 7, from: Date = new 
 export interface CalendarStats {
   /** 窗口内涉及的不同赛事场次 */
   tournaments: number;
-  /** 签到类节点（开启 + 截止 + 我的提醒） */
-  checkins: number;
+  /** 报名截止节点 */
+  closes: number;
   /** 对局节点 */
   matches: number;
-  /** 我的签到提醒条数 */
-  reminders: number;
   /** 节点总数 */
   total: number;
 }
 
 export function summarizeEvents(items: CalendarEvent[]): CalendarStats {
   const tournaments = new Set<string>();
-  let checkins = 0;
+  let closes = 0;
   let matches = 0;
-  let reminders = 0;
 
   for (const item of items) {
     if (item.tournamentId) tournaments.add(item.tournamentId);
-    if (item.type === "checkin_open" || item.type === "checkin_close") checkins += 1;
-    if (item.type === "my_checkin") {
-      reminders += 1;
-      checkins += 1;
-    }
+    if (item.type === "registration_close") closes += 1;
     if (item.type === "match") matches += 1;
   }
 
-  return { tournaments: tournaments.size, checkins, matches, reminders, total: items.length };
+  return { tournaments: tournaments.size, closes, matches, total: items.length };
 }
 
 /** 只保留落在某个月内的节点（用于「本月」口径统计）。 */

@@ -136,7 +136,10 @@ export function tournamentModeBadge(
   return `${meta.label} ${teams} 队`;
 }
 
-/** 详情页头部的一行摘要：「大逃杀 · 20 队 · 每队 3 人」。 */
+/**
+ * 详情页头部的一行摘要：「大逃杀 · 20 队」，竞技场是「竞技场 · 2 队 · 3v3」。
+ * 2026-12-15 起不写「每队 3 人」（维护者定的）：战队人数不限，报名时选 3～4 人上场。
+ */
 export function tournamentModeSummary(
   raw: unknown,
   maxTeams?: number | null,
@@ -146,7 +149,7 @@ export function tournamentModeSummary(
   const teams = maxTeams && maxTeams > 0 ? maxTeams : meta.defaultTeams;
   const size = teamSize > 0 ? teamSize : 3;
   if (meta.value === "arena") return `${meta.label} · ${teams} 队 · ${size}v${size}`;
-  return `${meta.label} · ${teams} 队 · 每队 ${size} 人`;
+  return `${meta.label} · ${teams} 队`;
 }
 
 /** 赛事来源：官方自办 / 社区（申请通过或自助发布）。 */

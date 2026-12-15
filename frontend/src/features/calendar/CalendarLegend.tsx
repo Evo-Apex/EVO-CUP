@@ -11,7 +11,7 @@ export interface CalendarLegendProps {
   withHint?: boolean;
 }
 
-/** 事件类型图例：签到开启 / 签到截止 / 开赛 / 对局 / 我的签到提醒。 */
+/** 事件类型图例：开赛 / 报名截止 / 对局。 */
 export function CalendarLegend({ className, counts, withHint = false }: CalendarLegendProps) {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1.5", className)}>

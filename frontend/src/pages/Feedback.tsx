@@ -5,7 +5,6 @@ import { useCallback } from "react";
 import { Seo } from "@/components/Seo";
 import { Aurora } from "@/components/fx/Aurora";
 import { GradientText } from "@/components/fx/GradientText";
-import { LiveDot } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 import { FaqAccordion } from "@/features/feedback/FaqAccordion";
 import { FeedbackForm } from "@/features/feedback/FeedbackForm";
@@ -88,14 +87,6 @@ export default function Feedback() {
 
       {/* 页头：频道标识 + 通道状态 */}
       <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
-        <img
-          src="/assets/covers/community-cup.webp"
-          alt=""
-          className="skin-bg-media absolute inset-0 h-full w-full object-cover opacity-[0.14]"
-          onError={(event) => {
-            event.currentTarget.style.display = "none";
-          }}
-        />
         <div className="absolute inset-0 bg-gradient-to-r from-void via-void/90 to-void/50" />
         <Aurora className="absolute inset-0" intensity={0.4} />
         <div className="hud-grid pointer-events-none absolute inset-0 opacity-25 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
@@ -140,38 +131,6 @@ export default function Feedback() {
                   <LifeBuoy className="h-4 w-4" />
                   先看常见问题
                 </Button>
-              </div>
-            </div>
-
-            <div className="grid w-full grid-cols-3 gap-px border border-line/60 bg-line/40 lg:max-w-md">
-              <div className="bg-void/80 px-3 py-3.5 sm:px-4">
-                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">通道状态</div>
-                <div className="mt-1.5">
-                  <LiveDot label="OPEN" />
-                </div>
-                <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
-                  全天候接收
-                </div>
-              </div>
-              <div className="bg-void/80 px-3 py-3.5 sm:px-4">
-                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">分诊时效</div>
-                <div className="mt-1 font-display text-3xl font-bold leading-none tabular-nums text-ink">
-                  1-2
-                </div>
-                <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
-                  工作日
-                </div>
-              </div>
-              <div className="bg-void/80 px-3 py-3.5 sm:px-4">
-                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">提交方式</div>
-                <div className="mt-1 font-display text-base font-bold leading-tight text-ink sm:text-lg">
-                  登录
-                  <span className="mx-1 text-muted/50">/</span>
-                  匿名
-                </div>
-                <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
-                  同一队列
-                </div>
               </div>
             </div>
           </div>

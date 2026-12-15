@@ -39,9 +39,6 @@ export function RegistrationList({
 }) {
   const confirmed = registrations.filter((item) => item.status === "confirmed").length;
   const waitlist = registrations.filter((item) => item.status === "waitlist").length;
-  const checkedIn = registrations.filter(
-    (item) => item.status === "confirmed" && item.isCheckedIn,
-  ).length;
   const capacity = maxTeams > 0 ? maxTeams : 20;
   const percent = Math.min(100, (confirmed / capacity) * 100);
 
@@ -73,7 +70,6 @@ export function RegistrationList({
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Badge tone="success">已确认 {confirmed}</Badge>
             <Badge tone="warning">候补 {waitlist}</Badge>
-            <Badge tone="ion">已签到 {checkedIn}</Badge>
           </div>
         </div>
         <Progress value={percent} className="mt-3" />
@@ -112,11 +108,6 @@ export function RegistrationList({
                   <RegStatusBadge status={registration.status} />
                   {registration.status === "waitlist" && registration.waitlistPos > 0 ? (
                     <Badge tone="warning">候补 #{registration.waitlistPos}</Badge>
-                  ) : null}
-                  {registration.status === "confirmed" ? (
-                    <Badge tone={registration.isCheckedIn ? "success" : "muted"}>
-                      {registration.isCheckedIn ? "已签到" : "未签到"}
-                    </Badge>
                   ) : null}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[12px] tracking-[0.12em] text-muted">

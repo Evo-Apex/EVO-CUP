@@ -7,15 +7,16 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
 
-// 本文件是后台首页的「今日待办」：把运营每天上班第一眼要看的四件事收成一个响应。
+// 本文件是后台首页的「今日待办」：把运营每天上班第一眼要看的几件事收成一个响应。
+// （2026-12-15 取消签到后，「未签到队伍」这一项和每场的「已签到数」一起去掉了。）
 //
 // 设计上有两条硬约束，都是同一个原因（这个接口会被挂在后台首页，每次打开都打一次）：
-//  1. 固定查询条数（4 条），绝不按赛事 N+1 —— 赛事列表页那种「一场一次查询」的写法
+//  1. 固定查询条数（3 条），绝不按赛事 N+1 —— 赛事列表页那种「一场一次查询」的写法
 //     在这里会随当天赛事数量线性放大；
 //  2. 计数全部在聚合行上算，不在 Go 里对每场赛事单独查报名/比赛。
 //
 // 因此把「聚合行 → 看板」这一段抽成纯函数（summarizeTodo / buildTodoTournament）：
-// 口径（今天怎么算、未签到怎么算、排序）可以脱离数据库用表驱动单测钉死。
+// 口径（今天怎么算、已确认怎么算、排序）可以脱离数据库用表驱动单测钉死。
 
 // AdminTodo 是后台今日待办看板。
 type AdminTodo struct {
@@ -23,8 +24,6 @@ type AdminTodo struct {
 	PendingApplications int64 `json:"pendingApplications"`
 	// TodayTournaments 是今天（UTC 当天）开赛的赛事数，与 Tournaments 的长度一致。
 	TodayTournaments int64 `json:"todayTournaments"`
-	// UncheckedTeams 是「今天及之后」赛事里已确认但未签到的报名数。
-	UncheckedTeams int64 `json:"uncheckedTeams"`
 	// MatchesWithoutResults 是仍是 scheduled 的单局数（见 summarizeTodo 里的口径说明）。
 	MatchesWithoutResults int64 `json:"matchesWithoutResults"`
 	// Tournaments 是今日赛事明细，按开赛时间升序。
@@ -38,20 +37,14 @@ type AdminTodoTournament struct {
 	Status         string    `json:"status"`
 	StartsAt       time.Time `json:"startsAt"`
 	ConfirmedCount int       `json:"confirmedCount"`
-	CheckedInCount int       `json:"checkedInCount"`
 	MatchesPlayed  int       `json:"matchesPlayed"`
 	TotalMatches   int       `json:"totalMatches"`
 }
 
-// todoRegCount 是「按赛事 × 状态 × 是否签到」聚合后的一行报名计数。
-//
-// 带上 IsCheckedIn 是为了让「已确认数」和「已签到数」来自同一次聚合：
-// 分开查会多一条查询，也可能因为两次查询之间有人刚好签到而自相矛盾
-// （confirmedCount 说 10、checkedInCount 说 11 这种鬼故事）。
+// todoRegCount 是「按赛事 × 状态」聚合后的一行报名计数。
 type todoRegCount struct {
 	TournamentID string                   `gorm:"column:tournament_id"`
 	Status       model.RegistrationStatus `gorm:"column:status"`
-	IsCheckedIn  bool                     `gorm:"column:is_checked_in"`
 	Total        int64                    `gorm:"column:total"`
 }
 
@@ -92,9 +85,6 @@ func buildTodoTournament(t *model.Tournament, regs []todoRegCount, matches []tod
 			continue
 		}
 		view.ConfirmedCount += int(reg.Total)
-		if reg.IsCheckedIn {
-			view.CheckedInCount += int(reg.Total)
-		}
 	}
 	for _, match := range matches {
 		if match.TournamentID != t.ID {
@@ -113,9 +103,6 @@ func buildTodoTournament(t *model.Tournament, regs []todoRegCount, matches []tod
 //
 // 口径（与需求逐条对应）：
 //   - today：starts_at 落在 [dayStart, dayEnd)；已取消的赛事不算待办 —— 它不需要任何人动手；
-//   - unchecked：已确认 + is_checked_in=false。调用方传进来的 regs 必须已限定在
-//     「今天及之后」的赛事上（SQL 里用 JOIN tournaments ... starts_at >= dayStart 完成），
-//     否则历史赛事的漏签到会永久压在看板上；
 //   - matches_without_results：统计 status=scheduled 的单局。
 //     没有选「completed 但无 match_results」那一支，原因有两个：录入结果的同一事务里
 //     就会把单局置为 completed（见 service.match），两者几乎等价；而 scheduled 不需要
@@ -151,11 +138,6 @@ func summarizeTodo(
 	})
 	todo.TodayTournaments = int64(len(todo.Tournaments))
 
-	for _, reg := range regs {
-		if reg.Status == model.RegConfirmed && !reg.IsCheckedIn {
-			todo.UncheckedTeams += reg.Total
-		}
-	}
 	for _, match := range matches {
 		if match.Status == model.MatchScheduled {
 			todo.MatchesWithoutResults += match.Total
@@ -164,16 +146,12 @@ func summarizeTodo(
 	return todo
 }
 
-// AdminTodos 汇总今日待办：今天开赛的赛事、待审核申请、未签到队伍、未录成绩的单局。
+// AdminTodos 汇总今日待办：今天开赛的赛事（每场的已确认队伍数、打了几局）、未录成绩的单局。
 //
-// 查询条数固定为 4（不随赛事数量增长）：
-//  1. 待审核社区办赛申请数；
-//  2. 今天的赛事列表（顺带得到 todayTournaments 计数）；
-//  3. 今天及之后赛事的报名聚合（按 赛事 × 状态 × 是否签到）；
-//  4. 单局聚合（按 赛事 × 状态），同时供「今日赛事打了几局」和「还有多少局没录」使用。
-//
-// 第 3 条把 unchecked 与今日赛事的报名计数合并成一次聚合：两者扫的是同一张表的同一个范围，
-// 拆成两条查询只是多一次往返。
+// 查询条数固定为 3（不随赛事数量增长）：
+//  1. 今天的赛事列表（顺带得到 todayTournaments 计数）；
+//  2. 今天开赛的赛事的报名聚合（按 赛事 × 状态）；
+//  3. 单局聚合（按 赛事 × 状态），同时供「今日赛事打了几局」和「还有多少局没录」使用。
 func (s *Service) AdminTodos(actor *model.User) (*AdminTodo, error) {
 	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
@@ -192,15 +170,14 @@ func (s *Service) AdminTodos(actor *model.User) (*AdminTodo, error) {
 		return nil, ErrFromDB(err, "查询今日赛事失败")
 	}
 
-	// 报名聚合的窗口是「今天及之后」：未签到清单只对还没开打的赛事有意义，
-	// 历史赛事的漏签到不该天天挂在这里（等赛事结束，未签到本来就走判负流程处理掉了）。
+	// 报名聚合只用来算今日赛事每场的已确认队伍数，范围和第 1 条一样是今天开赛的。
 	var regs []todoRegCount
 	if err := s.DB.Table("registrations").
-		Select("registrations.tournament_id AS tournament_id, registrations.status AS status, "+
-			"registrations.is_checked_in AS is_checked_in, COUNT(*) AS total").
+		Select("registrations.tournament_id AS tournament_id, registrations.status AS status, COUNT(*) AS total").
 		Joins("JOIN tournaments ON tournaments.id = registrations.tournament_id").
-		Where("tournaments.starts_at >= ? AND tournaments.status <> ?", dayStart, model.TStatusCancelled).
-		Group("registrations.tournament_id, registrations.status, registrations.is_checked_in").
+		Where("tournaments.starts_at >= ? AND tournaments.starts_at < ? AND tournaments.status <> ?",
+			dayStart, dayEnd, model.TStatusCancelled).
+		Group("registrations.tournament_id, registrations.status").
 		Scan(&regs).Error; err != nil {
 		return nil, ErrFromDB(err, "统计报名状态失败")
 	}

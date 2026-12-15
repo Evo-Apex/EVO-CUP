@@ -12,7 +12,7 @@ import (
 // CalendarEvent 是日历中的一个可展示计划节点。
 type CalendarEvent struct {
 	ID              string     `json:"id"`
-	Type            string     `json:"type"` // checkin_open / checkin_close / start / match / my_checkin
+	Type            string     `json:"type"` // registration_close / start / match（2026-12-15 起没有签到节点）
 	Title           string     `json:"title"`
 	Subtitle        string     `json:"subtitle"`
 	StartsAt        time.Time  `json:"startsAt"`
@@ -54,7 +54,8 @@ func (s *Service) Calendar(from, to time.Time, viewerID string) (*CalendarView, 
 	var tournaments []model.Tournament
 	if err := s.DB.
 		Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled}).
-		Where("(starts_at BETWEEN ? AND ?) OR (checkin_opens_at BETWEEN ? AND ?)", windowStart, windowEnd, windowStart, windowEnd).
+		// 报名截止在开赛前 3 小时：开赛时间往后多放 3 小时，窗口末尾的报名截止节点也能查到。
+		Where("starts_at BETWEEN ? AND ?", windowStart, windowEnd.Add(registrationCloseLead)).
 		Order("starts_at ASC").
 		Find(&tournaments).Error; err != nil {
 		return nil, err
@@ -136,22 +137,12 @@ func (s *Service) Calendar(from, to time.Time, viewerID string) (*CalendarView, 
 			items = append(items, ev)
 		}
 
-		open := base
-		open.ID = fmt.Sprintf("%s:checkin_open", t.ID)
-		open.Type = "checkin_open"
-		open.Title = "签到开启"
-		open.Subtitle = t.Title
-		open.StartsAt = t.CheckinOpensAt
-		closeAt := t.CheckinClosesAt
-		open.EndsAt = &closeAt
-		add(open)
-
 		closing := base
-		closing.ID = fmt.Sprintf("%s:checkin_close", t.ID)
-		closing.Type = "checkin_close"
-		closing.Title = "签到截止 · 未签到自动判负"
+		closing.ID = fmt.Sprintf("%s:registration_close", t.ID)
+		closing.Type = "registration_close"
+		closing.Title = "报名截止"
 		closing.Subtitle = t.Title
-		closing.StartsAt = t.CheckinClosesAt
+		closing.StartsAt = registrationCloseTime(t.StartsAt)
 		add(closing)
 
 		start := base
@@ -162,16 +153,6 @@ func (s *Service) Calendar(from, to time.Time, viewerID string) (*CalendarView, 
 		start.StartsAt = t.StartsAt
 		add(start)
 
-		if reg != nil && reg.Status == model.RegConfirmed && !reg.IsCheckedIn {
-			remind := base
-			remind.ID = fmt.Sprintf("%s:my_checkin", t.ID)
-			remind.Type = "my_checkin"
-			remind.Title = "全队签到提醒"
-			remind.Subtitle = fmt.Sprintf("%s · %s", teamName, t.Title)
-			remind.StartsAt = t.CheckinOpensAt
-			add(remind)
-		}
-
 		for _, m := range matches {
 			if m.TournamentID != t.ID || m.StartedAt == nil {
 				continue
@@ -179,11 +160,11 @@ func (s *Service) Calendar(from, to time.Time, viewerID string) (*CalendarView, 
 			me := base
 			me.ID = fmt.Sprintf("%s:match:%d", t.ID, m.MatchNumber)
 			me.Type = "match"
-			me.Title = fmt.Sprintf("第 %d 局 · %s", m.MatchNumber, m.MapName)
+			me.Title = fmt.Sprintf("第 %d 局 · %s", m.MatchNumber, mapDisplayName(m.MapName))
 			me.Subtitle = t.Title
 			me.StartsAt = *m.StartedAt
 			me.MatchNumber = m.MatchNumber
-			me.MapName = m.MapName
+			me.MapName = mapDisplayName(m.MapName)
 			add(me)
 		}
 	}
@@ -209,7 +190,7 @@ func (s *Service) CalendarICS(from, to time.Time, viewerID string) (string, erro
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//ApexNexus//Calendar//CN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:ApexNexus 赛事日历\r\n")
+	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//ApexNexus//Calendar//CN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:EVO CUP 赛事日历\r\n")
 	for _, ev := range view.Items {
 		b.WriteString("BEGIN:VEVENT\r\n")
 		b.WriteString("UID:" + icsEscape(ev.ID) + "@apexnexus\r\n")

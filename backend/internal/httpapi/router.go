@@ -49,6 +49,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	calendar := &calendarHandler{svc: svc}
 	news := &newsHandler{svc: svc}
 	points := &pointsHandler{svc: svc}
+	siteStats := &siteStatsHandler{svc: svc}
 	adminMgr := &adminHandler{svc: svc}
 	notices := &notificationHandler{svc: svc}
 	hall := &hallHandler{svc: svc}
@@ -123,6 +124,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/points/standings", points.standings)
 	api.GET("/points/players", points.players)
 
+	// 公开：首页「赛事统计」三个数字（战队、选手、已举办的比赛）
+	api.GET("/site-stats", siteStats.get)
+
 	// 社区大厅：列表/详情公开，写操作需登录
 	api.GET("/hall", authOptional(svc), hall.list)
 	api.GET("/hall/:id", authOptional(svc), hall.detail)
@@ -180,11 +184,11 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.PUT("/lft", lft.upsert)
 	me.DELETE("/lft", lft.close)
 	me.GET("/invites", lft.invites)
-	me.GET("/tournament-applications", applications.mine)
-	me.GET("/team-applications", teams.myApplications)
+	me.GET("/tournament-applications", applications.mine) // 社区办赛申请（大版本功能）；入队申请 2026-12-15 已删
 	me.POST("/verify", adminVerify.submit)
 	me.GET("/transfers", transfers.mine)
 	me.GET("/mercenary-loans", merc.mine)
+	me.GET("/mercenary-contracts", merc.myContracts)
 	me.GET("/appeals", appeals.mine)
 	me.GET("/permissions", permissions.me)
 	me.GET("/penalties", penaltyView.mine)
@@ -196,16 +200,21 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/teams", teams.list)
 	api.POST("/teams", authRequired(svc), teams.create)
 	api.GET("/teams/:id", authOptional(svc), teams.detail)
-	api.POST("/teams/join", authRequired(svc), teams.join)
+	// /teams/join（凭邀请码入队）2026-12-15 关掉：入队只走队长发的邀请（转会邀请、战队页邀请）。
 	api.PATCH("/teams/:id/members/:userId", authRequired(svc), teams.updateMemberRole)
 	api.DELETE("/teams/:id/members/:userId", authRequired(svc), teams.removeMember)
 	// 队长改战队资料 / 直接邀请某人入队（聊天组队闭环）
 	api.PATCH("/teams/:id", authRequired(svc), teams.update)
-	// 入队改为申请制：玩家申请 → 队长同意（邀请码接口保留但不再暴露）
-	api.POST("/teams/:id/applications", authRequired(svc), teams.apply)
-	api.GET("/teams/:id/applications", authRequired(svc), teams.applications)
-	api.PATCH("/teams/:id/applications/:appId", authRequired(svc), teams.reviewApplication)
+	// 入队申请（/teams/:id/applications、/me/team-applications、后台申请列表）2026-12-15 整套删掉：
+	// 入队只走队长发的邀请。旧申请记录留在 team_applications 表里，删战队 / 删用户时照样清理。
 	api.GET("/teams/:id/mercenary-loans", authRequired(svc), merc.teamLoans)
+	// 雇佣兵关系（2026-12-15）：队长邀请、选手同意；一人最多 3 支队；双方都能解除。
+	api.GET("/teams/:id/mercenaries", authOptional(svc), merc.teamContracts)
+	api.GET("/teams/:id/mercenary-candidates", authRequired(svc), merc.candidates)
+	api.POST("/teams/:id/mercenaries", authRequired(svc), merc.invite)
+	api.POST("/mercenary-contracts/:id/accept", authRequired(svc), merc.accept)
+	api.POST("/mercenary-contracts/:id/decline", authRequired(svc), merc.decline)
+	api.POST("/mercenary-contracts/:id/end", authRequired(svc), merc.end)
 	api.POST("/teams/:id/leave", authRequired(svc), teams.leave)
 	api.POST("/penalties/:id/appeals", authRequired(svc), appeals.create)
 	api.POST("/teams/:id/dissolve", authRequired(svc), teams.dissolve)
@@ -216,10 +225,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/invites/:id/accept", authRequired(svc), lft.accept)
 	api.POST("/invites/:id/decline", authRequired(svc), lft.decline)
 
-	// 报名 / 签到 / 房间码
+	// 报名 / 房间码（签到 2026-12-15 取消，/tournaments/:id/checkin 一起删了）
 	api.POST("/tournaments/:id/register", authRequired(svc), tournaments.register)
 	api.POST("/tournaments/:id/withdraw", authRequired(svc), tournaments.withdraw)
-	api.POST("/tournaments/:id/checkin", authRequired(svc), tournaments.checkin)
 	api.GET("/tournaments/:id/room-code", authRequired(svc), tournaments.roomCode)
 
 	// 观战：与报名参赛分流；申请自动通过，房间码仅对已通过者下发
@@ -249,6 +257,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
 	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
+	admin.GET("/matches/:id/legends", tournaments.matchLegends)
 	admin.DELETE("/matches/:id", tournaments.deleteMatch)
 	// 成绩 CSV 导入导出与单队判负置零（:id 与既有 /matches/:id/results 的通配符同名，避免 gin 注册期 panic）
 	admin.GET("/tournaments/:id/matches/:matchId/results.csv", tournaments.exportMatchResultsCSV)
@@ -271,11 +280,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/teams", adminTeam.create)
 	admin.PATCH("/teams/:id", adminTeam.update)
 	admin.DELETE("/teams/:id", adminTeam.remove)
-	// 战队停用 / 恢复（修补轮 II）：停用冻结申请 / 码入 / 邀请 / 审批通过，
+	// 战队停用 / 恢复（修补轮 II）：停用冻结对外动作（邀请、转会、报名等），
 	// 后台管理不受限；服务层 AdminTeamSetStatus 幂等可重入。
 	admin.POST("/teams/:id/suspend", adminTeam.suspendTeam)
 	admin.POST("/teams/:id/resume", adminTeam.resumeTeam)
-	admin.GET("/team-applications", adminTeam.applications)
 	admin.GET("/player-verifications", adminVerify.list)
 	admin.PATCH("/player-verifications/:id", adminVerify.review)
 	admin.GET("/transfers", transfers.adminList)

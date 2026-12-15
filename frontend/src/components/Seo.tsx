@@ -17,6 +17,7 @@ import {
 } from "@/lib/seo";
 import { brandForSkin } from "@/lib/brand";
 import { usePreferencesStore } from "@/store/preferences";
+import { brandById, type BrandId } from "@/lib/brand";
 
 export interface SeoProps {
   /** 页面标题；不传则用路由默认值。 */
@@ -31,6 +32,8 @@ export interface SeoProps {
   jsonLd?: JsonLdNode | JsonLdNode[] | null;
   /** 强制 noindex（后台、个人中心、登录注册会按路径自动判定，一般不用手动传）。 */
   noIndex?: boolean;
+  /** 品牌主题：专门品牌的赛事页传它的 id，标题后缀 / 分享图 / JSON-LD 站点节点自动切。 */
+  brand?: BrandId;
 }
 
 function upsertMeta(attr: "name" | "property", key: string, content: string) {
@@ -73,20 +76,21 @@ export function Seo({
   canonicalPath,
   jsonLd,
   noIndex,
+  brand,
 }: SeoProps) {
   const location = useLocation();
   const pathname = normalizePath(location.pathname);
   const routeMeta = useMemo(() => resolveRouteMeta(pathname), [pathname]);
-  // 品牌跟皮肤走：evo 皮肤出 EVO CUP 的 SEO 档案，apex / ember 出 ApexNexus 的。
+  // 品牌两层：赛事级 prop 优先（Tournament.brand），没挂的按皮肤取。
   const skin = usePreferencesStore((state) => state.skin);
-  const brand = brandForSkin(skin);
+  const brandProfile = brand ? brandById(brand) : brandForSkin(skin);
 
-  const rawTitle = (title ?? routeMeta?.title ?? brand.defaultTitle).trim() || brand.defaultTitle;
-  const fullTitle = withSiteSuffix(rawTitle, brand.id);
-  const rawDescription = (description ?? routeMeta?.description ?? brand.defaultDescription).trim();
-  const metaDescription = clampText(rawDescription || brand.defaultDescription, 160);
-  const shareDescription = clampText(rawDescription || brand.defaultDescription, 200);
-  const imageUrl = absoluteUrl(image ?? routeMeta?.image ?? brand.defaultImage);
+  const rawTitle = (title ?? routeMeta?.title ?? brandProfile.defaultTitle).trim() || brandProfile.defaultTitle;
+  const fullTitle = withSiteSuffix(rawTitle, brandProfile.id);
+  const rawDescription = (description ?? routeMeta?.description ?? brandProfile.defaultDescription).trim();
+  const metaDescription = clampText(rawDescription || brandProfile.defaultDescription, 160);
+  const shareDescription = clampText(rawDescription || brandProfile.defaultDescription, 200);
+  const imageUrl = absoluteUrl(image ?? routeMeta?.image ?? brandProfile.defaultImage);
   const ogType = type ?? routeMeta?.type ?? "website";
   const canonical = canonicalUrl(canonicalPath ?? pathname);
   const shouldNoIndex = Boolean(noIndex) || Boolean(routeMeta?.noIndex) || isPrivatePath(pathname);
@@ -94,8 +98,8 @@ export function Seo({
   // 页面常把 jsonLd 写成内联对象（每次渲染都是新引用），这里先序列化成字符串当依赖，
   // 保证内容没变就不重复写 DOM。
   const jsonLdText = useMemo(
-    () => JSON.stringify(buildSiteGraph(jsonLd, canonical, brand.id)),
-    [jsonLd, canonical, brand.id],
+    () => JSON.stringify(buildSiteGraph(jsonLd, canonical, brandProfile.id)),
+    [jsonLd, canonical, brandProfile.id],
   );
 
   useEffect(() => {
@@ -108,7 +112,7 @@ export function Seo({
     upsertMeta("property", "og:title", fullTitle);
     upsertMeta("property", "og:description", shareDescription);
     upsertMeta("property", "og:type", ogType);
-    upsertMeta("property", "og:site_name", brand.name);
+    upsertMeta("property", "og:site_name", brandProfile.name);
     upsertMeta("property", "og:locale", SITE.locale);
     upsertMeta("property", "og:url", canonical);
     upsertMeta("property", "og:image", imageUrl);
@@ -118,8 +122,8 @@ export function Seo({
     if (mime) upsertMeta("property", "og:image:type", mime);
     else removeMeta("property", "og:image:type");
     if (hasKnownImageSize(imageUrl)) {
-      upsertMeta("property", "og:image:width", String(brand.defaultImageWidth));
-      upsertMeta("property", "og:image:height", String(brand.defaultImageHeight));
+      upsertMeta("property", "og:image:width", String(brandProfile.defaultImageWidth));
+      upsertMeta("property", "og:image:height", String(brandProfile.defaultImageHeight));
     } else {
       // 后端图床尺寸未知，宁可不说，也别声明错
       removeMeta("property", "og:image:width");
@@ -127,7 +131,7 @@ export function Seo({
     }
 
     // Twitter（官方账号还没有，就先只出卡片三件套，不瞎编 twitter:site）
-    upsertMeta("name", "twitter:card", "summary_large_image");
+    upsertMeta("name", "twitter:card", "summary");
     upsertMeta("name", "twitter:title", fullTitle);
     upsertMeta("name", "twitter:description", shareDescription);
     upsertMeta("name", "twitter:image", imageUrl);
@@ -158,7 +162,7 @@ export function Seo({
       // 也还能保住 Organization + WebSite。内容已被新页面覆盖时就不动它。
       const current = document.getElementById(JSON_LD_ID);
       if (current && current.textContent === jsonLdText) {
-        current.textContent = JSON.stringify(buildSiteGraph(null, undefined, brand.id));
+        current.textContent = JSON.stringify(buildSiteGraph(null, undefined, brandProfile.id));
       }
     };
   }, [

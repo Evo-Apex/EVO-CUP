@@ -3,7 +3,7 @@ import type { HallComment, HallPost, HallPostType } from "@/lib/types";
 
 /**
  * 组队大厅接口层：
- * GET  /api/hall?type=&role=&rank=&q=  → {items}
+ * GET  /api/hall?type=&role=&q=  → {items}
  * GET  /api/hall/:id                   → {post, comments}
  * POST /api/hall                       → HallPost
  * POST /api/hall/:id/like              → {likes, liked}
@@ -13,7 +13,6 @@ import type { HallComment, HallPost, HallPostType } from "@/lib/types";
 export interface HallQuery {
   type?: HallPostType;
   role?: string;
-  rank?: string;
   q?: string;
 }
 
@@ -36,7 +35,6 @@ export interface CreateHallPostInput {
   type: HallPostType;
   title: string;
   body: string;
-  rankTier: string;
   positions: string[];
   region: string;
   contact: string;
@@ -49,7 +47,7 @@ export const hallKeys = {
   all: ["hall"] as const,
   lists: () => ["hall", "list"] as const,
   list: (query: HallQuery) =>
-    ["hall", "list", query.type ?? "", query.role ?? "", query.rank ?? "", query.q ?? ""] as const,
+    ["hall", "list", query.type ?? "", query.role ?? "", query.q ?? ""] as const,
   detail: (id: string) => ["hall", "detail", id] as const,
 };
 
@@ -58,7 +56,6 @@ export function hallListPath(query: HallQuery): string {
   const params = new URLSearchParams();
   if (query.type) params.set("type", query.type);
   if (query.role) params.set("role", query.role);
-  if (query.rank) params.set("rank", query.rank);
   if (query.q) params.set("q", query.q);
   const search = params.toString();
   return search.length > 0 ? `/hall?${search}` : "/hall";
@@ -78,7 +75,6 @@ export function createHallPost(input: CreateHallPostInput): Promise<HallPost> {
     type: input.type,
     title: input.title,
     body: input.body,
-    rankTier: input.rankTier,
     positions: input.positions,
     region: input.region,
     contact: input.contact,

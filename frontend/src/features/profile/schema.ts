@@ -1,8 +1,7 @@
 import { z } from "zod";
 
 import { POSITION_VALUES } from "@/features/team/shared";
-import { RANK_TIERS, normalizeRank } from "@/lib/ranks";
-import type { RankTier, User } from "@/lib/types";
+import type { User } from "@/lib/types";
 
 /**
  * 个人档案的表单契约。
@@ -10,9 +9,6 @@ import type { RankTier, User } from "@/lib/types";
  * 为什么从 Profile.tsx 里抽出来：同一份校验要给「保存档案 / 提交审核 / 还原」
  * 三处复用，直播平台和审核截图又各自新增了字段，留在组件里只会越改越乱。
  */
-
-/** z.enum 需要字面量元组，而 RANK_TIERS 是普通数组，这里收窄一次即可。 */
-const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
 
 /**
  * 直播平台选项。
@@ -73,7 +69,6 @@ export const profileSchema = z
       .refine((value) => value === "" || /^[0-9]{5,16}$/.test(value), "QQ 号需为 5-16 位数字"),
     eaId: z.string().trim().max(32, "EA ID 最多 32 个字符"),
     steamId: z.string().trim().max(64, "Steam ID 最多 64 个字符"),
-    rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
     preferredRoles: z.array(z.enum(POSITION_VALUES)).max(3, "最多选择 3 个常用定位"),
     // 上赛季排位图与历史段位图分开存：赛事组要看的是长期水平。
     rankScreenshotUrl: imageUrlField,
@@ -105,14 +100,13 @@ export const profileSchema = z
 
 export type ProfileFormValues = z.infer<typeof profileSchema>;
 
-/** 把服务端 user 映射成表单初值；兼容老数据里的中文 / 英文段位全称。 */
+/** 把服务端 user 映射成表单初值。 */
 export function toFormValues(user: User): ProfileFormValues {
   return {
     nickname: user.nickname ?? "",
     qq: user.qq ?? "",
     eaId: user.eaId ?? "",
     steamId: user.steamId ?? "",
-    rankTier: normalizeRank(user.rankTier),
     preferredRoles: user.preferredRoles ?? [],
     rankScreenshotUrl: user.rankScreenshotUrl ?? "",
     historyRankScreenshotUrl: user.historyRankScreenshotUrl ?? "",
@@ -137,7 +131,6 @@ export function missingVerifyFields(values: ProfileFormValues): string[] {
     ["昵称", values.nickname],
     ["EA ID", values.eaId],
     ["QQ", values.qq],
-    ["当前段位", values.rankTier],
     ["上赛季排位截图", values.rankScreenshotUrl],
     ["历史段位图", values.historyRankScreenshotUrl],
   ];

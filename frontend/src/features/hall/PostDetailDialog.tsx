@@ -155,7 +155,6 @@ export function PostDetailDialog({
 
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge tone={meta.tone}>{meta.label}</Badge>
-            {post.rankTier ? <Badge tone="muted">{post.rankTier}</Badge> : null}
             {post.positions.map((position, index) => (
               <PositionBadge key={`${position}-${index}`} role={position} />
             ))}

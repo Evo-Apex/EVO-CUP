@@ -16,7 +16,7 @@ const (
 	NotifyRegistration        = "registration"          // 报名成功（正选）
 	NotifyWaitlist            = "registration_waitlist" // 报名进入候补
 	NotifyPromoted            = "registration_promoted" // 候补转正
-	NotifyCheckinDisqualified = "checkin_disqualified"  // 未签到判负
+	NotifyCheckinDisqualified = "checkin_disqualified"  // 未签到判负（2026-12-15 取消签到后不再发，只认以前的通知）
 	NotifyMatchSettled        = "match_settled"         // 单局结算
 	NotifyTeamInvite          = "team_invite"           // 战队邀请（聊天 / 战队页直接邀请）
 	NotifyChatMention         = "chat_mention"          // 聊天里被人 @ 到
@@ -86,13 +86,16 @@ func (s *Service) Notifications(userID string, limit int) (*NotificationList, er
 	if userID == "" {
 		return out, nil
 	}
-	if err := s.DB.Where("user_id = ?", userID).
+	// 入队申请 2026-12-15 整套删掉了，它以前发的通知（「新的入队申请」等）不再显示，
+	// 也不算进未读数；数据留着不删。
+	if err := s.DB.Where("user_id = ? AND type <> ?", userID, NotifyTeamApplication).
 		Order("created_at DESC").Limit(limit).Find(&items).Error; err != nil {
 		return nil, err
 	}
 	var unread int64
 	if err := s.DB.Model(&model.Notification{}).
-		Where("user_id = ? AND is_read = ?", userID, false).Count(&unread).Error; err != nil {
+		Where("user_id = ? AND is_read = ? AND type <> ?", userID, false, NotifyTeamApplication).
+		Count(&unread).Error; err != nil {
 		return nil, err
 	}
 	out.Items = items

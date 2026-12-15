@@ -13,11 +13,14 @@ export interface ApexMap {
   pois: MapPoi[];
 }
 
-/** 跳点地图配置：坐标为百分比，前端在地图上叠加可点热区。 */
+/**
+ * 跳点地图配置：坐标为百分比，前端在地图上叠加可点热区。
+ * 地图名 2026-12-15 起用中文（维护者定的译名，后端 maps.go 同一份）；落点名先保持英文。
+ */
 export const APEX_MAPS: ApexMap[] = [
   {
     id: "worlds-edge",
-    name: "World's Edge",
+    name: "世界尽头",
     image: "/assets/maps/real/worlds-edge.webp",
     pois: [
       { id: "fragment-east", name: "Fragment East", x: 45, y: 55, tier: "hot" },
@@ -39,7 +42,7 @@ export const APEX_MAPS: ApexMap[] = [
   },
   {
     id: "storm-point",
-    name: "Storm Point",
+    name: "风暴点",
     image: "/assets/maps/real/storm-point.webp",
     pois: [
       { id: "barometer", name: "Barometer", x: 44, y: 26, tier: "hot" },
@@ -61,7 +64,7 @@ export const APEX_MAPS: ApexMap[] = [
   },
   {
     id: "olympus",
-    name: "Olympus",
+    name: "奥林匹斯",
     image: "/assets/maps/real/olympus.webp",
     pois: [
       { id: "elysium", name: "Elysium", x: 50, y: 40, tier: "hot" },
@@ -81,6 +84,22 @@ export const APEX_MAPS: ApexMap[] = [
     ],
   },
 ];
+
+/** 6 张地图的中文名，含还没有落点数据的地图（和后端 maps.go 同一份，2026-12-15 维护者定的）。 */
+export const MAP_NAMES_ZH: Record<string, string> = {
+  "worlds-edge": "世界尽头",
+  "kings-canyon": "诸王峡谷",
+  olympus: "奥林匹斯",
+  "storm-point": "风暴点",
+  "broken-moon": "残月",
+  edistrict: "电力区",
+};
+
+/** 地图编号 → 显示名：先找有落点数据的地图，再找中文名表，都没有就原样显示。 */
+export function mapLabel(id?: string | null): string {
+  if (!id) return "";
+  return APEX_MAPS.find((map) => map.id === id)?.name ?? MAP_NAMES_ZH[id] ?? id;
+}
 
 export function findMap(id?: string | null): ApexMap {
   return APEX_MAPS.find((item) => item.id === id) ?? APEX_MAPS[0];

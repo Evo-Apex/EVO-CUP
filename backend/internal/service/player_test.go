@@ -162,7 +162,7 @@ func TestPlayerProfileJSONContract(t *testing.T) {
 		RankTierLabel:   model.RankDiamond.Label(),
 		Bio:             "hi",
 		FavoriteLegends: []string{"wraith"},
-		PreferredRoles:  []string{"assault"},
+		PreferredRoles:  []string{"slot1"},
 		CreatedAt:       at,
 		Team:            &PlayerTeam{TeamID: "t1", Name: "Alpha", Tag: "A", LogoURL: "/t.svg", Role: "captain"},
 		TeamHistory: []PlayerTeamHistoryItem{{

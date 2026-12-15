@@ -163,7 +163,7 @@ async function main() {
     check(`审核通过 ${id.slice(0, 6)}`, res.status, 200);
   }
 
-  section("2. 战队：建队 → 审核 → 申请 → 队长同意");
+  section("2. 战队：建队 → 审核 → 队长邀请 → 选手同意");
   const created = await call("POST", "/teams", { name: `EESquad${letterSuffix}`, tag: `E${stamp.slice(-3).toUpperCase()}` }, tokenA);
   check("建队", created.status, 201);
   if (created.status !== 201) console.log("  CREATE TEAM ERR:", created.data);
@@ -172,17 +172,15 @@ async function main() {
   const teamApprove = await call("PATCH", `/admin/teams/${teamId}`, { verifyStatus: "approved" }, adminToken);
   check("赛事组审核战队", teamApprove.status, 200);
 
-  const applyB = await call("POST", `/teams/${teamId}/applications`, { message: "想加入" }, tokenB);
-  check("B 提交入队申请", applyB.status, 201);
-  const apps = await call("GET", `/teams/${teamId}/applications`, undefined, tokenA);
-  check("队长看到申请", (apps.data?.data?.items ?? []).length >= 1, true);
-  const appId = (apps.data?.data?.items ?? [])[0]?.id ?? "";
-  const approveB = await call("PATCH", `/teams/${teamId}/applications/${appId}`, { action: "approve" }, tokenA);
-  check("队长同意入队", approveB.status, 200);
+  // 2026-12-15 起入队只走队长邀请、选手同意，入队申请接口已删除。
+  const inviteB = await call("POST", `/teams/${teamId}/invites`, { userId: userBId }, tokenA);
+  check("队长邀请 B", inviteB.status, 201);
+  const acceptB = await call("POST", `/invites/${inviteB.data?.data?.id}/accept`, {}, tokenB);
+  check("B 接受入队", acceptB.status, 200);
   const afterJoin = await call("GET", `/teams/${teamId}`, undefined, tokenA);
   check("入队后成员数", afterJoin.data?.data?.memberCount, 2);
-  const dupApply = await call("POST", `/teams/${teamId}/applications`, {}, tokenB);
-  check("已在队重复申请被拒", dupApply.status, 409);
+  const dupInvite = await call("POST", `/teams/${teamId}/invites`, { userId: userBId }, tokenA);
+  check("已在队重复邀请被拒", dupInvite.status, 409);
 
   section("2.5 战队编辑（队长 / 队员）");
   const editTeam = await call("PATCH", `/teams/${teamId}`, { description: "E2E 编辑后的简介" }, tokenA);
@@ -407,7 +405,8 @@ async function main() {
   section("9.6 赛事复制 / CSV 导入导出 / 判负置零");
   // 用一场专门造出来的 ongoing 赛事测：演示库里没有稳定处于 ongoing 的场次
   // （jobs 会按时间自动结算），拿它测 CSV 会随机 409。
-  const csvStartsAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+  // 开赛时间要在 3 小时 10 分钟以后（报名在开赛前 3 小时截止，2026-12-15 起）。
+  const csvStartsAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
   const csvTour = await call("POST", "/admin/tournaments", {
     title: `E2E CSV 赛 ${stamp}`, startsAt: csvStartsAt, maxTeams: 20, format: "points", mode: "battle_royale",
   }, adminToken);
@@ -791,7 +790,6 @@ async function main() {
     "/admin/penalties?limit=5",
     "/admin/appeals?limit=5",
     "/admin/player-verifications?limit=5",
-    "/admin/team-applications?limit=5",
     "/admin/transfers?limit=5",
     "/admin/tournament-applications?limit=5",
     "/admin/news",

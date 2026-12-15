@@ -49,8 +49,8 @@ interface SellingPoint {
 const SELLING_POINTS: SellingPoint[] = [
   {
     index: "01",
-    title: "三人小队 · 一码入队",
-    desc: "队长生成邀请码，队友凭码入队；主力与替补角色可随时调整，满 3 名主力即可报名。",
+    title: "人数不限 · 转会入队",
+    desc: "队长在转会大厅邀请队员，选手同意后入队；队里满 3 人就能报名，报名时选 3～4 人上场。",
     icon: <Users className="h-4 w-4" />,
   },
   {
@@ -179,7 +179,7 @@ function Wordmark({ compact = false }: { compact?: boolean }) {
           compact ? "text-lg" : "text-2xl",
         )}
       >
-        Apex<span className="text-ember">Nexus</span>
+        EVO<span className="text-ember">CUP</span>
       </div>
       <div
         className={cn(
@@ -217,7 +217,7 @@ function BrandPanel() {
             <span className="text-glow text-ember">同一个频道</span>上
           </h2>
           <p className="mt-4 max-w-md text-sm leading-relaxed text-muted">
-            组队、报名、签到、计分与赛点判定集中在一处。
+            组队、报名、计分与赛点判定集中在一处。
           </p>
         </div>
 
@@ -520,7 +520,7 @@ function RegisterForm() {
             id="register-email"
             type="email"
             autoComplete="email"
-            placeholder="pilot@apexnexus.gg"
+            placeholder="pilot@example.com"
             className="pl-10"
             aria-invalid={errors.email ? true : undefined}
             {...register("email")}
@@ -712,7 +712,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
                   <p className="mt-2 text-xs leading-relaxed text-muted">
                     {mode === "login"
                       ? "用用户名或邮箱登录，同步战队、报名状态与积分榜位置。"
-                      : "注册即生成个人档案，可自建小队、用邀请码入队，或发布自由人挂牌。"}
+                      : "注册即生成个人档案，可自建战队，或开启「接受转会」等队长邀请。"}
                   </p>
                 </div>
 

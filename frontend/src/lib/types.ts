@@ -14,7 +14,8 @@ export type RankTier =
   | "master"
   | "predator";
 
-export type Position = "assault" | "skirmisher" | "recon" | "controller" | "support";
+/** 战队里的常用位置：一号位、二号位、三号位。 */
+export type Position = "slot1" | "slot2" | "slot3";
 
 export interface User {
   id: string;
@@ -55,6 +56,8 @@ export interface User {
 export interface TeamMemberView {
   userId: string;
   username: string;
+  /** 个人资料里的昵称（报名阵容用），没填时为空串；旧后端不返回。 */
+  nickname?: string;
   eaId: string;
   avatarUrl: string;
   rankTier: RankTier | "";
@@ -71,13 +74,15 @@ export interface TeamView {
   logoUrl: string;
   description: string;
   captainId: string;
-  /** 已废弃：入队改为申请制，前端不再展示邀请码。 */
+  /** 本队生效中的雇佣兵人数（2026-12-15 起报名时最多算 2 人进人数）。 */
+  mercenaryCount?: number;
+  /** 已废弃：入队只走转会邀请（2026-12-15 起），前端不再展示邀请码。 */
   inviteCode?: string;
   verifyStatus?: VerifyStatus;
   verifyNote?: string;
   verifiedAt?: string | null;
   /**
-   * 战队启用状态：suspended 冻结对外动作（申请 / 码入 / 邀请 / 审批通过一律 409），
+   * 战队启用状态：suspended 冻结对外动作（发邀请 / 发转会邀请 / 接受入队 / 报名一律 409），
    * 后台管理不受限。与后端 model.Team.Status 同源（0015_team_status.sql）。
    */
   status?: "active" | "suspended";
@@ -117,6 +122,7 @@ export interface InviteView {
   user?: TeamBrief | null;
 }
 
+/** checkin 沿用旧值：2026-12-15 取消签到后，它表示「报名已截止、等开赛」（开赛前 3 小时起）。 */
 export type TournamentStatus =
   | "draft"
   | "registering"
@@ -145,7 +151,6 @@ export interface RegistrationView {
   id: string;
   status: "pending" | "confirmed" | "waitlist" | "disqualified";
   waitlistPos: number;
-  isCheckedIn: boolean;
   createdAt: string;
   team: TeamBrief | null;
   teamSize: number;
@@ -167,9 +172,11 @@ export interface TournamentView {
   title: string;
   description: string;
   coverUrl: string;
+  /** 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。 */
+  brand: string;
   startsAt: string;
-  checkinOpensAt: string;
-  checkinClosesAt: string;
+  /** 报名截止时间：开赛前 3 小时。 */
+  registrationClosesAt: string;
   maxTeams: number;
   format: TournamentFormat;
   kind: TournamentKind;
@@ -302,7 +309,7 @@ export interface SpectatorAdminItem {
   updatedAt: string;
 }
 
-export type CalendarEventType = "checkin_open" | "checkin_close" | "start" | "match" | "my_checkin";
+export type CalendarEventType = "registration_close" | "start" | "match";
 
 export interface CalendarEvent {
   id: string;
@@ -591,7 +598,7 @@ export type DropMode = "random" | "algs" | "weak";
  * 选手卡片（PLAYER CARD）
  * ---------------------------------------------------------------------- */
 
-/** 职业位置之外还要区分队长 / 主力 / 替补。 */
+/** 队长 / 队员；sub（替补）是 2026-12-15 以前的旧数据，现在一律算队员。 */
 export type PlayerTeamRole = "captain" | "member" | "sub";
 
 /** 战队历史上的一站：这名选手曾经 / 正在哪支队伍。 */
@@ -631,6 +638,35 @@ export interface PlayerStats {
 }
 
 /** GET /api/players/:id 的响应；前端也会用公开数据拼出同结构兜底。 */
+/** 一位 Apex 传奇（名单由后端 model.Legends 给出；icon 是 /assets/legends/ 下的文件名）。 */
+export interface LegendOption {
+  key: string;
+  name: string;
+  icon: string;
+}
+
+/** 选手卡片上的一条「比赛常用传奇」：裁判录分时记的，按局数从多到少。 */
+export interface PlayerLegendStat {
+  legend: string;
+  name: string;
+  icon: string;
+  games: number;
+}
+
+/** 录分面板：某一局里可以记传奇的一个人（现任队员或本赛事借来的雇佣兵）。 */
+export interface MatchLineupMember {
+  userId: string;
+  name: string;
+  role: "captain" | "member" | "sub" | "mercenary";
+}
+
+/** GET /api/admin/matches/:id/legends 的响应。 */
+export interface MatchLegendsView {
+  legends: LegendOption[];
+  teams: { teamId: string; members: MatchLineupMember[] }[];
+  picks: { teamId: string; userId: string; legend: string }[];
+}
+
 export interface PlayerProfile {
   userId: string;
   username: string;
@@ -652,24 +688,13 @@ export interface PlayerProfile {
   teamHistory: PlayerTeamHistoryItem[];
   stats: PlayerStats;
   recentMatches: PlayerRecentMatch[];
+  /** 比赛里用得最多的传奇（最多 3 个）；老后端没有这个字段。 */
+  matchLegends?: PlayerLegendStat[];
 }
 
 /* -------------------------------------------------------------------------
- * 入队申请 / 转会（v22）
+ * 转会（入队只走邀请；入队申请 2026-12-15 整套删掉）
  * ---------------------------------------------------------------------- */
-
-/** 玩家申请加入战队，等待队长审批。 */
-export interface TeamApplicationView {
-  id: string;
-  teamId: string;
-  userId: string;
-  message?: string;
-  status: "pending" | "approved" | "rejected";
-  createdAt: string;
-  handledAt?: string | null;
-  user?: TeamMemberView;
-  team?: TeamView;
-}
 
 /** 转会邀请（队长 → 选手），选手在收件箱处理。 */
 export interface TransferOfferView {
@@ -746,6 +771,41 @@ export interface MercenaryLoanView {
   releasedAt?: string | null;
 }
 
+/**
+ * 雇佣兵关系（2026-12-15）：队长邀请、选手同意后成立，一名选手最多当 3 支战队的雇佣兵，
+ * 双方都能解除；lockedBy 有值时雇佣兵在这支队还没结束的赛事上场名单里，暂时不能解除。
+ */
+export type MercenaryContractStatus = "pending" | "active" | "declined" | "cancelled" | "ended";
+
+export interface MercenaryContractView {
+  id: string;
+  status: MercenaryContractStatus;
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  teamLogoUrl: string;
+  userId: string;
+  username: string;
+  nickname: string;
+  rankTier: string;
+  eloRating: number;
+  message?: string;
+  createdAt: string;
+  respondedAt?: string | null;
+  lockedBy?: string;
+}
+
+/** 队长邀请雇佣兵时能挑的人；teams 是他现在已经是几支战队的雇佣兵。 */
+export interface MercenaryCandidateView {
+  userId: string;
+  username: string;
+  nickname: string;
+  rankTier: string;
+  eloRating: number;
+  teams: number;
+  invited: boolean;
+}
+
 /** 后台批量删除可操作资源（v24 扩到报名/资讯/反馈）。 */
 export type BulkResource = "users" | "teams" | "tournaments" | "registrations" | "news" | "feedback";
 
@@ -777,7 +837,7 @@ export interface AppealView {
   };
 }
 
-/** ELO 榜（按队伍主力平均 Elo 排序）。 */
+/** ELO 榜（按报名阵容里队员的平均 Elo 排序）。 */
 export interface EloStandingView {
   teamId: string;
   teamName: string;

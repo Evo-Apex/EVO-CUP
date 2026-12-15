@@ -24,12 +24,11 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Label, Textarea } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { MemberAvatar, RankTag } from "@/features/team/shared";
+import { MemberAvatar } from "@/features/team/shared";
 import { useFreshMe } from "@/features/profile/useFreshMe";
 import { api, qk } from "@/lib/api";
 import { fromNow } from "@/lib/format";
 import type {
-  RankTier,
   TeamView,
   TransferOfferView,
   TransferView,
@@ -52,20 +51,15 @@ interface TransferPoolItem {
   username: string;
   nickname: string;
   eaId: string;
-  rankTier: RankTier | "";
-  rankTierLabel: string;
   verifyStatus: VerifyStatus;
   avatarUrl: string;
   teamId: string;
   teamName: string;
+  /** 个人 ELO，没打过比赛的是起评分 2400。 */
+  eloRating: number;
+  /** 打过至少一局的 ApexNexus 赛事数。 */
+  tournamentsPlayed: number;
 }
-
-const VERIFY_META: Record<VerifyStatus, { label: string; tone: BadgeProps["tone"] }> = {
-  none: { label: "未提交审核", tone: "muted" },
-  pending: { label: "待审核", tone: "warning" },
-  approved: { label: "审核通过", tone: "success" },
-  rejected: { label: "已驳回", tone: "ember" },
-};
 
 const OFFER_META: Record<TransferOfferView["status"], { label: string; tone: BadgeProps["tone"] }> = {
   pending: { label: "待处理", tone: "warning" },
@@ -98,9 +92,9 @@ function parseTab(raw: string | null): TabKey {
 /* 小组件                                                                      */
 /* -------------------------------------------------------------------------- */
 
-function VerifyBadge({ status }: { status?: VerifyStatus | string | null }) {
-  const meta = VERIFY_META[(status ?? "none") as VerifyStatus] ?? VERIFY_META.none;
-  return <Badge tone={meta.tone}>{meta.label}</Badge>;
+/** ELO 显示成整数：池子里只用来比个高低，小数位没意义；没数据时按起评分 2400。 */
+function formatElo(rating?: number | null): string {
+  return String(Math.round(rating && rating > 0 ? rating : 2400));
 }
 
 function LoginGuide({ title, description }: { title: string; description: string }) {
@@ -194,7 +188,7 @@ export default function Transfers() {
       if (term) params.set("q", term);
       return api.get<{ items: TransferPoolItem[] }>(`/transfers/pool?${params.toString()}`);
     },
-    // 池子有 EA ID 与段位，接口本身就要登录；未登录时不必白跑一趟。
+    // 池子有 EA ID，接口本身就要登录；未登录时不必白跑一趟。
     enabled: Boolean(token) && tab === "pool",
   });
 
@@ -215,7 +209,6 @@ export default function Transfers() {
     if (!user) return null;
     return (myTeamsQuery.data?.items ?? []).find((team) => team.captainId === user.id) ?? null;
   }, [myTeamsQuery.data, user]);
-  const captainTeamFull = captainTeam ? captainTeam.members.length >= 4 : false;
 
   const hall = hallQuery.data?.items ?? [];
   const pool = poolQuery.data?.items ?? [];
@@ -268,13 +261,7 @@ export default function Transfers() {
     },
   });
 
-  const offerBlockedReason = !user
-    ? "请先登录"
-    : !captainTeam
-      ? "仅队长可发起转会邀请"
-      : captainTeamFull
-        ? "你的战队已满员，先清出席位再邀请"
-        : "";
+  const offerBlockedReason = !user ? "请先登录" : !captainTeam ? "仅队长可发起转会邀请" : "";
   const busy = offerMutation.isPending || acceptMutation.isPending || declineMutation.isPending;
 
   return (
@@ -288,7 +275,6 @@ export default function Transfers() {
       <PageHeader
         eyebrow="TRANSFER WINDOW · 转会窗口"
         title="转会大厅"
-        description="大厅公开所有已完成的转会；队长可在选人池向开放转会的选手发出邀请，选手在收件箱里决定接受或拒绝。"
         actions={
           <>
             {token ? (
@@ -368,7 +354,6 @@ export default function Transfers() {
                         <span className="font-mono text-[12px] text-muted">
                           EA ID：{row.user?.eaId ? row.user.eaId : "未填写"}
                         </span>
-                        {/* 大厅响应只带 EA ID，没有 rankTier，这里不硬塞段位徽章 */}
                       </div>
                     </div>
                   </div>
@@ -406,7 +391,7 @@ export default function Transfers() {
           {!token ? (
             <LoginGuide
               title="登录后可查看选人池"
-              description="选人池里带 EA ID 与段位，属于选手资料，需要登录才能浏览。"
+              description="选人池里带 EA ID，属于选手资料，需要登录才能浏览。"
             />
           ) : (
             <div className="space-y-4">
@@ -428,7 +413,7 @@ export default function Transfers() {
 
               {offerBlockedReason ? (
                 <p className="border border-line/80 bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-muted">
-                  {offerBlockedReason}。发起转会需要你是队长、对方已开启「接受转会」、你的战队还有空席位。
+                  {offerBlockedReason}。发起转会需要你是队长、对方已开启「接受转会」。
                 </p>
               ) : null}
 
@@ -472,17 +457,19 @@ export default function Transfers() {
                             <div className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink">
                               {name}
                             </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-2">
-                              <RankTag tier={row.rankTier} className="text-[12px]" />
-                              <VerifyBadge status={row.verifyStatus} />
+                            {/* 2026-12-15 起不显示审核状态和 EA ID，改成 ELO 和参赛场数（维护者定的） */}
+                            <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono text-[12px] text-muted">
+                              <span>
+                                ELO <span className="tabular-nums text-ink">{formatElo(row.eloRating)}</span>
+                              </span>
+                              <span>
+                                参赛 <span className="tabular-nums text-ink">{row.tournamentsPlayed ?? 0}</span> 场
+                              </span>
                             </div>
                           </div>
                         </div>
 
                         <div className="space-y-1 border-t border-line/60 pt-2.5">
-                          <div className="font-mono text-[12px] text-muted">
-                            EA ID：{row.eaId ? row.eaId : "未填写"}
-                          </div>
                           <div className="font-mono text-[12px] text-muted">
                             当前战队：
                             {row.teamId ? (
@@ -679,11 +666,9 @@ export default function Transfers() {
                 <span className="font-display text-lg font-bold uppercase tracking-[0.08em] text-ink">
                   {displayName(offerTarget.nickname, offerTarget.username)}
                 </span>
-                <RankTag tier={offerTarget.rankTier} className="text-[12px]" />
-                <VerifyBadge status={offerTarget.verifyStatus} />
               </div>
               <p className="mt-2 font-mono text-[12px] text-muted">
-                EA ID：{offerTarget.eaId ? offerTarget.eaId : "未填写"} · 当前战队：
+                ELO {formatElo(offerTarget.eloRating)} · 参赛 {offerTarget.tournamentsPlayed ?? 0} 场 · 当前战队：
                 {offerTarget.teamName || "自由身"}
               </p>
               <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">

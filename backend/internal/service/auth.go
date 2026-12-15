@@ -96,9 +96,8 @@ func (s *Service) RegisterUser(in RegisterInput, clientIP string) (*AuthResult, 
 		Email:        email,
 		PasswordHash: string(hash),
 		Role:         model.RolePlayer,
-		PreferredRoles: model.StringList{
-			string(model.PosAssault), string(model.PosSupport),
-		},
+		// 常用位置留空，让玩家自己在个人档案里选，不替他预设。
+		PreferredRoles: model.StringList{},
 	}
 	if err := s.DB.Create(user).Error; err != nil {
 		return nil, Conflict("用户名或邮箱已被占用")
@@ -358,13 +357,34 @@ func normalizeFavoriteLegends(raw []string) (model.StringList, error) {
 	return out, nil
 }
 
-var validPositions = map[string]bool{
-	string(model.PosAssault):    true,
-	string(model.PosSkirmisher): true,
-	string(model.PosRecon):      true,
-	string(model.PosController): true,
-	string(model.PosSupport):    true,
+// normalizePreferredRoles 校验并去重个人档案里的常用位置。
+//
+// 允许一个都不选：2026-12-14 改成一、二、三号位后，老账号的旧值被清空、新账号也不再预设，
+// 要是这里还要求至少选一个，没选位置的玩家连昵称、头像都存不进去。
+func normalizePreferredRoles(raw []string) (model.StringList, error) {
+	roles := make(model.StringList, 0, len(raw))
+	seen := map[string]bool{}
+	for _, role := range raw {
+		role = strings.TrimSpace(role)
+		if !validPositions[role] {
+			return nil, BadRequest("未知的位置：%s", role)
+		}
+		if seen[role] {
+			continue
+		}
+		seen[role] = true
+		roles = append(roles, role)
+	}
+	return roles, nil
 }
+
+var validPositions = func() map[string]bool {
+	out := map[string]bool{}
+	for _, pos := range model.Positions() {
+		out[string(pos)] = true
+	}
+	return out
+}()
 
 // UpdateProfile 更新玩家游戏资料。
 //
@@ -457,21 +477,9 @@ func (s *Service) UpdateProfile(userID string, in ProfileInput) (*model.User, er
 		updates["bio"] = strings.TrimSpace(*in.Bio)
 	}
 	if in.PreferredRoles != nil {
-		roles := make(model.StringList, 0, len(*in.PreferredRoles))
-		seen := map[string]bool{}
-		for _, role := range *in.PreferredRoles {
-			role = strings.TrimSpace(role)
-			if !validPositions[role] {
-				return nil, BadRequest("未知的传奇定位：%s", role)
-			}
-			if seen[role] {
-				continue
-			}
-			seen[role] = true
-			roles = append(roles, role)
-		}
-		if len(roles) == 0 {
-			return nil, BadRequest("至少选择一个常用定位")
+		roles, err := normalizePreferredRoles(*in.PreferredRoles)
+		if err != nil {
+			return nil, err
 		}
 		updates["preferred_roles"] = roles
 	}

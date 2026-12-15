@@ -3,18 +3,17 @@ import {
   ArrowRight,
   ArrowUpRight,
   Crosshair,
+  Crown,
   LogIn,
   Megaphone,
   Plus,
-  Radar,
   ShieldHalf,
   Swords,
-  Trophy,
-  UserRoundPlus,
+  UserRound,
   Users,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Aurora } from "@/components/fx/Aurora";
@@ -27,60 +26,49 @@ import { Seo } from "@/components/Seo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Progress, Skeleton } from "@/components/ui/misc";
-import { ApplyTeamDialog, CreateTeamDialog, type ApplyTeamTarget } from "@/features/team/dialogs";
+import { Skeleton } from "@/components/ui/misc";
+import { MIN_PLAYERS_TO_REGISTER, registrableCount } from "@/features/mercenary/shared";
+import { CreateTeamDialog } from "@/features/team/dialogs";
 import { useFreshMe } from "@/features/profile/useFreshMe";
-import { MemberAvatar, RankTag, RoleBadge } from "@/features/team/shared";
+import { MemberAvatar, RoleBadge } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
-import type { TeamApplicationView, TeamView } from "@/lib/types";
+import type { TeamView } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
-
-const FLOW_STEPS = [
-  { index: "01", title: "建队", desc: "填好名称、标签与队徽，提交后进入赛事组审核队列。" },
-  { index: "02", title: "收申请", desc: "选手在战队页提交入队申请，队长在审批面板里同意或拒绝。" },
-  { index: "03", title: "满编", desc: "3 名主力 + 1 名替补，替补席位独立，不占主力名额。" },
-  { index: "04", title: "上赛", desc: "满 3 名主力即具备报名资格，可在赛事页提交报名。" },
-];
 
 const PROMO = [
   {
-    src: "/assets/covers/legends-lineup.webp",
     to: "/teams",
-    kicker: "LEGENDS LINEUP",
-    title: "五名传奇列队",
-    text: "队徽、席位与段位同屏展示，主力与替补分列。",
+    kicker: "TEAMS",
+    title: "战队名录",
+    text: "队徽与队员同屏展示，点开看每支队的阵容。",
   },
   {
-    src: "/assets/covers/rookie-ladder.webp",
     to: "/lft",
-    kicker: "ROOKIE LADDER",
-    title: "训练场阶梯",
-    text: "在自由人市场挂牌后，可被队长邀请进入固定编制。",
+    kicker: "FREE AGENTS",
+    title: "自由人市场",
+    text: "在自由人市场挂牌后，可被队长邀请入队。",
   },
   {
-    src: "/assets/covers/community-cup.webp",
     to: "/tournaments",
-    kicker: "COMMUNITY CUP",
-    title: "社区赛奖杯",
-    text: "满编后可在赛事页报名，名额按确认顺序分配。",
+    kicker: "TOURNAMENTS",
+    title: "赛事报名",
+    text: "队里满 3 人后可在赛事页报名，名额按确认顺序分配。",
   },
 ];
 
-const GUEST_POINTS: { icon: typeof Users; title: string; text: string }[] = [
+/** 未登录时右侧的新手攻略：按身份说清第一步该做什么。 */
+const GUEST_GUIDE: { icon: typeof Users; kicker: string; title: string; text: string }[] = [
   {
-    icon: Users,
-    title: "三人主力编制",
-    text: "3 主力 + 1 替补的固定结构，主力满额即获赛事报名资格。",
+    icon: Crown,
+    kicker: "01 · CAPTAIN",
+    title: "队长",
+    text: "创建战队，递交审核、邀请队员",
   },
   {
-    icon: Radar,
-    title: "申请入队",
-    text: "选手提交申请、队长审批通过才入队，双方都留痕。",
-  },
-  {
-    icon: Megaphone,
-    title: "替补独立轮换",
-    text: "替补席位单独可见，训练与正赛轮换清楚，不挤占主力。",
+    icon: UserRound,
+    kicker: "02 · PLAYER",
+    title: "队员",
+    text: "创建个人资料，等待战队的转会邀请！",
   },
 ];
 
@@ -106,26 +94,9 @@ function HeroStat({
   );
 }
 
-function TeamsHero({ stats, token }: { stats: { teams: number; starters: number; subs: number; seats: number }; token: boolean }) {
-  const staticTiles = [
-    ["3 + 1", "主力 / 替补"],
-    ["申请制", "队长审批入队"],
-    ["20 队", "单场名额上限"],
-    ["ALGS", "积分 + 赛点"],
-  ];
-
+function TeamsHero({ stats, token }: { stats: { teams: number; members: number }; token: boolean }) {
   return (
     <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
-      <img
-        src="/assets/covers/legends-lineup.webp"
-        alt=""
-        className="absolute inset-0 h-full w-full object-cover opacity-20 [[data-mode=light]_&]:opacity-12"
-        loading="eager"
-        decoding="async"
-        onError={(event) => {
-          event.currentTarget.style.display = "none";
-        }}
-      />
       <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/40 [[data-mode=light]_&]:via-void/75 [[data-mode=light]_&]:to-void/20" />
       <Aurora className="absolute inset-0" intensity={0.5} />
       <div className="hud-grid pointer-events-none absolute inset-0 opacity-25 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
@@ -139,9 +110,6 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
             <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.03em] text-ink sm:text-5xl xl:text-6xl">
               <GradientText>我的战队</GradientText>
             </h1>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-              主力三人 + 替补一人的固定编制。入队改为申请制：选手提交申请、队长审批通过即入队；满 3 名主力即可报名赛事。
-            </p>
             <div className="mt-5 flex flex-wrap items-center gap-2">
               {token ? (
                 <Link to="/lft">
@@ -175,41 +143,35 @@ function TeamsHero({ stats, token }: { stats: { teams: number; starters: number;
           </div>
 
           {token ? (
-            <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4 lg:max-w-xl">
+            <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 lg:max-w-xs">
               <HeroStat label="战队数" value={stats.teams} accent="text-ink" />
-              <HeroStat label="主力席位" value={stats.starters} suffix="席" accent="text-ember" />
-              <HeroStat label="替补席位" value={stats.subs} suffix="席" accent="text-flare" />
-              <HeroStat label="可招募" value={stats.seats} suffix="空位" accent="text-ion" />
+              <HeroStat label="队员" value={stats.members} suffix="人" accent="text-ember" />
             </div>
-          ) : (
-            <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4 lg:max-w-xl">
-              {staticTiles.map(([value, label]) => (
-                <div key={label} className="bg-void/80 px-4 py-3.5">
-                  <div className="font-display text-2xl font-bold leading-none text-ink">{value}</div>
-                  <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">{label}</div>
-                </div>
-              ))}
-            </div>
-          )}
+          ) : null}
         </div>
       </div>
     </header>
   );
 }
 
-/** 战队审核状态 → 徽章文案与配色（建队后一律 pending，通过后才能被申请加入）。 */
-function teamVerifyMeta(status?: string | null): { label: string; tone: "success" | "warning" | "ember" } {
-  if (status === "approved") return { label: "战队已通过审核", tone: "success" };
-  if (status === "rejected") return { label: "战队审核未通过", tone: "ember" };
-  return { label: "战队待审核", tone: "warning" };
+/**
+ * 战队审核状态 → 红框徽章（建队后一律 pending，通过后才能报名）。
+ * 2026-12-15 起已通过的不显示（维护者定的），只在还没通过时用红框提示；返回 null 就是不显示。
+ */
+function teamVerifyMeta(status?: string | null): { label: string; tone: "danger" } | null {
+  if (status === "approved") return null;
+  if (status === "rejected") return { label: "战队审核未通过", tone: "danger" };
+  return { label: "战队待审核", tone: "danger" };
 }
 
+/** 卡片上最多列几名队员：战队人数不限（2026-12-15 起），多出来的只写人数。 */
+const CARD_MEMBER_LIMIT = 4;
+
 function TeamCard({ team }: { team: TeamView }) {
-  const starters = team.members.filter((member) => member.role !== "sub");
-  const subs = team.members.filter((member) => member.role === "sub");
-  const emptySeats = Math.max(0, 4 - team.members.length);
-  const qualified = starters.length >= 3;
-  const fill = Math.min(100, (team.members.length / 4) * 100);
+  // 雇佣兵算进报名人数，最多算 2 人（2026-12-15 维护者定的）。
+  const playable = registrableCount(team.members.length, team.mercenaryCount);
+  const qualified = playable >= MIN_PLAYERS_TO_REGISTER;
+  const moreMembers = Math.max(0, team.members.length - CARD_MEMBER_LIMIT);
   const verify = teamVerifyMeta(team.verifyStatus);
 
   return (
@@ -227,48 +189,38 @@ function TeamCard({ team }: { team: TeamView }) {
               <Badge tone="ember">{team.tag}</Badge>
             </div>
             <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted">
-              {team.description ? team.description : "队长还没有填写战术简介。"}
+              {team.description ? team.description : "队长还没有填写战队简介。"}
             </p>
+            {/* 2026-12-15 起不显示「具备报名资格」，人不够时才提示（维护者定的） */}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <Badge tone={qualified ? "success" : "flare"}>
-                {qualified ? "具备报名资格" : `主力还差 ${3 - starters.length} 人`}
-              </Badge>
-              <Badge tone="muted">{team.memberCount}/4 人</Badge>
+              {qualified ? null : <Badge tone="flare">还差 {MIN_PLAYERS_TO_REGISTER - playable} 人才能报名</Badge>}
+              <Badge tone="muted">{team.memberCount} 人</Badge>
             </div>
           </div>
         </div>
 
-        <div className="relative mt-4">
-          <div className="flex items-center justify-between font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-            <span className="text-ion">席位占用</span>
-            <span>
-              主力 {starters.length}/3 · 替补 {subs.length}/1
-            </span>
-          </div>
-          <Progress value={fill} className="mt-2 h-1" />
-        </div>
-
         <ul className="relative mt-4 space-y-1.5">
-          {team.members.slice(0, 4).map((member) => (
+          {team.members.slice(0, CARD_MEMBER_LIMIT).map((member) => (
             <li key={member.userId} className="flex items-center gap-2">
               <MemberAvatar name={member.username} avatarUrl={member.avatarUrl} className="h-6 w-6 text-[11px]" />
               <span className="truncate text-xs text-ink">{member.username}</span>
-              <RankTag tier={member.rankTier} rp={null} className="ml-auto text-[12px]" />
-              <RoleBadge role={member.role} />
+              <span className="ml-auto shrink-0">
+                <RoleBadge role={member.role} />
+              </span>
             </li>
           ))}
-          {emptySeats > 0 ? (
+          {moreMembers > 0 ? (
             <li className="flex items-center gap-2 border-t border-dashed border-line/70 pt-1.5 font-mono text-[12px] uppercase tracking-[0.18em] text-muted/70">
-              <UserRoundPlus className="h-3.5 w-3.5" />
-              还有 {emptySeats} 个席位待招募
+              <Users className="h-3.5 w-3.5" />
+              还有 {moreMembers} 名队员
             </li>
           ) : null}
         </ul>
 
         <div className="relative mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-3">
-          {/* 邀请码已废弃：入队走申请制，这里只回显赛事组的战队审核结论 */}
-          <Badge tone={verify.tone}>{verify.label}</Badge>
-          <Link to={`/teams/${team.id}`}>
+          {/* 入队只走转会邀请（2026-12-15 起入队申请停用）；还没通过审核时这里挂红框 */}
+          {verify ? <Badge tone={verify.tone}>{verify.label}</Badge> : null}
+          <Link to={`/teams/${team.id}`} className="ml-auto">
             <Button variant="secondary" size="sm">
               进入战队
               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -314,10 +266,10 @@ function GuestPanel() {
             <div className="space-y-4">
               <span className="font-mono text-[12px] uppercase tracking-[0.35em] text-ember">squad ops · 需要登录</span>
               <h2 className="font-display text-3xl font-bold uppercase leading-tight tracking-[0.04em] text-ink sm:text-4xl">
-                建立战术小队
+                创建属于你的战队！
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-muted">
-                登录后可创建战队、审批入队申请、管理主力与替补席位，并以队长身份报名 ApexNexus 赛事。未登录时可浏览社区战队名册。
+                登录后即可创建、加入战队，组建你的最强三人组，征战 ApexNexus 吧！
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -341,19 +293,18 @@ function GuestPanel() {
           </div>
         </SpotlightCard>
 
-        <div className="grid gap-3 lg:col-span-5">
-          {GUEST_POINTS.map((point) => {
-            const Icon = point.icon;
+        <div className="grid auto-rows-fr gap-3 lg:col-span-5">
+          {GUEST_GUIDE.map((step) => {
+            const Icon = step.icon;
             return (
-              <Card key={point.title} className="flex items-start gap-3 p-4">
-                <span className="clip-notch-sm flex h-9 w-9 shrink-0 items-center justify-center border border-ember/40 bg-ember/10 text-ember">
-                  <Icon className="h-4 w-4" />
+              <Card key={step.title} className="flex items-center gap-4 p-5">
+                <span className="clip-notch-sm flex h-11 w-11 shrink-0 items-center justify-center border border-ember/40 bg-ember/10 text-ember">
+                  <Icon className="h-5 w-5" />
                 </span>
                 <div>
-                  <h3 className="font-display text-base font-semibold uppercase tracking-[0.1em] text-ink">
-                    {point.title}
-                  </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-muted">{point.text}</p>
+                  <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-ember">{step.kicker}</div>
+                  <h3 className="mt-1 font-display text-lg font-semibold tracking-[0.1em] text-ink">{step.title}</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">{step.text}</p>
                 </div>
               </Card>
             );
@@ -363,23 +314,16 @@ function GuestPanel() {
 
       <div className="grid gap-4 md:grid-cols-3">
         {PROMO.map((item) => (
-          <Link key={item.title} to={item.to} className="group relative block overflow-hidden border border-line/80">
-            <img
-              src={item.src}
-              alt=""
-              className="h-44 w-full object-cover opacity-70 transition-transform duration-700 group-hover:scale-105"
-              loading="lazy"
-              decoding="async"
-              onError={(event) => {
-                event.currentTarget.style.display = "none";
-              }}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-void via-void/50 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-4">
-              <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ember">{item.kicker}</div>
-              <div className="mt-1 font-display text-lg font-bold uppercase tracking-[0.06em] text-ink">{item.title}</div>
-              <p className="mt-1 text-[13px] leading-relaxed text-muted">{item.text}</p>
+          <Link
+            key={item.title}
+            to={item.to}
+            className="group relative block border border-line/80 bg-panel/70 p-4 transition-colors duration-200 hover:border-ember/50"
+          >
+            <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ember">{item.kicker}</div>
+            <div className="mt-1 font-display text-lg font-bold uppercase tracking-[0.06em] text-ink transition-colors group-hover:text-ember">
+              {item.title}
             </div>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted">{item.text}</p>
           </Link>
         ))}
       </div>
@@ -429,11 +373,9 @@ function CreateTeamButton({
 export default function Teams() {
   const token = useAuthStore((state) => state.token);
   const user = useAuthStore((state) => state.user);
-  const navigate = useNavigate();
   const [createOpen, setCreateOpen] = useState(false);
-  const [applyTarget, setApplyTarget] = useState<ApplyTeamTarget | null>(null);
 
-  // 会话途中被审核通过时，建队 / 申请按钮要立刻解禁：这里刷新一次服务端 user。
+  // 会话途中被审核通过时，建队按钮要立刻解禁：这里刷新一次服务端 user。
   useFreshMe();
 
   const teamsQuery = useQuery({
@@ -447,62 +389,13 @@ export default function Teams() {
     queryFn: () => api.get<{ items: TeamView[] }>("/teams"),
   });
 
-  // 「我的入队申请」决定名册卡片的按钮是「申请加入」还是「申请已提交」。
-  const myApplicationsQuery = useQuery({
-    queryKey: ["my-team-applications"],
-    queryFn: () => api.get<{ items: TeamApplicationView[] }>("/me/team-applications"),
-    enabled: Boolean(token),
-  });
-
   const teams = teamsQuery.data?.items ?? [];
   const community = communityQuery.data?.items ?? [];
 
-  // 建队与申请入队都要先过选手资料审核（后端 403），前端先把入口关掉并说明原因，
+  // 建队要先过选手资料审核（后端 403），前端先把入口关掉并说明原因，
   // 别让人填完一整个弹窗才被拒。
   const verified = user?.verifyStatus === "approved";
-  const myTeamIDs = useMemo(() => new Set(teams.map((team) => team.id)), [teams]);
-  const pendingTeamIDs = useMemo(() => {
-    const ids = new Set<string>();
-    for (const item of myApplicationsQuery.data?.items ?? []) {
-      if (item.status === "pending") ids.add(item.teamId);
-    }
-    return ids;
-  }, [myApplicationsQuery.data]);
-
-  const startersTotal = teams.reduce(
-    (sum, team) => sum + team.members.filter((member) => member.role !== "sub").length,
-    0,
-  );
-  const subsTotal = teams.reduce(
-    (sum, team) => sum + team.members.filter((member) => member.role === "sub").length,
-    0,
-  );
-  const seatsTotal = teams.reduce((sum, team) => sum + Math.max(0, 4 - team.members.length), 0);
-
-  // 申请入队的唯一前置条件：已登录 + 资料已通过审核 + 当前没有战队（后端一人一队）。
-  // 把它算成一条原因文案，按钮的置灰与说明就能共用同一处判断。
-  const joinBlockedReason = !token
-    ? "登录后可申请入队"
-    : !verified
-      ? "请先完成选手资料审核"
-      : teams.length > 0
-        ? `你已在「${teams[0]?.name ?? "某支战队"}」中，退出后才能申请其他战队`
-        : "";
-
-  // 未登录直接弹窗会走到「填完申请才吃 401 → 被踢去登录页」的体验。
-  // 在入口就拦下来，并把 from 带上，登录后能回到战队页继续。
-  const askApply = (target: ApplyTeamTarget) => {
-    if (!token) {
-      toast.error("请先登录后再申请入队");
-      navigate("/login", { state: { from: "/teams" } });
-      return;
-    }
-    if (joinBlockedReason) {
-      toast.error(joinBlockedReason);
-      return;
-    }
-    setApplyTarget(target);
-  };
+  const membersTotal = teams.reduce((sum, team) => sum + team.members.length, 0);
 
   const openCreate = () => {
     if (!verified) {
@@ -515,13 +408,13 @@ export default function Teams() {
   return (
     <div className="space-y-9">
       <Seo
-        title="我的战队 · 三人小队编制"
-        description="创建或申请加入 ApexNexus 战队：3 名主力 + 1 名替补，申请制入队、队长审批，满编即可报名 20 队社区赛事。"
+        title="我的战队"
+        description="创建或加入 ApexNexus 战队：人数不限，满 3 人就能报名 20 队社区赛事；入队走转会邀请。"
         canonicalPath="/teams"
       />
       <TeamsHero
         token={Boolean(token)}
-        stats={{ teams: teams.length, starters: startersTotal, subs: subsTotal, seats: seatsTotal }}
+        stats={{ teams: teams.length, members: membersTotal }}
       />
 
       {!token ? (
@@ -531,7 +424,7 @@ export default function Teams() {
           <SectionTitle
             index="01 / ROSTER"
             title="我所在的战队"
-            hint="每支战队最多 3 名主力 + 1 名替补，入队需队长审批。"
+            hint="战队人数不限，满 3 人就能报名；入队走转会邀请。"
             action={<CreateTeamButton verified={verified} onOpen={openCreate} />}
           />
 
@@ -555,7 +448,7 @@ export default function Teams() {
           ) : teams.length === 0 ? (
             <EmptyState
               title="尚未加入任何战队"
-              description="自己建一支，或到下方社区名册里向目标战队提交入队申请。"
+              description="自己建一支；或在个人档案里开启「接受转会」，等队长发转会邀请。"
               icon={<Crosshair className="h-6 w-6" />}
               action={
                 <div className="flex flex-wrap justify-center gap-2">
@@ -585,7 +478,7 @@ export default function Teams() {
         <SectionTitle
           index="02 / REGISTRY"
           title="社区战队名册"
-          hint={`已登记 ${community.length} 支战队 · 点开查看阵容，或直接提交入队申请`}
+          hint={`已登记 ${community.length} 支战队 · 点开查看阵容`}
           action={
             <Link to="/transfers?tab=pool">
               <Button variant="secondary" size="sm">
@@ -595,20 +488,6 @@ export default function Teams() {
             </Link>
           }
         />
-        {/* 申请按钮为什么置灰：一句话说清楚，别让用户点了才发现没资格 */}
-        {token && joinBlockedReason ? (
-          <p className="mb-3 border border-line/80 bg-white/[0.03] px-4 py-2.5 text-[12px] leading-relaxed text-muted">
-            {joinBlockedReason}
-            {!verified ? (
-              <>
-                {" · "}
-                <Link to="/profile" className="text-ember hover:underline">
-                  去完善资料
-                </Link>
-              </>
-            ) : null}
-          </p>
-        ) : null}
         {communityQuery.isLoading ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {Array.from({ length: 8 }).map((_, index) => (
@@ -629,15 +508,13 @@ export default function Teams() {
         ) : community.length === 0 ? (
           <EmptyState
             title="还没有登记在册的战队"
-            description="成为第一支在 ApexNexus 登记的三人小队。"
+            description="成为第一支在 ApexNexus 登记的战队。"
             action={<CreateTeamButton verified={verified} onOpen={openCreate} />}
           />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {community.map((team) => {
               const verify = teamVerifyMeta(team.verifyStatus);
-              const joined = myTeamIDs.has(team.id);
-              const applied = pendingTeamIDs.has(team.id);
               return (
                 <div
                   key={team.id}
@@ -650,38 +527,18 @@ export default function Teams() {
                         {team.name}
                       </div>
                       <div className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
-                        {team.tag} · {team.memberCount}/4 人
+                        {team.tag} · {team.memberCount} 人
                       </div>
                     </div>
                     <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted transition-colors group-hover:text-ember" />
                   </Link>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
-                    <Badge tone={verify.tone}>{verify.label}</Badge>
-                    {joined ? (
-                      <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">我的战队</span>
-                    ) : applied ? (
-                      <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-warning">申请已提交</span>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={Boolean(joinBlockedReason)}
-                        title={joinBlockedReason || "申请加入该战队"}
-                        onClick={() =>
-                          askApply({
-                            id: team.id,
-                            name: team.name,
-                            tag: team.tag,
-                            description: team.description,
-                          })
-                        }
-                      >
-                        <UserRoundPlus className="h-3.5 w-3.5" />
-                        申请加入
-                      </Button>
-                    )}
-                  </div>
+                  {/* 2026-12-15 起不再标「我的战队」（维护者定的），这一行只在还没通过审核时挂红框 */}
+                  {verify ? (
+                    <div className="border-t border-line/60 pt-2">
+                      <Badge tone={verify.tone}>{verify.label}</Badge>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -689,90 +546,8 @@ export default function Teams() {
         )}
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-8">
-          <SectionTitle index="02 / FLOW" title="建队节奏" hint="从起名到上赛，四步走完。" />
-          <div className="grid gap-px border border-line/60 bg-line/40 sm:grid-cols-2 lg:grid-cols-4">
-            {FLOW_STEPS.map((step) => (
-              <div key={step.index} className="bg-void/90 p-5">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[12px] tracking-[0.3em] text-ember">{step.index}</span>
-                  <span className="h-px flex-1 bg-line/70" />
-                </div>
-                <div className="mt-2 font-display text-lg font-bold tracking-[0.1em] text-ink">{step.title}</div>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted">{step.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <SpotlightCard
-          className="relative overflow-hidden border border-ember/25 bg-ember/[0.06] lg:col-span-4"
-          spotlightColor="rgba(255,122,24,0.22)"
-        >
-          <div className="relative flex h-full flex-col justify-between gap-4 p-5">
-            <div>
-              <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ember">席位缺口</div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <CountUp
-                  to={token ? seatsTotal : 0}
-                  duration={800}
-                  className="font-display text-4xl font-bold leading-none text-ink tabular-nums"
-                />
-                <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">个空席位</span>
-              </div>
-              <p className="mt-3 text-xs leading-relaxed text-muted">
-                {token
-                  ? seatsTotal > 0
-                    ? "还有空席位：等选手提交申请、队长审批通过即可补位。"
-                    : "所有席位已满编，可前往赛事矩阵报名。"
-                  : "登录后显示各战队的空席位数量。"}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {token ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() =>
-                      document.getElementById("squad-registry")?.scrollIntoView({ behavior: "smooth", block: "start" })
-                    }
-                  >
-                    <UserRoundPlus className="h-3.5 w-3.5" />
-                    去申请入队
-                  </Button>
-                  <Link to="/tournaments">
-                    <Button size="sm" variant="outline">
-                      <Trophy className="h-3.5 w-3.5" />
-                      去报名
-                    </Button>
-                  </Link>
-                </>
-              ) : (
-                <Link to="/login">
-                  <Button size="sm">
-                    <LogIn className="h-3.5 w-3.5" />
-                    登录查看
-                  </Button>
-                </Link>
-              )}
-            </div>
-          </div>
-        </SpotlightCard>
-      </section>
-
+      {/* 2026-12-15 去掉了「建队节奏」四步和「入队方式 · 转会邀请」两块（维护者定的） */}
       <section className="relative overflow-hidden border border-line/70">
-        <img
-          src="/assets/covers/legends-lineup.webp"
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover opacity-25 [[data-mode=light]_&]:opacity-15"
-          loading="lazy"
-          decoding="async"
-          onError={(event) => {
-            event.currentTarget.style.display = "none";
-          }}
-        />
         <div className="absolute inset-0 bg-gradient-to-r from-void via-void/80 to-void/30" />
         <div className="scanline absolute inset-0" />
         <div className="relative flex flex-col items-start justify-between gap-5 p-6 sm:flex-row sm:items-center sm:p-8">
@@ -780,9 +555,6 @@ export default function Teams() {
             <h3 className="font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
               阵容齐整即可报名
             </h3>
-            <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-muted">
-              主力满 3 人的战队可直接报名赛事；替补不占主力名额，训练轮换与正赛名单相互独立。
-            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {token ? (
@@ -813,14 +585,6 @@ export default function Teams() {
       </section>
 
       <CreateTeamDialog open={createOpen} onOpenChange={setCreateOpen} />
-      <ApplyTeamDialog
-        open={applyTarget !== null}
-        // 只在关闭时清空目标：打开过程中 team 必须还在，否则弹窗标题会瞬间变空
-        onOpenChange={(open) => {
-          if (!open) setApplyTarget(null);
-        }}
-        team={applyTarget}
-      />
     </div>
   );
 }

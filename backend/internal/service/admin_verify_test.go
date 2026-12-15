@@ -43,7 +43,6 @@ func TestMissingPlayerVerifyFieldsMatrix(t *testing.T) {
 		{"缺昵称", func(u *model.User) { u.Nickname = "" }, verifyLabelNickname},
 		{"缺 EA ID", func(u *model.User) { u.EAID = "" }, verifyLabelEAID},
 		{"缺 QQ", func(u *model.User) { u.QQ = "" }, verifyLabelQQ},
-		{"缺段位", func(u *model.User) { u.RankTier = "" }, verifyLabelRankTier},
 		{"缺上赛季排位图", func(u *model.User) { u.RankScreenshotURL = "" }, verifyLabelRankScreenshot},
 		{"缺历史段位图", func(u *model.User) { u.HistoryRankScreenshotURL = "" }, verifyLabelHistoryScreenshot},
 		// 空格串语义上等于没填：前端表单空值可能带空白，不该被当成合法资料。
@@ -70,14 +69,13 @@ func TestMissingPlayerVerifyFieldsMatrix(t *testing.T) {
 	}
 }
 
-// TestMissingPlayerVerifyFieldsAllMissing 六个必填项全空时按表单顺序一次列全。
+// TestMissingPlayerVerifyFieldsAllMissing 五个必填项全空时按表单顺序一次列全。
 func TestMissingPlayerVerifyFieldsAllMissing(t *testing.T) {
 	got := missingPlayerVerifyFields(&model.User{ID: "user-1"})
 	want := []string{
 		verifyLabelNickname,
 		verifyLabelEAID,
 		verifyLabelQQ,
-		verifyLabelRankTier,
 		verifyLabelRankScreenshot,
 		verifyLabelHistoryScreenshot,
 	}

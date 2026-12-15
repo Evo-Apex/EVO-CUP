@@ -80,19 +80,6 @@ func (h *tournamentHandler) withdraw(c *gin.Context) {
 	noContent(c)
 }
 
-func (h *tournamentHandler) checkin(c *gin.Context) {
-	id, ok := pathID(c, "id")
-	if !ok {
-		return
-	}
-	reg, err := h.svc.CheckIn(currentUser(c), id)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	respondOK(c, http.StatusOK, reg)
-}
-
 func (h *tournamentHandler) roomCode(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {
@@ -265,6 +252,20 @@ func (h *tournamentHandler) submitResults(c *gin.Context) {
 	respondOK(c, http.StatusOK, standings)
 }
 
+// matchLegends：录分面板选传奇用的名单、各队可选的人和本局已记下的传奇。
+func (h *tournamentHandler) matchLegends(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := h.svc.MatchLegends(id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
 func (h *tournamentHandler) deleteMatch(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {
@@ -279,7 +280,7 @@ func (h *tournamentHandler) deleteMatch(c *gin.Context) {
 
 // remove 删除赛事（DELETE /api/admin/tournaments/:id）。
 //
-// 只允许 draft / registering：进入签到之后成绩已经产生，硬删会让积分榜历史断档，
+// 只允许 draft / registering：报名截止之后就要开打了，硬删会让积分榜历史断档，
 // 那种情况必须走「取消」。具体判定在 service.DeleteTournament 里，这里只做转发与审计。
 func (h *tournamentHandler) remove(c *gin.Context) {
 	id, ok := pathID(c, "id")
@@ -547,6 +548,9 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	}
 	if in.Kind != nil {
 		parts = append(parts, "来源→"+*in.Kind)
+	}
+	if in.Brand != nil {
+		parts = append(parts, "品牌→"+*in.Brand)
 	}
 	if in.Mode != nil {
 		parts = append(parts, "模式→"+*in.Mode)

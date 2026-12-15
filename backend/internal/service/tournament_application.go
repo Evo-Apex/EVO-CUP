@@ -268,8 +268,8 @@ func (s *Service) createDraftTournamentForApplication(app *model.TournamentAppli
 		Title:               app.Title,
 		Description:         app.Description,
 		StartsAt:            startsAt,
-		CheckinOpensAt:      startsAt.Add(-checkinLead),
-		CheckinClosesAt:     startsAt.Add(-checkinCutoff),
+		CheckinOpensAt:      registrationCloseTime(startsAt), // 旧列名：现在存报名截止时间
+		CheckinClosesAt:     startsAt.Add(-roomCodeLead),     // 旧列名：现在存房间码解锁时间
 		MaxTeams:            maxTeams,
 		Kind:                model.KindCommunity,
 		Mode:                mode,

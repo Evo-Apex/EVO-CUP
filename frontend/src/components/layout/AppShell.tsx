@@ -196,7 +196,6 @@ const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] 
     title: "队伍",
     links: [
       { to: "/teams", label: "战队名录" },
-      { to: "/teams", label: "三人小队" },
       { to: "/register", label: "注册账号" },
     ],
   },
@@ -401,11 +400,11 @@ function EvoFooter() {
             <div className="flex items-center gap-3">
               <img src={EVO_LOGO} alt="" className="h-9 w-9" loading="lazy" decoding="async" />
               <div className="font-display text-3xl font-bold uppercase leading-none tracking-[0.08em] sm:text-4xl">
-                EVO CUP
+                ApexNexus
               </div>
             </div>
             <p className="mt-5 max-w-md text-[13px] leading-relaxed opacity-75">
-              为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。名额锁定、自动签到、房间码保险箱与 ALGS
+              为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。名额锁定、候补递补、房间码保险箱与 ALGS
               计分引擎，一套流程跑完整个赛季。
             </p>
             <div className="evo-hairline mt-6 inline-flex items-center gap-2 border px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.24em] opacity-80">

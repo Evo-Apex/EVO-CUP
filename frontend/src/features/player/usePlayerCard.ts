@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { api, qk } from "@/lib/api";
 import { normalizeRank, rankLabel } from "@/lib/ranks";
 import type {
+  PlayerLegendStat,
   PlayerProfile,
   PlayerRecentMatch,
   PlayerStats,
@@ -45,6 +46,8 @@ export interface PlayerCardView {
   rankTierLabel: string;
   bio: string;
   favoriteLegends: string[];
+  /** 比赛里用得最多的传奇（裁判录分时记的）；null = 降级时拿不到。 */
+  matchLegends: PlayerLegendStat[] | null;
   preferredRoles: Position[];
   createdAt: string | null;
   team: PlayerProfile["team"];
@@ -164,6 +167,9 @@ function toView(
     favoriteLegends: Array.isArray(profile.favoriteLegends)
       ? profile.favoriteLegends.map(text).filter((item) => item.length > 0)
       : [],
+    matchLegends: Array.isArray(profile.matchLegends)
+      ? profile.matchLegends.filter((item) => item && text(item.name).length > 0 && item.games > 0)
+      : [],
     preferredRoles: Array.isArray(profile.preferredRoles) ? profile.preferredRoles : [],
     createdAt: profile.createdAt ?? null,
     team: normalizeTeam(profile) ?? fallbackTeam(fallback?.teamName),
@@ -193,6 +199,7 @@ function degradedView(
     rankTierLabel: text(fallback?.rankTierLabel) || rankLabel(fallback?.rankTier),
     bio: "",
     favoriteLegends: [],
+    matchLegends: null,
     preferredRoles: [],
     createdAt: null,
     team: fallbackTeam(fallback?.teamName),

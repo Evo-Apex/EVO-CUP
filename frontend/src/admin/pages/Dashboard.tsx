@@ -81,19 +81,17 @@ interface AdminTodoTournament {
   status: string;
   startsAt: string;
   confirmedCount: number;
-  checkedInCount: number;
   matchesPlayed: number;
   totalMatches: number;
 }
 
 /**
- * GET /api/admin/todos 的聚合结果：四个待办数字 + 今日赛事明细。
+ * GET /api/admin/todos 的聚合结果：待办数字 + 今日赛事明细（2026-12-15 取消签到后没有「未签到队伍」了）。
  * 状态用 string 而不是 TournamentStatus：后端多给一个未知状态时也照常展示徽章。
  */
 interface AdminTodosPayload {
   pendingApplications: number;
   todayTournaments: number;
-  uncheckedTeams: number;
   matchesWithoutResults: number;
   tournaments: AdminTodoTournament[];
 }
@@ -449,13 +447,13 @@ export default function Dashboard() {
       key: "today",
       label: "今日排期",
       count: todayEvents.length,
-      hint: todayEvents[0]?.title || "今天没有签到或进行中的赛事",
+      hint: todayEvents[0]?.title || "今天没有要开赛或进行中的赛事",
       to: "/admin/tournaments",
     },
   ];
   const todoMax = Math.max(1, ...todoItems.map((item) => item.count));
 
-  /* 顶部「今日待办」四格：每个数字都直接对应一个点进去就能处理的入口。 */
+  /* 顶部「今日待办」两格：每个数字都直接对应一个点进去就能处理的入口。 */
   const dutyCells: { key: string; label: string; value: number; hint: string; to: string }[] = [
     {
       key: "applications",
@@ -468,15 +466,8 @@ export default function Dashboard() {
       key: "today",
       label: "今日赛事",
       value: todos?.todayTournaments ?? 0,
-      hint: "签到中 / 进行中",
-      to: "/admin/tournaments?status=checkin",
-    },
-    {
-      key: "unchecked",
-      label: "未签到队伍",
-      value: todos?.uncheckedTeams ?? 0,
-      hint: "开赛前需完成签到",
-      to: "/admin/tournaments?status=checkin",
+      hint: "今天开赛的赛事",
+      to: "/admin/tournaments",
     },
     {
       key: "results",
@@ -708,7 +699,7 @@ export default function Dashboard() {
           </p>
         ) : (
           <>
-            <div className="grid grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2">
               {dutyCells.map((cell, index) => (
                 <Link key={cell.key} to={cell.to} className={dutyCellClass(index)}>
                   <div className="flex items-center justify-between gap-2">
@@ -738,7 +729,7 @@ export default function Dashboard() {
                   今日赛事
                 </span>
                 <Link
-                  to="/admin/tournaments?status=checkin"
+                  to="/admin/tournaments"
                   className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ember"
                 >
                   赛事台 →
@@ -764,7 +755,7 @@ export default function Dashboard() {
                           {formatTime(tournament.startsAt)}
                         </span>
                         <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
-                          确认 {tournament.confirmedCount} · 签到 {tournament.checkedInCount}
+                          确认 {tournament.confirmedCount} 队
                         </span>
                         <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink">
                           {tournament.totalMatches > 0

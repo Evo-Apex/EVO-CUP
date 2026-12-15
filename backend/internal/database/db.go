@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
@@ -45,6 +46,8 @@ func Migrate(db *gorm.DB) error {
 		&model.Registration{},
 		&model.Match{},
 		&model.MatchResult{},
+		// 每局每人用的传奇（录分时选填）：紧跟成绩表，两张表同生同灭。
+		&model.MatchLegendPick{},
 		&model.Notification{},
 		&model.AuditLog{},
 		&model.HallPost{},
@@ -65,6 +68,7 @@ func Migrate(db *gorm.DB) error {
 		&model.TransferOffer{},
 		&model.Transfer{},
 		&model.MercenaryLoan{},
+		&model.MercenaryContract{},
 		&model.Appeal{},
 		&model.EloHistory{},
 		&model.RolePermission{},
@@ -192,6 +196,49 @@ func Migrate(db *gorm.DB) error {
 	}
 	if err := db.Exec(`ALTER TABLE users DROP COLUMN IF EXISTS rank_rp`).Error; err != nil {
 		return err
+	}
+	if err := cleanupLegacyPositions(db); err != nil {
+		return err
+	}
+	return cleanupLegacySubs(db)
+}
+
+// cleanupLegacySubs 把旧数据里的替补（role = sub）改成普通队员。
+//
+// 2026-12-15 起战队不限人数、不分主力替补：替补这个角色没有了，页面上也不再能切换。
+// 只动还是 sub 的行，重复执行不会改到别的数据。
+// 不跑 AutoMigrate 的生产环境用 migrations/0018_no_subs.sql 手工执行同样的清理。
+func cleanupLegacySubs(db *gorm.DB) error {
+	return db.Exec(`UPDATE team_members SET role = 'member' WHERE role = 'sub'`).Error
+}
+
+// cleanupLegacyPositions 清掉老的「传奇定位」值（assault / skirmisher / recon / controller / support）。
+//
+// 2026-12-14 常用定位改成一号位、二号位、三号位，旧值和新位置对不上，没法换算，
+// 只能去掉让玩家重选。只动还含旧值的行，重复执行不会改到已经干净的数据。
+// 不跑 AutoMigrate 的生产环境用 migrations/0016_positions_slots.sql 手工执行同样的清理。
+func cleanupLegacyPositions(db *gorm.DB) error {
+	targets := []struct{ table, column string }{
+		{"users", "preferred_roles"},
+		{"lft_posts", "preferred_roles"},
+		{"hall_posts", "positions"},
+	}
+	valid := make([]string, 0, len(model.Positions()))
+	for _, pos := range model.Positions() {
+		valid = append(valid, "'"+string(pos)+"'")
+	}
+	list := strings.Join(valid, ", ")
+	for _, target := range targets {
+		sql := fmt.Sprintf(
+			`UPDATE %[1]s SET %[2]s = COALESCE(
+				(SELECT jsonb_agg(v) FROM jsonb_array_elements_text(%[2]s) AS v WHERE v IN (%[3]s)),
+				'[]'::jsonb)
+			WHERE jsonb_typeof(%[2]s) = 'array'
+			  AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(%[2]s) AS v WHERE v NOT IN (%[3]s))`,
+			target.table, target.column, list)
+		if err := db.Exec(sql).Error; err != nil {
+			return err
+		}
 	}
 	return nil
 }

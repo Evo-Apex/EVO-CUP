@@ -122,6 +122,10 @@ func mercenaryKey(raw string) string {
 // 为什么会放弃而不是「挑一个」：昵称不唯一，两个账号同名时挑错一个，
 // 就会把别人的账号挂进一支陌生战队的租借记录里；漏登记只是少一条补位记录。
 func mercenaryResolveRosterUser(index map[string][]string, entry model.RosterEntry) (string, bool) {
+	// 2026-12-15 起报名时从本队雇佣兵里勾人，阵容直接记着账号（只有服务端会写这个字段）。
+	if id := strings.TrimSpace(entry.UserID); id != "" {
+		return id, true
+	}
 	// EA ID 优先：昵称可以重名，EA ID 是玩家为了被认出来自己填的标识。
 	for _, key := range []string{mercenaryKey(entry.EAID), mercenaryKey(entry.Nickname)} {
 		if key == "" {

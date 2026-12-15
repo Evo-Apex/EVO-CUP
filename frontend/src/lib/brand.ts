@@ -1,4 +1,6 @@
 import type { Skin } from "@/store/preferences";
+import { createContext, useContext } from "react";
+
 
 /**
  * 品牌注册表：皮肤 → 品牌档案。
@@ -40,7 +42,7 @@ export interface BrandProfile {
   themeColor: string;
 }
 
-/** 站点默认品牌：ApexNexus（apex / ember 皮肤）。 */
+/** 站点默认品牌：ApexNexus（我们自己的）。 */
 export const BRAND_APEXNEXUS: BrandProfile = {
   id: "apexnexus",
   name: "ApexNexus",
@@ -93,4 +95,17 @@ export function brandById(id?: string | null): BrandProfile {
     return BRANDS[id as BrandId];
   }
   return BRAND_APEXNEXUS;
+}
+/** 站点默认品牌 id（没挂专门品牌的页面与赛事都用它）。 */
+export const DEFAULT_BRAND_ID: BrandId = BRAND_APEXNEXUS.id;
+
+/**
+ * 当前品牌上下文。默认站点品牌；赛事详情页按 tournament.brand 包一层
+ * BrandContext.Provider，里面的 SEO 与品牌文案自动切到专门品牌。
+ */
+export const BrandContext = createContext<BrandProfile>(BRAND_APEXNEXUS);
+
+/** 读当前品牌档案（Provider 没包时拿到站点默认）。 */
+export function useBrand(): BrandProfile {
+  return useContext(BrandContext);
 }

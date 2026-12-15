@@ -143,16 +143,22 @@ func RankTiers() []RankTier {
 	return []RankTier{RankRookie, RankBronze, RankSilver, RankGold, RankPlatinum, RankDiamond, RankMaster, RankPredator}
 }
 
-// Position 对应 Apex 英雄的五类传奇定位。
+// Position 是选手在战队里的常用位置：一号位、二号位、三号位。
+//
+// 2026-12-14 起由「五类传奇定位」（突击 / 游击 / 侦察 / 控制 / 支援）改成这三个位置；
+// 老数据里的旧值在启动时清掉（见 database.Migrate），玩家重选即可。
 type Position string
 
 const (
-	PosAssault    Position = "assault"    // 突击
-	PosSkirmisher Position = "skirmisher" // 游击
-	PosRecon      Position = "recon"      // 侦察
-	PosController Position = "controller" // 控制
-	PosSupport    Position = "support"    // 支援
+	PosSlot1 Position = "slot1" // 一号位
+	PosSlot2 Position = "slot2" // 二号位
+	PosSlot3 Position = "slot3" // 三号位
 )
+
+// Positions 返回全部位置（按一、二、三号位排列），供校验与清理旧数据使用。
+func Positions() []Position {
+	return []Position{PosSlot1, PosSlot2, PosSlot3}
+}
 
 // TournamentKind 区分「官方自办」与「用户申请/发布」的赛事。
 //
@@ -280,10 +286,12 @@ type TournamentStatus string
 const (
 	TStatusDraft       TournamentStatus = "draft"
 	TStatusRegistering TournamentStatus = "registering"
-	TStatusCheckin     TournamentStatus = "checkin"
-	TStatusOngoing     TournamentStatus = "ongoing"
-	TStatusFinished    TournamentStatus = "finished"
-	TStatusCancelled   TournamentStatus = "cancelled"
+	// TStatusCheckin 的值沿用旧名 "checkin"：2026-12-15 取消签到后，它表示「报名已截止、等开赛」
+	// （开赛前 3 小时由定时任务切过来）。改值要动所有旧数据和前端，所以不改。
+	TStatusCheckin   TournamentStatus = "checkin"
+	TStatusOngoing   TournamentStatus = "ongoing"
+	TStatusFinished  TournamentStatus = "finished"
+	TStatusCancelled TournamentStatus = "cancelled"
 )
 
 type Format string
@@ -423,6 +431,8 @@ const (
 
 type MemberRole string
 
+// MemberSub（替补）已停用：2026-12-15 起不分主力替补，启动时把旧数据里的替补改成 member，
+// 留着常量只为读旧数据、旧测试不出错。
 const (
 	MemberCaptain MemberRole = "captain"
 	MemberMember  MemberRole = "member"
@@ -511,6 +521,9 @@ func (s *IntList) Scan(src any) error {
 // RosterEntry 是报名阵容里的一名选手快照：昵称、EA ID、段位与段位截图。
 // 属于报名资料，只对提交者本人与后台可见。
 type RosterEntry struct {
+	// UserID 是这位上场队员的账号（2026-12-15 起报名时队长从队员里选 3～4 人，记下是谁）。
+	// 旧报名和手填的阵容没有它：那时一队最多 4 人、阵容就是整队。
+	UserID            string   `json:"userId,omitempty" gorm:"size:36"`
 	Nickname          string   `json:"nickname" gorm:"size:64"`
 	EAID              string   `json:"eaId" gorm:"size:64"`
 	RankTier          RankTier `json:"rankTier" gorm:"size:16"`
@@ -586,9 +599,9 @@ type Team struct {
 	VerifiedAt   *time.Time   `json:"verifiedAt,omitempty"`
 	VerifiedBy   string       `gorm:"type:uuid;default:null" json:"verifiedBy,omitempty"`
 	// Status 是战队启用状态（active / suspended）：suspended 冻结的是「对外动作」——
-	// 入队申请 / 邀请码入队 / 邀请 / 审批通过一律 409「战队已停用」；
+	// 发邀请 / 发转会邀请 / 接受入队 / 报名一律 409「战队已停用」；
 	// 后台管理（代建 / 改资料 / 审队 / 删队 / 停用恢复本身）不受限，
-	// 停用中的队仍要能清申请、改资料。
+	// 停用中的队仍要能改资料。
 	Status string `gorm:"size:16;not null;default:active;index" json:"status"`
 	// SuspendedAt 是最近一次停用的时间；恢复（resume）时清回 nil。
 	SuspendedAt *time.Time   `json:"suspendedAt,omitempty"`
@@ -629,12 +642,19 @@ type TeamInvite struct {
 }
 
 type Tournament struct {
-	ID              string    `gorm:"type:uuid;primaryKey" json:"id"`
-	Slug            string    `gorm:"size:80;uniqueIndex;not null" json:"slug"`
-	Title           string    `gorm:"size:120;not null" json:"title"`
-	Description     string    `gorm:"type:text" json:"description"`
-	CoverURL        string    `gorm:"size:512" json:"coverUrl"`
-	StartsAt        time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
+	ID          string    `gorm:"type:uuid;primaryKey" json:"id"`
+	Slug        string    `gorm:"size:80;uniqueIndex;not null" json:"slug"`
+	Title       string    `gorm:"size:120;not null" json:"title"`
+	Description string    `gorm:"type:text" json:"description"`
+	CoverURL    string    `gorm:"size:512" json:"coverUrl"`
+	// Brand 是赛事的品牌主题：apexnexus = 站点默认（我们自己的品牌），
+	// evo-cup = EVO CUP 专门主题。前端按它挑品牌档案（名称/logo/文案）渲染
+	// 赛事页与 SEO；站点其余页面一律用站点默认品牌。
+	Brand     string    `gorm:"size:32;not null;default:apexnexus;index" json:"brand"`
+	StartsAt  time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
+	// 两个旧列名沿用签到时代的叫法（2026-12-15 取消签到）：现在 CheckinOpensAt 存报名截止时间
+	// （开赛前 3 小时），CheckinClosesAt 存房间码解锁时间（开赛前 5 分钟）。只为数据好查，
+	// 程序里一律按 StartsAt 现算（registrationCloseTime / roomCodeLead），不读这两列。
 	CheckinOpensAt  time.Time `json:"checkinOpensAt"`
 	CheckinClosesAt time.Time `json:"checkinClosesAt"`
 	MaxTeams        int       `gorm:"not null;default:20" json:"maxTeams"`
@@ -666,6 +686,15 @@ type Tournament struct {
 	UpdatedAt      time.Time        `json:"updatedAt"`
 }
 
+// 赛事品牌主题（Tournament.Brand）。
+//
+// 站点级品牌由前端默认（apexnexus，我们自己的）；EVO CUP 是专门主题，
+// 只有挂了 evo-cup 的赛事页面才用 EVO CUP 的名称、logo 与文案。
+const (
+	TBrandApexNexus = "apexnexus"
+	TBrandEvoCup    = "evo-cup"
+)
+
 // NewsPost 是站点资讯/公告。公开接口只暴露 published，草稿仅管理员可见。
 type NewsPost struct {
 	ID          string     `gorm:"type:uuid;primaryKey" json:"id"`
@@ -689,9 +718,10 @@ type Registration struct {
 	TeamID       string             `gorm:"type:uuid;uniqueIndex:idx_tournament_team;not null" json:"teamId"`
 	Status       RegistrationStatus `gorm:"size:16;not null;default:pending;index:idx_registrations_tournament_status,priority:2" json:"status"`
 	WaitlistPos  int                `gorm:"not null;default:0" json:"waitlistPos"`
-	IsCheckedIn  bool               `gorm:"not null;default:false" json:"isCheckedIn"`
-	CheckedInAt  *time.Time         `json:"checkedInAt"`
-	PromotedAt   *time.Time         `json:"promotedAt"`
+	// IsCheckedIn / CheckedInAt：2026-12-15 取消签到后不再写、也不再读，列留着保存以前的记录。
+	IsCheckedIn bool       `gorm:"not null;default:false" json:"isCheckedIn"`
+	CheckedInAt *time.Time `json:"checkedInAt"`
+	PromotedAt  *time.Time `json:"promotedAt"`
 	// 报名资料：只在提交者本人（myRegistration）与后台接口返回，公开列表一律留空。
 	ContactQQ             string        `gorm:"size:16" json:"contactQq"`
 	LastRankScreenshotURL string        `gorm:"size:512" json:"lastRankScreenshotUrl"`
@@ -723,6 +753,20 @@ type MatchResult struct {
 	Placement    int       `gorm:"not null" json:"placement"`
 	Kills        int       `gorm:"not null;default:0" json:"kills"`
 	Points       int       `gorm:"not null;default:0" json:"points"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
+// MatchLegendPick 记一局比赛里一位选手用了哪个传奇（2026-12-14 加）。
+//
+// 裁判录分时选填，和成绩一起提交、一起整局覆盖；选手卡片的「比赛常用传奇」从这张表统计。
+// 一局里一个人只记一个传奇（match_id + user_id 唯一）。Legend 是 model.Legends() 里的编号。
+type MatchLegendPick struct {
+	ID           string    `gorm:"type:uuid;primaryKey" json:"id"`
+	MatchID      string    `gorm:"type:uuid;uniqueIndex:idx_match_legend_user;not null" json:"matchId"`
+	TournamentID string    `gorm:"type:uuid;index;not null" json:"tournamentId"`
+	TeamID       string    `gorm:"type:uuid;index;not null" json:"teamId"`
+	UserID       string    `gorm:"type:uuid;uniqueIndex:idx_match_legend_user;index;not null" json:"userId"`
+	Legend       string    `gorm:"size:32;not null" json:"legend"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
@@ -1093,10 +1137,12 @@ type TeamApplication struct {
 }
 
 // TransferOffer 是队长对「接受转会」选手发出的转会邀请。
+//
+// FromTeamID 为空 = 自由身（没有战队）：default:null 让空串写成 NULL（uuid 列不收空串）。
 type TransferOffer struct {
 	ID         string     `gorm:"type:uuid;primaryKey" json:"id"`
 	UserID     string     `gorm:"type:uuid;index;not null" json:"userId"`
-	FromTeamID string     `gorm:"type:uuid;index" json:"fromTeamId"`
+	FromTeamID string     `gorm:"type:uuid;index;default:null" json:"fromTeamId"`
 	ToTeamID   string     `gorm:"type:uuid;index;not null" json:"toTeamId"`
 	Message    string     `gorm:"size:200" json:"message"`
 	Status     string     `gorm:"size:16;not null;default:pending;index" json:"status"`
@@ -1108,10 +1154,12 @@ type TransferOffer struct {
 }
 
 // Transfer 是转会成功的记录（只增不改，供转会大厅与后台留档）。
+//
+// FromTeamID 为空 = 自由身转入，同 TransferOffer。
 type Transfer struct {
 	ID         string    `gorm:"type:uuid;primaryKey" json:"id"`
 	UserID     string    `gorm:"type:uuid;index;not null" json:"userId"`
-	FromTeamID string    `gorm:"type:uuid;index" json:"fromTeamId"`
+	FromTeamID string    `gorm:"type:uuid;index;default:null" json:"fromTeamId"`
 	ToTeamID   string    `gorm:"type:uuid;index;not null" json:"toTeamId"`
 	CreatedAt  time.Time `json:"createdAt"`
 	User       *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
@@ -1132,6 +1180,29 @@ type MercenaryLoan struct {
 	ReleasedAt   *time.Time `json:"releasedAt,omitempty"`
 	User         *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
 	Team         *Team      `gorm:"foreignKey:TeamID" json:"team,omitempty"`
+}
+
+// MercenaryContract 是选手和战队之间的长期雇佣兵关系（2026-12-15 维护者定的）。
+//
+// 和 MercenaryLoan 的分工：关系是长期的「这名选手是这支队的雇佣兵」，
+// 队长邀请、选手同意后成立，直到一方解除；租借是某一场赛事的上场记录，赛事结束就归还。
+// 规则：一名选手同时最多是 3 支战队的雇佣兵；战队或选手都能单方面解除，
+// 但雇佣兵在还没结束的赛事上场名单里时不能解除。
+type MercenaryContract struct {
+	ID     string `gorm:"type:uuid;primaryKey" json:"id"`
+	TeamID string `gorm:"type:uuid;index;not null" json:"teamId"`
+	UserID string `gorm:"type:uuid;index;not null" json:"userId"`
+	// Status：pending 邀请中 / active 生效 / declined 选手拒绝 / cancelled 队长撤回邀请 / ended 已解除。
+	Status    string `gorm:"size:16;not null;index" json:"status"`
+	Message   string `gorm:"size:200" json:"message"`
+	InvitedBy string `gorm:"type:uuid" json:"invitedBy"`
+	// EndedBy 是解除的人（队长或选手本人）；选手转会加入这支队时自动解除，记成选手本人。
+	EndedBy     string     `gorm:"size:36" json:"endedBy,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	RespondedAt *time.Time `json:"respondedAt,omitempty"`
+	EndedAt     *time.Time `json:"endedAt,omitempty"`
+	User        *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	Team        *Team      `gorm:"foreignKey:TeamID" json:"team,omitempty"`
 }
 
 // AppealStatus 是申诉处理状态。

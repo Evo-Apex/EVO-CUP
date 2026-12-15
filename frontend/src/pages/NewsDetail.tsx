@@ -25,7 +25,6 @@ import {
   NewsCover,
   formatNewsDateTime,
   newsCover,
-  newsFallbackCover,
   newsSummary,
   newsTags,
   readingMinutes,
@@ -102,7 +101,7 @@ export default function NewsDetail() {
       "@type": "Article",
       headline: post.title,
       description: newsSummary(post),
-      image: [post.coverUrl || newsCover(post)],
+      image: newsCover(post) ? [newsCover(post)] : undefined,
       datePublished: post.publishedAt ?? post.createdAt,
       dateModified: post.updatedAt,
       articleSection: primaryTag || undefined,
@@ -134,7 +133,7 @@ export default function NewsDetail() {
           ? newsSummary(post)
           : t("news.subtitle", "赛事预告、版本动态与社区规则，由官方裁判组发布。")
       }
-      image={post ? post.coverUrl || newsCover(post) : undefined}
+      image={post ? newsCover(post) || undefined : undefined}
       type="article"
       canonicalPath={post ? `/news/${post.slug}` : "/news"}
       jsonLd={post ? jsonLd : null}
@@ -280,7 +279,6 @@ export default function NewsDetail() {
         <div className="min-w-0 space-y-4 lg:col-span-8">
           <NewsCover
             src={newsCover(post)}
-            fallback={newsFallbackCover(post)}
             alt={post.title}
             className="hud-frame clip-notch-sm aspect-video w-full border border-line/80"
             imgClassName="opacity-95"

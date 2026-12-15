@@ -11,7 +11,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -24,10 +24,10 @@ import { Badge } from "@/components/ui/badge";
 import { ShareMenu } from "@/components/share/ShareMenu";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input, Label, Select } from "@/components/ui/form";
+import { Select } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import { LftEditorDialog } from "@/features/team/dialogs";
-import { MemberAvatar, POSITION_OPTIONS, PositionBadge, RankTag } from "@/features/team/shared";
+import { MemberAvatar, POSITION_OPTIONS, PositionBadge } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
 import { fromNow, positionLabel } from "@/lib/format";
 import type { InviteView, LFTView, Position, TeamView } from "@/lib/types";
@@ -91,9 +91,6 @@ function LftCard({
             <div className="truncate font-mono text-[12px] text-muted">
               EA ID：{item.eaId.length > 0 ? item.eaId : "未填写"}
             </div>
-            <div className="mt-1">
-              <RankTag tier={item.rankTier} rp={null} />
-            </div>
           </div>
           <Badge tone="flare">求组队</Badge>
         </div>
@@ -144,23 +141,15 @@ export default function Lft() {
   const queryClient = useQueryClient();
 
   const [role, setRole] = useState<"all" | Position>("all");
-  const [tierInput, setTierInput] = useState("");
-  const [tier, setTier] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [selectedTeamId, setSelectedTeamId] = useState("");
   const [localSent, setLocalSent] = useState<string[]>([]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setTier(tierInput.trim()), 400);
-    return () => window.clearTimeout(timer);
-  }, [tierInput]);
-
   const listQuery = useQuery({
-    queryKey: qk.lft(role === "all" ? undefined : role, tier.length > 0 ? tier : undefined),
+    queryKey: qk.lft(role === "all" ? undefined : role),
     queryFn: () => {
       const params = new URLSearchParams();
       if (role !== "all") params.set("role", role);
-      if (tier.length > 0) params.set("tier", tier);
       const query = params.toString();
       return api.get<{ items: LFTView[] }>(query.length > 0 ? `/lft?${query}` : "/lft");
     },
@@ -277,14 +266,6 @@ export default function Lft() {
     <div className="space-y-8">
       {/* 页头 */}
       <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
-        <img
-          src="/assets/covers/rookie-ladder.webp"
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover opacity-20"
-          onError={(event) => {
-            event.currentTarget.style.display = "none";
-          }}
-        />
         <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/40" />
         <Aurora className="absolute inset-0" intensity={0.45} />
         <div className="hud-grid pointer-events-none absolute inset-0 opacity-25 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
@@ -299,7 +280,7 @@ export default function Lft() {
                 <GradientText>自由人市场</GradientText>
               </h1>
               <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-                没有队伍的玩家在这里挂牌：定位、段位与说明公开，队长可直接发出入队邀请。
+                没有队伍的玩家在这里挂牌：定位与说明公开，队长可直接发出入队邀请。
               </p>
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 {token ? (
@@ -366,29 +347,16 @@ export default function Lft() {
             <div className="mt-3">
               <div className="mb-1.5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted/80">常用定位</div>
               <div className="grid grid-cols-2 gap-1.5">
-                <RoleFilterButton active={role === "all"} onClick={() => setRole("all")} label="全部" icon="◇" />
+                <RoleFilterButton active={role === "all"} onClick={() => setRole("all")} label="全部" />
                 {POSITION_OPTIONS.map((option) => (
                   <RoleFilterButton
                     key={option.value}
                     active={role === option.value}
                     onClick={() => setRole(option.value)}
                     label={positionLabel(option.value)}
-                    icon={option.icon}
                   />
                 ))}
               </div>
-            </div>
-
-            <div className="mt-3">
-              <Label htmlFor="lft-tier-filter">段位筛选</Label>
-              <Input
-                id="lft-tier-filter"
-                value={tierInput}
-                onChange={(event) => setTierInput(event.target.value)}
-                placeholder="例如 大师"
-                maxLength={16}
-                className="h-9"
-              />
             </div>
 
             <div className="mt-3 flex items-center justify-between border-t border-line/70 pt-3">
@@ -398,10 +366,7 @@ export default function Lft() {
               <button
                 type="button"
                 className="font-mono text-[13px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember"
-                onClick={() => {
-                  setRole("all");
-                  setTierInput("");
-                }}
+                onClick={() => setRole("all")}
               >
                 重置筛选
               </button>
@@ -431,7 +396,7 @@ export default function Lft() {
             <Card className="p-4">
               <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">邀请身份</div>
               <p className="mt-2 text-[13px] leading-relaxed text-muted">
-                当前账号不是任何战队的队长，无法发出邀请。建队并满 3 名主力后可在此招募。
+                当前账号不是任何战队的队长，无法发出邀请。建队后可在此招募。
               </p>
               <Link to="/teams" className="mt-3 block">
                 <Button size="sm" variant="secondary" className="w-full">
@@ -466,7 +431,7 @@ export default function Lft() {
                 </span>
               </div>
               <p className="mt-2 text-[13px] leading-relaxed text-muted">
-                填写定位、段位与在线时段，缺人的队长可直接发出邀请。
+                填写定位与在线时段，缺人的队长可直接发出邀请。
               </p>
               <Button size="sm" className="mt-3 w-full" onClick={() => (token ? setEditorOpen(true) : navigate("/login"))}>
                 <Plus className="h-3.5 w-3.5" />
@@ -500,7 +465,6 @@ export default function Lft() {
                 ) : myLft ? (
                   <div className="mt-2.5 flex flex-1 flex-col">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <RankTag tier={myLft.rankTier} rp={null} />
                       {myLft.preferredRoles && myLft.preferredRoles.length > 0 ? (
                         myLft.preferredRoles.map((preferred) => <PositionBadge key={preferred} role={preferred} />)
                       ) : (
@@ -537,7 +501,7 @@ export default function Lft() {
                 ) : (
                   <div className="mt-2.5 flex flex-1 flex-col items-start gap-2">
                     <p className="text-[13px] leading-relaxed text-muted">
-                      还没有发布求组队信息。挂牌后，缺人的队长会在自由人市场看到定位、段位与说明。
+                      还没有发布求组队信息。挂牌后，缺人的队长会在自由人市场看到定位与说明。
                     </p>
                     <Button size="sm" className="mt-auto" onClick={() => setEditorOpen(true)}>
                       <Plus className="h-3.5 w-3.5" />
@@ -630,7 +594,7 @@ export default function Lft() {
               hint={`当前筛选命中 ${list.length} 位玩家，按发布时间倒序展示。`}
               action={
                 <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-                  role={role === "all" ? "all" : role} · tier={tier.length > 0 ? tier : "any"}
+                  {role === "all" ? "全部位置" : positionLabel(role)}
                 </span>
               }
             />
@@ -656,16 +620,13 @@ export default function Lft() {
             ) : list.length === 0 ? (
               <EmptyState
                 title="没有符合条件的自由人"
-                description="换一个定位或清空段位筛选，也可以自己挂牌等待邀请。"
+                description="换一个定位筛选，也可以自己挂牌等待邀请。"
                 icon={<Users className="h-6 w-6" />}
                 action={
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button
                       variant="secondary"
-                      onClick={() => {
-                        setRole("all");
-                        setTierInput("");
-                      }}
+                      onClick={() => setRole("all")}
                     >
                       重置筛选
                     </Button>

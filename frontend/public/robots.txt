@@ -1,4 +1,4 @@
-# ApexNexus · robots.txt
+# EVO CUP · robots.txt
 # 域名占位 https://apexnexus.example —— 上线前替换成正式域名（README「部署」一节有说明）
 # 策略：公开页全放，后台 / 接口 / 个人中心 / 登录注册一律挡在外面。
 

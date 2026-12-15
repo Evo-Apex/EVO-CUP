@@ -16,38 +16,14 @@ export interface NewsListResponse {
   total: number;
 }
 
-/** 没有封面时按 slug 稳定挑一张同批素材，保证每张卡片都有真实画面。 */
-const FALLBACK_COVERS = [
-  "/assets/covers/community-cup.webp",
-  "/assets/covers/legends-lineup.webp",
-  "/assets/covers/rookie-ladder.webp",
-] as const;
-
-function coverHash(slug: string): number {
-  let hash = 0;
-  for (let index = 0; index < slug.length; index += 1) {
-    hash = (hash * 31 + slug.charCodeAt(index)) >>> 0;
-  }
-  return hash;
-}
-
 /** 标签统一过滤空串，避免渲染出空白徽章。 */
 export function newsTags(post: Pick<NewsPost, "tags">): string[] {
   return Array.isArray(post.tags) ? post.tags.filter((tag) => tag.trim().length > 0) : [];
 }
 
-/** 卡片与详情共用：封面优先取文章自带的 coverUrl，缺失时回落到素材图。 */
-export function newsCover(post: Pick<NewsPost, "coverUrl" | "slug">): string {
-  const cover = (post.coverUrl ?? "").trim();
-  if (cover) return cover;
-  return FALLBACK_COVERS[coverHash(post.slug) % FALLBACK_COVERS.length];
-}
-
-/** 首图加载失败时的备份图：换一张，避免整块区域空掉。 */
-export function newsFallbackCover(post: Pick<NewsPost, "coverUrl" | "slug">): string {
-  const primary = newsCover(post);
-  const index = FALLBACK_COVERS.findIndex((item) => item === primary);
-  return FALLBACK_COVERS[(index + 1) % FALLBACK_COVERS.length];
+/** 卡片与详情共用：只取文章自己的 coverUrl，没有就返回空串，不拿素材图兜底。 */
+export function newsCover(post: Pick<NewsPost, "coverUrl">): string {
+  return (post.coverUrl ?? "").trim();
 }
 
 /** 列表里的紧凑日期：2026.12.10 */
@@ -87,19 +63,17 @@ export function readingMinutes(body: string): number {
 }
 
 /**
- * 封面容器：自带 16:9 画幅、懒加载与两级失败回落。
+ * 封面容器：自带 16:9 画幅与懒加载；没有封面或加载失败时显示纯色底。
  * alt 必须是文章标题 —— 列表与详情都靠它给屏幕阅读器交代画面内容。
  */
 export function NewsCover({
   src,
-  fallback,
   alt,
   className,
   imgClassName,
   children,
 }: {
   src: string;
-  fallback: string;
   alt: string;
   className?: string;
   imgClassName?: string;
@@ -107,8 +81,7 @@ export function NewsCover({
 }) {
   const [failed, setFailed] = useState<string[]>([]);
 
-  let current: string | null = src;
-  if (failed.includes(src)) current = failed.includes(fallback) ? null : fallback;
+  const current: string | null = src && !failed.includes(src) ? src : null;
   // alt 永远保持非空：没有标题时用通用战报描述兜底。
   const altText = alt.trim() || "作战资讯封面";
 
@@ -176,7 +149,6 @@ export function NewsCard({
 
         <NewsCover
           src={newsCover(post)}
-          fallback={newsFallbackCover(post)}
           alt={post.title}
           className="aspect-video w-full shrink-0"
           imgClassName="opacity-85 saturate-[0.95] transition-transform duration-700 group-hover:scale-[1.06]"
@@ -239,7 +211,6 @@ export function PinnedNewsCard({ post, className }: { post: NewsPost; className?
       <Link to={`/news/${post.slug}`} className="group grid h-full md:grid-cols-2">
         <NewsCover
           src={newsCover(post)}
-          fallback={newsFallbackCover(post)}
           alt={post.title}
           className="aspect-video w-full md:self-center"
           imgClassName="opacity-90 saturate-[0.95] transition-transform duration-700 group-hover:scale-[1.05]"

@@ -163,22 +163,6 @@ export default function Points() {
           </TabsContent>
         </Tabs>
       </section>
-
-      {/* 口径说明条：三个视图共用 */}
-      <section className="grid grid-cols-1 gap-2 border border-line/60 bg-panel/40 p-4 sm:grid-cols-3">
-        <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">计分口径</div>
-          <p className="mt-1 text-xs leading-relaxed text-ink">ALGS 名次分 + 击杀分累计</p>
-        </div>
-        <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">榜单口径</div>
-          <p className="mt-1 text-xs leading-relaxed text-ink">全赛季一份总榜，不按组别拆分</p>
-        </div>
-        <div className="border-l border-line/70 pl-3">
-          <div className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">ELO 归属</div>
-          <p className="mt-1 text-xs leading-relaxed text-ink">个人 ELO 归选手，赛事不再单独出榜</p>
-        </div>
-      </section>
     </div>
   );
 }

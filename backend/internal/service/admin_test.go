@@ -52,7 +52,7 @@ func TestAdminUserViewJSONContract(t *testing.T) {
 		Email:          "ace@example.com",
 		Role:           model.RolePlayer,
 		RankTier:       model.RankPredator,
-		PreferredRoles: model.StringList{"assault"},
+		PreferredRoles: model.StringList{"slot1"},
 	})
 	raw, err := json.Marshal(view)
 	if err != nil {

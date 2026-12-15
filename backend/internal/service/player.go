@@ -117,6 +117,8 @@ type PlayerProfile struct {
 	// 0 分回落到起评分、展示保留两位小数，见 service/elo.go 的 playerEloSnapshot。
 	EloRating float64 `json:"eloRating"`
 	EloGames  int     `json:"eloGames"`
+	// MatchLegends 是比赛里用得最多的传奇（裁判录分时记的，最多 3 个，按局数从多到少）。
+	MatchLegends []PlayerLegendStat `json:"matchLegends"`
 }
 
 // playerTeamRow 是选手卡片用的「在队记录」行：team_members JOIN teams。
@@ -183,6 +185,12 @@ func (s *Service) PlayerProfile(userID string) (*PlayerProfile, error) {
 	}
 	// ELO 记在选手身上，与所在战队无关：无队选手同样有个人 Elo。
 	profile.EloRating, profile.EloGames = playerEloSnapshot(&user)
+
+	matchLegends, err := s.playerMatchLegends(user.ID)
+	if err != nil {
+		return nil, err
+	}
+	profile.MatchLegends = matchLegends
 
 	// 队伍与队伍历史：一次 JOIN 取全并按 joined_at 倒序，第一行就是「最近加入的队伍」。
 	memberships, err := s.loadPlayerMemberships(user.ID)
@@ -359,7 +367,7 @@ func buildRecentMatches(rows []playerMatchRow, limit int) []PlayerRecentMatch {
 			TournamentID:    row.TournamentID,
 			TournamentTitle: row.TournamentTitle,
 			MatchNumber:     row.MatchNumber,
-			MapName:         row.MapName,
+			MapName:         mapDisplayName(row.MapName),
 			Placement:       row.Placement,
 			Kills:           row.Kills,
 			Points:          row.Points,

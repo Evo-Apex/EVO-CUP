@@ -78,15 +78,7 @@ func playerEloSnapshot(user *model.User) (float64, int) {
 // 组别是「谁跟谁打」，赛段是「这一场有多重要」，两件事不能互相替代。
 func eloStageWeightFor(_ *model.Tournament) float64 { return eloStageWeight }
 
-// eloEligibleMember 判断一名队内成员是否参与 ELO 结算。
-//
-// 只有主力（captain / member）参与：替补的 role=sub 不代表本场出场，
-// 给替补也结算等于「坐着也涨分」，会立刻被选手用来刷分。
-func eloEligibleMember(member model.TeamMember) bool {
-	return member.Role != model.MemberSub
-}
-
-// eloPlayer 是一名参与结算的主力（赛前快照）。
+// eloPlayer 是一名参与结算的上场队员（赛前快照）。
 type eloPlayer struct {
 	UserID  string
 	Rating  float64
@@ -207,11 +199,16 @@ func planElo(teams []*eloTeamEntry, stageWeight float64) []*eloPayout {
 	return payouts
 }
 
-// loadEloTeams 读取本局参与结算的队伍与主力。
+// loadEloTeams 读取本局参与结算的队伍与上场队员。
 //
 // 只认 status=confirmed 的报名：候补 / 待审 / 退赛的队伍没有参赛资格，
 // 哪怕误录了成绩也不能让他们的分数动。
-func (s *Service) loadEloTeams(tx *gorm.DB, tournamentID string, results []model.MatchResult) ([]*eloTeamEntry, error) {
+//
+// 谁上场以裁判录分时记的传奇为准（2026-12-15 维护者定的）：战队不限人数，
+// 报名阵容 3～4 人，这一局到底是哪 3 个人打的只有传奇记录说得清。
+// 没记传奇的队这局不结算个人 ELO，但仍占一个名次（见 planElo）。
+// 传奇和成绩在同一个事务里先写入（见 SubmitResults），这里读得到。
+func (s *Service) loadEloTeams(tx *gorm.DB, tournamentID, matchID string, results []model.MatchResult) ([]*eloTeamEntry, error) {
 	teamIDs := make([]string, 0, len(results))
 	seen := make(map[string]bool, len(results))
 	for _, result := range results {
@@ -226,10 +223,32 @@ func (s *Service) loadEloTeams(tx *gorm.DB, tournamentID string, results []model
 	}
 
 	var regs []model.Registration
-	if err := tx.Preload("Team").Preload("Team.Members.User").
+	if err := tx.Preload("Team").
 		Where("tournament_id = ? AND status = ? AND team_id IN ?", tournamentID, model.RegConfirmed, teamIDs).
 		Find(&regs).Error; err != nil {
 		return nil, err
+	}
+
+	var picks []model.MatchLegendPick
+	if err := tx.Where("match_id = ? AND team_id IN ?", matchID, teamIDs).
+		Order("team_id, user_id").Find(&picks).Error; err != nil {
+		return nil, err
+	}
+	playerIDs := make(map[string][]string, len(teamIDs))
+	userIDs := make([]string, 0, len(picks))
+	for _, pick := range picks {
+		playerIDs[pick.TeamID] = append(playerIDs[pick.TeamID], pick.UserID)
+		userIDs = append(userIDs, pick.UserID)
+	}
+	users := make(map[string]*model.User, len(userIDs))
+	if len(userIDs) > 0 {
+		var rows []model.User
+		if err := tx.Where("id IN ?", userIDs).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		for i := range rows {
+			users[rows[i].ID] = &rows[i]
+		}
 	}
 
 	// 顺序跟 results 走：零和投影与并列的处理都按这个顺序落库，
@@ -255,22 +274,23 @@ func (s *Service) loadEloTeams(tx *gorm.DB, tournamentID string, results []model
 		}
 		entry.Name = reg.Team.Name
 		entry.Tag = reg.Team.Tag
-		for _, member := range reg.Team.Members {
-			if !eloEligibleMember(member) || member.User == nil {
+		for _, userID := range playerIDs[reg.TeamID] {
+			account := users[userID]
+			if account == nil {
 				continue
 			}
 			// 用户的 EloRating 列是 not null;default:2400，读取时不会出现缺省；
 			// 这里仍把 0 也当成「未初始化」，回落到 2400 —— 手工 SQL 迁过数据的用户
 			// 会以 0 分入榜，0 分打满全场会把 S/E 的落差放大到不可用。
-			rating := member.User.EloRating
+			rating := account.EloRating
 			if rating <= 0 {
 				rating = scoring.EloInitRating
 			}
 			entry.Players = append(entry.Players, &eloPlayer{
-				UserID:  member.User.ID,
+				UserID:  account.ID,
 				Rating:  rating,
-				Games:   member.User.EloGames,
-				EverTop: member.User.EloEverTop,
+				Games:   account.EloGames,
+				EverTop: account.EloEverTop,
 			})
 		}
 	}
@@ -304,7 +324,7 @@ func (s *Service) settleElo(tx *gorm.DB, t *model.Tournament, match *model.Match
 		return err
 	}
 
-	teams, err := s.loadEloTeams(tx, t.ID, results)
+	teams, err := s.loadEloTeams(tx, t.ID, match.ID, results)
 	if err != nil {
 		return err
 	}
@@ -444,12 +464,13 @@ func roundElo(value float64) float64 {
 	return math.Round(value*scale) / scale
 }
 
-// EloStandings 返回某场赛事的「选手水平」榜：队内主力平均 elo，按 avgRating 降序。
+// EloStandings 返回某场赛事的「选手水平」榜：报名阵容（上场队员）的平均 elo，按 avgRating 降序。
 //
-// 只统计 confirmed 报名的主力（role != sub）：候补与替补没有代表本队出赛，
-// 把他们算进队均分会把「谁强」这个问题答成「谁的替补分高」。
+// 只统计 confirmed 报名、报名时选的上场队员：战队不限人数（2026-12-15 起），
+// 把没报这场的队员算进队均分会把「谁强」这个问题答成「谁的板凳分高」。
+// 旧报名的阵容没存账号 ID（那时一队最多 4 人），回落到整队现任队员。
 //
-// 没有主力的队伍不上榜：0 分或空阵容排在榜尾没有意义，
+// 没有上场队员的队伍不上榜：0 分或空阵容排在榜尾没有意义，
 // 前端按 teamId 找不到行时自然跳过，好过给一行 0 分让人误解。
 //
 // 不再按赛事模式拒绝：ELO 不再是「这门赛事开没开」的开关（见 eloApplies），
@@ -475,9 +496,16 @@ func (s *Service) EloStandings(tournamentID string) ([]*EloStandingRow, error) {
 			continue
 		}
 		row := &EloStandingRow{TeamID: team.ID, TeamName: team.Name, TeamTag: team.Tag}
+		var chosen map[string]bool
+		if ids := registrationPlayerIDs(&regs[i]); ids != nil {
+			chosen = make(map[string]bool, len(ids))
+			for _, id := range ids {
+				chosen[id] = true
+			}
+		}
 		var total float64
 		for _, member := range team.Members {
-			if !eloEligibleMember(member) || member.User == nil {
+			if member.User == nil || (chosen != nil && !chosen[member.UserID]) {
 				continue
 			}
 			rating := member.User.EloRating

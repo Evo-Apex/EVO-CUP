@@ -11,7 +11,7 @@ import (
 )
 
 // 本文件是后台「报名管理」的服务层：把人工调整报名状态（取消资格 / 移出报名 / 恢复）
-// 收成一个入口，并保证它与选手侧退赛、签到判负共用同一套名额规则。
+// 收成一个入口，并保证它与选手侧退赛共用同一套名额规则。
 //
 // 为什么把状态迁移单独抽成纯函数 planRegistrationTransition：
 //   - 「状态怎么变、要不要重新查名额」是这条业务里唯一的真规则，
@@ -33,7 +33,7 @@ const (
 // 后台报名操作的通知类型。
 //
 // 为什么不直接在 notification.go 的常量表里加：那份清单归别处维护，这里只声明本文件用到的两个新值。
-// 取值沿用 "registration_*" 前缀，前端通知铃铛对未知类型会原样回显（不会错标成「未签到判负」），
+// 取值沿用 "registration_*" 前缀，前端通知铃铛对未知类型会原样回显（不会错标成别的类型），
 // 后续在铃铛的类型字典里补两条中文即可。
 const (
 	notifyRegistrationDisqualified = "registration_disqualified" // 后台取消资格
@@ -234,16 +234,8 @@ func (s *Service) AdminRegistrationAction(actor *model.User, registrationID, act
 		promoted = teamID
 	}
 
-	// 状态与签到标记一起改：被取消资格 / 移出的队伍不该再留着「已签到」，
-	// 否则房间码、签到统计与积分榜会各说各话。候补位次先置 0，事务提交后统一重排。
-	updates := map[string]any{"status": next}
-	switch next {
-	case model.RegDisqualified, model.RegWithdrawn:
-		updates["is_checked_in"] = false
-		updates["waitlist_pos"] = 0
-	case model.RegConfirmed, model.RegWaitlist:
-		updates["waitlist_pos"] = 0
-	}
+	// 候补位次先置 0，事务提交后统一重排。
+	updates := map[string]any{"status": next, "waitlist_pos": 0}
 
 	if err := s.DB.Transaction(func(tx *gorm.DB) error {
 		return tx.Model(&model.Registration{}).Where("id = ?", reg.ID).Updates(updates).Error
@@ -262,9 +254,6 @@ func (s *Service) AdminRegistrationAction(actor *model.User, registrationID, act
 
 	reg.Status = next
 	reg.WaitlistPos = 0
-	if next == model.RegDisqualified || next == model.RegWithdrawn {
-		reg.IsCheckedIn = false
-	}
 
 	// 事务提交后再补副作用：递补、候补重排、缓存失效、通知、SSE 广播。
 	// 任何一项失败都不该把已经落库的状态回滚，所以全部走「尽力而为 + 内部记日志」。
@@ -464,7 +453,7 @@ func (s *Service) notifyRegistrationAction(
 	default:
 		notifType = NotifyPromoted
 		title = "报名已恢复"
-		body = prefix + "的报名已恢复为正选，请在签到窗口内完成签到。"
+		body = prefix + "的报名已恢复为正选，开赛前 5 分钟可在赛事页查看房间码。"
 	}
 	if note != "" {
 		body += "工作人员说明：" + note

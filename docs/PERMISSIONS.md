@@ -3,6 +3,8 @@
 > 本文件是**只读审计报告**：不修改任何业务代码。凡认定为实现缺陷的，统一编号为 `BUG-xx` 并标注「交 lead 定夺」。
 > 审计时间：2026-12-11 06:47 – 07:35 (+08:00)　审计人：agent-42（ApexNexus QA）
 > 被测环境：`apexnexus-api` / `apexnexus-web` Docker 容器（API `http://127.0.0.1:48880`，Web `http://127.0.0.1:48773`）
+> **2026-12-15 起取消签到**（维护者定的）：`POST /api/tournaments/:id/checkin` 已删除，报名在开赛前 3 小时截止，房间码只看「已确认 + 开赛前 5 分钟」。下文和签到有关的条目是当时的记录，不再适用。
+>
 > 证据脚本与原始结果：`.tmp/perm42/`（`api-matrix.mjs` / `api-matrix2.mjs` / `browser*.mjs` / `results*.json` / `shots/*.png`，均为 `.gitignore` 内的临时产物）
 
 ---

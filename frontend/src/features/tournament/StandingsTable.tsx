@@ -178,10 +178,6 @@ export function StandingsTable({
           </tbody>
         </table>
       </div>
-
-      <p className="mt-3 border-t border-line/60 pt-3 font-mono text-[12px] leading-relaxed tracking-[0.12em] text-muted">
-        同分顺位：总分 → 单局最高分 → 单局最高击杀 → 最近一局排名 → 队名
-      </p>
     </div>
   );
 }

@@ -95,11 +95,9 @@ export default function Calendar() {
   const stats = useMemo(() => summarizeEvents(monthItems), [monthItems]);
   const typeCounts = useMemo(() => {
     const counts: Record<CalendarEventType, number> = {
-      checkin_open: 0,
-      checkin_close: 0,
+      registration_close: 0,
       start: 0,
       match: 0,
-      my_checkin: 0,
     };
     for (const event of monthItems) counts[event.type] += 1;
     return counts;
@@ -143,14 +141,6 @@ export default function Calendar() {
       {/* 顶栏 / HERO */}
       <section className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <div className="absolute inset-0">
-          <img
-            src="/assets/covers/legends-lineup.webp"
-            alt=""
-            className="h-full w-full object-cover object-right opacity-35"
-            onError={(event) => {
-              event.currentTarget.style.display = "none";
-            }}
-          />
           <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/30" />
           <div className="absolute inset-0 bg-gradient-to-t from-void via-transparent to-void/60" />
           <div className="scanline absolute inset-0" />
@@ -161,7 +151,7 @@ export default function Calendar() {
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="ember">OPERATION CALENDAR</Badge>
               <Badge tone="ion">免登录可看</Badge>
-              {token ? <Badge tone="flare">已同步我的报名</Badge> : <Badge tone="default">登录同步签到提醒</Badge>}
+              {token ? <Badge tone="flare">已同步我的报名</Badge> : <Badge tone="default">登录同步我的报名</Badge>}
             </div>
 
             <h1 className="mt-4 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-ink sm:text-5xl lg:text-6xl">
@@ -172,8 +162,8 @@ export default function Calendar() {
             </h1>
 
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted">
-              签到、签到截止、开赛与逐局结算集中在同一个月历上。
-              登录后会叠加「我的签到提醒」。
+              报名截止、开赛与逐局结算集中在同一个月历上。
+              登录后可以只看「我的赛事」。
             </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-2">
@@ -194,11 +184,10 @@ export default function Calendar() {
           </div>
 
           <div className="xl:col-span-5">
-            <div className="grid grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-4">
+            <div className="grid grid-cols-3 gap-px border border-line/60 bg-line/40">
               <HeroStat label="本月赛事 / 场" value={stats.tournaments} unit="场" tone="text-ink" />
-              <HeroStat label="签到节点 / 个" value={stats.checkins} unit="个" tone="text-ion" />
+              <HeroStat label="报名截止 / 场" value={stats.closes} unit="场" tone="text-flare" />
               <HeroStat label="对局节点 / 局" value={stats.matches} unit="局" tone="text-ember" />
-              <HeroStat label="我的提醒 / 条" value={stats.reminders} unit="条" tone="text-amber-600 [[data-mode=dark]_&]:text-amber-300" />
             </div>
             <div className="mt-2 flex items-center justify-between border border-line/60 bg-void/60 px-3 py-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
               <span>
@@ -287,7 +276,7 @@ export default function Calendar() {
             当前为访客视图：只看得到公开赛事节点。
           </span>
           <Link to="/login" className="font-mono uppercase tracking-[0.16em] text-amber-700 hover:text-amber-600 [[data-mode=dark]_&]:text-amber-300 [[data-mode=dark]_&]:hover:text-amber-200">
-            登录后同步「我的签到提醒」→
+            登录后同步「我的赛事」→
           </Link>
         </div>
       ) : null}

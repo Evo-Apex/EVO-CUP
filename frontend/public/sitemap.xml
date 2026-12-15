@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  ApexNexus · sitemap.xml
+  EVO CUP · sitemap.xml
   域名占位 https://apexnexus.example —— 上线前替换成正式域名（README「部署」一节有说明）。
   只列公开静态页：/lft 是重定向页、/admin 与 /profile 是私密页，都不进 sitemap。
   lastmod 故意省略：SPA 内容时间随数据库变化，静态写死会失真；

@@ -9,13 +9,13 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
 
-// 转会与雇佣兵的规则全部压在纯函数上（authorizeTransferOffer / transferMemberRole /
-// buildRegistrationRoster），所以这里不需要 Postgres：几毫秒跑完，
+// 转会与雇佣兵的规则全部压在纯函数上（authorizeTransferOffer / buildRegistrationRoster /
+// rosterFromPlayers），所以这里不需要 Postgres：几毫秒跑完，
 // 改口径时不用起整套集成环境。
 
 // transferTestTeam 造一支队：captainID 是队长，其余的人按主力算。
 //
-// 不传 memberIDs 时只有队长一人（len(Members)=1），需要「满员」的用例自己传够 4 个人。
+// 不传 memberIDs 时只有队长一人（len(Members)=1），需要人多的用例自己传。
 func transferTestTeam(id, captainID string, memberIDs ...string) *model.Team {
 	team := &model.Team{
 		ID:        id,
@@ -35,10 +35,17 @@ func transferTestTeam(id, captainID string, memberIDs ...string) *model.Team {
 	return team
 }
 
+// suspendedTransferTeam 是被后台停用的战队（队长 cap-a）。
+func suspendedTransferTeam() *model.Team {
+	team := transferTestTeam("t-sus", "cap-a")
+	team.Status = TeamStatusSuspended
+	return team
+}
+
 // TestAuthorizeTransferOffer 覆盖「报价资格矩阵」：这是转会唯一的写入口，
 // 六个判据任何一条漏判，线上就变成「某个队长点了没反应」或者「非队长也能挖人」。
 func TestAuthorizeTransferOffer(t *testing.T) {
-	fullTeam := transferTestTeam("team-a", "cap-a", "a1", "a2", "a3")
+	bigTeam := transferTestTeam("team-a", "cap-a", "a1", "a2", "a3", "a4", "a5")
 	cases := []struct {
 		name  string
 		facts transferOfferFacts
@@ -76,9 +83,15 @@ func TestAuthorizeTransferOffer(t *testing.T) {
 			code:  http.StatusConflict,
 		},
 		{
-			name:  "目标没有战队（应走入队申请）",
-			facts: transferOfferFacts{ActorID: "cap-a", TargetID: "u2", MyTeam: transferTestTeam("t1", "cap-a"), TargetTeam: nil, TargetOpenToTransfer: true},
+			name:  "自己的战队被停用",
+			facts: transferOfferFacts{ActorID: "cap-a", TargetID: "u2", MyTeam: suspendedTransferTeam(), TargetOpenToTransfer: true},
 			code:  http.StatusConflict,
+		},
+		{
+			// 2026-12-15 起入队申请停用，自由身也走转会邀请。
+			name:  "目标没有战队（自由身）也能收",
+			facts: transferOfferFacts{ActorID: "cap-a", TargetID: "u2", MyTeam: transferTestTeam("t1", "cap-a"), TargetTeam: nil, TargetOpenToTransfer: true},
+			code:  0,
 		},
 		{
 			name:  "目标就在自己队里",
@@ -86,9 +99,10 @@ func TestAuthorizeTransferOffer(t *testing.T) {
 			code:  http.StatusConflict,
 		},
 		{
-			name:  "自己的队已满员（3 主力 + 1 替补）",
-			facts: transferOfferFacts{ActorID: "cap-a", TargetID: "u2", MyTeam: fullTeam, TargetTeam: transferTestTeam("t2", "u2"), TargetOpenToTransfer: true},
-			code:  http.StatusConflict,
+			// 2026-12-15 起战队不限人数：6 人的队照样能再拉人。
+			name:  "自己的队人多也不算满员",
+			facts: transferOfferFacts{ActorID: "cap-a", TargetID: "u2", MyTeam: bigTeam, TargetTeam: transferTestTeam("t2", "u2"), TargetOpenToTransfer: true},
+			code:  0,
 		},
 		{
 			name:  "重复报价（已有 pending）",
@@ -104,63 +118,6 @@ func TestAuthorizeTransferOffer(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			wantStatus(t, tc.name, authorizeTransferOffer(tc.facts), tc.code)
-		})
-	}
-}
-
-// TestTransferMemberRole 覆盖「接受转会后的角色分配」：
-// 新队 3 个主力满编时必须进替补，否则一次转会就能造出 4 个主力。
-func TestTransferMemberRole(t *testing.T) {
-	cases := []struct {
-		name    string
-		members []model.TeamMember
-		want    model.MemberRole
-	}{
-		{
-			name:    "空队直接当主力",
-			members: nil,
-			want:    model.MemberMember,
-		},
-		{
-			name: "只有队长一人时当主力（主力 1/3）",
-			members: []model.TeamMember{
-				{UserID: "cap", Role: model.MemberCaptain},
-			},
-			want: model.MemberMember,
-		},
-		{
-			name: "队长 + 1 主力 = 2/3，仍当主力",
-			members: []model.TeamMember{
-				{UserID: "cap", Role: model.MemberCaptain},
-				{UserID: "m1", Role: model.MemberMember},
-			},
-			want: model.MemberMember,
-		},
-		{
-			name: "3 主力满编 → 进替补",
-			members: []model.TeamMember{
-				{UserID: "cap", Role: model.MemberCaptain},
-				{UserID: "m1", Role: model.MemberMember},
-				{UserID: "m2", Role: model.MemberMember},
-			},
-			want: model.MemberSub,
-		},
-		{
-			// 2 主力 + 1 替补：替补不占主力位，新人应以主力身份补齐 3/3。
-			name: "已有替补但主力只 2 人 → 当主力",
-			members: []model.TeamMember{
-				{UserID: "cap", Role: model.MemberCaptain},
-				{UserID: "m1", Role: model.MemberMember},
-				{UserID: "s1", Role: model.MemberSub},
-			},
-			want: model.MemberMember,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := transferMemberRole(tc.members); got != tc.want {
-				t.Fatalf("%s: 角色分配不对，got %q want %q", tc.name, got, tc.want)
-			}
 		})
 	}
 }
@@ -246,6 +203,137 @@ func TestBuildRegistrationRosterMercenary(t *testing.T) {
 		_, err := buildRegistrationRoster([]model.RosterEntry{{Mercenary: true}}, team, true)
 		wantStatus(t, "缺昵称", err, http.StatusBadRequest)
 	})
+
+	t.Run("不传阵容、队里不超过 4 人时整队上", func(t *testing.T) {
+		four := transferTestTeam("team-4", "cap", "m1", "m2", "m3")
+		for i := range four.Members {
+			four.Members[i].User = &model.User{ID: four.Members[i].UserID, Username: four.Members[i].UserID}
+		}
+		roster, err := buildRegistrationRoster(nil, four, false)
+		wantStatus(t, "4 人整队", err, 0)
+		if len(roster) != 4 || roster[0].UserID != "cap" {
+			t.Fatalf("应是整队 4 人、队长在前，got %+v", roster)
+		}
+	})
+
+	t.Run("不传阵容、队里超过 4 人时要求选人", func(t *testing.T) {
+		_, err := buildRegistrationRoster(nil, transferTestTeam("team-5", "cap", "m1", "m2", "m3", "m4"), false)
+		wantStatus(t, "5 人没选", err, http.StatusBadRequest)
+	})
+}
+
+// TestRosterFromPlayers 覆盖报名选人（2026-12-15 起）：3～4 人、都得是本队队员、队长排最前。
+func TestRosterFromPlayers(t *testing.T) {
+	team := transferTestTeam("team-1", "cap", "m1", "m2", "m3", "m4")
+
+	t.Run("选 3 人，队长排最前", func(t *testing.T) {
+		roster, err := rosterFromPlayers(team, []string{"m2", "cap", "m4"}, nil)
+		wantStatus(t, "选 3 人", err, 0)
+		got := []string{}
+		for _, entry := range roster {
+			got = append(got, entry.UserID)
+		}
+		if strings.Join(got, ",") != "cap,m2,m4" {
+			t.Fatalf("顺序应是队长在前、其余按选的顺序，got %v", got)
+		}
+	})
+
+	t.Run("重复的人只算一次", func(t *testing.T) {
+		_, err := rosterFromPlayers(team, []string{"m1", "m1", "m2"}, nil)
+		wantStatus(t, "去重后 2 人", err, http.StatusBadRequest)
+	})
+
+	t.Run("选 5 人超了", func(t *testing.T) {
+		_, err := rosterFromPlayers(team, []string{"cap", "m1", "m2", "m3", "m4"}, nil)
+		wantStatus(t, "5 人", err, http.StatusBadRequest)
+	})
+
+	t.Run("选了队外的人", func(t *testing.T) {
+		_, err := rosterFromPlayers(team, []string{"cap", "m1", "outsider"}, nil)
+		wantStatus(t, "队外", err, http.StatusBadRequest)
+	})
+
+	// 2026-12-15：赛事允许雇佣兵时，可以从本队雇佣兵里选人，最多 2 名，排在队员后面。
+	mercs := map[string]*model.User{
+		"merc1": {ID: "merc1", Nickname: "雇佣兵一"},
+		"merc2": {ID: "merc2", Nickname: "雇佣兵二"},
+		"merc3": {ID: "merc3", Nickname: "雇佣兵三"},
+	}
+
+	t.Run("带 1 名雇佣兵，排在最后并标上雇佣兵", func(t *testing.T) {
+		roster, err := rosterFromPlayers(team, []string{"merc1", "m1", "cap"}, mercs)
+		wantStatus(t, "带 1 名雇佣兵", err, 0)
+		if len(roster) != 3 || roster[2].UserID != "merc1" || !roster[2].Mercenary || roster[2].Nickname != "雇佣兵一" {
+			t.Fatalf("雇佣兵应排最后、标 mercenary，got %+v", roster)
+		}
+		if roster[0].UserID != "cap" || roster[0].Mercenary {
+			t.Fatalf("队长应排最前、不是雇佣兵，got %+v", roster[0])
+		}
+	})
+
+	t.Run("2 名雇佣兵可以", func(t *testing.T) {
+		_, err := rosterFromPlayers(team, []string{"cap", "merc1", "merc2"}, mercs)
+		wantStatus(t, "2 名雇佣兵", err, 0)
+	})
+
+	t.Run("3 名雇佣兵超了", func(t *testing.T) {
+		_, err := rosterFromPlayers(team, []string{"cap", "merc1", "merc2", "merc3"}, mercs)
+		wantStatus(t, "3 名雇佣兵", err, http.StatusBadRequest)
+	})
+
+	t.Run("不允许雇佣兵的赛事选了雇佣兵", func(t *testing.T) {
+		_, err := rosterFromPlayers(team, []string{"cap", "m1", "merc1"}, nil)
+		wantStatus(t, "赛事不收雇佣兵", err, http.StatusBadRequest)
+	})
+}
+
+// TestRegistrablePlayers：雇佣兵算进报名人数，但最多算 2 人。
+func TestRegistrablePlayers(t *testing.T) {
+	cases := []struct{ members, mercs, want int }{
+		{1, 0, 1}, {1, 2, 3}, {1, 3, 3}, {2, 1, 3}, {3, 0, 3}, {0, 5, 2},
+	}
+	for _, tc := range cases {
+		if got := registrablePlayers(tc.members, tc.mercs); got != tc.want {
+			t.Fatalf("队员 %d、雇佣兵 %d：got %d want %d", tc.members, tc.mercs, got, tc.want)
+		}
+	}
+}
+
+// TestRosterTakenBy：同一个人已在本场别的队的阵容里时要拦下来。
+func TestRosterTakenBy(t *testing.T) {
+	regs := []model.Registration{{
+		TeamID: "other",
+		Team:   &model.Team{Name: "Triad"},
+		Roster: []model.RosterEntry{{UserID: "a"}, {UserID: "merc"}, {Nickname: "旧阵容没有账号"}},
+	}}
+	if _, _, taken := rosterTakenBy(map[string]string{"x": "甲", "y": "乙"}, regs); taken {
+		t.Fatal("没有重叠时不该拦")
+	}
+	who, team, taken := rosterTakenBy(map[string]string{"x": "甲", "merc": "漂移王"}, regs)
+	if !taken || who != "漂移王" || team != "Triad" {
+		t.Fatalf("应拦下漂移王 / Triad，got (%q, %q, %v)", who, team, taken)
+	}
+}
+
+// TestRosterHasMercenary：手填阵容里有雇佣兵时，报名要拒绝（雇佣兵得先建立关系）。
+func TestRosterHasMercenary(t *testing.T) {
+	if rosterHasMercenary([]model.RosterEntry{{Nickname: "甲"}, {Nickname: "乙"}}) {
+		t.Fatal("没有雇佣兵时应回 false")
+	}
+	if !rosterHasMercenary([]model.RosterEntry{{Nickname: "甲"}, {Nickname: "乙", Mercenary: true}}) {
+		t.Fatal("有雇佣兵时应回 true")
+	}
+}
+
+// TestRegistrationPlayerIDs：新报名按阵容里的账号；旧报名没存账号时回 nil（调用方回落到整队）。
+func TestRegistrationPlayerIDs(t *testing.T) {
+	if got := registrationPlayerIDs(&model.Registration{Roster: []model.RosterEntry{{Nickname: "旧"}}}); got != nil {
+		t.Fatalf("旧阵容没有账号，应回 nil，got %v", got)
+	}
+	got := registrationPlayerIDs(&model.Registration{Roster: []model.RosterEntry{{UserID: "a"}, {UserID: " b "}}})
+	if strings.Join(got, ",") != "a,b" {
+		t.Fatalf("应按阵容顺序取账号，got %v", got)
+	}
 }
 
 // TestTransferCooldownError 覆盖转会冷却矩阵（0 / 1 / 2 / 3 次）：

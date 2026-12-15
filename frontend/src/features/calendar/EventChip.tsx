@@ -21,7 +21,6 @@ export interface EventChipProps {
 
 /**
  * 月视图里的单条事件：类型色 + 时间 + 标题截断。
- * 我的签到提醒自带琥珀色与脉冲动效。
  */
 export function EventChip({
   event,

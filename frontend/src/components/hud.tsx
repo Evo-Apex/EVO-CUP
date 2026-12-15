@@ -60,7 +60,7 @@ const statusTone: Record<string, BadgeProps["tone"]> = {
 };
 
 export function TournamentStatusBadge({ status }: { status: string }) {
-  const live = status === "ongoing" || status === "checkin";
+  const live = status === "ongoing";
   return (
     <Badge tone={statusTone[status] ?? "default"} className="gap-2">
       {live ? <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-current" /> : null}

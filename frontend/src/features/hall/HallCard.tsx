@@ -120,7 +120,6 @@ export function HallCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {post.rankTier ? <Badge tone="muted">{post.rankTier}</Badge> : null}
           {positions.slice(0, 3).map((position, index) => (
             <PositionBadge key={`${position}-${index}`} role={position} />
           ))}

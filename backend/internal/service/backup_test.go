@@ -90,7 +90,7 @@ func TestBackupExportCarriesPasswordHash(t *testing.T) {
 // TestBackupFilename 锁死导出文件名：只由时间拼装、可直接进 Content-Disposition。
 func TestBackupFilename(t *testing.T) {
 	exportedAt := time.Date(2026, 12, 12, 20, 6, 14, 0, time.FixedZone("CST", 8*3600))
-	if got := BackupFilename(exportedAt); got != "apexnexus-backup-20261212-120614.json" {
+	if got := BackupFilename(exportedAt); got != "evo-cup-backup-20261212-120614.json" {
 		t.Fatalf("导出文件名不对：%q", got)
 	}
 }

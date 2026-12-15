@@ -45,11 +45,10 @@ function parseHallRole(raw: string | null): string {
   return raw && (POSITION_VALUES as readonly string[]).includes(raw) ? raw : "all";
 }
 
-/** 首屏筛选：类型 / 位置 / 段位 / 关键词全部从 query string 恢复。 */
+/** 首屏筛选：类型 / 位置 / 关键词全部从 query string 恢复。 */
 function readInitialFilters(params: URLSearchParams): HallFilterState {
   return {
     role: parseHallRole(params.get("role")),
-    rank: params.get("rank") ?? "",
     q: params.get("q") ?? "",
   };
 }
@@ -62,25 +61,22 @@ export default function Hall() {
   const [type, setType] = useState<HallPostType>(() => parseHallType(searchParams.get("type")));
   const [filters, setFilters] = useState<HallFilterState>(() => readInitialFilters(searchParams));
   // 首屏就用地址栏里的值发请求，避免先请求一遍全量再筛，刷新时列表不会闪。
-  const [rankTerm, setRankTerm] = useState(() => (searchParams.get("rank") ?? "").trim());
   const [queryTerm, setQueryTerm] = useState(() => (searchParams.get("q") ?? "").trim());
   const [createOpen, setCreateOpen] = useState(false);
 
   // 当前筛选的规范化键：和地址栏对齐后不再重复写 history / 触发导航。
-  const filterKey = `${type}|${filters.role}|${filters.rank.trim()}|${filters.q.trim()}`;
+  const filterKey = `${type}|${filters.role}|${filters.q.trim()}`;
   const syncedFilterRef = useRef(filterKey);
 
   // 输入保持即时反馈，请求与地址栏统一按 350ms 防抖：既不每敲一个字打一次接口，
-  // 也不每敲一个字写一条 history。筛选（type/role/rank/q）落进 query string，
+  // 也不每敲一个字写一条 history。筛选（type/role/q）落进 query string，
   // 且始终基于 prev 改写，不会丢掉 `?post=` 详情弹窗参数。
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const rank = filters.rank.trim();
       const q = filters.q.trim();
-      setRankTerm(rank);
       setQueryTerm(q);
 
-      const key = `${type}|${filters.role}|${rank}|${q}`;
+      const key = `${type}|${filters.role}|${q}`;
       if (syncedFilterRef.current === key) return;
       syncedFilterRef.current = key;
 
@@ -92,8 +88,8 @@ export default function Hall() {
           else next.set("type", type);
           if (filters.role === "all") next.delete("role");
           else next.set("role", filters.role);
-          if (rank) next.set("rank", rank);
-          else next.delete("rank");
+          // 段位筛选 2026-12-14 去掉：老链接里的 rank 参数顺手清掉
+          next.delete("rank");
           if (q) next.set("q", q);
           else next.delete("q");
           return next;
@@ -102,12 +98,11 @@ export default function Hall() {
       );
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [type, filters.role, filters.rank, filters.q, setSearchParams]);
+  }, [type, filters.role, filters.q, setSearchParams]);
 
   const listQuery = useHallList({
     type,
     role: filters.role === "all" ? undefined : filters.role,
-    rank: rankTerm.length > 0 ? rankTerm : undefined,
     q: queryTerm.length > 0 ? queryTerm : undefined,
   });
 
@@ -180,7 +175,7 @@ export default function Hall() {
               SQUAD HALL
             </p>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-              找队友、找战队与分享素材。招募帖写清空缺位与要求，求组帖标注段位与定位，素材帖贴视频链接。
+              找队友、找战队与分享素材。招募帖写清空缺位与要求，求组帖标注定位，素材帖贴视频链接。
             </p>
           </div>
 
@@ -311,7 +306,7 @@ export default function Hall() {
         })}
       </div>
 
-      {/* 筛选：位置 / 段位 / 关键词 */}
+      {/* 筛选：位置 / 关键词 */}
       <HallFilters
         value={filters}
         onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
@@ -348,7 +343,7 @@ export default function Hall() {
             title={dirty ? "没有符合筛选条件的帖子" : empty.title}
             description={
               dirty
-                ? "放宽位置 / 段位 / 关键词，或重置筛选查看全部内容。"
+                ? "放宽位置 / 关键词，或重置筛选查看全部内容。"
                 : empty.description
             }
             icon={<Users className="h-6 w-6" />}
