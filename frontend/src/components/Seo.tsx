@@ -16,6 +16,7 @@ import {
   type JsonLdNode,
 } from "@/lib/seo";
 import { brandForSkin } from "@/lib/brand";
+import { useSkinIcon } from "@/lib/skinIcon";
 import { usePreferencesStore } from "@/store/preferences";
 import { brandById, type BrandId } from "@/lib/brand";
 
@@ -84,6 +85,8 @@ export function Seo({
   // 品牌两层：赛事级 prop 优先（Tournament.brand），没挂的按皮肤取。
   const skin = usePreferencesStore((state) => state.skin);
   const brandProfile = brand ? brandById(brand) : brandForSkin(skin);
+  // 页签图标跟皮肤走（/login 这类无 AppShell 的路由靠这里覆盖）
+  useSkinIcon(skin);
 
   const rawTitle = (title ?? routeMeta?.title ?? brandProfile.defaultTitle).trim() || brandProfile.defaultTitle;
   const fullTitle = withSiteSuffix(rawTitle, brandProfile.id);
