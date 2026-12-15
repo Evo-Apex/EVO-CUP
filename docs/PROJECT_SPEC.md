@@ -16,7 +16,7 @@
 
 《Apex 英雄》的社区赛组织长期依赖 QQ / Discord 群 + 手写表格：
 
-- **组队繁琐**：三人小队缺一人就要在几十条聊天记录里翻人，段位与位置信息不可信。
+- **组队繁琐**：战队缺一人就要在几十条聊天记录里翻人，段位与位置信息不可信。
 - **名额失控**：20 队上限靠“先到先得”的口头约定，报名接龙一乱就超卖。
 - **候补黑洞**：有人临时不来，候补队不知道自己在第几位，裁判要挨个私聊确认。
 - **房间码泄露**：房主把自定义房间密码丢进大群，路人进场、恶意撞车无法追责。
@@ -50,7 +50,7 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 ### 2.1 MVP（本仓库已实现）
 
 1. 账号注册登录、JWT 鉴权、游戏资料（EA ID / Steam ID / 常用定位 / 段位与截图）编辑。
-2. 三人小队：创建战队（6 位邀请码）、邀请码加入、3 主力 + 1 替补、角色调整、队长转让、退出/移除。
+2. 战队：创建战队（6 位邀请码）、邀请码加入、3 主力 + 1 替补、角色调整、队长转让、退出/移除。
 3. 自由人（LFT）大厅：挂牌、按定位/段位筛选、队长发邀请、玩家接受/拒绝。
 4. 赛事：管理员建赛（积分制 / 赛点制、局数、击杀上限、自定义分表、房间码）、公开赛事列表与详情。
 5. 报名与候补：Redis Lua 原子占位、20 队上限、候补队列与实时位次、退赛自动递补。
@@ -199,21 +199,22 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 - 第 21 支及以后自动进入 WAITLIST，位次 = `ZRANK + 1`。
 - 退赛：Redis 移除正选并原子弹出候补第一位 → 数据库把该队置为 CONFIRMED（`promoted_at` 记录递补时间）→ 位次重排。
 
-### 5.3 签到与自动递补（Check-in）
+### 5.3 报名截止与自动递补
+
+2026-12-15 起取消签到（维护者定的）：已确认的队伍不用签到，不再有「未签到判负」；候补只在有正选退赛 / 被裁判移出时递补。
 
 | 时间点 | 系统动作 | 代码位置 |
 | --- | --- | --- |
-| T-30min | `registering → checkin`，开放签到 | `service.advance` |
-| T-30 ~ T-5 | 队长签到，写 `is_checked_in + checked_in_at` | `service.CheckIn` |
-| T-5min | 未签到正选 → `disqualified`，逐位递补候补（被递补队获得“宽限签到”至开赛） | `service.closeCheckIn` |
-| T-0 | 剩余未签到者判负，`checkin → ongoing`，重建分配器并锁定名单 | `service.finalizeStart` |
+| T-3h | `registering → checkin`（状态值沿用旧名，现在表示「报名已截止」），不再接受报名 | `service.advance` |
+| T-5min | 房间码对已确认的队伍解锁 | `service.roomCodeUnlocked` |
+| T-0 | `checkin → ongoing`，重建分配器并锁定名单 | `service.finalizeStart` |
 
 ### 5.4 房间码分发
 
 ```text
 GET /api/tournaments/:id/room-code
   ├─ 管理员 → 直接返回（便于下发/排障）
-  ├─ 非本队成员 / 非 CONFIRMED / 未签到 → 403
+  ├─ 非本队成员 / 非 CONFIRMED → 403
   ├─ 当前时间 < 开赛前 5 分钟 → 403「房间码将在开赛前 5 分钟解锁」
   └─ 通过 → 返回 roomCode
 ```
@@ -507,8 +508,8 @@ draft ──► registering ──► checkin ──► ongoing ──► finish
               └──────────────┴────────────┴──────► cancelled
 ```
 
-- `registering → checkin`：到达 `checkin_opens_at`（T-30）。
-- `checkin → ongoing`：到达 `starts_at`（T-0），未签到者判负并锁定名单。
+- `registering → checkin`：到达开赛前 3 小时（报名截止；`checkin` 是旧名，2026-12-15 起取消签到）。
+- `checkin → ongoing`：到达 `starts_at`（T-0），锁定名单。
 - `ongoing → finished`：赛点冠军产生，或积分制打满 `total_matches`；管理员也可手动结束。
 - 任意阶段可 `cancelled`（管理员二次确认）。
 

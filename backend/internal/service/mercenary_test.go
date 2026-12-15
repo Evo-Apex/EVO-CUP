@@ -78,6 +78,12 @@ func TestMercenaryResolveRosterUser(t *testing.T) {
 			wantID: "",
 			wantOK: false,
 		},
+		{
+			name:   "阵容记着账号（从本队雇佣兵里勾的）→ 直接用账号",
+			entry:  model.RosterEntry{UserID: " u-merc ", Nickname: "撞名", Mercenary: true},
+			wantID: "u-merc",
+			wantOK: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

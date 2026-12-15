@@ -34,6 +34,8 @@ type ResultInput struct {
 	TeamID    string `json:"teamId"`
 	Placement int    `json:"placement"`
 	Kills     int    `json:"kills"`
+	// Legends 是这支队这局每人用的传奇（选填，2026-12-14 加）；和成绩一起整局覆盖。
+	Legends []LegendPickInput `json:"legends,omitempty"`
 }
 
 // ListMatches 返回赛事所有单局（含已录入战绩）。
@@ -69,7 +71,7 @@ func (s *Service) buildMatchViews(matches []model.Match) ([]*MatchView, error) {
 			ID:           m.ID,
 			TournamentID: m.TournamentID,
 			MatchNumber:  m.MatchNumber,
-			MapName:      m.MapName,
+			MapName:      mapDisplayName(m.MapName),
 			Status:       string(m.Status),
 			StartedAt:    m.StartedAt,
 			FinishedAt:   m.FinishedAt,
@@ -223,13 +225,32 @@ func (s *Service) SubmitResults(adminID, matchID string, inputs []ResultInput) (
 		})
 	}
 
+	// 每人用的传奇（选填）：先校验完，再和成绩放进同一个事务。
+	roster, err := s.legendRosterFor(t.ID, inputs)
+	if err != nil {
+		return nil, err
+	}
+	picks, err := buildLegendPicks(match.ID, t.ID, inputs, roster)
+	if err != nil {
+		return nil, err
+	}
+
 	now := time.Now().UTC()
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("match_id = ?", match.ID).Delete(&model.MatchResult{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Create(&results).Error; err != nil {
 			return err
+		}
+		// 传奇跟成绩一样整局覆盖：重新提交时以这次填的为准。
+		if err := tx.Where("match_id = ?", match.ID).Delete(&model.MatchLegendPick{}).Error; err != nil {
+			return err
+		}
+		if len(picks) > 0 {
+			if err := tx.Create(&picks).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Model(&model.Match{}).Where("id = ?", match.ID).Updates(map[string]any{
 			"status":      model.MatchCompleted,
@@ -292,6 +313,9 @@ func (s *Service) DeleteMatch(adminID, matchID string) error {
 	}
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("match_id = ?", match.ID).Delete(&model.MatchResult{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("match_id = ?", match.ID).Delete(&model.MatchLegendPick{}).Error; err != nil {
 			return err
 		}
 		// 删掉已录分的单局：该局的 ELO 结算必须一起回滚，

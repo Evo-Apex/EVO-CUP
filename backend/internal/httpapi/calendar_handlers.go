@@ -70,7 +70,7 @@ func (h *calendarHandler) ics(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	filename := fmt.Sprintf("apexnexus-%s.ics", from.Format("20060102"))
+	filename := fmt.Sprintf("evo-cup-%s.ics", from.Format("20060102"))
 	c.Header("Content-Type", "text/calendar; charset=utf-8")
 	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
 	c.String(http.StatusOK, body)

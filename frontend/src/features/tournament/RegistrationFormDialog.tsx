@@ -1,117 +1,113 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
-import { Loader2, ShieldAlert, Ticket } from "lucide-react";
-import { useEffect } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Loader2, ShieldCheck, Ticket } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, FieldError, Input, Label, Select } from "@/components/ui/form";
+import { Field, FieldError, Input, Label } from "@/components/ui/form";
+import { formatMercenaryElo, mercenaryKeys, mercenaryName } from "@/features/mercenary/shared";
+import { useFreshMe } from "@/features/profile/useFreshMe";
 import { api } from "@/lib/api";
-import { RANK_TIERS, normalizeRank, rankLabel, rankMeta } from "@/lib/ranks";
-import type { RankTier, RegistrationView, TeamView } from "@/lib/types";
-
-/** z.enum 需要字面量元组；RANK_TIERS 是普通数组，这里收窄一次。 */
-const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
+import { rankLabel } from "@/lib/ranks";
+import type { MercenaryContractView, RegistrationView, TeamMemberView, TeamView } from "@/lib/types";
+import { useAuthStore } from "@/store/auth";
 
 /**
- * 报名资料表单：联系 QQ、上赛季排位段位截图、赛季徽章，
- * 以及从所选战队主力自动生成的阵容预览（昵称与段位截图可改）。
+ * 报名表：队长勾上场队员、填联系 QQ，确认后提交。
+ *
+ * - 阵容：2026-12-15 起战队人数不限、不分主力替补，队长从队员里勾 3～4 人上场；
+ *   提交时只传勾了谁（playerIds），昵称 / EA ID 由后端从队员资料生成，要改请队员去「个人档案」改。
+ *   每局谁真上场，由裁判录分时记的传奇为准，多带的 1 人可以轮换。
+ * - 雇佣兵（2026-12-15）：赛事允许雇佣兵时，本队的雇佣兵也列在名单里，最多勾 2 名（和后端一致）。
+ * - 联系 QQ 默认填队长资料里的 QQ，可以换成别的联系人。
+ * - 2026-12-15 起不再填赛季徽章、不再传段位截图（维护者定的）：
+ *   后端没收到截图时照旧用队长资料里审核过的上赛季排位截图。
  */
-
-const rosterEntrySchema = z.object({
-  nickname: z
-    .string()
-    .trim()
-    .min(1, "请填写昵称")
-    .max(32, "昵称最多 32 个字符"),
-  eaId: z.string().trim().max(64, "EA ID 最多 64 个字符"),
-  // 阵容里的段位来自账号、但允许队长在报名时修正，所以是「8 档 + 未填写」。
-  rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
-  rankScreenshotUrl: z.string().trim().max(512, "截图链接最多 512 个字符"),
-});
 
 const registrationSchema = z.object({
   contactQq: z
     .string()
     .trim()
-    .regex(/^\d{5,12}$/, "QQ 号需为 5-12 位数字"),
-  lastRankScreenshotUrl: z
-    .string()
-    .trim()
-    .min(1, "请填写上赛季段位截图链接")
-    .max(512, "截图链接最多 512 个字符")
-    .refine(
-      (value) => /^(https?:\/\/|\/)/i.test(value),
-      "请填写 http(s) 开头的图片链接",
-    ),
-  seasonBadges: z.string().trim().max(200, "徽章文本最多 200 个字符"),
-  roster: z
-    .array(rosterEntrySchema)
-    .min(1, "至少需要 1 名主力")
-    .max(4, "报名阵容最多 4 人"),
+    .regex(/^\d{5,16}$/, "QQ 号需为 5-16 位数字"),
 });
 
 type RegistrationValues = z.infer<typeof registrationSchema>;
-type RosterValues = RegistrationValues["roster"][number];
 
-const EMPTY_FORM: RegistrationValues = {
-  contactQq: "",
-  lastRankScreenshotUrl: "",
-  seasonBadges: "",
-  roster: [{ nickname: "", eaId: "", rankTier: "", rankScreenshotUrl: "" }],
-};
+/** 报名时上场人数：和后端 minMembersToRegister / maxRosterEntries 一致。 */
+const MIN_PLAYERS = 3;
+const MAX_PLAYERS = 4;
+/** 每队阵容最多几名雇佣兵：和后端 maxMercenariesPerRoster 一致。 */
+const MAX_MERCENARIES = 2;
 
-/** 用所选战队的主力（非替补）生成默认阵容；最多 3 人。 */
-function buildDefaults(team: TeamView | null): RegistrationValues {
-  const starters = (team?.members ?? [])
-    .filter((member) => member.role !== "sub")
-    .slice(0, 3)
-    .map<RosterValues>((member) => ({
-      nickname: member.username,
-      eaId: member.eaId,
-      // 账号里可能还是旧的中文段位文本，先收敛成枚举再塞进 Select。
-      rankTier: normalizeRank(member.rankTier),
-      rankScreenshotUrl: "",
-    }));
-  return {
-    ...EMPTY_FORM,
-    roster: starters.length > 0 ? starters : EMPTY_FORM.roster,
-  };
+/** 和后端生成阵容的顺序一致：队长在前，其余按入队先后。 */
+function membersOf(team: TeamView | null): TeamMemberView[] {
+  return [...(team?.members ?? [])].sort(
+    (a, b) => (a.role === "captain" ? 0 : 1) - (b.role === "captain" ? 0 : 1),
+  );
 }
 
-/** 逗号分隔的徽章串 → 数组（中英文逗号、顿号都认）。 */
-function parseBadges(raw: string): string[] {
-  return raw
-    .split(/[,，、]/)
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
+/** 打开报名表时默认勾谁：队里不超过 4 人就全勾；人多时只勾队长，由队长自己挑。 */
+function defaultPicks(members: TeamMemberView[]): string[] {
+  if (members.length <= MAX_PLAYERS) return members.map((member) => member.userId);
+  return members.filter((member) => member.role === "captain").map((member) => member.userId);
 }
 
 export function RegistrationFormDialog({
   open,
   onOpenChange,
   tournamentId,
+  mercenaryEnabled = false,
   team,
   onRegistered,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tournamentId: string;
+  /** 赛事允许雇佣兵时，本队的雇佣兵也能勾上场。 */
+  mercenaryEnabled?: boolean;
   team: TeamView | null;
   onRegistered: () => void;
 }) {
+  // 本地存的账号资料可能是登录那一刻的旧快照，先拉一次最新的，联系 QQ 才能带出资料里的 QQ。
+  useFreshMe();
+  const profileQq = useAuthStore((state) => state.user?.qq ?? "");
+  const defaults: RegistrationValues = { contactQq: profileQq };
   const form = useForm<RegistrationValues>({
     resolver: zodResolver(registrationSchema),
-    defaultValues: buildDefaults(team),
+    defaultValues: defaults,
   });
-  const roster = useFieldArray({ control: form.control, name: "roster" });
-  // fields 里的值是快照，段位改成可编辑后徽章要跟着 Select 实时变，所以订阅一份最新值。
-  const rosterValues = form.watch("roster");
   const teamId = team?.id ?? "";
+  const members = membersOf(team);
+  const mercenaryQuery = useQuery({
+    queryKey: mercenaryKeys.team(teamId),
+    queryFn: () => api.get<{ items: MercenaryContractView[] }>(`/teams/${teamId}/mercenaries`),
+    enabled: open && mercenaryEnabled && Boolean(teamId),
+  });
+  const mercenaries = mercenaryEnabled
+    ? (mercenaryQuery.data?.items ?? []).filter((item) => item.status === "active")
+    : [];
+  const mercenaryIds = new Set(mercenaries.map((item) => item.userId));
+
+  const [picked, setPicked] = useState<string[]>([]);
+  const pickedCount = picked.length;
+  const pickedMercenaries = picked.filter((id) => mercenaryIds.has(id)).length;
+  const pickOk =
+    pickedCount >= MIN_PLAYERS && pickedCount <= MAX_PLAYERS && pickedMercenaries <= MAX_MERCENARIES;
+
+  const togglePick = (userId: string) => {
+    setPicked((current) => {
+      if (current.includes(userId)) return current.filter((id) => id !== userId);
+      if (current.length >= MAX_PLAYERS) return current;
+      if (mercenaryIds.has(userId) && current.filter((id) => mercenaryIds.has(id)).length >= MAX_MERCENARIES) {
+        return current;
+      }
+      return [...current, userId];
+    });
+  };
 
   /**
    * 只在「打开」或「切战队」时重置：面板里有每秒 tick 引发的父级重渲染，
@@ -119,28 +115,32 @@ export function RegistrationFormDialog({
    */
   useEffect(() => {
     if (!open) return;
-    form.reset(buildDefaults(team));
+    form.reset(defaults);
+    setPicked(defaultPicks(membersOf(team)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, teamId]);
+
+  /* 最新资料晚一步到时补上联系 QQ；队长已经动过这一栏就不覆盖。 */
+  useEffect(() => {
+    if (profileQq && !form.getFieldState("contactQq").isDirty) {
+      form.setValue("contactQq", profileQq);
+    }
+  }, [profileQq, form]);
 
   const mutation = useMutation({
     mutationFn: (values: RegistrationValues) =>
       api.post<RegistrationView>(`/tournaments/${tournamentId}/register`, {
         teamId,
+        // 按名单顺序传（队长在前、雇佣兵在后），后端也会再排一次
+        playerIds: [
+          ...members.map((member) => member.userId),
+          ...mercenaries.map((item) => item.userId),
+        ].filter((id) => picked.includes(id)),
         contactQq: values.contactQq.trim(),
-        lastRankScreenshotUrl: values.lastRankScreenshotUrl.trim(),
-        seasonBadges: parseBadges(values.seasonBadges),
-        roster: values.roster.map((entry) => ({
-          nickname: entry.nickname.trim(),
-          eaId: entry.eaId.trim(),
-          // 枚举值本身就是后端认的字符串，不再 trim（空串表示未填写）。
-          rankTier: entry.rankTier,
-          rankScreenshotUrl: entry.rankScreenshotUrl.trim(),
-        })),
       }),
     onSuccess: () => {
       toast.success("报名已提交，等待裁判确认");
-      form.reset(buildDefaults(team));
+      form.reset(defaults);
       onRegistered();
       onOpenChange(false);
     },
@@ -149,20 +149,26 @@ export function RegistrationFormDialog({
 
   if (!team) return null;
 
-  const submit = form.handleSubmit((values) => mutation.mutate(values));
+  const submit = form.handleSubmit((values) => {
+    if (!pickOk) {
+      toast.error(`请选 ${MIN_PLAYERS}～${MAX_PLAYERS} 名队员上场（当前选了 ${pickedCount} 人）`);
+      return;
+    }
+    mutation.mutate(values);
+  });
 
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="提交报名资料"
+      title="确认报名"
       description={`${team.name} · ${team.tag} —— 资料仅队长与裁判可见，不会出现在公开报名列表。`}
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button type="submit" form="registration-form" disabled={mutation.isPending}>
+          <Button type="submit" form="registration-form" disabled={mutation.isPending || !pickOk}>
             {mutation.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
@@ -174,134 +180,108 @@ export function RegistrationFormDialog({
       }
     >
       <form id="registration-form" className="space-y-4" onSubmit={submit}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field>
-            <Label htmlFor="registration-qq">联系 QQ</Label>
-            <Input
-              id="registration-qq"
-              inputMode="numeric"
-              maxLength={12}
-              placeholder="5-12 位数字"
-              autoComplete="off"
-              {...form.register("contactQq")}
-            />
-            <FieldError>{form.formState.errors.contactQq?.message}</FieldError>
-          </Field>
-
-          <Field>
-            <Label htmlFor="registration-badges">全赛季徽章（逗号分隔）</Label>
-            <Input
-              id="registration-badges"
-              placeholder="例如 赛季冠军, 钻石先锋"
-              maxLength={200}
-              {...form.register("seasonBadges")}
-            />
-            <FieldError>{form.formState.errors.seasonBadges?.message}</FieldError>
-          </Field>
-        </div>
-
-        <Field>
-          <Label htmlFor="registration-screenshot">上赛季排位段位截图 URL</Label>
-          <Input
-            id="registration-screenshot"
-            placeholder="https://..."
-            maxLength={512}
-            {...form.register("lastRankScreenshotUrl")}
-          />
-          <FieldError>{form.formState.errors.lastRankScreenshotUrl?.message}</FieldError>
-        </Field>
-
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-              主力阵容（{roster.fields.length}/3）
+              上场队员 · 选 {MIN_PLAYERS}～{MAX_PLAYERS} 人（已选 {pickedCount}）
             </span>
-            <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
-              EA ID 取自账号，段位可修正
+            <span className="inline-flex items-center gap-1 font-mono text-[12px] tracking-[0.12em] text-success">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              取自审核过的个人资料
             </span>
           </div>
 
-          {form.formState.errors.roster?.message ? (
-            <FieldError>{form.formState.errors.roster.message}</FieldError>
-          ) : null}
-
-          {roster.fields.map((item, index) => {
-            const errors = form.formState.errors.roster?.[index];
-            const tier = rosterValues?.[index]?.rankTier ?? "";
-            return (
-              <div
-                key={item.id}
-                className="space-y-2 border border-line/70 bg-panel-2/40 p-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-ember">
-                    主力 {index + 1}
-                  </span>
-                  <Badge tone={rankMeta(tier)?.tone ?? "muted"}>{rankLabel(tier)}</Badge>
-                </div>
-
-                <Field>
-                  <Label htmlFor={`registration-nickname-${index}`}>昵称</Label>
-                  <Input
-                    id={`registration-nickname-${index}`}
-                    maxLength={32}
-                    placeholder="战场昵称"
-                    {...form.register(`roster.${index}.nickname`)}
-                  />
-                  <FieldError>{errors?.nickname?.message}</FieldError>
-                </Field>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="border border-line/60 bg-void/40 px-3 py-2">
-                    <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                      EA ID
-                    </div>
-                    <div className="mt-0.5 truncate text-xs text-ink">
-                      {item.eaId || "未填写"}
-                    </div>
-                  </div>
-                  <Field>
-                    <Label htmlFor={`registration-roster-tier-${index}`}>段位</Label>
-                    <Select
-                      id={`registration-roster-tier-${index}`}
-                      className="h-9 text-[13px]"
-                      {...form.register(`roster.${index}.rankTier`)}
-                    >
-                      <option value="">未填写</option>
-                      {RANK_TIERS.map((tier) => (
-                        <option key={tier.value} value={tier.value}>
-                          {tier.label}
-                        </option>
-                      ))}
-                    </Select>
-                    <FieldError>{errors?.rankTier?.message}</FieldError>
-                  </Field>
-                </div>
-
-                <Field>
-                  <Label htmlFor={`registration-roster-shot-${index}`}>
-                    段位截图 URL（可留空）
-                  </Label>
-                  <Input
-                    id={`registration-roster-shot-${index}`}
-                    maxLength={512}
-                    placeholder="https://..."
-                    {...form.register(`roster.${index}.rankScreenshotUrl`)}
-                  />
-                  <FieldError>{errors?.rankScreenshotUrl?.message}</FieldError>
-                </Field>
-
-                {/* EA ID 仍是只读展示，需要随表单提交，避免后端丢掉。段位已是可选字段。 */}
-                <input type="hidden" {...form.register(`roster.${index}.eaId`)} />
-              </div>
-            );
-          })}
+          <ul className="divide-y divide-line/60 border border-line/70 bg-panel-2/40">
+            {members.map((member) => {
+              const checked = picked.includes(member.userId);
+              const full = !checked && pickedCount >= MAX_PLAYERS;
+              return (
+                <li key={member.userId}>
+                  <label
+                    className={
+                      "flex items-center gap-3 px-3 py-2.5 transition-colors " +
+                      (full ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:bg-white/[0.03]") +
+                      (checked ? " bg-ember/[0.06]" : "")
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={full || mutation.isPending}
+                      onChange={() => togglePick(member.userId)}
+                      className="h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+                    />
+                    <span className="w-12 shrink-0 font-mono text-[12px] tracking-[0.12em] text-ember">
+                      {member.role === "captain" ? "队长" : "队员"}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-ink">
+                        {member.nickname || member.username}
+                      </span>
+                      <span className="block truncate font-mono text-[12px] tracking-[0.08em] text-muted">
+                        EA ID · {member.eaId || "未填写"}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+            {mercenaries.map((item) => {
+              const checked = picked.includes(item.userId);
+              const full =
+                !checked && (pickedCount >= MAX_PLAYERS || pickedMercenaries >= MAX_MERCENARIES);
+              return (
+                <li key={item.userId}>
+                  <label
+                    className={
+                      "flex items-center gap-3 px-3 py-2.5 transition-colors " +
+                      (full ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:bg-white/[0.03]") +
+                      (checked ? " bg-ember/[0.06]" : "")
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={full || mutation.isPending}
+                      onChange={() => togglePick(item.userId)}
+                      className="h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+                    />
+                    <span className="w-12 shrink-0 font-mono text-[12px] tracking-[0.12em] text-flare">
+                      雇佣兵
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-ink">
+                        {mercenaryName(item)}
+                      </span>
+                      <span className="block truncate font-mono text-[12px] tracking-[0.08em] text-muted">
+                        {rankLabel(item.rankTier)} · ELO {formatMercenaryElo(item.eloRating)}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+          <p className={"text-xs leading-relaxed " + (pickOk ? "text-muted" : "text-ember")}>
+            {pickOk
+              ? "多带 1 人可以轮换，每局谁上以裁判录分时记的为准。阵容资料有误，请让对应队员在「个人档案」里修改。"
+              : `请选 ${MIN_PLAYERS}～${MAX_PLAYERS} 名队员上场（当前选了 ${pickedCount} 人）。`}
+            {mercenaries.length > 0 ? ` 雇佣兵最多带 ${MAX_MERCENARIES} 名。` : null}
+          </p>
         </div>
 
-        <p className="flex items-start gap-2 border border-line/70 bg-panel-2/40 px-3 py-2 font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
-          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
-          QQ、段位截图与阵容只保存在报名记录里，公开报名列表仅展示战队与状态。
-        </p>
+        <Field>
+          <Label htmlFor="registration-qq">联系 QQ</Label>
+          <Input
+            id="registration-qq"
+            inputMode="numeric"
+            maxLength={16}
+            placeholder="5-16 位数字"
+            autoComplete="off"
+            {...form.register("contactQq")}
+          />
+          <FieldError>{form.formState.errors.contactQq?.message}</FieldError>
+        </Field>
       </form>
     </Dialog>
   );

@@ -66,6 +66,7 @@ func TestPlayerCannotModifyOthersTeam(t *testing.T) {
 // TestOnlyCaptainCanRegister 覆盖「非队长不能报名」。
 func TestOnlyCaptainCanRegister(t *testing.T) {
 	team := testTeam()
+	team.VerifyStatus = model.VerifyApproved
 	captain := &model.User{ID: "user-captain", Role: model.RolePlayer}
 	member := &model.User{ID: "user-member", Role: model.RolePlayer}
 
@@ -75,58 +76,103 @@ func TestOnlyCaptainCanRegister(t *testing.T) {
 	wantStatus(t, "队伍不存在", AuthorizeTournamentRegistration(nil, captain), http.StatusNotFound)
 }
 
-// TestNoRoomCodeBeforeCheckin 覆盖「未签到不能拿房间码」。
-func TestNoRoomCodeBeforeCheckin(t *testing.T) {
-	user := &model.User{ID: "user-captain", Role: model.RolePlayer}
-
-	notCheckedIn := &model.Registration{
-		ID: "reg-1", TeamID: "team-1", Status: model.RegConfirmed, IsCheckedIn: false, Team: testTeam(),
-	}
-	checkedIn := &model.Registration{
-		ID: "reg-1", TeamID: "team-1", Status: model.RegConfirmed, IsCheckedIn: true, Team: testTeam(),
-	}
-	waitlistButChecked := &model.Registration{
-		ID: "reg-2", TeamID: "team-1", Status: model.RegWaitlist, IsCheckedIn: true, Team: testTeam(),
+// TestRegisterNeedsApprovedActiveTeam 覆盖「战队没过审、被停用都不能报名」。
+func TestRegisterNeedsApprovedActiveTeam(t *testing.T) {
+	captain := &model.User{ID: "user-captain", Role: model.RolePlayer}
+	for _, status := range []model.VerifyStatus{model.VerifyNone, model.VerifyPending, model.VerifyRejected} {
+		team := testTeam()
+		team.VerifyStatus = status
+		wantStatus(t, "战队审核状态 "+string(status), AuthorizeTournamentRegistration(team, captain), http.StatusConflict)
 	}
 
-	wantStatus(t, "未签到拿房间码", AuthorizeRoomCode(notCheckedIn, user, true), http.StatusForbidden)
-	wantStatus(t, "候补拿房间码", AuthorizeRoomCode(waitlistButChecked, user, true), http.StatusForbidden)
-	wantStatus(t, "已签到但未解锁", AuthorizeRoomCode(checkedIn, user, false), http.StatusForbidden)
-	wantStatus(t, "已签到且已解锁", AuthorizeRoomCode(checkedIn, user, true), 0)
-	wantStatus(t, "没有报名", AuthorizeRoomCode(nil, user, true), http.StatusForbidden)
-	wantStatus(t, "未登录", AuthorizeRoomCode(checkedIn, nil, true), http.StatusUnauthorized)
+	suspended := testTeam()
+	suspended.VerifyStatus = model.VerifyApproved
+	suspended.Status = TeamStatusSuspended
+	wantStatus(t, "战队已停用", AuthorizeTournamentRegistration(suspended, captain), http.StatusConflict)
+
+	// 非队长先看到的是「仅队长可报名」，不暴露战队的审核状态。
+	member := &model.User{ID: "user-member", Role: model.RolePlayer}
+	wantStatus(t, "队员报名未过审战队", AuthorizeTournamentRegistration(testTeam(), member), http.StatusForbidden)
 }
 
-// TestCheckinWindowAndIdentity 覆盖签到的时间窗与身份。
-func TestCheckinWindowAndIdentity(t *testing.T) {
-	startsAt := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	tournament := &model.Tournament{
-		ID:              "t1",
-		Status:          model.TStatusCheckin,
-		StartsAt:        startsAt,
-		CheckinOpensAt:  startsAt.Add(-checkinLead),
-		CheckinClosesAt: startsAt.Add(-checkinCutoff),
+// TestContactQQMatchesProfileRule 报名联系 QQ 和个人资料同为 5-16 位数字。
+func TestContactQQMatchesProfileRule(t *testing.T) {
+	for _, qq := range []string{"12345", "1234567890123456", " 123456789 "} {
+		if _, err := normalizeContactQQ(qq); err != nil {
+			t.Fatalf("QQ %q 应该合法：%v", qq, err)
+		}
+	}
+	for _, qq := range []string{"", "1234", "12345678901234567", "12a45"} {
+		if _, err := normalizeContactQQ(qq); err == nil {
+			t.Fatalf("QQ %q 应该被拒绝", qq)
+		}
+	}
+}
+
+// TestPreferredRolesSlots 常用位置只认一、二、三号位，可以不选，重复的去掉。
+func TestPreferredRolesSlots(t *testing.T) {
+	roles, err := normalizePreferredRoles(nil)
+	if err != nil || len(roles) != 0 {
+		t.Fatalf("不选位置应该允许：roles=%v err=%v", roles, err)
+	}
+	roles, err = normalizePreferredRoles([]string{"slot3", " slot1 ", "slot3"})
+	if err != nil {
+		t.Fatalf("一、三号位应该合法：%v", err)
+	}
+	if len(roles) != 2 || roles[0] != "slot3" || roles[1] != "slot1" {
+		t.Fatalf("roles = %v，want [slot3 slot1]", roles)
+	}
+	for _, old := range []string{"assault", "support", "slot4"} {
+		if _, err := normalizePreferredRoles([]string{old}); err == nil {
+			t.Fatalf("旧的传奇定位 %q 应该被拒绝", old)
+		}
+	}
+}
+
+// TestRankScreenshotOptional 报名表的段位截图选填；填了要是图片链接或站内路径。
+func TestRankScreenshotOptional(t *testing.T) {
+	cases := map[string]bool{
+		"":                          true,
+		"/uploads/rank-proof/a.png": true,
+		"https://example.com/a.png": true,
+		"javascript:alert(1)":       false,
+	}
+	for raw, ok := range cases {
+		_, err := normalizeRankScreenshotURL(raw, "截图")
+		if ok && err != nil {
+			t.Fatalf("截图 %q 应该合法：%v", raw, err)
+		}
+		if !ok && err == nil {
+			t.Fatalf("截图 %q 应该被拒绝", raw)
+		}
+	}
+}
+
+// TestRoomCodeOnlyForConfirmed 覆盖房间码的可见性：已确认 + 已解锁才给（2026-12-15 起不再要求签到）。
+func TestRoomCodeOnlyForConfirmed(t *testing.T) {
+	user := &model.User{ID: "user-captain", Role: model.RolePlayer}
+
+	confirmed := &model.Registration{
+		ID: "reg-1", TeamID: "team-1", Status: model.RegConfirmed, Team: testTeam(),
+	}
+	waitlist := &model.Registration{
+		ID: "reg-2", TeamID: "team-1", Status: model.RegWaitlist, Team: testTeam(),
 	}
 
-	wantStatus(t, "窗口开启前", AuthorizeCheckinWindow(tournament, startsAt.Add(-2*time.Hour)), http.StatusConflict)
-	wantStatus(t, "窗口内", AuthorizeCheckinWindow(tournament, startsAt.Add(-10*time.Minute)), 0)
-	wantStatus(t, "开赛后", AuthorizeCheckinWindow(tournament, startsAt.Add(time.Minute)), http.StatusConflict)
+	wantStatus(t, "候补拿房间码", AuthorizeRoomCode(waitlist, user, true), http.StatusForbidden)
+	wantStatus(t, "已确认但未解锁", AuthorizeRoomCode(confirmed, user, false), http.StatusForbidden)
+	wantStatus(t, "已确认且已解锁", AuthorizeRoomCode(confirmed, user, true), 0)
+	wantStatus(t, "没有报名", AuthorizeRoomCode(nil, user, true), http.StatusForbidden)
+	wantStatus(t, "未登录", AuthorizeRoomCode(confirmed, nil, true), http.StatusUnauthorized)
+}
 
-	draft := *tournament
-	draft.Status = model.TStatusRegistering
-	wantStatus(t, "未开放签到", AuthorizeCheckinWindow(&draft, startsAt.Add(-10*time.Minute)), http.StatusConflict)
-	wantStatus(t, "赛事不存在", AuthorizeCheckinWindow(nil, startsAt), http.StatusNotFound)
-
-	captain := &model.User{ID: "user-captain", Role: model.RolePlayer}
-	member := &model.User{ID: "user-member", Role: model.RolePlayer}
-	confirmed := &model.Registration{Status: model.RegConfirmed, Team: testTeam()}
-	waitlist := &model.Registration{Status: model.RegWaitlist, Team: testTeam()}
-
-	wantStatus(t, "队长签到", AuthorizeCheckin(confirmed, captain), 0)
-	wantStatus(t, "队员签到", AuthorizeCheckin(confirmed, member), http.StatusForbidden)
-	wantStatus(t, "候补签到", AuthorizeCheckin(waitlist, captain), http.StatusConflict)
-	wantStatus(t, "没报名签到", AuthorizeCheckin(nil, captain), http.StatusNotFound)
-	wantStatus(t, "未登录签到", AuthorizeCheckin(confirmed, nil), http.StatusUnauthorized)
+// TestRegistrationCloseTime 钉住报名截止时间：开赛前 3 小时。
+func TestRegistrationCloseTime(t *testing.T) {
+	startsAt := time.Date(2026, 12, 11, 20, 0, 0, 0, time.UTC)
+	want := time.Date(2026, 12, 11, 17, 0, 0, 0, time.UTC)
+	if got := registrationCloseTime(startsAt); !got.Equal(want) {
+		t.Fatalf("报名截止时间 = %v，want %v", got, want)
+	}
 }
 
 // TestOnlyCaptainCanPickPOI 覆盖「非队长不能选点」。

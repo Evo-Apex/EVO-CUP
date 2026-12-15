@@ -213,7 +213,7 @@ export default function News() {
     () => ({
       "@context": "https://schema.org",
       "@type": "Blog",
-      name: `ApexNexus ${t("news.title", "作战资讯")}`,
+      name: `EVO CUP ${t("news.title", "作战资讯")}`,
       description: t("news.subtitle", "赛事预告、版本动态与社区规则，由官方裁判组发布。"),
       inLanguage: "zh-CN",
     }),

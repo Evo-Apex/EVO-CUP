@@ -9,21 +9,21 @@
 
 /** 站点级常量。换正式域名只改 placeholderOrigin，或构建时注入 VITE_SITE_URL。 */
 export const SITE = {
-  name: "ApexNexus",
-  shortName: "ApexNexus",
+  name: "EVO CUP",
+  shortName: "EVO CUP",
   tagline: "Apex 社区赛指挥中枢",
-  defaultTitle: "ApexNexus · Apex 社区赛指挥中枢",
+  defaultTitle: "EVO CUP · Apex 社区赛指挥中枢",
   defaultDescription:
-    "ApexNexus 是面向 Apex 英雄玩家的社区赛平台：三人小队集结、20 队名额锁定、自动签到递补、赛程日历与 ALGS 实时积分榜。",
-  /** 默认分享图（1536×1024，3:2）。补一张 1200×630 的专用 OG 图后改这里即可。 */
-  defaultImage: "/assets/hero-arena.webp",
-  defaultImageWidth: 1536,
+    "EVO CUP 是面向 Apex 英雄玩家的社区赛平台：战队集结、20 队名额锁定、候补自动递补、赛程日历与 ALGS 实时积分榜。",
+  /** 默认分享图：EVO 图标（1024×1024，方图）。补一张 1200×630 的专用 OG 图后改这里即可。 */
+  defaultImage: "/assets/evo/evo.png",
+  defaultImageWidth: 1024,
   defaultImageHeight: 1024,
   /** 已知尺寸的站内图片前缀：只有这些才敢声明 og:image:width / height。 */
-  knownImagePrefixes: ["/assets/hero-arena.webp", "/assets/covers/"],
-  logo: "/assets/brand/app-icon-512.png",
-  logoWidth: 512,
-  logoHeight: 512,
+  knownImagePrefixes: ["/assets/evo/evo.png"],
+  logo: "/assets/evo/evo.png",
+  logoWidth: 1024,
+  logoHeight: 1024,
   locale: "zh_CN",
   lang: "zh-CN",
   themeColor: "#06070a",
@@ -129,12 +129,12 @@ const ROUTE_META: Record<string, RouteMeta> = {
   "/tournaments": {
     title: "赛事矩阵 · 社区赛报名",
     description:
-      "浏览 ApexNexus 全部社区赛事：20 队名额锁定、候补自动递补、赛前签到与 ALGS 实时计分。",
+      "浏览 EVO CUP 全部社区赛事：20 队名额锁定、候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。",
   },
   "/calendar": {
     title: "赛程日历 · 赛季时间轴",
     description:
-      "按天查看 ApexNexus 全部社区赛事与官方赛程：赛前签到、开赛时间与比赛轮次，支持按月切换与筛选。",
+      "按天查看 EVO CUP 全部社区赛事与官方赛程：报名截止、开赛时间与比赛轮次，支持按月切换与筛选。",
   },
   "/news": {
     title: "作战资讯 · 赛事预告与规则",
@@ -145,32 +145,32 @@ const ROUTE_META: Record<string, RouteMeta> = {
     description: "按组别汇总整个赛季的战队积分、排名与选手数据，赛点制夺冠判定与积分榜冻结状态实时同步。",
   },
   "/teams": {
-    title: "我的战队 · 三人小队编制",
+    title: "我的战队",
     description:
-      "创建或加入 ApexNexus 战队：3 名主力 + 1 名替补，6 位邀请码入队，满编即可报名 20 队社区赛事。",
+      "创建或加入 EVO CUP 战队：人数不限，满 3 人就能报名 20 队社区赛事；入队走转会邀请。",
   },
   "/hall": {
     title: "集结大厅 · 招募 / 求组 / 素材",
-    description: "战队招募、自由人求组与高光素材集中发布的大厅，按位置、段位与类型筛选，找到下一支三人小队。",
+    description: "战队招募、自由人求组与高光素材集中发布的大厅，按位置与类型筛选，找到下一支战队。",
   },
   "/feedback": {
     title: "反馈中心 · SIGNAL CHANNEL",
     description:
-      "ApexNexus 反馈中心：功能建议、Bug 与体验问题都收，无需登录即可提交，页面路径自动带入，按「提交 → 分诊 → 处理」推进。",
+      "EVO CUP 反馈中心：功能建议、Bug 与体验问题都收，无需登录即可提交，页面路径自动带入，按「提交 → 分诊 → 处理」推进。",
   },
   "/login": {
     title: "登录 · 接入指挥网",
-    description: "登录 ApexNexus，管理三人小队、赛事报名与积分战绩。",
+    description: "登录 EVO CUP，管理战队、赛事报名与积分战绩。",
     noIndex: true,
   },
   "/register": {
     title: "注册 · 建立作战档案",
-    description: "注册 ApexNexus 账号，创建或加入三人小队，报名社区赛事并同步 ALGS 积分。",
+    description: "注册 EVO CUP 账号，创建或加入战队，报名社区赛事并同步 ALGS 积分。",
     noIndex: true,
   },
   "/profile": {
     title: "个人中心",
-    description: "管理 ApexNexus 账号资料、段位信息与所属战队。",
+    description: "管理 EVO CUP 账号资料、段位截图与所属战队。",
     noIndex: true,
   },
 };
@@ -181,7 +181,7 @@ const DYNAMIC_ROUTES: Array<{ test: RegExp; meta: RouteMeta }> = [
     test: /^\/tournaments\/[^/]+$/,
     meta: {
       title: "赛事详情",
-      description: "赛事规则、参赛名单、签到状态与实时积分榜，全部在这一页。",
+      description: "赛事规则、参赛名单、报名截止时间与实时积分榜，全部在这一页。",
       type: "article",
     },
   },
@@ -189,7 +189,7 @@ const DYNAMIC_ROUTES: Array<{ test: RegExp; meta: RouteMeta }> = [
     test: /^\/news\/[^/]+$/,
     meta: {
       title: "资讯详情",
-      description: "ApexNexus 官方裁判组发布的赛事预告、版本动态与社区规则。",
+      description: "EVO CUP 官方裁判组发布的赛事预告、版本动态与社区规则。",
       type: "article",
     },
   },
@@ -197,7 +197,7 @@ const DYNAMIC_ROUTES: Array<{ test: RegExp; meta: RouteMeta }> = [
     test: /^\/teams\/[^/]+$/,
     meta: {
       title: "战队档案",
-      description: "战队阵容、主力与替补名单、历史战绩与报名记录。",
+      description: "战队阵容、队员名单、历史战绩与报名记录。",
       type: "profile",
     },
   },
@@ -205,7 +205,7 @@ const DYNAMIC_ROUTES: Array<{ test: RegExp; meta: RouteMeta }> = [
     test: /^\/admin(\/.*)?$/,
     meta: {
       title: "后台管理",
-      description: "ApexNexus 赛事后台。",
+      description: "EVO CUP 赛事后台。",
       noIndex: true,
     },
   },

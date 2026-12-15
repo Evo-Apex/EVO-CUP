@@ -152,7 +152,7 @@ function SidebarBrand({ onClose }: { onClose?: () => void }) {
   return (
     <div className="flex h-16 shrink-0 items-center gap-4 border-b border-line px-4">
       <a href="/" className="flex min-w-0 items-center gap-4">
-        <img src="/assets/brand/app-icon-512.png" alt="" className="h-9 w-9 shrink-0" />
+        <img src="/assets/evo/evo.svg" alt="" className="h-9 w-9 shrink-0" />
         <span className="min-w-0">
           <span className="block truncate font-display text-[16px] font-bold uppercase leading-none tracking-[0.12em] text-ink">
             EVO<span className="text-ember">CUP</span>

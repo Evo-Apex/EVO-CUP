@@ -19,18 +19,8 @@ import { countdown, formatDateTime, formatLabel, hasStarted } from "@/lib/format
 import { cn } from "@/lib/utils";
 import type { TournamentView } from "@/lib/types";
 
-/** 赛事没有封面时，按阶段挑一张同批素材，保证卡片永远有真实画面。 */
-function fallbackCover(tournament: TournamentView): string {
-  if (tournament.status === "finished") return "/assets/covers/legends-lineup.webp";
-  if (tournament.status === "checkin" || tournament.status === "ongoing") {
-    return "/assets/covers/community-cup.webp";
-  }
-  return "/assets/covers/rookie-ladder.webp";
-}
-
 export function TournamentCard({ tournament, className }: { tournament: TournamentView; className?: string }) {
   const [coverBroken, setCoverBroken] = useState(false);
-  const [fallbackBroken, setFallbackBroken] = useState(false);
   const queryClient = useQueryClient();
 
   // 卡片自带倒计时，列表页不需要再向子组件传时间。
@@ -52,7 +42,8 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
   const started = hasStarted(tournament.startsAt);
   const phaseText =
     tournament.status === "finished" ? "已结束" : started ? "已开赛" : countdown(tournament.startsAt);
-  const cover = coverBroken ? fallbackCover(tournament) : tournament.coverUrl || fallbackCover(tournament);
+  // 只显示办赛方自己上传的封面；没有或加载失败就不要封面带，不拿素材图兜底。
+  const cover = coverBroken ? "" : (tournament.coverUrl ?? "").trim();
   const modeMeta = tournamentModeMeta(tournament.mode);
   const modeSummary = tournamentModeSummary(
     tournament.mode,
@@ -78,24 +69,17 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
         {/* 顶部边缘光 */}
         <span className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-transparent to-transparent transition-all duration-300 group-hover:via-ember/90" />
 
-        {/* 封面带：EVO 下整块折叠（skin-bg-media，v33 · F）—— 固定高度容器藏 img 会留空壳，
-            所以类挂在容器上；折叠后卡片首元素变标题，间距沿用现有 padding。 */}
-        <div className="skin-bg-media relative h-36 shrink-0 overflow-hidden">
-          {fallbackBroken ? (
-            <div className="absolute inset-0 bg-[radial-gradient(26rem_14rem_at_20%_0%,color-mix(in_srgb,var(--accent)_32%,transparent),transparent_65%),radial-gradient(22rem_12rem_at_90%_10%,color-mix(in_srgb,var(--accent-3)_18%,transparent),transparent_60%)]" />
-          ) : (
-            <img
-              src={cover}
-              alt=""
-              className="h-full w-full object-cover opacity-75 saturate-[0.92] transition-transform duration-700 group-hover:scale-[1.07]"
-              loading="lazy"
-              decoding="async"
-              onError={() => {
-                if (tournament.coverUrl && !coverBroken) setCoverBroken(true);
-                else setFallbackBroken(true);
-              }}
-            />
-          )}
+        {/* 封面带：只在办赛方上传了封面时出现；没有封面就整块不渲染，卡片首元素是标题。 */}
+        {cover ? (
+        <div className="relative h-36 shrink-0 overflow-hidden">
+          <img
+            src={cover}
+            alt=""
+            className="h-full w-full object-cover opacity-75 saturate-[0.92] transition-transform duration-700 group-hover:scale-[1.07]"
+            loading="lazy"
+            decoding="async"
+            onError={() => setCoverBroken(true)}
+          />
           <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/55 to-transparent" />
           <div className="scanline absolute inset-0" />
 
@@ -118,6 +102,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
             <ArrowUpRight className="h-4 w-4 shrink-0 text-muted transition-all duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-ember" />
           </div>
         </div>
+        ) : null}
 
         <div className="flex flex-1 flex-col gap-2.5 p-3.5">
           <div>

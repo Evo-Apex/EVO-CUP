@@ -3,28 +3,23 @@ import { Filter, RotateCcw, Search } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Label, Select } from "@/components/ui/form";
-import { RANK_PRESETS } from "@/features/hall/meta";
 import { POSITION_OPTIONS } from "@/features/team/shared";
-import { positionLabel } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
 export interface HallFilterState {
   /** 位置：`all` 或不筛选时表示不限。 */
   role: string;
-  /** 段位关键词（原始输入，页面负责防抖）。 */
-  rank: string;
   /** 全文关键词（原始输入，页面负责防抖）。 */
   q: string;
 }
 
-export const EMPTY_FILTER: HallFilterState = { role: "all", rank: "", q: "" };
+export const EMPTY_FILTER: HallFilterState = { role: "all", q: "" };
 
 export function isFilterDirty(filters: HallFilterState): boolean {
-  return filters.role !== "all" || filters.rank.trim().length > 0 || filters.q.trim().length > 0;
+  return filters.role !== "all" || filters.q.trim().length > 0;
 }
 
 /**
- * 大厅筛选条：位置（下拉）+ 段位（输入 + 常见段位快捷键）+ 关键词。
+ * 大厅筛选条：位置（下拉）+ 关键词。
  * 输入框保持「原始输入」受控，防抖在页面里做，避免每敲一个字都打一次请求。
  */
 export function HallFilters({
@@ -52,7 +47,7 @@ export function HallFilters({
         </span>
       </div>
 
-      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.3fr)_auto] xl:items-end">
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-[10rem_minmax(0,1fr)_auto] xl:items-end">
         <Field>
           <Label htmlFor="hall-filter-role">位置</Label>
           <Select
@@ -68,18 +63,6 @@ export function HallFilters({
               </option>
             ))}
           </Select>
-        </Field>
-
-        <Field>
-          <Label htmlFor="hall-filter-rank">段位</Label>
-          <Input
-            id="hall-filter-rank"
-            value={value.rank}
-            onChange={(event) => onChange({ rank: event.target.value })}
-            placeholder="例如 钻石"
-            maxLength={16}
-            className="h-9"
-          />
         </Field>
 
         <Field>
@@ -108,37 +91,6 @@ export function HallFilters({
           <RotateCcw className="h-3.5 w-3.5" />
           重置
         </Button>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-3">
-        <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/80">
-          常见段位
-        </span>
-        {RANK_PRESETS.map((rank) => {
-          const active = value.rank.trim() === rank;
-          return (
-            <button
-              key={rank}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onChange({ rank: active ? "" : rank })}
-              className={cn(
-                "clip-notch-sm border px-2 py-0.5 font-mono text-[13px] tracking-[0.12em] transition-colors",
-                active
-                  ? "border-ember/60 bg-ember/15 text-ember"
-                  : "border-line bg-white/[0.03] text-muted hover:border-line/80 hover:text-ink",
-              )}
-            >
-              {rank}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mt-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted/70">
-        role={value.role === "all" ? "any" : positionLabel(value.role)} · rank=
-        {value.rank.trim().length > 0 ? value.rank.trim() : "any"} · q=
-        {value.q.trim().length > 0 ? value.q.trim() : "any"}
       </div>
     </Card>
   );

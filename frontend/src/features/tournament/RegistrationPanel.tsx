@@ -10,16 +10,27 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Label, Select } from "@/components/ui/form";
 import { RegStatusBadge, TeamLogo } from "@/components/hud";
+import { MIN_PLAYERS_TO_REGISTER, registrableCount } from "@/features/mercenary/shared";
 import { RegistrationFormDialog } from "@/features/tournament/RegistrationFormDialog";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
 import { api, qk } from "@/lib/api";
-import { countdown } from "@/lib/format";
+import { countdown, formatDateTime, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import type { RegistrationView, TeamView, TournamentView } from "@/lib/types";
+import type { TeamView, TournamentView } from "@/lib/types";
 
-function mainRosterCount(team: TeamView): number {
-  return team.members.filter((member) => member.role !== "sub").length;
+/** 房间码在开赛前 5 分钟解锁（和后端 roomCodeLead 一致）。 */
+const ROOM_CODE_LEAD_MS = 5 * 60 * 1000;
+
+/** 房间码解锁时间：开赛前 5 分钟。 */
+function roomCodeUnlockAt(startsAt: string): string {
+  const start = new Date(startsAt).getTime();
+  return Number.isNaN(start) ? "" : new Date(start - ROOM_CODE_LEAD_MS).toISOString();
+}
+
+/** 队里有几个人：2026-12-15 起不分主力替补，满 3 人就能报名。 */
+function memberCountOf(team: TeamView): number {
+  return team.members.length;
 }
 
 function InfoCell({ label, value, accent }: { label: string; value: string; accent?: string }) {
@@ -79,15 +90,6 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
     void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
   };
 
-  const checkinMutation = useMutation({
-    mutationFn: () => api.post<RegistrationView>(`/tournaments/${tournament.id}/checkin`),
-    onSuccess: () => {
-      toast.success("签到成功，房间码已解锁");
-      invalidateAll();
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
   const withdrawMutation = useMutation({
     mutationFn: () => api.post<void>(`/tournaments/${tournament.id}/withdraw`),
     onSuccess: () => {
@@ -127,13 +129,13 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
       <Card>
         <CardHeader>
           <CardTitle>报名通道</CardTitle>
-          <CardDescription>由队长代表战队提交报名，3 人主力齐整才能参赛。</CardDescription>
+          <CardDescription>由队长代表战队提交报名，队里满 3 人才能参赛。</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="border border-line/70 bg-black/25 px-4 py-6 text-center">
             <LogIn className="mx-auto h-6 w-6 text-muted" />
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              登录后即可查看我的战队、提交报名与签到。
+              登录后即可查看我的战队、提交报名。
             </p>
             <Link to="/login" className="mt-4 block">
               <Button className="w-full">登录 / 注册</Button>
@@ -147,13 +149,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   /* ---------- 已有报名 ---------- */
   if (registration) {
     const team = registration.team;
-    const canCheckin =
-      isCaptain &&
-      registration.status === "confirmed" &&
-      tournament.status === "checkin" &&
-      !registration.isCheckedIn;
-    const canFetchRoomCode =
-      registration.status === "confirmed" && registration.isCheckedIn && tournament.roomCodeUnlocked;
+    // 2026-12-15 起取消签到：已确认的队伍到开赛前 5 分钟就能拿房间码。
+    const canFetchRoomCode = registration.status === "confirmed" && tournament.roomCodeUnlocked;
     const badges = registration.seasonBadges ?? [];
     const roster = registration.roster ?? [];
     const hasProfile =
@@ -173,7 +170,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             {registration.status === "waitlist"
               ? "当前在候补队列，名额释放后会自动递补。"
               : registration.status === "confirmed"
-                ? "名额已确认，请在签到窗口内完成签到。"
+                ? "名额已确认，不用签到，开赛前 5 分钟在这里看房间码。"
                 : registration.status === "disqualified"
                   ? "该报名已被取消资格，请联系裁判。"
                   : "报名已提交，等待裁判确认。"}
@@ -198,11 +195,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               value={registration.waitlistPos > 0 ? `#${registration.waitlistPos}` : "—"}
               accent="text-flare"
             />
-            <InfoCell
-              label="签到状态"
-              value={registration.isCheckedIn ? "已签到" : "未签到"}
-              accent={registration.isCheckedIn ? "text-emerald-300" : "text-muted"}
-            />
+            <InfoCell label="报名截止" value={formatDateTime(tournament.registrationClosesAt)} />
           </div>
 
           {hasProfile ? (
@@ -263,7 +256,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                         {entry.nickname || "—"}
                       </span>
                       <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
-                        {entry.eaId || "—"} · {entry.rankTier || "未定级"}
+                        {entry.eaId || "—"}
                       </span>
                       {entry.rankScreenshotUrl ? (
                         <a
@@ -325,52 +318,22 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                   获取房间码
                 </Button>
               )
-            ) : registration.status === "confirmed" && registration.isCheckedIn ? (
+            ) : registration.status === "confirmed" ? (
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted">签到结束后统一解锁</span>
+                <span className="text-xs text-muted">开赛前 5 分钟解锁</span>
                 <span className="font-mono text-sm tabular-nums text-flare">
-                  {countdown(tournament.checkinClosesAt)}
+                  {countdown(roomCodeUnlockAt(tournament.startsAt))}
                 </span>
               </div>
             ) : (
               <p className="text-xs leading-relaxed text-muted">
-                完成签到后即可查看房间码。
+                名额确认后，开赛前 5 分钟可以看房间码。
               </p>
             )}
           </div>
 
-          {canCheckin ? (
-            <Button
-              className="w-full"
-              disabled={checkinMutation.isPending}
-              onClick={() => checkinMutation.mutate()}
-            >
-              {checkinMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ShieldCheck className="h-4 w-4" />
-              )}
-              确认签到
-            </Button>
-          ) : null}
-
           {!isCaptain ? (
-            <p className="text-xs leading-relaxed text-muted">仅队长可执行签到与退赛；队员可查看报名与房间码。</p>
-          ) : null}
-
-          {registration.status === "confirmed" && tournament.status === "checkin" && registration.isCheckedIn ? (
-            <p className="flex items-center gap-1.5 font-mono text-[12px] uppercase tracking-[0.18em] text-emerald-300">
-              <ShieldCheck className="h-3.5 w-3.5" /> 签到已完成
-            </p>
-          ) : null}
-
-          {tournament.status === "checkin" && registration.status === "confirmed" ? (
-            <div className="flex items-center justify-between border border-line/60 bg-white/[0.02] px-3 py-2 text-xs text-muted">
-              <span>签到窗口剩余</span>
-              <span className="font-mono tabular-nums text-flare">
-                {countdown(tournament.checkinClosesAt)}
-              </span>
-            </div>
+            <p className="text-xs leading-relaxed text-muted">仅队长可退赛；队员可查看报名与房间码。</p>
           ) : null}
 
           {tournament.status === "registering" && isCaptain ? (
@@ -385,7 +348,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           ) : null}
 
           <p className="font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
-            房间码仅对已确认且已签到队伍可见；退出报名仅限报名阶段，由队长操作。
+            房间码仅对已确认的队伍可见，开赛前 5 分钟解锁；退出报名仅限报名阶段，由队长操作。
           </p>
         </CardContent>
 
@@ -422,11 +385,25 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
 
   /* ---------- 未报名 ---------- */
   const selectedTeam = captainTeams.find((team) => team.id === selectedTeamId) ?? null;
-  const selectedMains = selectedTeam ? mainRosterCount(selectedTeam) : 0;
+  const selectedMains = selectedTeam ? memberCountOf(selectedTeam) : 0;
+  // 赛事允许雇佣兵时，本队雇佣兵也算人数，最多算 2 人（2026-12-15 维护者定的）。
+  const mercenaryEnabled = Boolean(tournament.mercenaryEnabled);
+  const selectedMercenaries = selectedTeam && mercenaryEnabled ? (selectedTeam.mercenaryCount ?? 0) : 0;
+  const selectedPlayable = registrableCount(selectedMains, selectedMercenaries);
+  const enoughPlayers = selectedPlayable >= MIN_PLAYERS_TO_REGISTER;
+  // 和后端同一口径：停用的队、没过赛事组审核的队都不能报名（停用优先提示）。
+  const teamBlock = !selectedTeam
+    ? null
+    : selectedTeam.status === "suspended"
+      ? "战队已停用，暂不能报名。"
+      : selectedTeam.verifyStatus !== "approved"
+        ? "战队还没通过赛事组审核，通过后才能报名。"
+        : null;
   const canRegister =
     tournament.status === "registering" &&
     Boolean(selectedTeam) &&
-    selectedMains >= 3;
+    enoughPlayers &&
+    !teamBlock;
 
   return (
     <Card>
@@ -434,8 +411,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
         <CardTitle>报名通道</CardTitle>
         <CardDescription>
           {tournament.status === "registering"
-            ? "选择战队提交报名，确认后名额进入已确认队列。"
-            : `当前赛事状态为「${tournament.status === "checkin" ? "签到中" : tournament.status === "ongoing" ? "进行中" : tournament.status === "finished" ? "已结束" : "筹备中"}」，报名已关闭。`}
+            ? `选择战队提交报名，${formatDateTime(tournament.registrationClosesAt)} 截止（开赛前 3 小时）。`
+            : `当前赛事状态为「${statusLabel(tournament.status)}」，报名已关闭。`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -445,7 +422,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           <div className="border border-line/70 bg-black/25 px-4 py-5 text-center">
             <UserPlus className="mx-auto h-6 w-6 text-muted" />
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              还没有加入任何战队。先组建或加入一支 3 人主力的战队再来报名。
+              还没有加入任何战队。先建队或接受转会邀请，队里满 3 人再来报名。
             </p>
             <Link to="/teams" className="mt-3 block">
               <Button variant="secondary" size="sm" className="w-full">
@@ -478,7 +455,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                 <option value="">— 请选择战队 —</option>
                 {captainTeams.map((team) => (
                   <option key={team.id} value={team.id}>
-                    {team.name} · {team.tag} · 主力 {mainRosterCount(team)}/3
+                    {team.name} · {team.tag} · {memberCountOf(team)} 人
                   </option>
                 ))}
               </Select>
@@ -492,18 +469,29 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                     {selectedTeam.name}
                   </div>
                   <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                    {selectedTeam.tag} · 主力 {selectedMains}/3 · 全队 {selectedTeam.memberCount} 人
+                    {selectedTeam.tag} · 队员 {selectedMains} 人
+                    {selectedMercenaries > 0 ? ` · 雇佣兵 ${selectedMercenaries} 人` : ""}
                   </div>
                 </div>
-                <Badge tone={selectedMains >= 3 ? "success" : "ember"}>
-                  {selectedMains >= 3 ? "阵容齐整" : "主力不足"}
+                <Badge tone={enoughPlayers ? "success" : "ember"}>
+                  {enoughPlayers ? "人数够了" : "人数不够"}
                 </Badge>
               </div>
             ) : null}
 
-            {selectedTeam && selectedMains < 3 ? (
+            {selectedTeam && !enoughPlayers ? (
               <p className="border border-ember/30 bg-ember/[0.06] px-3 py-2 text-xs leading-relaxed text-ember">
-                该战队主力不足 3 人，无法提交报名。请先在战队页补齐阵容。
+                {mercenaryEnabled
+                  ? "队员加雇佣兵不足 3 人（雇佣兵最多算 2 人），无法提交报名。"
+                  : (selectedTeam.mercenaryCount ?? 0) > 0
+                    ? "本场不允许带雇佣兵，队里要有 3 名队员才能报名。"
+                    : "队里不足 3 人，无法提交报名。先去转会大厅邀请队员。"}
+              </p>
+            ) : null}
+
+            {teamBlock ? (
+              <p className="border border-ember/30 bg-ember/[0.06] px-3 py-2 text-xs leading-relaxed text-ember">
+                {teamBlock}
               </p>
             ) : null}
 
@@ -517,13 +505,14 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             </Button>
 
             <p className="text-center font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-              下一步填写 QQ / 段位截图 / 赛季徽章与阵容
+              下一步确认阵容和联系 QQ，资料自动带出
             </p>
 
             <RegistrationFormDialog
               open={formOpen}
               onOpenChange={setFormOpen}
               tournamentId={tournament.id}
+              mercenaryEnabled={Boolean(tournament.mercenaryEnabled)}
               team={selectedTeam}
               onRegistered={invalidateAll}
             />
@@ -532,7 +521,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
 
         <p className="border-t border-line/60 pt-3 font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
           仅队长可代队报名；名额上限 {tournament.maxTeams} 队，满员后自动进入候补。
-          房间码仅对已确认且已签到队伍可见。
+          不用签到，房间码开赛前 5 分钟对已确认的队伍解锁。
         </p>
       </CardContent>
     </Card>

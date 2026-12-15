@@ -435,12 +435,12 @@ type restorePlan struct {
 //   - 这些表需要「把空值的那几行单独插一次并省略该列」，其余表用默认实现。
 type insertRestoreFunc[T any] func(tx *gorm.DB, items []T) error
 
-// BackupFilename 生成导出文件名：apexnexus-backup-<yyyymmdd-hhmmss>.json。
+// BackupFilename 生成导出文件名：evo-cup-backup-<yyyymmdd-hhmmss>.json。
 //
 // 只由导出时间拼装、不含任何用户输入，因此可以直接放进 Content-Disposition；
 // 带上时分秒是因为同一天可能导好几次（改动前后各一份做对比）。
 func BackupFilename(exportedAt time.Time) string {
-	return "apexnexus-backup-" + exportedAt.UTC().Format("20060102-150405") + ".json"
+	return "evo-cup-backup-" + exportedAt.UTC().Format("20060102-150405") + ".json"
 }
 
 // ExportBackup 导出十四张表的全站快照（默认全站；只导部分表走 ExportBackupFiltered）。

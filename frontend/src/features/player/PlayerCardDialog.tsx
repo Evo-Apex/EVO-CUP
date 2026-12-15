@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   Crosshair,
-  Gamepad2,
   History,
   IdCard,
   Loader2,
@@ -17,7 +16,8 @@ import { TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { MemberAvatar, PositionBadge, RankTag, RoleBadge } from "@/features/team/shared";
+import { MemberAvatar, PositionBadge, RoleBadge } from "@/features/team/shared";
+import { LegendIcon } from "@/components/LegendIcon";
 import { ApiError } from "@/lib/api";
 import { formatFullDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -250,7 +250,7 @@ function TeamHistoryTimeline({ items }: { items: PlayerCardView["teamHistory"] }
             {item.current ? <Badge tone="success">现役</Badge> : null}
           </div>
           <div className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-            {item.role === "captain" ? "队长" : item.role === "sub" ? "替补" : "主力"} · 加入于{" "}
+            {item.role === "captain" ? "队长" : "队员"} · 加入于{" "}
             {formatFullDateTime(item.joinedAt)}
           </div>
         </li>
@@ -276,7 +276,7 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
 
   return (
     <div className="space-y-5">
-      {/* 头部：头像 / 用户名 / EA ID / 段位 / 简介 */}
+      {/* 头部：头像 / 用户名 / EA ID / 简介 */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
         <MemberAvatar name={data.username} avatarUrl={data.avatarUrl} className="h-16 w-16 text-base" />
         <div className="min-w-0 flex-1">
@@ -300,10 +300,6 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] tracking-wide text-muted">
             <span className="text-ink">EA ID：{data.eaId || "未填写"}</span>
-            <span aria-hidden className="text-line">
-              |
-            </span>
-            <RankTag tier={data.rankTier} />
             {data.createdAt ? (
               <>
                 <span aria-hidden className="text-line">
@@ -334,26 +330,26 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        {/* 本命传奇 */}
+        {/* 比赛常用传奇：裁判录分时记的，按局数从多到少（2026-12-14 替换掉自己填的「本命传奇」） */}
         <section>
-          <SectionHeading
-            index="01"
-            label="本命传奇"
-            hint={data.degraded ? undefined : `${data.favoriteLegends.length} / 8`}
-          />
-          {data.degraded ? (
+          <SectionHeading index="01" label="比赛常用传奇" />
+          {data.matchLegends === null ? (
             <Hint>暂不可用</Hint>
-          ) : data.favoriteLegends.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {data.favoriteLegends.map((legend) => (
-                <Badge key={legend} tone="ember" className="normal-case tracking-[0.06em]">
-                  <Gamepad2 className="h-3 w-3" />
-                  {legend}
-                </Badge>
+          ) : data.matchLegends.length > 0 ? (
+            <ul className="flex flex-wrap gap-2">
+              {data.matchLegends.map((legend) => (
+                <li
+                  key={legend.legend}
+                  className="clip-notch-sm flex items-center gap-2 border border-line/80 bg-void/50 py-1 pl-1 pr-2.5"
+                >
+                  <LegendIcon icon={legend.icon} className="h-6 w-6 text-ink" />
+                  <span className="text-[13px] text-ink">{legend.name}</span>
+                  <span className="font-mono text-[12px] tabular-nums text-muted">{legend.games} 局</span>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <Hint>还没有选择本命传奇</Hint>
+            <Hint>比赛里还没有记录</Hint>
           )}
         </section>
 

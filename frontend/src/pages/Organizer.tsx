@@ -22,7 +22,7 @@ import { Skeleton } from "@/components/ui/misc";
 import { DROP_MODES, dropModeMeta } from "@/features/drop/modes";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
-import { APEX_MAPS } from "@/lib/maps";
+import { APEX_MAPS, mapLabel } from "@/lib/maps";
 import type { DropMode, TournamentView } from "@/lib/types";
 import { isAdmin, useAuthStore } from "@/store/auth";
 
@@ -268,7 +268,7 @@ function TournamentCard({
   onEdit: (tournament: TournamentView) => void;
 }) {
   const queryClient = useQueryClient();
-  const mapName = APEX_MAPS.find((map) => map.id === tournament.dropMap)?.name ?? tournament.dropMap;
+  const mapName = mapLabel(tournament.dropMap);
   const mode = (tournament.dropMode as DropMode) ?? "random";
 
   const resetMutation = useMutation({
@@ -454,7 +454,7 @@ export default function Organizer() {
 
       <section className="flex flex-wrap items-center gap-3 border border-line/60 bg-panel/40 px-4 py-3 font-mono text-[11px] uppercase leading-relaxed tracking-[0.14em] text-muted">
         <CalendarClock className="h-3.5 w-3.5 shrink-0 text-ion" aria-hidden />
-        改开赛时间会同步重算签到窗口（开赛前 30 分钟开签到、前 5 分钟关）；
+        改开赛时间会同步改报名截止时间（开赛前 3 小时截止报名，房间码开赛前 5 分钟解锁）；
         换选点模式会清空旧顺位，下次打开跳点板按新模式重排。
       </section>
 

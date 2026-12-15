@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -7,6 +7,7 @@ import {
   Crosshair,
   Crown,
   Download,
+  Swords,
   ListOrdered,
   Loader2,
   RotateCcw,
@@ -22,12 +23,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Label, Select } from "@/components/ui/form";
 import { LiveDot, SectionTitle, TeamLogo } from "@/components/hud";
+import { LegendIcon } from "@/components/LegendIcon";
 import { adminKeys } from "@/features/admin/keys";
 import { killsCapLabel, killsScore, placementPoints, rowScore } from "@/features/admin/scoring";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useAuthStore } from "@/store/auth";
 import type {
+  MatchLegendsView,
+  MatchLineupMember,
   MatchResultView,
   MatchView,
   RegistrationView,
@@ -42,6 +46,19 @@ interface RowDraft {
   teamId: string;
   kills: string;
 }
+
+/** 录分时每队每人选的传奇：teamId → userId → 传奇编号（空串 = 不记）。 */
+type LegendDraft = Record<string, Record<string, string>>;
+
+/** 一局里一支队只有 3 个人上场，和后端 maxLegendPicksPerTeam 一致。 */
+const MAX_LEGENDS_PER_TEAM = 3;
+
+const LINEUP_ROLE_LABELS: Record<MatchLineupMember["role"], string> = {
+  captain: "队长",
+  member: "队员",
+  sub: "队员",
+  mercenary: "雇佣兵",
+};
 
 const MATCH_STATUS_LABELS: Record<MatchView["status"], string> = {
   scheduled: "待开始",
@@ -164,6 +181,52 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
   const currentMatch = matches.find((match) => match.id === matchId) ?? null;
   const matchNumber = currentMatch?.matchNumber ?? 0;
 
+  // 每人用的传奇（选填）：名单、各队可选的人、本局已记的传奇都从这里来。
+  const legendsQuery = useQuery({
+    queryKey: [...qk.matches(tournament.id), matchId, "legends"] as const,
+    queryFn: () => api.get<MatchLegendsView>(`/admin/matches/${encodeURIComponent(matchId)}/legends`),
+    enabled: Boolean(matchId),
+  });
+  const legendOptions = legendsQuery.data?.legends ?? [];
+  const lineupByTeam = useMemo(() => {
+    const map = new Map<string, MatchLineupMember[]>();
+    for (const team of legendsQuery.data?.teams ?? []) map.set(team.teamId, team.members);
+    return map;
+  }, [legendsQuery.data]);
+
+  const [legendDraft, setLegendDraft] = useState<LegendDraft>({});
+  const [legendSeededFor, setLegendSeededFor] = useState("");
+  const [openLegendTeam, setOpenLegendTeam] = useState("");
+
+  // 换了对局、或名单第一次拉到时，用本局已记的传奇铺底稿。
+  useEffect(() => {
+    const data = legendsQuery.data;
+    if (!data || legendSeededFor === matchId) return;
+    const draft: LegendDraft = {};
+    for (const pick of data.picks) {
+      draft[pick.teamId] = { ...(draft[pick.teamId] ?? {}), [pick.userId]: pick.legend };
+    }
+    setLegendDraft(draft);
+    setLegendSeededFor(matchId);
+    setOpenLegendTeam("");
+  }, [legendsQuery.data, legendSeededFor, matchId]);
+
+  /** 只算还在名单里的人：队员中途离队后，旧底稿里的人不再提交。 */
+  const picksOf = useCallback(
+    (teamId: string) => {
+      const members = lineupByTeam.get(teamId) ?? [];
+      const draft = legendDraft[teamId] ?? {};
+      return members
+        .filter((member) => Boolean(draft[member.userId]))
+        .map((member) => ({ userId: member.userId, legend: draft[member.userId] }));
+    },
+    [legendDraft, lineupByTeam],
+  );
+
+  const setLegend = (teamId: string, userId: string, legend: string) => {
+    setLegendDraft((prev) => ({ ...prev, [teamId]: { ...(prev[teamId] ?? {}), [userId]: legend } }));
+  };
+
   // 已录成绩按名次排好，供「本局已有结果」列表展示与逐队置零
   const matchResults = useMemo(() => {
     const list = currentMatch?.results ?? [];
@@ -237,7 +300,12 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
   const submitMutation = useMutation({
     mutationFn: (payload: {
       matchId: string;
-      results: { teamId: string; placement: number; kills: number }[];
+      results: {
+        teamId: string;
+        placement: number;
+        kills: number;
+        legends: { userId: string; legend: string }[];
+      }[];
     }) =>
       api.post<StandingsView>(`/admin/matches/${payload.matchId}/results`, {
         results: payload.results,
@@ -254,6 +322,8 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
       void queryClient.invalidateQueries({ queryKey: qk.tournament(tournament.id) });
       void queryClient.invalidateQueries({ queryKey: qk.matches(tournament.id) });
       void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+      // 选手卡片的「比赛常用传奇」跟着变
+      void queryClient.invalidateQueries({ queryKey: ["player"] });
     },
     onError: (error) => {
       toast.error((error as Error).message);
@@ -273,6 +343,9 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
       if (!Number.isInteger(kills)) return `第 ${row.placement} 名击杀数需要填写整数`;
       if (kills < 0) return `第 ${row.placement} 名击杀数不能为负`;
       if (kills > 99) return `第 ${row.placement} 名击杀数不要超过 99`;
+      if (picksOf(row.teamId).length > MAX_LEGENDS_PER_TEAM) {
+        return `第 ${row.placement} 名的传奇最多记 ${MAX_LEGENDS_PER_TEAM} 人（一局只有 3 人上场）`;
+      }
     }
     return null;
   };
@@ -290,6 +363,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
         teamId: row.teamId,
         placement: row.placement,
         kills: parseKills(row.kills),
+        legends: picksOf(row.teamId),
       })),
     });
   };
@@ -586,6 +660,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
           </CardTitle>
           <CardDescription>
             名次按行序 1 → N 自动连续，队伍不可重复。击杀按 1 杀 1 分计入，名次分表固定为 ALGS 标准表。
+            点每行的「传奇」记下队员这局用的传奇：只有记了传奇的人才会结算这局的个人积分，选手卡片也会统计常用传奇。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -609,13 +684,18 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
                       <th className="py-2 pr-2 font-medium">队伍</th>
                       <th className="w-24 py-2 pr-2 font-medium">击杀</th>
                       <th className="w-28 py-2 pr-2 font-medium">名次分</th>
-                      <th className="w-24 py-2 text-right font-medium">本局得分</th>
+                      <th className="w-24 py-2 pr-2 text-right font-medium">本局得分</th>
+                      <th className="w-28 py-2 text-right font-medium">传奇</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {preview.map((row, index) => (
+                    {preview.map((row, index) => {
+                      const lineup = row.teamId ? (lineupByTeam.get(row.teamId) ?? []) : [];
+                      const pickedCount = row.teamId ? picksOf(row.teamId).length : 0;
+                      const legendOpen = Boolean(row.teamId) && openLegendTeam === row.teamId;
+                      return (
+                      <Fragment key={row.placement}>
                       <tr
-                        key={row.placement}
                         className="border-b border-line/40 transition-colors last:border-0 hover:bg-white/[0.03]"
                       >
                         <td className="py-1.5 pr-2">
@@ -660,7 +740,7 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
                         <td className="py-1.5 pr-2 font-mono text-[12px] tabular-nums text-muted">
                           {placementPoints(row.placement)} 分
                         </td>
-                        <td className="py-1.5 text-right">
+                        <td className="py-1.5 pr-2 text-right">
                           <span className="inline-flex items-center gap-1 font-display text-base font-bold tabular-nums text-ion">
                             {row.total}
                             {row.capped ? (
@@ -671,8 +751,78 @@ export function ScoreEntryPanel({ tournament }: { tournament: TournamentView }) 
                             ) : null}
                           </span>
                         </td>
+                        <td className="py-1.5 text-right">
+                          <Button
+                            type="button"
+                            variant={pickedCount > 0 ? "secondary" : "ghost"}
+                            size="sm"
+                            className="h-8 px-2.5 text-[12px]"
+                            disabled={!row.teamId || legendsQuery.isLoading}
+                            aria-expanded={legendOpen}
+                            aria-label={`第 ${row.placement} 名队员用的传奇`}
+                            onClick={() => setOpenLegendTeam(legendOpen ? "" : row.teamId)}
+                          >
+                            <Swords className="h-3.5 w-3.5" />
+                            {pickedCount}/{MAX_LEGENDS_PER_TEAM}
+                          </Button>
+                        </td>
                       </tr>
-                    ))}
+                      {legendOpen ? (
+                        <tr className="border-b border-line/40 bg-black/25">
+                          <td colSpan={6} className="px-2 py-3">
+                            {lineup.length === 0 ? (
+                              <p className="text-xs text-muted">这支队现在没有队员，记不了传奇。</p>
+                            ) : (
+                              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                                {lineup.map((member) => {
+                                  const value = legendDraft[row.teamId]?.[member.userId] ?? "";
+                                  const icon = legendOptions.find((legend) => legend.key === value)?.icon;
+                                  return (
+                                    <div key={member.userId} className="flex items-center gap-2">
+                                      <span className="flex h-9 w-9 shrink-0 items-center justify-center border border-line bg-black/40 text-ink">
+                                        {icon ? (
+                                          <LegendIcon icon={icon} className="h-6 w-6" />
+                                        ) : (
+                                          <span className="font-mono text-[11px] text-muted/60">—</span>
+                                        )}
+                                      </span>
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5 truncate text-[12px] text-ink">
+                                          <span className="truncate">{member.name}</span>
+                                          <span className="shrink-0 font-mono text-[11px] text-muted">
+                                            {LINEUP_ROLE_LABELS[member.role]}
+                                          </span>
+                                        </div>
+                                        <Select
+                                          value={value}
+                                          aria-label={`${member.name} 这局用的传奇`}
+                                          className="mt-1 h-8 text-[12px]"
+                                          onChange={(event) => setLegend(row.teamId, member.userId, event.target.value)}
+                                        >
+                                          <option value="">— 没上场 / 不记 —</option>
+                                          {legendOptions.map((legend) => (
+                                            <option key={legend.key} value={legend.key}>
+                                              {legend.name}
+                                            </option>
+                                          ))}
+                                        </Select>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {pickedCount > MAX_LEGENDS_PER_TEAM ? (
+                              <p className="mt-2 text-[12px] text-flare">
+                                一局只有 3 人上场，最多记 {MAX_LEGENDS_PER_TEAM} 人。
+                              </p>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ) : null}
+                      </Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

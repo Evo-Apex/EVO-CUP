@@ -85,7 +85,7 @@ export function FeedbackProcess() {
 
       <p className="mt-4 flex items-start gap-2 border border-line/70 bg-panel-2/50 px-3 py-2 text-[13px] leading-relaxed text-muted">
         <ShieldHalf className="mt-0.5 h-3 w-3 shrink-0 text-ember" />
-        比赛进行中的紧急问题（房间码、签到）请直接找当日裁判；从这里提交仍然会留下完整记录。
+        比赛进行中的紧急问题（房间码、进房）请直接找当日裁判；从这里提交仍然会留下完整记录。
       </p>
     </Card>
   );

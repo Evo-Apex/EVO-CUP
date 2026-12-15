@@ -40,7 +40,7 @@ func SeedDemo(svc *Service) error {
 		EAID:         "ApexNexus-Ref",
 		RankTier:     model.RankPredator,
 		PreferredRoles: model.StringList{
-			string(model.PosController),
+			string(model.PosSlot1),
 		},
 		Bio: "官方裁判账号，负责录分与赛程推进。",
 	}
@@ -69,9 +69,9 @@ func SeedDemo(svc *Service) error {
 				pos      model.Position
 				tier     model.RankTier
 			}{
-				{"wraith_king", model.PosSkirmisher, model.RankPredator},
-				{"bangalore_ace", model.PosAssault, model.RankMaster},
-				{"lifeline_luv", model.PosSupport, model.RankMaster},
+				{"wraith_king", model.PosSlot1, model.RankPredator},
+				{"bangalore_ace", model.PosSlot2, model.RankMaster},
+				{"lifeline_luv", model.PosSlot3, model.RankMaster},
 			},
 		},
 		{
@@ -82,9 +82,9 @@ func SeedDemo(svc *Service) error {
 				pos      model.Position
 				tier     model.RankTier
 			}{
-				{"catalyst_main", model.PosController, model.RankMaster},
-				{"seer_scope", model.PosRecon, model.RankDiamond},
-				{"newcastle_wall", model.PosSupport, model.RankMaster},
+				{"catalyst_main", model.PosSlot1, model.RankMaster},
+				{"seer_scope", model.PosSlot2, model.RankDiamond},
+				{"newcastle_wall", model.PosSlot3, model.RankMaster},
 			},
 		},
 		{
@@ -95,9 +95,9 @@ func SeedDemo(svc *Service) error {
 				pos      model.Position
 				tier     model.RankTier
 			}{
-				{"octane_rush", model.PosSkirmisher, model.RankDiamond},
-				{"horizon_drift", model.PosRecon, model.RankDiamond},
-				{"gibby_dome", model.PosSupport, model.RankPlatinum},
+				{"octane_rush", model.PosSlot1, model.RankDiamond},
+				{"horizon_drift", model.PosSlot2, model.RankDiamond},
+				{"gibby_dome", model.PosSlot3, model.RankPlatinum},
 			},
 		},
 		{
@@ -108,9 +108,9 @@ func SeedDemo(svc *Service) error {
 				pos      model.Position
 				tier     model.RankTier
 			}{
-				{"ash_blade", model.PosAssault, model.RankPredator},
-				{"vantage_eye", model.PosRecon, model.RankMaster},
-				{"maggie_ram", model.PosAssault, model.RankMaster},
+				{"ash_blade", model.PosSlot1, model.RankPredator},
+				{"vantage_eye", model.PosSlot2, model.RankMaster},
+				{"maggie_ram", model.PosSlot3, model.RankMaster},
 			},
 		},
 		{
@@ -121,9 +121,9 @@ func SeedDemo(svc *Service) error {
 				pos      model.Position
 				tier     model.RankTier
 			}{
-				{"fuse_boom", model.PosAssault, model.RankDiamond},
-				{"crypto_drone", model.PosRecon, model.RankDiamond},
-				{"loba_loot", model.PosSupport, model.RankPlatinum},
+				{"fuse_boom", model.PosSlot1, model.RankDiamond},
+				{"crypto_drone", model.PosSlot2, model.RankDiamond},
+				{"loba_loot", model.PosSlot3, model.RankPlatinum},
 			},
 		},
 		{
@@ -134,9 +134,9 @@ func SeedDemo(svc *Service) error {
 				pos      model.Position
 				tier     model.RankTier
 			}{
-				{"valkyrie_sky", model.PosSkirmisher, model.RankMaster},
-				{"wattson_fence", model.PosController, model.RankDiamond},
-				{"conduit_charge", model.PosSupport, model.RankDiamond},
+				{"valkyrie_sky", model.PosSlot1, model.RankMaster},
+				{"wattson_fence", model.PosSlot2, model.RankDiamond},
+				{"conduit_charge", model.PosSlot3, model.RankDiamond},
 			},
 		},
 	}
@@ -210,9 +210,8 @@ func SeedDemo(svc *Service) error {
 	ongoing := &model.Tournament{
 		ID:                  uuid.NewString(),
 		Slug:                "apexnexus-community-cup-s1",
-		Title:               "ApexNexus 社区杯 S1 · 赛点制",
+		Title:               "EVO CUP 社区杯 S1 · 赛点制",
 		Description:         "20 队上限的社区赛，赛点门槛 50 分，达标后吃鸡即夺冠。",
-		CoverURL:            "/assets/covers/community-cup.webp",
 		StartsAt:            now.Add(-40 * time.Minute),
 		CheckinOpensAt:      now.Add(-70 * time.Minute),
 		CheckinClosesAt:     now.Add(-45 * time.Minute),
@@ -236,8 +235,6 @@ func SeedDemo(svc *Service) error {
 			TournamentID: ongoing.ID,
 			TeamID:       item.team.ID,
 			Status:       model.RegConfirmed,
-			IsCheckedIn:  true,
-			CheckedInAt:  &now,
 		}
 		_ = i
 		if err := svc.DB.Create(reg).Error; err != nil {
@@ -245,7 +242,7 @@ func SeedDemo(svc *Service) error {
 		}
 	}
 
-	maps := []string{"World's Edge", "Storm Point", "Olympus"}
+	maps := []string{"世界尽头", "风暴点", "奥林匹斯"}
 	placements := [][]int{
 		{1, 3, 6, 2, 5, 4},
 		{2, 1, 4, 3, 6, 5},
@@ -295,12 +292,11 @@ func SeedDemo(svc *Service) error {
 	upcoming := &model.Tournament{
 		ID:               uuid.NewString(),
 		Slug:             "apexnexus-rookie-ladder",
-		Title:            "ApexNexus 新人阶梯赛 · 积分制",
+		Title:            "EVO CUP 新人阶梯赛 · 积分制",
 		Description:      "面向钻石以下玩家的 6 局积分赛，前 20 队锁定名额，其余进入候补队列。",
-		CoverURL:         "/assets/covers/rookie-ladder.webp",
 		StartsAt:         now.Add(26 * time.Hour),
-		CheckinOpensAt:   now.Add(26*time.Hour - checkinLead),
-		CheckinClosesAt:  now.Add(26*time.Hour - checkinCutoff),
+		CheckinOpensAt:   now.Add(26*time.Hour - registrationCloseLead),
+		CheckinClosesAt:  now.Add(26*time.Hour - roomCodeLead),
 		MaxTeams:         20,
 		Format:           model.FormatPoints,
 		Division:         model.DivisionRookie,
@@ -340,10 +336,10 @@ func SeedDemo(svc *Service) error {
 		status    model.TournamentStatus
 		teams     int
 	}{
-		{"霓虹突袭杯 · 夜场", "neon-blitz-night", "夜场快节奏积分赛，6 局定胜负。", "/assets/covers/community-cup.webp", 72 * time.Hour, model.FormatPoints, model.DivisionChallenger, 20, 6, 0, "AXN-NB-3341", model.TStatusRegistering, 4},
-		{"峡谷邀请赛 · 大师组", "canyon-invitational", "面向大师段位的邀请赛，赛点门槛 55。", "/assets/covers/legends-lineup.webp", 8 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionElite, 20, 8, 55, "AXN-CI-7719", model.TStatusRegistering, 3},
-		{"赛点之夜 #07", "matchpoint-night-07", "8 局赛点制，达标吃鸡即夺冠。", "/assets/covers/community-cup.webp", 12 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionChallenger, 16, 8, 50, "AXN-MP-0712", model.TStatusRegistering, 2},
-		{"周末闪击战 · 已结束", "weekend-blitz-finished", "上周末的 4 局积分赛，冠军已产生。", "/assets/covers/rookie-ladder.webp", -5 * 24 * time.Hour, model.FormatPoints, model.DivisionRookie, 8, 4, 0, "AXN-WB-5508", model.TStatusFinished, 4},
+		{"霓虹突袭杯 · 夜场", "neon-blitz-night", "夜场快节奏积分赛，6 局定胜负。", "", 72 * time.Hour, model.FormatPoints, model.DivisionChallenger, 20, 6, 0, "AXN-NB-3341", model.TStatusRegistering, 4},
+		{"峡谷邀请赛 · 大师组", "canyon-invitational", "面向大师段位的邀请赛，赛点门槛 55。", "", 8 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionElite, 20, 8, 55, "AXN-CI-7719", model.TStatusRegistering, 3},
+		{"赛点之夜 #07", "matchpoint-night-07", "8 局赛点制，达标吃鸡即夺冠。", "", 12 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionChallenger, 16, 8, 50, "AXN-MP-0712", model.TStatusRegistering, 2},
+		{"周末闪击战 · 已结束", "weekend-blitz-finished", "上周末的 4 局积分赛，冠军已产生。", "", -5 * 24 * time.Hour, model.FormatPoints, model.DivisionRookie, 8, 4, 0, "AXN-WB-5508", model.TStatusFinished, 4},
 	}
 	for _, spec := range extras {
 		start := now.Add(spec.offset)
@@ -354,8 +350,8 @@ func SeedDemo(svc *Service) error {
 			Description:         spec.desc,
 			CoverURL:            spec.cover,
 			StartsAt:            start,
-			CheckinOpensAt:      start.Add(-checkinLead),
-			CheckinClosesAt:     start.Add(-checkinCutoff),
+			CheckinOpensAt:      start.Add(-registrationCloseLead),
+			CheckinClosesAt:     start.Add(-roomCodeLead),
 			MaxTeams:            spec.maxTeams,
 			Format:              spec.format,
 			Division:            spec.division,
@@ -376,16 +372,11 @@ func SeedDemo(svc *Service) error {
 			n = len(created)
 		}
 		for _, item := range created[:n] {
-			checked := spec.status != model.TStatusRegistering
 			reg := &model.Registration{
 				ID:           uuid.NewString(),
 				TournamentID: tour.ID,
 				TeamID:       item.team.ID,
 				Status:       model.RegConfirmed,
-				IsCheckedIn:  checked,
-			}
-			if checked {
-				reg.CheckedInAt = &now
 			}
 			if err := svc.DB.Create(reg).Error; err != nil {
 				return err
@@ -399,8 +390,8 @@ func SeedDemo(svc *Service) error {
 		note     string
 		role     model.Position
 	}{
-		{"solo_runner", "突击位，可打残局，晚上 8 点后在线。", model.PosAssault},
-		{"support_main", "专精支援位，会打信息战，接受指挥。", model.PosSupport},
+		{"solo_runner", "一号位，能打残局，晚上 8 点后在线。", model.PosSlot1},
+		{"support_main", "三号位，会打信息战，接受指挥。", model.PosSlot3},
 	}
 	for _, spec := range lftUsers {
 		var user model.User
@@ -461,12 +452,11 @@ func seedNews(svc *Service, adminID string, now time.Time) error {
 		{
 			slug:    "community-cup-s1-preview",
 			title:   "社区杯 S1 今晚开战：赛点门槛 50 分",
-			summary: "6 支受邀战队已全部签到，8 局赛点制，达标后吃鸡即夺冠。",
-			body: "ApexNexus 社区杯 S1 今晚 20:00 开赛，6 支受邀战队已经全部完成签到。\n\n" +
+			summary: "6 支受邀战队已全部确认参赛，8 局赛点制，达标后吃鸡即夺冠。",
+			body: "EVO CUP 社区杯 S1 今晚 20:00 开赛，6 支受邀战队已经全部确认参赛。\n\n" +
 				"赛制：8 局赛点制，赛点门槛 50 分。队伍总分达到 50 分后，在后续任意一局吃鸡即夺冠，积分榜当场冻结。\n\n" +
-				"地图轮换：World's Edge → Storm Point → Olympus 循环。\n\n" +
+				"地图轮换：世界尽头 → 风暴点 → 奥林匹斯 循环。\n\n" +
 				"观赛：赛事页的实时积分榜会随裁判录分自动更新，无需刷新。",
-			cover:  "/assets/covers/community-cup.webp",
 			tags:   model.StringList{"赛事预告", "赛点制", "社区杯"},
 			pinned: true,
 			status: model.NewsPublished,
@@ -480,21 +470,19 @@ func seedNews(svc *Service, adminID string, now time.Time) error {
 				"一、赛事组别：每场赛事都会归属到 elite（精英）、challenger（挑战者）、rookie（新人）之一，默认 challenger；赛事列表支持按组别筛选。\n\n" +
 				"二、积分中心：按组别把多场赛事的成绩加总，输出战队榜与选手榜。选手数据按所在战队的赛事成绩归属，同队成员共享同一份战队数据。\n\n" +
 				"其它：后台新增数据看板、用户与战队检索、跨赛事报名总览。",
-			cover:  "/assets/covers/legends-lineup.webp",
 			tags:   model.StringList{"版本说明", "产品"},
 			status: model.NewsPublished,
 			age:    26 * time.Hour,
 		},
 		{
 			slug:    "community-rules-v1-2",
-			title:   "社区赛事规则 v1.2：报名、签到与候补",
-			summary: "满 3 名主力才能报名；开赛前 30 分钟开放签到，未签到名额自动递补给候补。",
+			title:   "社区赛事规则 v1.3：报名、候补与房间码",
+			summary: "队里满 3 人才能报名，报名时选 3～4 人上场；开赛前 3 小时报名截止，不用签到。",
 			body: "为了让赛程推进更顺畅，规则整理如下。\n\n" +
-				"报名：仅队长可提交，且队伍需要 3 名主力到齐；超出队伍上限的报名自动进入候补队列并按顺序编号。\n\n" +
-				"签到：开赛前 30 分钟开放，开赛前 5 分钟关闭。未签到的已确认队伍会被候补按顺序递补。\n\n" +
-				"房间码：仅已确认且已签到的队伍成员可见，开赛前 5 分钟解锁。\n\n" +
+				"报名：仅队长可提交，队里至少 3 人，报名时从队员里选 3～4 人上场；超出队伍上限的报名自动进入候补队列并按顺序编号。\n\n" +
+				"报名截止：开赛前 3 小时截止报名。已确认的队伍不用签到；有队伍退赛时，候补按顺序递补。\n\n" +
+				"房间码：仅已确认的队伍成员可见，开赛前 5 分钟解锁。\n\n" +
 				"录分与申诉：单局结束后 10 分钟内在赛事群提交录像，裁判以录分结果为准。",
-			cover:  "/assets/covers/rookie-ladder.webp",
 			tags:   model.StringList{"规则", "社区"},
 			status: model.NewsPublished,
 			age:    72 * time.Hour,

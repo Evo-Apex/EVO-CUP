@@ -74,25 +74,6 @@ func TestPlayerEloSnapshot(t *testing.T) {
 	}
 }
 
-func TestEloEligibleMember(t *testing.T) {
-	// 结算资格矩阵：只有 captain / member 参与，sub 一律不结算。
-	cases := []struct {
-		role model.MemberRole
-		want bool
-	}{
-		{model.MemberCaptain, true},
-		{model.MemberMember, true},
-		{model.MemberSub, false},
-		{"", true}, // 历史空角色按普通队员处理（default:member）
-	}
-	for _, c := range cases {
-		member := model.TeamMember{Role: c.role}
-		if got := eloEligibleMember(member); got != c.want {
-			t.Fatalf("role=%q 应返回 %v，got %v", c.role, c.want, got)
-		}
-	}
-}
-
 func TestEloMeanRating(t *testing.T) {
 	players := []*eloPlayer{
 		eloTestPlayer("u1", 2600, 40),

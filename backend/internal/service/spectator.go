@@ -166,7 +166,7 @@ func (s *Service) ApplyForSpectator(user *model.User, tournamentRef string) (*Sp
 	// 通知在事务提交后写：静默失败不影响申请结果。
 	if !approvedAt.IsZero() {
 		body := fmt.Sprintf("「%s」观战申请已通过，开赛前 %d 分钟可在赛事详情页查看房间号。",
-			tournament.Title, int(checkinCutoff.Minutes()))
+			tournament.Title, int(roomCodeLead.Minutes()))
 		if s.roomCodeUnlocked(&tournament) {
 			body = fmt.Sprintf("「%s」观战申请已通过，房间码已解锁，可在赛事详情页查看。", tournament.Title)
 		}
@@ -319,7 +319,7 @@ func spectatorRoomCode(t *model.Tournament, approved, unlocked bool) (string, st
 		return "", ""
 	}
 	if !unlocked {
-		return "", fmt.Sprintf("房间码将在开赛前 %d 分钟解锁", int(checkinCutoff.Minutes()))
+		return "", fmt.Sprintf("房间码将在开赛前 %d 分钟解锁", int(roomCodeLead.Minutes()))
 	}
 	code := strings.TrimSpace(t.RoomCode)
 	if code == "" {

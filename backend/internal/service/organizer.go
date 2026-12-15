@@ -46,7 +46,7 @@ func AuthorizeTournamentManage(actor *model.User, t *model.Tournament) error {
 // staffOnlyPatchFields 返回 patch 里被修改的后台专属字段（JSON 字段名）。
 //
 // 这几类字段不能下放给组织者：
-//   - status：注册 / 签到 / 进行中 / 完赛的切换会影响全站列表与报名时序；
+//   - status：报名 / 报名截止 / 进行中 / 完赛的切换会影响全站列表与报名时序；
 //   - division：组别决定积分榜归属，改错会让成绩串榜；
 //   - kind：官方 / 社区来源决定列表分组与筛选口径，组织者只能办社区赛，
 //     放开就等于允许自助「转正」成官方赛事；
@@ -122,6 +122,6 @@ func (s *Service) UpdateOrganizerTournament(actor *model.User, id string, patch 
 			return nil, Forbidden("状态、组别、来源与计分参数由后台统一管理：%s", strings.Join(fields, "、"))
 		}
 	}
-	// 委托给后台同一套更新逻辑：校验、签到窗口重算、缓存失效与 SSE publish 都不重复实现。
+	// 委托给后台同一套更新逻辑：校验、报名截止时间重算、缓存失效与 SSE publish 都不重复实现。
 	return s.UpdateTournament(actor.ID, t.ID, patch)
 }

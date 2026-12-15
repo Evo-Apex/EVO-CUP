@@ -604,7 +604,7 @@ func hallRoleFilter(raw string) (string, bool, error) {
 		return "", false, nil
 	}
 	if !validPositions[role] {
-		return "", false, BadRequest("未知的传奇定位：%s", raw)
+		return "", false, BadRequest("未知的位置：%s", raw)
 	}
 	return role, true, nil
 }
@@ -619,7 +619,7 @@ func normalizeHallPositions(raw []string) (model.StringList, error) {
 			continue
 		}
 		if !validPositions[position] {
-			return nil, BadRequest("未知的传奇定位：%s", item)
+			return nil, BadRequest("未知的位置：%s", item)
 		}
 		seen[position] = true
 		out = append(out, position)

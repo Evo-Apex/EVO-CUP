@@ -55,19 +55,9 @@ export function hasStarted(iso?: string | null): boolean {
 }
 
 export const POSITION_LABELS: Record<string, string> = {
-  assault: "突击",
-  skirmisher: "游击",
-  recon: "侦察",
-  controller: "控制",
-  support: "支援",
-};
-
-export const POSITION_ICONS: Record<string, string> = {
-  assault: "⚔",
-  skirmisher: "➤",
-  recon: "◎",
-  controller: "▣",
-  support: "✚",
+  slot1: "一号位",
+  slot2: "二号位",
+  slot3: "三号位",
 };
 
 export function positionLabel(pos?: string | null): string {
@@ -78,7 +68,7 @@ export function positionLabel(pos?: string | null): string {
 export const TOURNAMENT_STATUS_LABELS: Record<string, string> = {
   draft: "筹备中",
   registering: "报名中",
-  checkin: "签到中",
+  checkin: "报名已截止",
   ongoing: "进行中",
   finished: "已结束",
   cancelled: "已取消",

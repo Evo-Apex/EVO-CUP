@@ -72,7 +72,7 @@ func (s *Service) UpsertLFT(userID string, in LFTInput) (*LFTView, error) {
 	for _, role := range in.PreferredRoles {
 		role = strings.TrimSpace(role)
 		if !validPositions[role] {
-			return nil, BadRequest("未知的传奇定位：%s", role)
+			return nil, BadRequest("未知的位置：%s", role)
 		}
 		if !seen[role] {
 			seen[role] = true
@@ -188,8 +188,9 @@ func (s *Service) InviteLFT(actorID, teamID, lftUserID string) (*InviteView, err
 	if !isTeamCaptain(&team, actorID) {
 		return nil, Forbidden("仅队长可发送邀请")
 	}
-	if len(team.Members) >= maxMembersPerTeam {
-		return nil, Conflict("战队已满员")
+	// 停用闸门：和转会邀请、战队页邀请同一口径。
+	if isTeamSuspended(&team) {
+		return nil, Conflict("战队已停用，暂停发送邀请")
 	}
 	if isTeamMember(&team, lftUserID) {
 		return nil, Conflict("该玩家已在队中")
@@ -261,6 +262,10 @@ func (s *Service) RespondInvite(userID, inviteID string, accept bool) (*TeamView
 	if invite.Status != model.InvitePending {
 		return nil, Conflict("该邀请已处理")
 	}
+	// 邀请发出后战队才被停用的，接受时拦住（拒绝照常放行）。
+	if accept && isTeamSuspended(invite.Team) {
+		return nil, Conflict("这支战队已停用，暂不能入队")
+	}
 
 	status := model.InviteDeclined
 	if accept {
@@ -277,21 +282,17 @@ func (s *Service) RespondInvite(userID, inviteID string, accept bool) (*TeamView
 	if team == nil {
 		return nil, NotFound("战队已解散")
 	}
-	if len(team.Members) >= maxMembersPerTeam {
-		return nil, Conflict("战队已满员，无法接受邀请")
-	}
-	role := model.MemberMember
-	if countStarters(team) >= maxStartersPerTeam {
-		role = model.MemberSub
-	}
 	if err := s.DB.Create(&model.TeamMember{
 		ID:       uuid.NewString(),
 		TeamID:   team.ID,
 		UserID:   userID,
-		Role:     role,
+		Role:     model.MemberMember,
 		JoinedAt: time.Now().UTC(),
 	}).Error; err != nil {
 		return nil, Conflict("加入失败：你可能已在其他战队中")
+	}
+	if err := endMercenaryContractsOnJoin(s.DB, team.ID, userID); err != nil {
+		return nil, err
 	}
 	return s.TeamDetail(team.ID, userID)
 }

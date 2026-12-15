@@ -33,7 +33,7 @@ import type { DivisionSummary, TournamentKind, TournamentView } from "@/lib/type
 const FILTERS = [
   { key: "", label: "全部" },
   { key: "registering", label: "报名中" },
-  { key: "checkin", label: "签到中" },
+  { key: "checkin", label: "报名已截止" },
   { key: "ongoing", label: "进行中" },
   { key: "finished", label: "已结束" },
 ];
@@ -70,16 +70,10 @@ const DIVISION_FALLBACK: DivisionSummary[] = [
   { division: "rookie", label: "新人组", count: 0 },
 ];
 
-const HERO_COVERS = [
-  "/assets/covers/community-cup.webp",
-  "/assets/covers/legends-lineup.webp",
-  "/assets/covers/rookie-ladder.webp",
-];
-
 const BRIEF_ITEMS = [
   { icon: Trophy, label: "模式名额", value: "20 / 4 / 2 队" },
-  { icon: Timer, label: "签到窗口", value: "开赛前 30 分钟" },
-  { icon: ShieldHalf, label: "自动递补", value: "T-5 未签到让位" },
+  { icon: Timer, label: "报名截止", value: "开赛前 3 小时" },
+  { icon: ShieldHalf, label: "自动递补", value: "有队退赛候补顶上" },
   { icon: Radio, label: "积分同步", value: "SSE 免刷新跳分" },
 ];
 
@@ -200,9 +194,7 @@ export default function Tournaments() {
     : scopedItems;
 
   const confirmedSeats = overviewItems.reduce((sum, item) => sum + item.confirmedCount, 0);
-  const liveCount = overviewItems.filter(
-    (item) => item.status === "ongoing" || item.status === "checkin",
-  ).length;
+  const liveCount = overviewItems.filter((item) => item.status === "ongoing").length;
 
   const stats = [
     { label: "赛事总数", value: overviewItems.length, suffix: "场", accent: "text-ink" },
@@ -215,29 +207,12 @@ export default function Tournaments() {
     <div className="space-y-6">
       <Seo
         title="赛事矩阵 · 官方/社区赛事与报名"
-        description="浏览 ApexNexus 官方与社区赛事：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3，候补自动递补、赛前签到与 ALGS 实时计分。"
+        description="浏览 EVO CUP 官方与社区赛事：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3，候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。"
         canonicalPath="/tournaments"
       />
       {/* 全宽页头 */}
       <section className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/70 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <div aria-hidden className="pointer-events-none absolute inset-0">
-          <div className="grid h-full grid-cols-1 md:grid-cols-3">
-            {HERO_COVERS.map((src, index) => (
-              <div
-                key={src}
-                className={cn("relative overflow-hidden", index > 0 && "hidden md:block")}
-              >
-                <img
-                  src={src}
-                  alt=""
-                  className="absolute inset-0 h-full w-full object-cover opacity-40 [[data-mode=light]_&]:opacity-28"
-                  loading={index === 0 ? "eager" : "lazy"}
-                  decoding="async"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-void via-void/75 to-void/45 [[data-mode=light]_&]:via-void/70" />
-              </div>
-            ))}
-          </div>
           <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/45 [[data-mode=light]_&]:via-void/76 [[data-mode=light]_&]:to-void/30" />
           <div className="hud-grid animate-drift absolute inset-0 opacity-30" />
           <div className="scanline absolute inset-0 opacity-70" />
@@ -255,7 +230,7 @@ export default function Tournaments() {
                 <GradientText>赛事矩阵</GradientText>
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-                官方与社区赛事同场收录：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3。候补自动递补、赛前签到与 ALGS 计分。
+                官方与社区赛事同场收录：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3。候补自动递补、开赛前 3 小时截止报名与 ALGS 计分。
               </p>
 
               <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">

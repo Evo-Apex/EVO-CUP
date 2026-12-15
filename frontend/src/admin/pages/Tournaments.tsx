@@ -147,7 +147,7 @@ function divisionLabel(division?: string | null): string {
 /** 后端 PATCH 只接受这几种状态（draft 不在可写集合里）。 */
 const PATCHABLE_STATUSES: { value: TournamentStatus; label: string }[] = [
   { value: "registering", label: "报名中" },
-  { value: "checkin", label: "签到中" },
+  { value: "checkin", label: "报名已截止" },
   { value: "ongoing", label: "进行中" },
   { value: "finished", label: "已结束" },
   { value: "cancelled", label: "已取消" },
@@ -172,13 +172,18 @@ function toLocalInput(date: Date): string {
   ].join("");
 }
 
+/** 报名在开赛前 3 小时截止（2026-12-15 起），所以开赛时间至少在 3 小时 10 分钟之后，和后端 minStartLead 一致。 */
+const MIN_START_LEAD_MS = (3 * 60 + 10) * 60 * 1000;
+const MIN_START_LEAD_TEXT = "开赛时间至少需在 3 小时 10 分钟之后（报名在开赛前 3 小时截止）";
+
 const startsAtField = z
   .string()
   .min(1, "请选择开赛时间")
   .refine((value) => !Number.isNaN(new Date(value).getTime()), "开赛时间格式无效")
   .refine(
-    (value) => new Date(value).getTime() > Date.now() + 9 * 60 * 1000,
-    "开赛时间至少需在 10 分钟之后",
+    // 少算 1 分钟：填表到提交之间会过去一点时间，交给后端做最后判断。
+    (value) => new Date(value).getTime() > Date.now() + MIN_START_LEAD_MS - 60 * 1000,
+    MIN_START_LEAD_TEXT,
   );
 
 /**
@@ -551,7 +556,7 @@ function NewTournamentDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="新建赛事"
-      description="创建后为筹备中；开赛时间至少需在 10 分钟之后。"
+      description="创建后为筹备中；开赛时间至少需在 3 小时 10 分钟之后（报名在开赛前 3 小时截止）。"
       className="max-w-2xl"
       footer={
         <>
@@ -570,7 +575,7 @@ function NewTournamentDialog({
           <Label htmlFor="nt-title">
             赛事标题 <span className="text-ember">*</span>
           </Label>
-          <Input id="nt-title" placeholder="例：ApexNexus 冬季邀请赛" maxLength={60} {...register("title")} />
+          <Input id="nt-title" placeholder="例：EVO CUP 冬季邀请赛" maxLength={60} {...register("title")} />
           <FieldError>{errors.title?.message}</FieldError>
         </Field>
 
@@ -619,7 +624,7 @@ function NewTournamentDialog({
               ))}
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              每队固定 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
+              每局上场 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
             </p>
             <FieldError>{errors.mode?.message}</FieldError>
           </Field>
@@ -1070,7 +1075,7 @@ function EditTournamentDialog({
               ))}
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              每队固定 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
+              每局上场 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
             </p>
             <FieldError>{errors.mode?.message}</FieldError>
           </Field>
@@ -1146,7 +1151,7 @@ function EditTournamentDialog({
               {...register("roomCode")}
             />
             <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
-              保存后选手端签到完成才可见
+              保存后已确认的队伍开赛前 5 分钟可见
             </p>
             <FieldError>{errors.roomCode?.message}</FieldError>
           </Field>
@@ -1375,7 +1380,7 @@ function CloneTournamentDialog({
           </Label>
           <Input
             id="ct-title"
-            placeholder="例：ApexNexus 冬季邀请赛（副本）"
+            placeholder="例：EVO CUP 冬季邀请赛（副本）"
             maxLength={60}
             {...register("title")}
           />
@@ -1386,7 +1391,7 @@ function CloneTournamentDialog({
           <Label htmlFor="ct-start">开赛时间</Label>
           <Input id="ct-start" type="datetime-local" {...register("startsAt")} />
           <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-            默认现在 +7 天，至少需在 10 分钟之后
+            默认现在 +7 天，至少需在 3 小时 10 分钟之后
           </p>
           <FieldError>{errors.startsAt?.message}</FieldError>
         </Field>
@@ -1644,7 +1649,7 @@ function BulkDeleteTournamentsDialog({
 
         <p className="text-[13px] leading-relaxed text-muted">删除赛事会连同这些数据一起清掉：</p>
         <ul className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
-          <li>· 报名名单、候补顺位与签到记录</li>
+          <li>· 报名名单与候补顺位</li>
           <li>· 对局、单局名次 / 击杀与积分记录</li>
           <li>· 跳点选点与顺位</li>
         </ul>
@@ -1721,7 +1726,7 @@ export default function Tournaments() {
     let draft = 0;
     let finished = 0;
     for (const item of tournaments) {
-      if (item.status === "ongoing" || item.status === "checkin") ongoing += 1;
+      if (item.status === "ongoing") ongoing += 1;
       else if (item.status === "draft") draft += 1;
       else if (item.status === "finished") finished += 1;
     }
@@ -2106,7 +2111,7 @@ export default function Tournaments() {
             <EmptyBlock
               icon={Trophy}
               title="还没有赛事"
-              hint="建一场赛事后即可开放报名、签到与逐局录分。"
+              hint="建一场赛事后即可开放报名与逐局录分。"
               action={
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <Plus className="h-3.5 w-3.5" /> 新建赛事

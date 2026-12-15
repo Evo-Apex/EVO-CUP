@@ -558,7 +558,7 @@ async function downloadBackup(tables?: string[]): Promise<void> {
   const pad = (value: number) => String(value).padStart(2, "0");
   const filename =
     matched?.[1]?.trim() ||
-    `apexnexus-backup-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(
+    `evo-cup-backup-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(
       stamp.getDate(),
     )}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}.json`;
 

@@ -122,7 +122,7 @@ export function Seo({
     }
 
     // Twitter（官方账号还没有，就先只出卡片三件套，不瞎编 twitter:site）
-    upsertMeta("name", "twitter:card", "summary_large_image");
+    upsertMeta("name", "twitter:card", "summary");
     upsertMeta("name", "twitter:title", fullTitle);
     upsertMeta("name", "twitter:description", shareDescription);
     upsertMeta("name", "twitter:image", imageUrl);

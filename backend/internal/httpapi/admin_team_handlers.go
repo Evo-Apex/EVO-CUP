@@ -27,16 +27,6 @@ type adminTeamHandler struct {
 	svc *service.Service
 }
 
-// applications 按状态列出全站入队申请（staff 视角，含申请人资料）。
-func (h *adminTeamHandler) applications(c *gin.Context) {
-	items, err := h.svc.AdminTeamApplications(c.Query("status"), queryInt(c, "limit", 100))
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
-}
-
 // create 代建一支战队（初始 approved），用于线下报名表收上来的队伍。
 func (h *adminTeamHandler) create(c *gin.Context) {
 	var in service.AdminTeamCreateInput

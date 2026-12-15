@@ -1,7 +1,7 @@
 import type { HallPostType } from "@/lib/types";
 
 /**
- * 组队大厅的静态词表：三种帖子类型的展示元数据、常见段位/地区预设，
+ * 组队大厅的静态词表：三种帖子类型的展示元数据、常见地区预设，
  * 以及素材链接的解析（YouTube / B 站识别成外链卡，其余当普通链接处理）。
  */
 
@@ -31,7 +31,7 @@ export const POST_TYPES: readonly PostTypeMeta[] = [
     value: "lfg",
     label: "求组",
     en: "LFG",
-    hint: "自己找队，亮出段位",
+    hint: "自己找队，亮出定位",
     tone: "ion",
     glyph: "◈",
   },
@@ -53,8 +53,6 @@ const POST_TYPE_INDEX = new Map<string, PostTypeMeta>(
 export function postTypeMeta(type?: string | null): PostTypeMeta {
   return POST_TYPE_INDEX.get(type ?? "") ?? POST_TYPES[0];
 }
-
-export const RANK_PRESETS = ["青铜", "白银", "黄金", "白金", "钻石", "大师", "猎杀"] as const;
 
 export const REGION_PRESETS = ["国服", "亚服", "欧服", "美服", "主机服"] as const;
 

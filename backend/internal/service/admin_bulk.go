@@ -417,7 +417,7 @@ func bulkTournamentStatusLabel(status model.TournamentStatus) string {
 	case model.TStatusRegistering:
 		return "报名中"
 	case model.TStatusCheckin:
-		return "签到中"
+		return "报名已截止"
 	case model.TStatusOngoing:
 		return "进行中"
 	case model.TStatusFinished:
@@ -437,7 +437,7 @@ func bulkTournamentStatusLabel(status model.TournamentStatus) string {
 // 两条规则：
 //  1. 队伍在本场已有单局成绩时一律不删 —— 成绩没有报名就不再有任何归属主体，
 //     积分榜会算出一支幽灵队。哪怕赛事状态被回滚成了 registering，这一条也先拦住。
-//  2. 只有 draft / registering 可以硬删。签到之后队伍已经签到、选过点、甚至打过局，
+//  2. 只有 draft / registering 可以硬删。报名截止之后队伍已经选过点、甚至打过局，
 //     删掉报名会让积分榜、房间码与跳点板各说各话；那个阶段的正确动作是
 //     「移出报名」（保留行与历史，见 AdminRegistrationAction 的 withdraw）。
 func registrationDeleteBlocked(status model.TournamentStatus, matchResults int64) error {

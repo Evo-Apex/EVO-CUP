@@ -1,8 +1,6 @@
 package service
 
 import (
-	"time"
-
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
 
@@ -84,7 +82,8 @@ func AuthorizeTeamMemberRemoval(team *model.Team, actorID, targetUserID string) 
 	return nil
 }
 
-// AuthorizeTournamentRegistration 校验报名提交权限：只有本队队长可以替队伍报名。
+// AuthorizeTournamentRegistration 校验报名提交权限：只有本队队长可以替队伍报名，
+// 而且战队要已通过赛事组审核、没有被停用（和「能不能被申请入队」同一口径）。
 func AuthorizeTournamentRegistration(team *model.Team, user *model.User) error {
 	if user == nil || user.ID == "" {
 		return Unauthorized("请先登录")
@@ -94,6 +93,12 @@ func AuthorizeTournamentRegistration(team *model.Team, user *model.User) error {
 	}
 	if !isTeamCaptain(team, user.ID) {
 		return Forbidden("仅队长可提交报名")
+	}
+	if isTeamSuspended(team) {
+		return Conflict("战队已停用，暂不能报名")
+	}
+	if !isTeamApproved(team) {
+		return Conflict("战队还没通过赛事组审核，通过后才能报名")
 	}
 	return nil
 }
@@ -118,53 +123,16 @@ func AuthorizeSpectatorApply(participantTeams int) error {
 	return nil
 }
 
-// AuthorizeCheckinWindow 校验签到的「时间窗 + 赛事状态」。
+// AuthorizeRoomCode 校验房间码的可见性：已确认 + 已到解锁时间（开赛前 5 分钟）。
 //
-// 之前的实现只看了 status 与 startsAt，漏了 checkinOpensAt：
-// 管理员一旦提前把赛事切到 checkin，选手就能提前签到，候补递补的时序会全乱。
-func AuthorizeCheckinWindow(t *model.Tournament, now time.Time) error {
-	if t == nil {
-		return NotFound("赛事不存在")
-	}
-	if t.Status != model.TStatusCheckin {
-		return Conflict("签到通道尚未开启或已关闭")
-	}
-	if !now.Before(t.StartsAt) {
-		return Conflict("赛事已开始，签到关闭")
-	}
-	if now.Before(t.CheckinOpensAt) {
-		return Conflict("签到通道将于开赛前 30 分钟开启")
-	}
-	return nil
-}
-
-// AuthorizeCheckin 校验签到的主体资格：必须是本队报名、已转正、且由队长操作。
-func AuthorizeCheckin(reg *model.Registration, user *model.User) error {
-	if user == nil || user.ID == "" {
-		return Unauthorized("请先登录")
-	}
-	if reg == nil {
-		return NotFound("你所在的战队没有报名本赛事")
-	}
-	if reg.Status != model.RegConfirmed {
-		return Conflict("只有已转正的队伍可以签到")
-	}
-	if !isTeamCaptain(reg.Team, user.ID) {
-		return Forbidden("仅队长可执行签到")
-	}
-	return nil
-}
-
-// AuthorizeRoomCode 校验房间码的可见性：已确认 + 已签到 + 已到解锁时间。
-//
-// 三个条件缺一不可 —— 房间码是「能不能进比赛房间」的唯一凭据，
-// 漏掉 is_checked_in 就等于把房间码发给所有报名成功但根本没签到的人。
+// 房间码是「能不能进比赛房间」的唯一凭据：候补、没报名的人都不能拿。
+// 2026-12-15 起取消签到，不再要求「已签到」。
 func AuthorizeRoomCode(reg *model.Registration, user *model.User, unlocked bool) error {
 	if user == nil || user.ID == "" {
 		return Unauthorized("请先登录")
 	}
-	if reg == nil || reg.Status != model.RegConfirmed || !reg.IsCheckedIn {
-		return Forbidden("房间码仅对已确认且已签到的队伍成员可见")
+	if reg == nil || reg.Status != model.RegConfirmed {
+		return Forbidden("房间码仅对已确认的队伍成员可见")
 	}
 	if !unlocked {
 		return Forbidden("房间码将在开赛前 5 分钟解锁")

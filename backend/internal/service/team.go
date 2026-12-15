@@ -14,17 +14,18 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const (
-	maxStartersPerTeam = 3
-	maxMembersPerTeam  = 4 // 3 主力 + 1 替补
-)
+// minMembersToRegister 是报名一场赛事要求的最少队员数。
+//
+// 2026-12-15 起战队不限人数、不分主力替补（维护者定的）：队里满 3 人就能报名，
+// 报名时队长从队员里选 3～4 人上场（见 tournament.go 的 buildRegistrationRoster）。
+const minMembersToRegister = 3
 
 // 战队状态取值：status 列只有这两个合法值（与 User.Status 同一套口径）。
 const (
 	// TeamStatusActive 是正常战队（迁移默认值）。
 	TeamStatusActive = "active"
-	// TeamStatusSuspended 是被停用的战队：对外动作（申请 / 码入 / 邀请 /
-	// 审批通过）一律 409「战队已停用」，后台管理不受限。
+	// TeamStatusSuspended 是被停用的战队：对外动作（发邀请 / 发转会邀请 /
+	// 接受入队 / 报名）一律 409「战队已停用」，后台管理不受限。
 	TeamStatusSuspended = "suspended"
 )
 
@@ -52,6 +53,7 @@ type CreateTeamInput struct {
 type TeamMemberView struct {
 	UserID         string    `json:"userId"`
 	Username       string    `json:"username"`
+	Nickname       string    `json:"nickname"` // 个人资料里的昵称（报名阵容用），没填时为空串
 	EAID           string    `json:"eaId"`
 	AvatarURL      string    `json:"avatarUrl"`
 	RankTier       string    `json:"rankTier"`
@@ -71,6 +73,8 @@ type TeamView struct {
 	InviteCode  string           `json:"inviteCode,omitempty"`
 	MemberCount int              `json:"memberCount"`
 	Members     []TeamMemberView `json:"members"`
+	// MercenaryCount 是本队生效中的雇佣兵人数（2026-12-15 起报名时最多算 2 人进人数）。
+	MercenaryCount int `json:"mercenaryCount"`
 	// VerifyStatus / VerifyNote 是赛事组对战队资料（队名/缩写/队徽）的审核结论。
 	// 前端据此决定「能不能报名」以及给队长显示哪一句驳回理由。
 	VerifyStatus model.VerifyStatus `json:"verifyStatus"`
@@ -110,6 +114,7 @@ func buildTeamView(team *model.Team, includeInvite bool) *TeamView {
 		}
 		if member.User != nil {
 			item.Username = member.User.Username
+			item.Nickname = member.User.Nickname
 			item.EAID = member.User.EAID
 			item.AvatarURL = member.User.AvatarURL
 			item.RankTier = string(member.User.RankTier)
@@ -156,32 +161,12 @@ func teamStatusOf(team *model.Team) string {
 
 // isTeamSuspended 判断战队是否被停用。
 //
-// 停用 = 冻结「对外动作」：申请入队 / 邀请码入队 / 邀请 / 审批通过都读这一个结论；
+// 停用 = 冻结「对外动作」：发邀请（战队页、自由人）/ 发转会邀请 / 接受入队 / 报名都读这一个结论；
 // 后台管理（代建 / 改资料 / 审队 / 删队 / 停用恢复本身）不受限 ——
-// 停用中的队恰恰要能清申请、改资料，否则停用就成了单向门。
-// 抽成与 isTeamApproved 同款的纯函数，四个强制点读同一口径，不再各自写 == "suspended"。
+// 停用中的队恰恰要能改资料，否则停用就成了单向门。
+// 抽成与 isTeamApproved 同款的纯函数，各个强制点读同一口径，不再各自写 == "suspended"。
 func isTeamSuspended(team *model.Team) bool {
 	return team != nil && teamStatusOf(team) == TeamStatusSuspended
-}
-
-func countStarters(team *model.Team) int {
-	n := 0
-	for _, member := range team.Members {
-		if member.Role != model.MemberSub {
-			n++
-		}
-	}
-	return n
-}
-
-func countSubs(team *model.Team) int {
-	n := 0
-	for _, member := range team.Members {
-		if member.Role == model.MemberSub {
-			n++
-		}
-	}
-	return n
 }
 
 // CreateTeam 创建战队，并把创建者设为队长。
@@ -318,7 +303,7 @@ func (s *Service) MyTeams(userID string) ([]*TeamView, error) {
 	for i := range teams {
 		views = append(views, buildTeamView(&teams[i], true))
 	}
-	return views, nil
+	return views, s.fillMercenaryCounts(views)
 }
 
 // TeamDetail 返回战队详情；邀请码仅对队内成员可见。
@@ -327,7 +312,8 @@ func (s *Service) TeamDetail(teamID, viewerID string) (*TeamView, error) {
 	if err := s.DB.Preload("Members.User").First(&team, "id = ?", teamID).Error; err != nil {
 		return nil, NotFound("战队不存在")
 	}
-	return buildTeamView(&team, isTeamMember(&team, viewerID)), nil
+	view := buildTeamView(&team, isTeamMember(&team, viewerID))
+	return view, s.fillMercenaryCounts([]*TeamView{view})
 }
 
 // FindTeamByInviteCode 按邀请码查战队。
@@ -392,25 +378,6 @@ func (s *Service) userTeamOf(userID string) (*model.Team, error) {
 	return &teams[0], nil
 }
 
-// countStarterMembers 数主力（非替补）人数，纯函数，便于单测。
-func countStarterMembers(members []model.TeamMember) int {
-	n := 0
-	for _, member := range members {
-		if member.Role != model.MemberSub {
-			n++
-		}
-	}
-	return n
-}
-
-// memberRoleFor 决定新队员该占主力还是替补位：3 个主力位满了就进替补。
-func memberRoleFor(total, starters int) model.MemberRole {
-	if total < maxStartersPerTeam && starters < maxStartersPerTeam {
-		return model.MemberMember
-	}
-	return model.MemberSub
-}
-
 // JoinTeamByCode 用邀请码加入战队。
 //
 // Deprecated: 这是 v16 之前的「队长发码、队员输码」流程，已被申请制
@@ -458,21 +425,16 @@ func (s *Service) JoinTeamByCode(userID, code string) (*TeamView, error) {
 			First(&locked, "id = ?", team.ID).Error; err != nil {
 			return NotFound("战队不存在")
 		}
-		var members []model.TeamMember
-		if err := tx.Where("team_id = ?", locked.ID).Find(&members).Error; err != nil {
-			return err
-		}
-		if len(members) >= maxMembersPerTeam {
-			return Conflict("「%s」已满员（3 主力 + 1 替补），请让队长清出位置", locked.Name)
-		}
-		role := memberRoleFor(len(members), countStarterMembers(members))
-		return tx.Create(&model.TeamMember{
+		if err := tx.Create(&model.TeamMember{
 			ID:       uuid.NewString(),
 			TeamID:   locked.ID,
 			UserID:   userID,
-			Role:     role,
+			Role:     model.MemberMember,
 			JoinedAt: time.Now().UTC(),
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		return endMercenaryContractsOnJoin(tx, locked.ID, userID)
 	})
 	if err != nil {
 		if appErr, ok := err.(*AppError); ok {
@@ -495,7 +457,10 @@ func (s *Service) UpdateMemberRole(actorID, teamID, targetUserID, role string) (
 	}
 	memberRole := model.MemberRole(role)
 	switch memberRole {
-	case model.MemberCaptain, model.MemberMember, model.MemberSub:
+	case model.MemberCaptain, model.MemberMember:
+	case model.MemberSub:
+		// 2026-12-15 起不分主力替补：只剩「队长转让」和「设为普通队员」两种调整。
+		return nil, BadRequest("战队已不分主力和替补")
 	default:
 		return nil, BadRequest("未知的队内角色")
 	}
@@ -513,7 +478,7 @@ func (s *Service) UpdateMemberRole(actorID, teamID, targetUserID, role string) (
 
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		if memberRole == model.MemberCaptain {
-			// 队长转让：原队长降为普通主力，目标升为队长。
+			// 队长转让：原队长降为普通队员，目标升为队长。
 			if err := tx.Model(&model.TeamMember{}).
 				Where("team_id = ? AND user_id = ?", teamID, actorID).
 				Update("role", model.MemberMember).Error; err != nil {
@@ -526,20 +491,6 @@ func (s *Service) UpdateMemberRole(actorID, teamID, targetUserID, role string) (
 			}
 			return tx.Model(&model.Team{}).Where("id = ?", teamID).
 				Update("captain_id", targetUserID).Error
-		}
-
-		if memberRole != model.MemberSub && target.Role == model.MemberSub {
-			if countStarters(&team) >= maxStartersPerTeam {
-				return BadRequest("主力位已满（最多 3 名）")
-			}
-		}
-		if memberRole == model.MemberSub && target.Role != model.MemberSub {
-			if countSubs(&team) >= 1 {
-				return BadRequest("替补位已满（最多 1 名）")
-			}
-			if countStarters(&team) <= 1 {
-				return BadRequest("战队至少需要 1 名主力")
-			}
 		}
 		return tx.Model(&model.TeamMember{}).
 			Where("team_id = ? AND user_id = ?", teamID, targetUserID).
@@ -715,7 +666,6 @@ func (s *Service) LeaveTeam(actor *model.User, teamID string) error {
 		return err
 	}
 
-	now := time.Now().UTC()
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		var locked model.Team
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -730,18 +680,8 @@ func (s *Service) LeaveTeam(actor *model.User, teamID string) error {
 		if err := authorizeTeamLeave(teamLeaveFacts{Team: &locked, ActorID: actor.ID}); err != nil {
 			return err
 		}
-		if err := tx.Where("team_id = ? AND user_id = ?", locked.ID, actor.ID).
-			Delete(&model.TeamMember{}).Error; err != nil {
-			return err
-		}
-		return tx.Model(&model.TeamApplication{}).
-			Where("user_id = ? AND status = ?", actor.ID, teamApplicationPending).
-			Updates(map[string]any{
-				"status":     teamApplicationRejected,
-				"note":       "已退出战队，申请自动作废",
-				"handled_at": now,
-				"handled_by": nil,
-			}).Error
+		return tx.Where("team_id = ? AND user_id = ?", locked.ID, actor.ID).
+			Delete(&model.TeamMember{}).Error
 	})
 	if err != nil {
 		if _, ok := err.(*AppError); ok {
@@ -787,9 +727,8 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 	}
 
 	// 通知对象由事务内重读的结果填充（见下）：删完库就查不到该通知谁了，
-	// 而事务外这份 team.Members 可能已经过期（并发加入 / 申请的人不在里面）。
+	// 而事务外这份 team.Members 可能已经过期（并发加入的人不在里面）。
 	memberIDs := make([]string, 0, len(team.Members))
-	applicantIDs := make([]string, 0, 8)
 
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		var locked model.Team
@@ -819,11 +758,6 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 		for i := range members {
 			memberIDs = append(memberIDs, members[i].UserID)
 		}
-		if err := tx.Model(&model.TeamApplication{}).
-			Where("team_id = ? AND status = ?", locked.ID, teamApplicationPending).
-			Pluck("user_id", &applicantIDs).Error; err != nil {
-			return err
-		}
 
 		cleanups := []struct {
 			label string
@@ -837,6 +771,7 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 			{"战队邀请", &model.TeamInvite{}, "team_id = ?", []any{locked.ID}},
 			{"跳点选择", &model.DropPick{}, "team_id = ?", []any{locked.ID}},
 			{"雇佣兵租借", &model.MercenaryLoan{}, "team_id = ?", []any{locked.ID}},
+			{"雇佣兵关系", &model.MercenaryContract{}, "team_id = ?", []any{locked.ID}},
 			// 转会报价与转会记录同时挂「从哪来」和「到哪去」两列，两个方向都要清。
 			{"转会报价", &model.TransferOffer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
 			{"转会记录", &model.Transfer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
@@ -867,12 +802,6 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 		s.notify(userID, NotifyTeamVerify, "战队已注销",
 			"「"+team.Name+"」已被队长注销，战队页与队内频道已关闭。", "/teams")
 	}
-	// 待审申请人不在成员名单里，但他们的申请被一起清掉了：
-	// 不通知的话，他们只会看到「我的申请」里那条记录凭空消失。
-	for _, userID := range applicantIDs {
-		s.notify(userID, NotifyTeamVerify, "入队申请已作废",
-			"「"+team.Name+"」已被队长注销，你的入队申请自动作废。", "/teams")
-	}
 	return nil
 }
 
@@ -893,7 +822,7 @@ func (s *Service) ListTeams(limit int) ([]*TeamView, error) {
 	for i := range teams {
 		views = append(views, buildTeamView(&teams[i], false))
 	}
-	return views, nil
+	return views, s.fillMercenaryCounts(views)
 }
 
 // TeamMembersByIDs 批量读取团队用于赛事展示。
@@ -1225,12 +1154,9 @@ func (s *Service) InviteToTeam(actor *model.User, teamID, userID string) (*Invit
 		return nil, Forbidden("仅队长可发送邀请")
 	}
 	// 停用闸门：邀请是对外拉人的口子，停用队发出去的邀请对方一接受就入队，
-	// 等于绕过申请制的 409 —— 邀请这一头必须先断。
+	// 等于绕过停用 —— 邀请这一头必须先断（接受那头在 RespondInvite 里也拦）。
 	if isTeamSuspended(&team) {
 		return nil, Conflict("战队已停用，暂停发送邀请")
-	}
-	if len(team.Members) >= maxMembersPerTeam {
-		return nil, Conflict("战队已满员（3 主力 + 1 替补）")
 	}
 	if isTeamMember(&team, target) {
 		return nil, Conflict("该玩家已在队中")
@@ -1284,9 +1210,9 @@ func (s *Service) InviteToTeam(actor *model.User, teamID, userID string) (*Invit
 
 // AdminTeamSetStatus 停用 / 恢复一支战队（POST /api/admin/teams/:id/suspend|resume）。
 //
-// 停用冻结的是「对外动作」：申请入队 / 码入 / 邀请 / 审批通过一律 409
-// 「战队已停用」（见 isTeamSuspended 的四个强制点）；后台路径不拦 ——
-// 停用中的队仍要能清申请、改资料，最后还能被恢复或删掉。
+// 停用冻结的是「对外动作」：发邀请 / 发转会邀请 / 接受入队 / 报名一律 409
+// 「战队已停用」（见 isTeamSuspended 的各个强制点）；后台路径不拦 ——
+// 停用中的队仍要能改资料，最后还能被恢复或删掉。
 //
 // 三处实现口径：
 //  1. 闸门用 RequirePermissionForUser(actor, PermTeamsManage)，与批量删除

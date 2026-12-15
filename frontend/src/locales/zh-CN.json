@@ -67,9 +67,9 @@
                  "eyebrow":  "APEX LEGENDS · COMMUNITY OPS",
                  "title1":  "20 支队伍",
                  "title2":  "一个指挥中枢",
-                 "description":  "三人小队集结、名额锁定、候补自动递补、ALGS 赛点制与实时积分榜。",
+                 "description":  "战队集结、名额锁定、候补自动递补、ALGS 赛点制与实时积分榜。",
                  "ctaTournaments":  "进入赛事矩阵",
-                 "ctaTeams":  "创建三人小队",
+                 "ctaTeams":  "创建战队",
                  "liveOps":  "战场态势",
                  "liveStandings":  "实时积分榜",
                  "upcoming":  "即将开赛",
@@ -132,7 +132,7 @@
                  "author":  "作者"
              },
     "admin":  {
-                  "title":  "ApexNexus 管理后台",
+                  "title":  "EVO CUP 管理后台",
                   "dashboard":  "总览",
                   "news":  "资讯管理",
                   "tournaments":  "赛事管理",

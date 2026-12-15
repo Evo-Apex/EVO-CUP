@@ -524,6 +524,9 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.MatchResult{}).Error; err != nil {
 				return err
 			}
+			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.MatchLegendPick{}).Error; err != nil {
+				return err
+			}
 			if err := tx.Where("id IN ?", teamIDs).Delete(&model.Team{}).Error; err != nil {
 				return err
 			}
@@ -540,6 +543,10 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 		}
 		if memberErr != nil {
 			return memberErr
+		}
+		// 这个人在比赛里用过的传奇只用来给他自己的选手卡片做统计，人删了就一起删。
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.MatchLegendPick{}).Error; err != nil {
+			return err
 		}
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.TeamInvite{}).Error; err != nil {
 			return err
@@ -564,6 +571,9 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 			return err
 		}
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.TransferOffer{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.MercenaryContract{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.Transfer{}).Error; err != nil {
@@ -729,7 +739,7 @@ func (s *Service) AdminTournaments() ([]*TournamentView, error) {
 //
 // myRegistration 恒为 nil：列表没有登录视角，不存在个性化字段；
 // RoomCodeUnlocked 只按状态粗略推导（进行中/已结束才为 true）—— 后台列表不展示房间码，
-// 精确的签到时间窗判定在 roomCodeUnlocked（依赖当前时间，放进来会破坏纯函数可测性），
+// 精确的解锁时间判定在 roomCodeUnlocked（依赖当前时间，放进来会破坏纯函数可测性），
 // 管理员拿真值走 RoomCode 接口。
 //
 // champions 的键是「冠军队伍 ID」而不是赛事 ID（championBriefs 的契约，与
@@ -740,15 +750,14 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 		t := &tournaments[i]
 		c := counts[t.ID]
 		views = append(views, &TournamentView{
-			ID:              t.ID,
-			Slug:            t.Slug,
-			Title:           t.Title,
-			Description:     t.Description,
-			CoverURL:        t.CoverURL,
-			StartsAt:        t.StartsAt,
-			CheckinOpensAt:  t.CheckinOpensAt,
-			CheckinClosesAt: t.CheckinClosesAt,
-			MaxTeams:        t.MaxTeams,
+			ID:                   t.ID,
+			Slug:                 t.Slug,
+			Title:                t.Title,
+			Description:          t.Description,
+			CoverURL:             t.CoverURL,
+			StartsAt:             t.StartsAt,
+			RegistrationClosesAt: registrationCloseTime(t.StartsAt),
+			MaxTeams:             t.MaxTeams,
 			// 来源与模式：后台列表要能筛选/展示「官方 vs 社区」「大逃杀/娱乐/竞技场」。
 			Kind:                string(t.Kind),
 			Mode:                string(t.Mode),

@@ -45,7 +45,6 @@ const (
 	verifyLabelNickname          = "昵称"
 	verifyLabelEAID              = "EA ID"
 	verifyLabelQQ                = "QQ"
-	verifyLabelRankTier          = "当前段位"
 	verifyLabelRankScreenshot    = "上赛季排位截图"
 	verifyLabelHistoryScreenshot = "历史段位截图"
 )
@@ -65,7 +64,6 @@ func missingPlayerVerifyFields(user *model.User) []string {
 		{verifyLabelNickname, user.Nickname},
 		{verifyLabelEAID, user.EAID},
 		{verifyLabelQQ, user.QQ},
-		{verifyLabelRankTier, string(user.RankTier)},
 		{verifyLabelRankScreenshot, user.RankScreenshotURL},
 		{verifyLabelHistoryScreenshot, user.HistoryRankScreenshotURL},
 	}
@@ -79,7 +77,7 @@ func missingPlayerVerifyFields(user *model.User) []string {
 }
 
 // validatePlayerVerifySubmission 把「还缺什么」翻译成一条可直接展示的 400。
-// 一次列出全部缺失项，而不是让玩家补一个、报一个 —— 表单有 6 个必填项，
+// 一次列出全部缺失项，而不是让玩家补一个、报一个 —— 表单有 5 个必填项，
 // 逐个报错会让人来回提交六次。
 func validatePlayerVerifySubmission(user *model.User) error {
 	missing := missingPlayerVerifyFields(user)

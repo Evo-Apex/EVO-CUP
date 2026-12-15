@@ -19,11 +19,28 @@ import (
 	"gorm.io/gorm"
 )
 
+// 2026-12-15 起取消签到（维护者定的）：
+//   - 报名在开赛前 3 小时截止（以前是开赛前 30 分钟进入签到、同时停止报名）；
+//   - 房间码在开赛前 5 分钟对已确认的队伍解锁（不再要求签到）；
+//   - 不再有「未签到判负」，候补只在有队退赛 / 被裁判移出时递补。
+//
+// 赛事状态 checkin 沿用旧值，现在表示「报名已截止、等开赛」（见 model.TStatusCheckin）。
 const (
-	checkinLead     = 30 * time.Minute
-	checkinCutoff   = 5 * time.Minute
+	registrationCloseLead = 3 * time.Hour
+	roomCodeLead          = 5 * time.Minute
+	// minStartLead：建赛事 / 复制赛事时开赛时间至少在这么久之后，
+	// 否则报名一建出来就已经截止了。
+	minStartLead    = registrationCloseLead + 10*time.Minute
 	promotionCutoff = 1 * time.Minute
 )
+
+// minStartLeadMessage 是开赛时间太近时的提示。
+const minStartLeadMessage = "开赛时间至少需在 3 小时 10 分钟之后（报名在开赛前 3 小时截止）"
+
+// registrationCloseTime 是报名截止时间：开赛前 3 小时。
+func registrationCloseTime(startsAt time.Time) time.Time {
+	return startsAt.Add(-registrationCloseLead)
+}
 
 type CreateTournamentInput struct {
 	Title       string    `json:"title"`
@@ -87,7 +104,6 @@ type RegistrationView struct {
 	ID                    string              `json:"id"`
 	Status                string              `json:"status"`
 	WaitlistPos           int                 `json:"waitlistPos"`
-	IsCheckedIn           bool                `json:"isCheckedIn"`
 	CreatedAt             time.Time           `json:"createdAt"`
 	Team                  *TeamBrief          `json:"team"`
 	TeamSize              int                 `json:"teamSize"`
@@ -100,30 +116,32 @@ type RegistrationView struct {
 }
 
 // RegistrationInput 是报名表单提交的完整资料（POST /tournaments/:id/register 的 body）。
-// Roster 为空时后端回落到队伍成员快照，因此旧客户端只传 teamId 依然能被正确校验。
+// PlayerIDs 是这次上场的队员（现在的报名表只传它）；PlayerIDs 和 Roster 都为空时
+// 后端回落到队伍成员快照，因此旧客户端只传 teamId 依然能被正确校验。
 type RegistrationInput struct {
 	TeamID                string              `json:"teamId"`
 	ContactQQ             string              `json:"contactQq"`
 	LastRankScreenshotURL string              `json:"lastRankScreenshotUrl"`
 	SeasonBadges          []string            `json:"seasonBadges"`
 	Roster                []model.RosterEntry `json:"roster"`
+	PlayerIDs             []string            `json:"playerIds"`
 }
 
 type TournamentView struct {
-	ID              string    `json:"id"`
-	Slug            string    `json:"slug"`
-	Title           string    `json:"title"`
-	Description     string    `json:"description"`
-	CoverURL        string    `json:"coverUrl"`
-	StartsAt        time.Time `json:"startsAt"`
-	CheckinOpensAt  time.Time `json:"checkinOpensAt"`
-	CheckinClosesAt time.Time `json:"checkinClosesAt"`
-	MaxTeams        int       `json:"maxTeams"`
-	Kind            string    `json:"kind"`
-	KindLabel       string    `json:"kindLabel"`
-	Mode            string    `json:"mode"`
-	ModeLabel       string    `json:"modeLabel"`
-	TeamSize        int       `json:"teamSize"`
+	ID          string    `json:"id"`
+	Slug        string    `json:"slug"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	CoverURL    string    `json:"coverUrl"`
+	StartsAt    time.Time `json:"startsAt"`
+	// RegistrationClosesAt 报名截止时间（开赛前 3 小时）。
+	RegistrationClosesAt time.Time `json:"registrationClosesAt"`
+	MaxTeams             int       `json:"maxTeams"`
+	Kind                 string    `json:"kind"`
+	KindLabel            string    `json:"kindLabel"`
+	Mode                 string    `json:"mode"`
+	ModeLabel            string    `json:"modeLabel"`
+	TeamSize             int       `json:"teamSize"`
 	// MercenaryEnabled 决定本场赛事接不接受雇佣兵报名（阵容条目带 mercenary=true）。
 	MercenaryEnabled bool   `json:"mercenaryEnabled"`
 	Format           string `json:"format"`
@@ -156,8 +174,8 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if startsAt.IsZero() {
 		return nil, BadRequest("请选择开赛时间")
 	}
-	if startsAt.Before(time.Now().UTC().Add(10 * time.Minute)) {
-		return nil, BadRequest("开赛时间至少需在 10 分钟之后")
+	if startsAt.Before(time.Now().UTC().Add(minStartLead)) {
+		return nil, BadRequest(minStartLeadMessage)
 	}
 	// 来源 / 模式 / 每队人数：模式决定队伍默认上限与人数口径，
 	// 所以必须先解析模式，再校验依赖它的 maxTeams 与 teamSize。
@@ -229,8 +247,8 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		Description:     strings.TrimSpace(in.Description),
 		CoverURL:        strings.TrimSpace(in.CoverURL),
 		StartsAt:        startsAt,
-		CheckinOpensAt:  startsAt.Add(-checkinLead),
-		CheckinClosesAt: startsAt.Add(-checkinCutoff),
+		CheckinOpensAt:  registrationCloseTime(startsAt), // 旧列名：现在存报名截止时间
+		CheckinClosesAt: startsAt.Add(-roomCodeLead),     // 旧列名：现在存房间码解锁时间
 		MaxTeams:        maxTeams,
 		Kind:            kind,
 		Mode:            mode,
@@ -609,8 +627,8 @@ func (s *Service) TournamentMercenaries(tournamentID string) ([]*TournamentMerce
 
 // UpdateTournament 管理员更新赛事：状态 / 组别 / 局数 / 房间码 / 基本信息 / 跳点参数。
 //
-// 所有字段都是可选的，只有出现了才写库；startsAt 变化会按同一套规则重算签到窗口，
-// 否则改了开赛时间而签到窗口还停在旧时间，签到要么提前开、要么永远开不了。
+// 所有字段都是可选的，只有出现了才写库；startsAt 变化会顺带重算旧列里存的
+// 报名截止 / 房间码解锁时间（定时任务按 startsAt 现算，不读这两列，这里只为数据一致）。
 func (s *Service) UpdateTournament(adminID, tournamentID string, patch TournamentPatch) (*TournamentView, error) {
 	var t model.Tournament
 	if err := s.DB.First(&t, "id = ?", tournamentID).Error; err != nil {
@@ -698,8 +716,8 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 			return nil, BadRequest("请选择开赛时间")
 		}
 		updates["starts_at"] = startsAt
-		updates["checkin_opens_at"] = startsAt.Add(-checkinLead)
-		updates["checkin_closes_at"] = startsAt.Add(-checkinCutoff)
+		updates["checkin_opens_at"] = registrationCloseTime(startsAt)
+		updates["checkin_closes_at"] = startsAt.Add(-roomCodeLead)
 	}
 	// normalizedMaxTeams 记下显式上限的归一化结果，切模式时容量守卫要用同一个值判定。
 	normalizedMaxTeams := 0
@@ -796,7 +814,7 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 
 // deletableTournamentStatus 判断赛事是否允许硬删除。
 // 只有 draft / registering 可以删：这两种状态还没有比赛记录与房间码，
-// 删掉不会丢成绩；一旦进入 checkin 之后就必须走 cancelled，保留历史。
+// 删掉不会丢成绩；报名截止（checkin）之后就必须走 cancelled，保留历史。
 func deletableTournamentStatus(status model.TournamentStatus) bool {
 	return status == model.TStatusDraft || status == model.TStatusRegistering
 }
@@ -804,7 +822,7 @@ func deletableTournamentStatus(status model.TournamentStatus) bool {
 // DeleteTournament 硬删除赛事（admin / maintainer）。
 //
 // 之所以只允许 draft / registering：这两种状态下没有任何成绩，
-// 事务里把报名、选点、观战一并清掉即可；checkin 之后删会连成绩一起抹掉，
+// 事务里把报名、选点、观战一并清掉即可；报名截止之后删会连成绩一起抹掉，
 // 积分榜的历史就断了，因此一律 409 并提示改用取消。
 func (s *Service) DeleteTournament(actor *model.User, tournamentID string) error {
 	if err := s.RequireAdminAccess(actor); err != nil {
@@ -833,6 +851,9 @@ func (s *Service) DeleteTournament(actor *model.User, tournamentID string) error
 
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.MatchResult{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.MatchLegendPick{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.Match{}).Error; err != nil {
@@ -1016,35 +1037,34 @@ func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit
 		t := &tournaments[i]
 		c := counts[t.ID]
 		views = append(views, &TournamentView{
-			ID:                  t.ID,
-			Slug:                t.Slug,
-			Title:               t.Title,
-			Description:         t.Description,
-			CoverURL:            t.CoverURL,
-			StartsAt:            t.StartsAt,
-			CheckinOpensAt:      t.CheckinOpensAt,
-			CheckinClosesAt:     t.CheckinClosesAt,
-			MaxTeams:            t.MaxTeams,
-			Kind:                string(kindOrDefault(t.Kind)),
-			KindLabel:           kindOrDefault(t.Kind).Label(),
-			Mode:                string(modeOrDefault(t.Mode)),
-			ModeLabel:           modeOrDefault(t.Mode).Label(),
-			TeamSize:            teamSizeOrDefault(t.TeamSize),
-			MercenaryEnabled:    t.MercenaryEnabled,
-			Format:              string(t.Format),
-			Division:            divisionOrDefault(t.Division),
-			MatchPointThreshold: t.MatchPointThreshold,
-			KillsCapPerMatch:    t.KillsCapPerMatch,
-			TotalMatches:        t.TotalMatches,
-			DropMap:             dropMapKey(t.DropMap),
-			DropMode:            string(dropModeOrDefault(t.DropMode)),
-			Status:              string(t.Status),
-			ConfirmedCount:      c[0],
-			WaitlistCount:       c[1],
-			RegisteredCount:     c[0] + c[1],
-			RoundsPlayed:        rounds[t.ID],
-			Champion:            champions[t.ID],
-			CreatedAt:           t.CreatedAt,
+			ID:                   t.ID,
+			Slug:                 t.Slug,
+			Title:                t.Title,
+			Description:          t.Description,
+			CoverURL:             t.CoverURL,
+			StartsAt:             t.StartsAt,
+			RegistrationClosesAt: registrationCloseTime(t.StartsAt),
+			MaxTeams:             t.MaxTeams,
+			Kind:                 string(kindOrDefault(t.Kind)),
+			KindLabel:            kindOrDefault(t.Kind).Label(),
+			Mode:                 string(modeOrDefault(t.Mode)),
+			ModeLabel:            modeOrDefault(t.Mode).Label(),
+			TeamSize:             teamSizeOrDefault(t.TeamSize),
+			MercenaryEnabled:     t.MercenaryEnabled,
+			Format:               string(t.Format),
+			Division:             divisionOrDefault(t.Division),
+			MatchPointThreshold:  t.MatchPointThreshold,
+			KillsCapPerMatch:     t.KillsCapPerMatch,
+			TotalMatches:         t.TotalMatches,
+			DropMap:              dropMapKey(t.DropMap),
+			DropMode:             string(dropModeOrDefault(t.DropMode)),
+			Status:               string(t.Status),
+			ConfirmedCount:       c[0],
+			WaitlistCount:        c[1],
+			RegisteredCount:      c[0] + c[1],
+			RoundsPlayed:         rounds[t.ID],
+			Champion:             champions[t.ID],
+			CreatedAt:            t.CreatedAt,
 		})
 	}
 	if cacheKey != "" {
@@ -1199,35 +1219,34 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 	}
 	c := counts[t.ID]
 	view := &TournamentView{
-		ID:                  t.ID,
-		Slug:                t.Slug,
-		Title:               t.Title,
-		Description:         t.Description,
-		CoverURL:            t.CoverURL,
-		StartsAt:            t.StartsAt,
-		CheckinOpensAt:      t.CheckinOpensAt,
-		CheckinClosesAt:     t.CheckinClosesAt,
-		MaxTeams:            t.MaxTeams,
-		Kind:                string(kindOrDefault(t.Kind)),
-		KindLabel:           kindOrDefault(t.Kind).Label(),
-		Mode:                string(modeOrDefault(t.Mode)),
-		ModeLabel:           modeOrDefault(t.Mode).Label(),
-		TeamSize:            teamSizeOrDefault(t.TeamSize),
-		MercenaryEnabled:    t.MercenaryEnabled,
-		Format:              string(t.Format),
-		Division:            divisionOrDefault(t.Division),
-		MatchPointThreshold: t.MatchPointThreshold,
-		KillsCapPerMatch:    t.KillsCapPerMatch,
-		TotalMatches:        t.TotalMatches,
-		DropMap:             dropMapKey(t.DropMap),
-		DropMode:            string(dropModeOrDefault(t.DropMode)),
-		Status:              string(t.Status),
-		ConfirmedCount:      c[0],
-		WaitlistCount:       c[1],
-		RegisteredCount:     c[0] + c[1],
-		RoundsPlayed:        rounds[t.ID],
-		RoomCodeUnlocked:    s.roomCodeUnlocked(t),
-		CreatedAt:           t.CreatedAt,
+		ID:                   t.ID,
+		Slug:                 t.Slug,
+		Title:                t.Title,
+		Description:          t.Description,
+		CoverURL:             t.CoverURL,
+		StartsAt:             t.StartsAt,
+		RegistrationClosesAt: registrationCloseTime(t.StartsAt),
+		MaxTeams:             t.MaxTeams,
+		Kind:                 string(kindOrDefault(t.Kind)),
+		KindLabel:            kindOrDefault(t.Kind).Label(),
+		Mode:                 string(modeOrDefault(t.Mode)),
+		ModeLabel:            modeOrDefault(t.Mode).Label(),
+		TeamSize:             teamSizeOrDefault(t.TeamSize),
+		MercenaryEnabled:     t.MercenaryEnabled,
+		Format:               string(t.Format),
+		Division:             divisionOrDefault(t.Division),
+		MatchPointThreshold:  t.MatchPointThreshold,
+		KillsCapPerMatch:     t.KillsCapPerMatch,
+		TotalMatches:         t.TotalMatches,
+		DropMap:              dropMapKey(t.DropMap),
+		DropMode:             string(dropModeOrDefault(t.DropMode)),
+		Status:               string(t.Status),
+		ConfirmedCount:       c[0],
+		WaitlistCount:        c[1],
+		RegisteredCount:      c[0] + c[1],
+		RoundsPlayed:         rounds[t.ID],
+		RoomCodeUnlocked:     s.roomCodeUnlocked(t),
+		CreatedAt:            t.CreatedAt,
 	}
 	if t.ChampionTeamID != "" {
 		var team model.Team
@@ -1261,7 +1280,7 @@ func (s *Service) roomCodeUnlocked(t *model.Tournament) bool {
 	if t.Status != model.TStatusCheckin {
 		return false
 	}
-	return !now.Before(t.StartsAt.Add(-checkinCutoff))
+	return !now.Before(t.StartsAt.Add(-roomCodeLead))
 }
 
 func (s *Service) userTeamIDs(userID string) ([]string, error) {
@@ -1280,7 +1299,7 @@ func (s *Service) registrationForUser(tournamentID, userID string) (*model.Regis
 	}
 	// 一人一队是产品口径，但历史数据可能残留「同一人在多队」的关系。
 	// 这里不能直接 First()：没有排序时命中的是哪一条由数据库决定，
-	// 可能拿到「自己不是队长」的那支队，签到 / 退赛就会误判成 403。
+	// 可能拿到「自己不是队长」的那支队，退赛就会误判成 403。
 	var regs []model.Registration
 	if err := s.DB.Preload("Team").Preload("Team.Members").
 		Where("tournament_id = ? AND team_id IN ?", tournamentID, teamIDs).
@@ -1307,8 +1326,9 @@ const (
 	maxScreenshotURLSize = 512
 )
 
-// contactQQPattern 限定 QQ 为 5-12 位数字。
-var contactQQPattern = regexp.MustCompile(`^[0-9]{5,12}$`)
+// contactQQPattern 限定 QQ 为 5-16 位数字，和个人资料里的 QQ（playerQQPattern）同一口径：
+// 资料里能存的 QQ，报名时也必须能用。
+var contactQQPattern = regexp.MustCompile(`^[0-9]{5,16}$`)
 
 // RegisterForTournament 是旧版报名入口：只带队伍号，报名资料全部回落到队伍成员快照。
 // 新前端请走 RegisterForTournamentWithDetails。
@@ -1326,8 +1346,9 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	if t.Status != model.TStatusRegistering {
 		return nil, Conflict("当前不在报名阶段")
 	}
-	if time.Now().UTC().After(t.StartsAt) {
-		return nil, Conflict("赛事已开始，无法报名")
+	// 定时任务每 30 秒才把状态切到「报名已截止」，这里按时间再拦一道。
+	if !time.Now().UTC().Before(registrationCloseTime(t.StartsAt)) {
+		return nil, Conflict("报名已截止（开赛前 3 小时截止）")
 	}
 
 	teamID := strings.TrimSpace(in.TeamID)
@@ -1341,8 +1362,24 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	if err := AuthorizeTournamentRegistration(&team, user); err != nil {
 		return nil, err
 	}
-	if countStarters(&team) < maxStartersPerTeam {
-		return nil, BadRequest("报名需要 3 名主力到齐（当前 %d/3）", countStarters(&team))
+	// 2026-12-15 起雇佣兵算进报名人数（维护者定的）：赛事允许雇佣兵时，
+	// 本队雇佣兵（见 mercenary_contract.go）最多算 2 人，队员加雇佣兵凑够 3 人就能报名。
+	var mercenaries map[string]*model.User
+	if t.MercenaryEnabled {
+		if mercenaries, err = s.activeMercenaryUsers(team.ID); err != nil {
+			return nil, err
+		}
+	}
+	if len(in.PlayerIDs) == 0 {
+		// 没选人的旧客户端只能整队上，雇佣兵上不了场，所以只看队员。
+		mercenaries = nil
+	}
+	if n := registrablePlayers(len(team.Members), len(mercenaries)); n < minMembersToRegister {
+		if len(mercenaries) > 0 {
+			return nil, BadRequest("报名需要凑够 %d 人：现在队员 %d 人、雇佣兵 %d 人（雇佣兵最多算 %d 人）",
+				minMembersToRegister, len(team.Members), len(mercenaries), maxMercenariesPerRoster)
+		}
+		return nil, BadRequest("报名需要队里至少 %d 人（当前 %d 人）", minMembersToRegister, len(team.Members))
 	}
 
 	// 观战 / 参赛互斥（正向）：队里只要有一人已通过本场观战，就不允许整队再报名。
@@ -1354,15 +1391,29 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		return nil, err
 	}
 
-	contactQQ, err := normalizeContactQQ(in.ContactQQ)
+	// 联系 QQ、段位截图不再要队长重填：没填就用队长审核过的个人资料。
+	// 报名表里仍可以改（换个联系人、补一张新截图），填了就以填的为准。
+	contactQQ, err := normalizeContactQQ(firstNonBlank(in.ContactQQ, user.QQ))
 	if err != nil {
 		return nil, err
 	}
-	screenshotURL, err := normalizeRankScreenshotURL(in.LastRankScreenshotURL, "上赛季排位段位截图")
+	screenshotURL, err := normalizeRankScreenshotURL(
+		firstNonBlank(in.LastRankScreenshotURL, user.RankScreenshotURL), "上赛季排位段位截图")
 	if err != nil {
 		return nil, err
 	}
-	roster, err := buildRegistrationRoster(in.Roster, &team, t.MercenaryEnabled)
+	var roster []model.RosterEntry
+	if len(in.PlayerIDs) > 0 {
+		// 赛事允许雇佣兵时，队长还能从本队的雇佣兵里挑人上场（上面已经读好）。
+		roster, err = rosterFromPlayers(&team, in.PlayerIDs, mercenaries)
+	} else {
+		roster, err = buildRegistrationRoster(in.Roster, &team, t.MercenaryEnabled)
+		// 2026-12-15 起雇佣兵要先和战队建立雇佣兵关系（一人最多 3 支队），
+		// 手填阵容绕开了这条规矩，所以手填的雇佣兵一律不收。
+		if err == nil && rosterHasMercenary(roster) {
+			err = BadRequest("雇佣兵要先和战队建立雇佣兵关系，报名时在上场名单里勾选")
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1375,6 +1426,9 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	}
 	if existing > 0 {
 		return nil, Conflict("该战队已报名本赛事")
+	}
+	if err := s.checkRosterNotTaken(t.ID, team.ID, roster); err != nil {
+		return nil, err
 	}
 
 	outcome, err := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
@@ -1414,11 +1468,11 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	// 报名结果通知：给队长（提交人）留一条站内消息，失败不影响报名。
 	if status == model.RegWaitlist {
 		s.notify(user.ID, NotifyWaitlist, "已进入候补",
-			fmt.Sprintf("「%s」当前候补第 %d 位，有人退赛或未签到将自动递补。", t.Title, outcome.WaitlistPos),
+			fmt.Sprintf("「%s」当前候补第 %d 位，有正选队伍退赛时会自动递补。", t.Title, outcome.WaitlistPos),
 			"/tournaments/"+t.ID)
 	} else {
 		s.notify(user.ID, NotifyRegistration, "报名成功",
-			fmt.Sprintf("「%s」名额已确认，请在签到窗口内完成签到。", t.Title),
+			fmt.Sprintf("「%s」名额已确认，开赛前 5 分钟可在赛事页查看房间码。", t.Title),
 			"/tournaments/"+t.ID)
 	}
 
@@ -1429,23 +1483,34 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	return s.registrationView(reg, true), nil
 }
 
-// normalizeContactQQ 校验并归一化联系 QQ：必填，5-12 位数字。
+// firstNonBlank 返回第一个去空白后不为空的值；都为空时返回空串。
+func firstNonBlank(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+// normalizeContactQQ 校验并归一化联系 QQ：必填，5-16 位数字。
 func normalizeContactQQ(raw string) (string, error) {
 	qq := strings.TrimSpace(raw)
 	if qq == "" {
 		return "", BadRequest("请填写联系 QQ")
 	}
 	if !contactQQPattern.MatchString(qq) {
-		return "", BadRequest("QQ 号需为 5-12 位数字")
+		return "", BadRequest("QQ 号需为 5-16 位数字")
 	}
 	return qq, nil
 }
 
-// normalizeRankScreenshotURL 校验段位截图链接：必填，支持 http(s) 或站内相对路径。
+// normalizeRankScreenshotURL 校验段位截图链接：选填（每位队员审核过的截图已在阵容里），
+// 填了就要是 http(s) 或站内相对路径（上传后得到的 /uploads/...）。
 func normalizeRankScreenshotURL(raw, label string) (string, error) {
 	url := strings.TrimSpace(raw)
 	if url == "" {
-		return "", BadRequest("请填写%s链接", label)
+		return "", nil
 	}
 	if len(url) > maxScreenshotURLSize {
 		return "", BadRequest("%s链接最多 %d 个字符", label, maxScreenshotURLSize)
@@ -1533,13 +1598,81 @@ func buildRegistrationRoster(raw []model.RosterEntry, team *model.Team, mercenar
 		roster = append(roster, entry)
 	}
 	if len(roster) == 0 {
+		// 没选人也没填阵容（旧客户端）：队里不超过 4 人就整队上，超过了必须让队长选。
+		if team != nil && len(team.Members) > maxRosterEntries {
+			return nil, BadRequest("队里超过 %d 人，请选出这次上场的 %d～%d 人", maxRosterEntries, minMembersToRegister, maxRosterEntries)
+		}
 		return rosterFromTeamMembers(team), nil
 	}
 	return roster, nil
 }
 
-// rosterFromTeamMembers 用队伍成员快照（昵称 / EA ID / 段位 / 段位截图）填充报名阵容。
-// 顺序按「队长 → 主力 → 替补」，最多 4 人。
+// rosterFromPlayers 用队长选的上场队员生成报名阵容：3～4 人，队长排最前。
+// 选的人要么是本队队员，要么是本队的雇佣兵（mercenaries，赛事不允许雇佣兵时传 nil），
+// 雇佣兵最多 2 名、排在队员后面，阵容里标 mercenary=true。
+func rosterFromPlayers(team *model.Team, playerIDs []string, mercenaries map[string]*model.User) ([]model.RosterEntry, error) {
+	seen := make(map[string]bool, len(playerIDs))
+	picked := make([]model.TeamMember, 0, len(playerIDs))
+	hired := make([]*model.User, 0, maxMercenariesPerRoster)
+	byID := make(map[string]model.TeamMember, len(team.Members))
+	for _, member := range team.Members {
+		byID[member.UserID] = member
+	}
+	for _, raw := range playerIDs {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if member, ok := byID[id]; ok {
+			picked = append(picked, member)
+			continue
+		}
+		if user := mercenaries[id]; user != nil {
+			hired = append(hired, user)
+			continue
+		}
+		return nil, BadRequest("上场队员里有人不在这支战队，也不是本队的雇佣兵")
+	}
+	total := len(picked) + len(hired)
+	if total < minMembersToRegister || total > maxRosterEntries {
+		return nil, BadRequest("请选 %d～%d 名队员上场（当前选了 %d 人）", minMembersToRegister, maxRosterEntries, total)
+	}
+	if len(hired) > maxMercenariesPerRoster {
+		return nil, BadRequest("每队阵容最多 %d 名雇佣兵", maxMercenariesPerRoster)
+	}
+	sort.SliceStable(picked, func(i, j int) bool {
+		return memberRosterOrder(picked[i].Role) < memberRosterOrder(picked[j].Role)
+	})
+	roster := make([]model.RosterEntry, 0, total)
+	for i := range picked {
+		roster = append(roster, rosterEntryOf(&picked[i]))
+	}
+	for _, user := range hired {
+		entry := rosterEntryOfUser(user.ID, user)
+		entry.Mercenary = true
+		roster = append(roster, entry)
+	}
+	return roster, nil
+}
+
+// registrablePlayers 是一支队报名时最多能凑出几个人：队员全算，雇佣兵最多算 2 人。
+func registrablePlayers(members, mercenaries int) int {
+	return members + min(mercenaries, maxMercenariesPerRoster)
+}
+
+// rosterHasMercenary 报告阵容里有没有雇佣兵。
+func rosterHasMercenary(roster []model.RosterEntry) bool {
+	for _, entry := range roster {
+		if entry.Mercenary {
+			return true
+		}
+	}
+	return false
+}
+
+// rosterFromTeamMembers 用队伍成员快照（昵称 / EA ID / 段位截图）填充报名阵容。
+// 只在没选人的旧客户端上用，调用方已保证队里不超过 4 人；顺序是队长在前。
 func rosterFromTeamMembers(team *model.Team) []model.RosterEntry {
 	roster := make([]model.RosterEntry, 0, maxRosterEntries)
 	if team == nil {
@@ -1551,13 +1684,7 @@ func rosterFromTeamMembers(team *model.Team) []model.RosterEntry {
 		return memberRosterOrder(members[i].Role) < memberRosterOrder(members[j].Role)
 	})
 	for i := range members {
-		entry := model.RosterEntry{}
-		if account := members[i].User; account != nil {
-			entry.Nickname = account.Username
-			entry.EAID = account.EAID
-			entry.RankTier = account.RankTier
-			entry.RankScreenshotURL = account.RankScreenshotURL
-		}
+		entry := rosterEntryOf(&members[i])
 		if entry.Nickname == "" && entry.EAID == "" {
 			continue
 		}
@@ -1569,16 +1696,49 @@ func rosterFromTeamMembers(team *model.Team) []model.RosterEntry {
 	return roster
 }
 
-// memberRosterOrder 决定阵容快照顺序：队长最前，主力其次，替补最后。
-func memberRosterOrder(role model.MemberRole) int {
-	switch role {
-	case model.MemberCaptain:
-		return 0
-	case model.MemberSub:
-		return 2
-	default:
-		return 1
+// rosterEntryOf 把一名队员折成报名阵容的一行（带上账号 ID）。
+func rosterEntryOf(member *model.TeamMember) model.RosterEntry {
+	return rosterEntryOfUser(member.UserID, member.User)
+}
+
+// rosterEntryOfUser 用账号资料生成报名阵容的一行；队员和雇佣兵共用。
+func rosterEntryOfUser(userID string, account *model.User) model.RosterEntry {
+	entry := model.RosterEntry{UserID: userID}
+	if account != nil {
+		// 昵称用个人资料里审核过的「昵称」，没填才退回用户名。
+		entry.Nickname = firstNonBlank(account.Nickname, account.Username)
+		entry.EAID = account.EAID
+		entry.RankTier = account.RankTier
+		entry.RankScreenshotURL = account.RankScreenshotURL
 	}
+	return entry
+}
+
+// registrationPlayerIDs 返回报名时选的上场队员账号。
+// 2026-12-15 之前的报名阵容没存账号 ID（那时一队最多 4 人、阵容就是整队），返回 nil，
+// 调用方回落到整队成员。
+func registrationPlayerIDs(reg *model.Registration) []string {
+	if reg == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(reg.Roster))
+	for _, entry := range reg.Roster {
+		if id := strings.TrimSpace(entry.UserID); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
+}
+
+// memberRosterOrder 决定阵容快照顺序：队长最前，其余队员在后。
+func memberRosterOrder(role model.MemberRole) int {
+	if role == model.MemberCaptain {
+		return 0
+	}
+	return 1
 }
 
 // registrationView 组装报名视图。includePrivate 为 false 时隐去 QQ、段位截图、
@@ -1588,7 +1748,6 @@ func (s *Service) registrationView(reg *model.Registration, includePrivate bool)
 		ID:           reg.ID,
 		Status:       string(reg.Status),
 		WaitlistPos:  reg.WaitlistPos,
-		IsCheckedIn:  reg.IsCheckedIn,
 		CreatedAt:    reg.CreatedAt,
 		Team:         briefFromTeam(reg.Team),
 		SeasonBadges: []string{},
@@ -1639,6 +1798,12 @@ func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) 
 	if err := s.DB.Delete(reg).Error; err != nil {
 		return err
 	}
+	// 退赛了，这场的雇佣兵租借也跟着没了（和后台删报名一样，见 admin_bulk.go），
+	// 雇佣兵和战队之间的关系也就能解除了（见 mercenaryLocks）。
+	if err := s.DB.Where("tournament_id = ? AND team_id = ?", t.ID, reg.TeamID).
+		Delete(&model.MercenaryLoan{}).Error; err != nil {
+		return err
+	}
 	if promoted != "" {
 		s.markPromoted(t.ID, promoted, time.Now().UTC())
 	}
@@ -1651,42 +1816,7 @@ func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) 
 	return nil
 }
 
-// CheckIn 队长为全队签到。
-func (s *Service) CheckIn(user *model.User, tournamentID string) (*RegistrationView, error) {
-	t, err := s.loadTournament(tournamentID)
-	if err != nil {
-		return nil, err
-	}
-	tournamentID = t.ID
-	now := time.Now().UTC()
-	if err := AuthorizeCheckinWindow(t, now); err != nil {
-		return nil, err
-	}
-	reg, err := s.registrationForUser(tournamentID, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	if err := AuthorizeCheckin(reg, user); err != nil {
-		return nil, err
-	}
-	if reg.IsCheckedIn {
-		return s.registrationView(reg, true), nil
-	}
-	if err := s.DB.Model(&model.Registration{}).Where("id = ?", reg.ID).
-		Updates(map[string]any{"is_checked_in": true, "checked_in_at": now}).Error; err != nil {
-		return nil, err
-	}
-	reg.IsCheckedIn = true
-	reg.CheckedInAt = &now
-	s.InvalidateTournaments(t.ID)
-	s.publish(t.ID, "registration", s.registrationView(reg, false))
-	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
-		s.publish(t.ID, "tournament", view)
-	}
-	return s.registrationView(reg, true), nil
-}
-
-// RoomCode 返回自定义房间密码；仅 CONFIRMED + CHECKED_IN 的队伍成员可见。
+// RoomCode 返回自定义房间密码；仅已确认（CONFIRMED）的队伍成员可见，开赛前 5 分钟解锁。
 func (s *Service) RoomCode(user *model.User, tournamentID string) (string, error) {
 	t, err := s.loadTournament(tournamentID)
 	if err != nil {
@@ -1704,7 +1834,7 @@ func (s *Service) RoomCode(user *model.User, tournamentID string) (string, error
 	if err != nil {
 		return "", err
 	}
-	// 已确认 + 已签到 + 已解锁，三条同时满足才给码。
+	// 已确认 + 已解锁，两条同时满足才给码（2026-12-15 起不再要求签到）。
 	if err := AuthorizeRoomCode(reg, user, s.roomCodeUnlocked(t)); err != nil {
 		return "", err
 	}
@@ -1797,34 +1927,31 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 	if err := s.DB.Where("tournament_id = ? AND team_id = ?", tournamentID, teamID).First(&reg).Error; err != nil {
 		return
 	}
-	if reg.Status == model.RegConfirmed && reg.IsCheckedIn {
+	if reg.Status == model.RegConfirmed {
 		return
 	}
 	// 只有真正从候补转正才发通知，重复递补不会刷屏。
 	wasWaitlist := reg.Status != model.RegConfirmed
 	if err := s.DB.Model(&reg).Updates(map[string]any{
-		"status":        model.RegConfirmed,
-		"waitlist_pos":  0,
-		"promoted_at":   now,
-		"is_checked_in": false,
-		"checked_in_at": nil,
+		"status":       model.RegConfirmed,
+		"waitlist_pos": 0,
+		"promoted_at":  now,
 	}).Error; err != nil {
 		return
 	}
 	reg.Status = model.RegConfirmed
 	reg.WaitlistPos = 0
 	reg.PromotedAt = &now
-	reg.IsCheckedIn = false
 	// 候补转正改变报名状态与人数，列表/详情缓存需失效。
 	s.InvalidateTournaments(tournamentID)
 	rv := s.registrationView(&reg, false)
 	rv.Status = string(model.RegConfirmed)
 	s.publish(tournamentID, "registration", rv)
 
-	// 候补转正通知：递补成功后提醒队长尽快签到。
+	// 候补转正通知：递补成功后告诉队长。
 	if wasWaitlist {
 		s.notify(s.teamCaptainID(teamID), NotifyPromoted, "候补转正",
-			"有正选队伍退赛或未签到，你的队伍已自动递补进入正选，请尽快完成签到。",
+			"有正选队伍退赛，你的队伍已自动递补进入正选，开赛前 5 分钟可在赛事页查看房间码。",
 			"/tournaments/"+tournamentID)
 	}
 }
@@ -1929,7 +2056,7 @@ func (s *Service) ComputeStandings(tournamentID string) (*StandingsView, error) 
 			MatchNumber: row.MatchNumber,
 			Placement:   row.Placement,
 			Kills:       row.Kills,
-			MapName:     row.MapName,
+			MapName:     mapDisplayName(row.MapName),
 		})
 	}
 
@@ -2038,7 +2165,7 @@ const (
 	// notifyTypeResultZeroed 是「单局判负置零」的通知类型。
 	//
 	// 不塞进 notification.go 的常量表：那份清单归别处维护（同 registration_admin.go 的做法）。
-	// 取值沿用 match_* 前缀，前端通知铃铛对未知类型原样回显，不会被错标成「未签到判负」。
+	// 取值沿用 match_* 前缀，前端通知铃铛对未知类型原样回显，不会被错标成别的类型。
 	notifyTypeResultZeroed = "match_result_zeroed"
 )
 
@@ -2074,10 +2201,10 @@ func (s *Service) CloneTournament(actor *model.User, tournamentID string, in Clo
 		if picked.IsZero() {
 			return nil, BadRequest("请选择开赛时间")
 		}
-		// 与 CreateTournament 同一口径：开赛时间至少在 10 分钟之后。
-		// 否则签到窗口（开赛前 30~5 分钟）建出来就已经过去，报名也会被立即关掉。
-		if picked.Before(now.Add(10 * time.Minute)) {
-			return nil, BadRequest("开赛时间至少需在 10 分钟之后")
+		// 与 CreateTournament 同一口径：开赛时间至少在 3 小时 10 分钟之后，
+		// 否则报名（开赛前 3 小时截止）一建出来就已经截止了。
+		if picked.Before(now.Add(minStartLead)) {
+			return nil, BadRequest(minStartLeadMessage)
 		}
 		startsAt = picked
 	}
@@ -2125,7 +2252,7 @@ func cloneTournamentTitle(sourceTitle, raw string) (string, error) {
 // 就会被「赛事已开始，无法报名」直接挡住。这种情况回落到「现在 +7 天」，保证副本可用。
 func defaultCloneStartsAt(sourceStartsAt, now time.Time) time.Time {
 	candidate := sourceStartsAt.UTC().Add(cloneDefaultOffset)
-	if candidate.Before(now.Add(10 * time.Minute)) {
+	if candidate.Before(now.Add(minStartLead)) {
 		return now.Add(cloneDefaultOffset)
 	}
 	return candidate
@@ -2167,8 +2294,8 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		Description:     src.Description,
 		CoverURL:        src.CoverURL,
 		StartsAt:        startsAt,
-		CheckinOpensAt:  startsAt.Add(-checkinLead),
-		CheckinClosesAt: startsAt.Add(-checkinCutoff),
+		CheckinOpensAt:  registrationCloseTime(startsAt), // 旧列名：现在存报名截止时间
+		CheckinClosesAt: startsAt.Add(-roomCodeLead),     // 旧列名：现在存房间码解锁时间
 		MaxTeams:        maxTeams,
 		Kind:            kindOrDefault(src.Kind),
 		Mode:            mode,

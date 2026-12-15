@@ -15,7 +15,7 @@ import {
   Trophy,
   Users,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -44,6 +44,7 @@ import {
   type ProfileFormValues,
 } from "@/features/profile/schema";
 // 判罚与申诉：挂在「赛事组审核」下方，独立成卡（见本文件 ProfileForm 内的顺序说明）
+import { MyMercenaryCard } from "@/features/mercenary/MyMercenaryCard";
 import { MyPenaltiesCard } from "@/features/profile/penalties";
 // 账号安全（改密码）：独立成卡 + 独立 mutation，不并进资料表单
 import { AccountSecurityCard } from "@/features/profile/security";
@@ -52,20 +53,18 @@ import {
   MemberAvatar,
   PositionBadge,
   PositionPicker,
-  RankTag,
 } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
 import { fromNow } from "@/lib/format";
-import { RANK_TIERS, normalizeRank, rankLabel } from "@/lib/ranks";
 import type { TeamView, User, VerifyStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { isAdmin, useAuthStore } from "@/store/auth";
 
 const QUICK_LINKS: { to: string; title: string; text: string; icon: typeof Users }[] = [
-  { to: "/teams", title: "我的战队", text: "编制、入队审批与席位管理", icon: ShieldHalf },
+  { to: "/teams", title: "我的战队", text: "建队、成员管理与报名", icon: ShieldHalf },
   { to: "/transfers?tab=pool", title: "转会选人", text: "选人池、转会邀请与收件箱", icon: ShieldCheck },
   { to: "/lft", title: "自由人市场", text: "挂牌求组队或招募队员", icon: Megaphone },
-  { to: "/tournaments", title: "赛事大厅", text: "报名、签到与实时积分", icon: Trophy },
+  { to: "/tournaments", title: "赛事大厅", text: "报名与实时积分", icon: Trophy },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -86,7 +85,7 @@ const VERIFY_META: Record<VerifyStatus, { label: string; tone: BadgeProps["tone"
   approved: {
     label: "已通过",
     tone: "success",
-    hint: "审核已通过，可以建队、申请入队与报名赛事。",
+    hint: "审核已通过，可以建队、接受转会邀请与报名赛事。",
   },
   rejected: {
     label: "已驳回",
@@ -273,118 +272,6 @@ function VerifyCard({
   );
 }
 
-const MAX_LEGENDS = 8;
-/** 与后端 maxLegendNameRunes 一致：超长会被 400 拒绝，前端先拦一道。 */
-const MAX_LEGEND_LENGTH = 24;
-
-/** 逗号 / 顿号 / 分号都当分隔符：中文输入法下用户很难记住该用哪个。 */
-function parseLegends(raw: string): string[] {
-  const unique: string[] = [];
-  for (const part of raw.split(/[,，、;；\n]/)) {
-    const legend = part.trim();
-    if (!legend || unique.includes(legend)) continue;
-    unique.push(legend);
-  }
-  return unique;
-}
-
-/**
- * 本命传奇编辑：独立一张卡 + 独立 mutation。
- * 不并进上方的资料表单——那张表单是整体提交，混进来会让「保存档案」顺带覆盖传奇列表。
- */
-function FavoriteLegendsCard({ user }: { user: User }) {
-  const updateUser = useAuthStore((state) => state.setUser);
-  const queryClient = useQueryClient();
-
-  // 输入框是「未保存草稿」：只有保存成功后才与 store 对齐。
-  const savedKey = (user.favoriteLegends ?? []).join("、");
-  const [text, setText] = useState(savedKey);
-
-  useEffect(() => {
-    setText(savedKey);
-  }, [savedKey]);
-
-  const parsed = parseLegends(text);
-  const overflow = parsed.length > MAX_LEGENDS;
-  const tooLong = parsed.some((legend) => legend.length > MAX_LEGEND_LENGTH);
-
-  const mutation = useMutation({
-    mutationFn: (legends: string[]) => api.patch<User>("/me", { favoriteLegends: legends }),
-    onSuccess: (updated: User | null | undefined, legends: string[]) => {
-      if (updated && typeof updated === "object") {
-        // 老版本后端可能不回 favoriteLegends：以本次提交的值为准，别把刚保存的内容清空。
-        const next = Array.isArray(updated.favoriteLegends) ? updated.favoriteLegends : legends;
-        updateUser({ ...updated, favoriteLegends: next });
-        setText(next.join("、"));
-      } else {
-        // 后端没回包时用本地值兜底，至少让本页立即反映用户的选择。
-        updateUser({ ...user, favoriteLegends: legends });
-        setText(legends.join("、"));
-      }
-      void queryClient.invalidateQueries({ queryKey: qk.me() });
-      // 选手卡片读的是 /players/:id，保存后让它重新拉取，避免卡片里还是旧传奇。
-      void queryClient.invalidateQueries({ queryKey: qk.player(user.id) });
-      toast.success("本命传奇已更新");
-    },
-    onError: (error) => {
-      toast.error((error as Error).message);
-    },
-  });
-
-  const save = () => {
-    if (tooLong) {
-      toast.error(`单个传奇名称最多 ${MAX_LEGEND_LENGTH} 个字符`);
-      return;
-    }
-    mutation.mutate(parsed.slice(0, MAX_LEGENDS));
-  };
-
-  return (
-    <Card className="p-4">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-ember">本命传奇</span>
-        <Badge tone={overflow || tooLong ? "warning" : "muted"}>
-          {Math.min(parsed.length, MAX_LEGENDS)}/{MAX_LEGENDS}
-        </Badge>
-      </div>
-      <p className="mt-2 text-[12px] leading-relaxed text-muted">
-        用逗号或顿号分隔，最多 {MAX_LEGENDS} 个。会展示在选手卡片上。
-      </p>
-      <Input
-        id="profile-legends"
-        className="mt-3"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        placeholder="例如 恶灵、动力小子、命脉"
-        aria-label="本命传奇"
-      />
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {parsed.length > 0 ? (
-          parsed.slice(0, MAX_LEGENDS).map((legend) => (
-            <Badge key={legend} tone="ember" className="normal-case tracking-[0.06em]">
-              {legend}
-            </Badge>
-          ))
-        ) : (
-          <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted/60">
-            还没有选择本命传奇
-          </span>
-        )}
-      </div>
-      {overflow || tooLong ? (
-        <p className="mt-2 text-[12px] text-warning">
-          {tooLong ? `单个传奇名称最多 ${MAX_LEGEND_LENGTH} 个字符；` : ""}
-          {overflow ? `最多保存 ${MAX_LEGENDS} 个，多余项会被忽略。` : ""}
-        </p>
-      ) : null}
-      <Button type="button" size="sm" className="mt-3 w-full" onClick={save} disabled={mutation.isPending}>
-        {mutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-        保存本命传奇
-      </Button>
-    </Card>
-  );
-}
-
 function ProfileForm({ user }: { user: User }) {
   const updateUser = useAuthStore((state) => state.setUser);
   const queryClient = useQueryClient();
@@ -528,18 +415,6 @@ function ProfileForm({ user }: { user: User }) {
             <Input id="profile-steam" placeholder="例如 7656119..." {...form.register("steamId")} />
             <FieldError>{form.formState.errors.steamId?.message}</FieldError>
           </Field>
-          <Field>
-            <Label htmlFor="profile-tier">当前段位</Label>
-            <Select id="profile-tier" {...form.register("rankTier")}>
-              <option value="">未填写</option>
-              {RANK_TIERS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </Select>
-            <FieldError>{form.formState.errors.rankTier?.message}</FieldError>
-          </Field>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -600,7 +475,7 @@ function ProfileForm({ user }: { user: User }) {
         </Field>
 
         <Field>
-          <Label>常用定位（最多 3 个）</Label>
+          <Label>常用定位（可多选）</Label>
           <Controller
             control={form.control}
             name="preferredRoles"
@@ -704,7 +579,7 @@ function ProfileForm({ user }: { user: User }) {
               render={({ field }) => (
                 <ToggleSetting
                   label="可接雇佣兵"
-                  hint="赛事临时缺人时队长可以找你补位；雇佣兵身份不改变你当前所属的战队。"
+                  hint="打开后队长可以邀请你当雇佣兵，最多 3 支战队；不影响你所属的战队。"
                   checked={field.value}
                   onChange={field.onChange}
                   disabled={mutation.isPending}
@@ -761,10 +636,7 @@ export default function Profile() {
   }
 
   const teams = teamsQuery.data?.items ?? [];
-  const starterCount = teams.reduce(
-    (sum, team) => sum + team.members.filter((member) => member.role !== "sub").length,
-    0,
-  );
+  const teammateCount = teams.reduce((sum, team) => sum + team.members.length, 0);
   // 只给 http(s) 链接渲染直播入口：老数据 / 手工改库可能塞进 javascript: 这类伪协议，
   // 直接放进 <a href> 等于给自己留一个点击即执行的洞。
   const liveHref = /^https?:\/\//i.test(user.liveUrl ?? "") ? (user.liveUrl ?? "") : "";
@@ -803,13 +675,7 @@ export default function Profile() {
               </div>
             </div>
 
-            <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 sm:grid-cols-3 lg:max-w-2xl">
-              <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">当前段位</div>
-                <div className="mt-1 truncate font-display text-2xl font-bold leading-none text-ink">
-                  {rankLabel(user.rankTier)}
-                </div>
-              </div>
+            <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 lg:max-w-md">
               <div className="bg-void/80 px-4 py-3.5">
                 <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">所属战队</div>
                 <CountUp
@@ -818,9 +684,9 @@ export default function Profile() {
                 />
               </div>
               <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">主力席位</div>
+                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">战队人数</div>
                 <CountUp
-                  to={starterCount}
+                  to={teammateCount}
                   className="mt-1 block font-display text-2xl font-bold leading-none text-flare tabular-nums"
                 />
               </div>
@@ -837,15 +703,6 @@ export default function Profile() {
             spotlightColor="rgba(255,46,67,0.16)"
           >
             <div className="relative h-24 overflow-hidden border-b border-line/70">
-              <img
-                src="/assets/covers/legends-lineup.webp"
-                alt=""
-                className="h-full w-full object-cover opacity-45"
-                onError={(event) => {
-                  event.currentTarget.style.display = "none";
-                }}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-panel via-panel/50 to-transparent" />
               <div className="absolute left-4 top-3 font-mono text-[11px] uppercase tracking-[0.3em] text-muted">
                 identity card · 身份档案
               </div>
@@ -867,7 +724,6 @@ export default function Profile() {
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <RankTag tier={user.rankTier} />
                 <Badge tone={isAdmin(user) ? "ember" : "muted"}>{isAdmin(user) ? "裁判" : "玩家"}</Badge>
               </div>
 
@@ -958,7 +814,6 @@ export default function Profile() {
                   playerCard.openPlayer(user.id, {
                     username: user.username,
                     avatarUrl: user.avatarUrl,
-                    rankTier: normalizeRank(user.rankTier),
                     teamName: teams[0]?.name,
                   })
                 }
@@ -985,14 +840,13 @@ export default function Profile() {
             </p>
           </Card>
 
-          <FavoriteLegendsCard user={user} />
-
-          {/* 账号安全放最后：改密是低频操作，不该压住段位凭证与本命传奇 */}
+          {/* 账号安全放最后：改密是低频操作，不该压住段位凭证 */}
           <AccountSecurityCard />
         </div>
 
-        <div className="lg:col-span-8">
+        <div className="space-y-6 lg:col-span-8">
           <ProfileForm user={user} />
+          <MyMercenaryCard available={Boolean(user.mercenaryAvailable)} />
         </div>
       </div>
 
@@ -1002,7 +856,7 @@ export default function Profile() {
           <SectionTitle
             index="02 / SQUAD"
             title="我的战队"
-            hint="当前所在的战队与阵容规模，点进可管理席位。"
+            hint="当前所在的战队与人数，点进可管理成员。"
             action={
               <Link to="/teams">
                 <Button variant="secondary" size="sm">
@@ -1023,7 +877,7 @@ export default function Profile() {
           ) : teams.length === 0 ? (
             <EmptyState
               title="尚未加入战队"
-              description="自己建一支队伍，或到战队页向目标战队提交入队申请。"
+              description="自己建一支队伍；或开启本页的「接受转会」，等队长发转会邀请。"
               icon={<Users className="h-6 w-6" />}
               action={
                 <Link to="/teams">
@@ -1045,7 +899,7 @@ export default function Profile() {
                         <Badge tone="ember">{team.tag}</Badge>
                       </div>
                       <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                        {team.memberCount}/4 人 · {team.captainId === user.id ? "队长" : "队员"}
+                        {team.memberCount} 人 · {team.captainId === user.id ? "队长" : "队员"}
                       </div>
                     </div>
                     <ArrowUpRight className="h-4 w-4 text-muted transition-colors group-hover:text-ember" />

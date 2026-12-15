@@ -6,20 +6,14 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Label, Select } from "@/components/ui/form";
+import { Field, Input, Label } from "@/components/ui/form";
 import { api } from "@/lib/api";
 import type { LFTView, TeamView } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
+import { POSITION_OPTIONS } from "@/features/team/shared";
 
-const ROLES = [
-  { value: "assault", label: "突击" },
-  { value: "skirmisher", label: "游击" },
-  { value: "recon", label: "侦察" },
-  { value: "controller", label: "控制" },
-  { value: "support", label: "支援" },
-];
-
-const TIERS = ["青铜", "白银", "黄金", "白金", "钻石", "大师", "猎杀"];
+/** 和个人档案同一套位置选项：一号位、二号位、三号位。 */
+const ROLES = POSITION_OPTIONS;
 
 export function LftStrip() {
   const token = useAuthStore((s) => s.token);
@@ -27,8 +21,7 @@ export function LftStrip() {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
-  const [tier, setTier] = useState("钻石");
-  const [roles, setRoles] = useState<string[]>(["assault"]);
+  const [roles, setRoles] = useState<string[]>(["slot1"]);
 
   const lftQuery = useQuery({
     queryKey: ["lft", "open"],
@@ -51,7 +44,7 @@ export function LftStrip() {
   });
 
   const publish = useMutation({
-    mutationFn: () => api.put("/me/lft", { note, preferredRoles: roles, rankTier: tier }),
+    mutationFn: () => api.put("/me/lft", { note, preferredRoles: roles }),
     onSuccess: () => {
       toast.success("自由人挂牌已发布");
       setOpen(false);
@@ -96,7 +89,6 @@ export function LftStrip() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-display text-sm font-semibold text-ink">{item.username}</div>
                 <div className="mt-1 flex flex-wrap gap-1">
-                  <Badge tone="muted">{item.rankTier || "段位未填"}</Badge>
                   {(item.preferredRoles ?? []).map((role) => (
                     <Badge key={role} tone="ion">
                       {ROLES.find((r) => r.value === role)?.label ?? role}
@@ -141,16 +133,6 @@ export function LftStrip() {
           <Field>
             <Label>求组说明</Label>
             <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="在线时间、想打的赛事、能否指挥…" />
-          </Field>
-          <Field>
-            <Label>段位</Label>
-            <Select value={tier} onChange={(e) => setTier(e.target.value)}>
-              {TIERS.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </Select>
           </Field>
           <Field>
             <Label>常用定位</Label>

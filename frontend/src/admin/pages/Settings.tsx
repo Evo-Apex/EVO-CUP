@@ -44,7 +44,7 @@ import {
 /** 与 frontend/package.json 的 version 保持一致（Vite 下不额外注入变量）。 */
 const APP_VERSION = "1.0.0";
 
-const API_DOC_URL = "https://github.com/YtMour/ApexNexus/blob/main/docs/API.md";
+const API_DOC_URL = "https://github.com/Evo-Apex/evo-cup/blob/main/docs/API.md";
 
 interface PermissionRow {
   capability: string;
@@ -55,7 +55,7 @@ interface PermissionRow {
 
 const PERMISSIONS: PermissionRow[] = [
   { capability: "浏览前台内容", hint: "赛事 / 资讯 / 积分 / 战队", player: true, admin: true },
-  { capability: "创建战队与报名", hint: "组队、报名、签到", player: true, admin: true },
+  { capability: "创建战队与报名", hint: "组队、报名", player: true, admin: true },
   { capability: "录入比分与推进赛程", hint: "admin/tournaments、matches 接口", player: false, admin: true },
   { capability: "发布与管理资讯", hint: "admin/news 增删改", player: false, admin: true },
   { capability: "用户与角色管理", hint: "admin/users 角色互转", player: false, admin: true },
@@ -718,7 +718,7 @@ export default function Settings() {
               icon={<Info className="h-3 w-3" />}
               title="项目管理规范"
               hint="docs/PROJECT_SPEC.md"
-              href="https://github.com/YtMour/ApexNexus/blob/main/docs/PROJECT_SPEC.md"
+              href="https://github.com/Evo-Apex/evo-cup/blob/main/docs/PROJECT_SPEC.md"
             />
           </div>
           <div className="border-t border-line px-4 py-2">

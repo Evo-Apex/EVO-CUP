@@ -110,7 +110,7 @@ func TestBulkResourceLabelAndName(t *testing.T) {
 // TestRegistrationDeleteBlocked 锁死「报名能不能硬删」的两条规则（纯函数，不碰数据库）。
 //
 // 这条判错的两个线上后果：把打过局的报名删了 → 积分榜算出幽灵队；
-// 在签到之后删了 → 房间码、跳点板与名单各说各话，而且没有任何行能解释。
+// 在报名截止之后删了 → 房间码、跳点板与名单各说各话，而且没有任何行能解释。
 func TestRegistrationDeleteBlocked(t *testing.T) {
 	// 可删：草稿 / 报名中，且该队没有任何单局成绩。
 	for _, status := range []model.TournamentStatus{model.TStatusDraft, model.TStatusRegistering} {
@@ -132,7 +132,7 @@ func TestRegistrationDeleteBlocked(t *testing.T) {
 		t.Fatalf("拒绝文案要指出去用「移出报名」：%q", err.Error())
 	}
 
-	// 签到之后只能「移出报名」：文案必须带中文阶段名，运营照着它去改动作。
+	// 报名截止之后只能「移出报名」：文案必须带中文阶段名，运营照着它去改动作。
 	for _, status := range []model.TournamentStatus{
 		model.TStatusCheckin, model.TStatusOngoing,
 		model.TStatusFinished, model.TStatusCancelled,

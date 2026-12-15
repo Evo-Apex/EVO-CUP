@@ -24,7 +24,6 @@ const hallPostSchema = z
     type: z.enum(["recruit", "lfg", "clip"]),
     title: z.string().trim().min(4, "标题至少 4 个字").max(60, "标题最多 60 个字"),
     body: z.string().trim().min(10, "正文至少 10 个字").max(1200, "正文最多 1200 个字"),
-    rankTier: z.string().trim().max(16, "段位最多 16 个字符"),
     positions: z.array(z.enum(POSITION_VALUES)).max(3, "最多选择 3 个位置"),
     region: z.string().trim().max(24, "地区最多 24 个字符"),
     contact: z.string().trim().max(64, "联系方式最多 64 个字符"),
@@ -35,9 +34,6 @@ const hallPostSchema = z
   .superRefine((values, ctx) => {
     const teamPost = values.type === "recruit" || values.type === "lfg";
 
-    if (teamPost && values.rankTier.length === 0) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["rankTier"], message: "招募/求组帖请填写段位" });
-    }
     if (teamPost && values.positions.length === 0) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["positions"], message: "至少选择一个位置" });
     }
@@ -56,7 +52,6 @@ function buildDefaults(user: User | null, preset?: HallPostType): HallPostValues
     type: preset ?? "recruit",
     title: "",
     body: "",
-    rankTier: (user?.rankTier ?? "").trim(),
     positions: (user?.preferredRoles ?? []).slice(0, 3),
     region: "",
     contact: "",
@@ -68,8 +63,8 @@ function buildDefaults(user: User | null, preset?: HallPostType): HallPostValues
 
 /**
  * 发帖弹窗（RHF + Zod）：
- * 类型 / 标题 / 正文 / 段位 / 位置多选 / 地区 / 联系方式 / 素材链接 / 封面链接 / 空缺位。
- * 招募与求组必须带段位、位置与联系方式；招募帖至少空缺 1 位 —— 都在 superRefine 里校验。
+ * 类型 / 标题 / 正文 / 位置多选 / 地区 / 联系方式 / 素材链接 / 封面链接 / 空缺位。
+ * 招募与求组必须带位置与联系方式；招募帖至少空缺 1 位 —— 都在 superRefine 里校验。
  */
 export function CreatePostDialog({
   open,
@@ -112,7 +107,6 @@ export function CreatePostDialog({
       type: values.type,
       title: values.title,
       body: values.body,
-      rankTier: values.rankTier,
       positions: values.positions,
       region: values.region,
       contact: values.contact,
@@ -127,7 +121,7 @@ export function CreatePostDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="发布大厅帖"
-      description="选好类型并写清需求，队友可按段位与位置找到这条帖子。"
+      description="选好类型并写清需求，队友可按位置找到这条帖子。"
       className="max-w-2xl"
       footer={
         <>
@@ -222,18 +216,7 @@ export function CreatePostDialog({
           <FieldError>{form.formState.errors.body?.message}</FieldError>
         </Field>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field>
-            <Label htmlFor="hall-rank">段位</Label>
-            <Input
-              id="hall-rank"
-              placeholder="例如 钻石 II"
-              maxLength={16}
-              {...form.register("rankTier")}
-            />
-            <FieldError>{form.formState.errors.rankTier?.message}</FieldError>
-          </Field>
-
+        <div className="grid gap-3">
           <Field>
             <Label htmlFor="hall-contact">联系方式</Label>
             <Input

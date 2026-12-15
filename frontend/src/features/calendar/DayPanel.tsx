@@ -31,8 +31,6 @@ function metaLine(event: CalendarEvent): string {
  * 每条节点可直达赛事详情，并展示报名状态、队伍与房间码解锁情况。
  */
 export function DayPanel({ date, events, isLoading, className }: DayPanelProps) {
-  const reminderCount = events.filter((event) => event.type === "my_checkin").length;
-
   return (
     <SpotlightCard
       className={cn(
@@ -161,7 +159,7 @@ export function DayPanel({ date, events, isLoading, className }: DayPanelProps) 
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/70 px-4 py-2.5 font-mono text-[12px] uppercase tracking-[0.16em]">
         <span className="truncate text-muted">
-          {reminderCount > 0 ? `含 ${reminderCount} 条我的签到提醒` : "点击节点进入赛事详情"}
+          点击节点进入赛事详情
         </span>
         <Link to="/tournaments" className="shrink-0 text-muted transition-colors hover:text-ember">
           赛事矩阵 →

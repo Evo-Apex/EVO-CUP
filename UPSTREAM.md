@@ -47,7 +47,9 @@
 3. **legends 图标**：逐文件许可表口径——CC BY-SA 3.0 / CC BY-NC-SA 3.0 /
    EA 版权 / 公有领域各自成立；站内仅作社区展示，NC 项不用于商业用途。
    上游替换或补充时以 [legends/LICENSE.txt](design/EVO_assets/legends/LICENSE.txt)
-   的表为准。
+   的表为准。网站发布用的副本在 `frontend/public/assets/legends/`（同一套 28 个 svg，
+   连同 `LICENSE.txt` 一起放；2026-12-14 从 Evo 仓库 `assets/legends/` 复制；录分面板选传奇、选手卡片「比赛常用传奇」在用），
+   两处要一起更新。
 4. **OFL 字体**：SIL OFL 1.1 允许随任何作品再分发，`OFL.txt` 已随目录携带。
 5. **关系定性**：素材级采用 + 皮肤级实现（不是代码 fork、不是 submodule、
    没有 git 上游同步关系）。Evo 若改版素材，按本表逐项比对后再引入。

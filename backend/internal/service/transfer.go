@@ -76,6 +76,10 @@ type TransferCandidateView struct {
 	AvatarURL     string `json:"avatarUrl"`
 	TeamID        string `json:"teamId"`
 	TeamName      string `json:"teamName"`
+	// EloRating 是个人 ELO（没打过比赛的是起评分 2400），和选手名片、积分中心同一口径。
+	EloRating float64 `json:"eloRating"`
+	// TournamentsPlayed 是打过至少一局（结算过 ELO）的赛事数（2026-12-15 维护者定的口径）。
+	TournamentsPlayed int `json:"tournamentsPlayed"`
 }
 
 // TransferPlayerView 是转会相关视图里的「选手卡片」。
@@ -136,23 +140,13 @@ func displayNickname(user *model.User) string {
 	return user.Username
 }
 
-// transferMemberRole 决定转会进来的人占主力还是替补：新队 3 个主力位满了就进替补。
-//
-// 单独抽成纯函数而不是复用 memberRoleFor(total, starters)：转会的入参是
-// 「新队现有成员列表」，含新人本身的总数由调用方另行校验满员，
-// 两处混用很容易把 len 传成「已有 + 1」而把 3 人满编算成主力。
-func transferMemberRole(members []model.TeamMember) model.MemberRole {
-	if countStarterMembers(members) >= maxStartersPerTeam {
-		return model.MemberSub
-	}
-	return model.MemberMember
-}
-
 // transferOfferFacts 是「队长能不能向某个选手发转会邀请」的全部判据。
 //
 // 抽成纯函数是为了不起数据库就能跑完整资格矩阵（见 transfer_test.go）：
-// 转会涉及队长身份、对方是否开放、是否有队、是否同队、是否满员、是否重复报价
-// 六个条件，任何一个漏判都只会表现为「线上某个队长点了没反应」。
+// 转会涉及队长身份、对方是否开放、是否同队、是否重复报价
+// 这几个条件，任何一个漏判都只会表现为「线上某个队长点了没反应」。
+// 2026-12-15 起战队不限人数，也不再有「满员」；没有战队的自由身也能收转会邀请
+// （入队申请停用了，转会邀请是入队的唯一入口）。
 type transferOfferFacts struct {
 	ActorID              string
 	TargetID             string
@@ -177,19 +171,17 @@ func authorizeTransferOffer(f transferOfferFacts) error {
 	if f.MyTeam == nil || !isTeamCaptain(f.MyTeam, f.ActorID) {
 		return Forbidden("仅队长可发起转会")
 	}
+	// 停用闸门：入队只走邀请以后，转会是对外拉人的主要口子，停用队必须先断这一头。
+	if isTeamSuspended(f.MyTeam) {
+		return Conflict("战队已停用，暂停发出转会邀请")
+	}
 	if !f.TargetOpenToTransfer {
 		return Conflict("该玩家当前未开放转会")
 	}
-	if f.TargetTeam == nil {
-		// 没有战队的人不走转会：转会的前提是「从 A 队到 B 队」，无队请走战队申请，
-		// 否则会在 team_members 上凭空造出一条没有来处的关系。
-		return Conflict("该玩家还没有战队，请让他在战队页直接申请入队")
-	}
-	if f.TargetTeam.ID == f.MyTeam.ID {
+	// 没有战队（TargetTeam == nil）的自由身照样能收：接受时不用从原队删人，
+	// 转会记录的原战队留空，转会大厅显示「自由身」。
+	if f.TargetTeam != nil && f.TargetTeam.ID == f.MyTeam.ID {
 		return Conflict("该玩家已在你的战队中")
-	}
-	if len(f.MyTeam.Members) >= maxMembersPerTeam {
-		return Conflict("你的战队已满员（3 主力 + 1 替补），无法接收转会")
 	}
 	if f.PendingDuplicate {
 		return Conflict("已发送过转会邀请，等待对方处理")
@@ -337,6 +329,10 @@ func (s *Service) TransferPool(actor *model.User, q string, limit int) ([]*Trans
 	if err != nil {
 		return nil, err
 	}
+	played, err := s.tournamentsPlayedByUserIDs(ids)
+	if err != nil {
+		return nil, err
+	}
 
 	views := make([]*TransferCandidateView, 0, len(users))
 	for i := range users {
@@ -351,6 +347,8 @@ func (s *Service) TransferPool(actor *model.User, q string, limit int) ([]*Trans
 			VerifyStatus:  string(user.VerifyStatus),
 			AvatarURL:     user.AvatarURL,
 		}
+		view.EloRating, _ = playerEloSnapshot(user)
+		view.TournamentsPlayed = played[user.ID]
 		if team := teams[user.ID]; team != nil {
 			view.TeamID = team.ID
 			view.TeamName = team.Name
@@ -358,6 +356,34 @@ func (s *Service) TransferPool(actor *model.User, q string, limit int) ([]*Trans
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// tournamentsPlayedByUserIDs 批量数「这些选手打过几场赛事」。
+//
+// 按 elo_histories 去重 tournament_id：每录一局成绩就给上场的人记一行 ELO 历史，
+// 成绩撤回时这些行跟着删，所以它就是「实际打过至少一局」的赛事集合。
+// 只报名、没打过一局的赛事不算。
+func (s *Service) tournamentsPlayedByUserIDs(userIDs []string) (map[string]int, error) {
+	out := make(map[string]int, len(userIDs))
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	type row struct {
+		UserID string
+		N      int
+	}
+	var rows []row
+	if err := s.DB.Model(&model.EloHistory{}).
+		Select("user_id, COUNT(DISTINCT tournament_id) AS n").
+		Where("user_id IN ?", userIDs).
+		Group("user_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.UserID] = r.N
+	}
+	return out, nil
 }
 
 // CreateTransferOffer 由队长向「已开放转会」的选手发出转会邀请。
@@ -387,12 +413,6 @@ func (s *Service) CreateTransferOffer(actor *model.User, in TransferOfferInput) 
 	if err != nil {
 		return nil, err
 	}
-	if myTeam != nil {
-		// 满员判定要用成员名单：userTeamOf 只回战队行，不带 Members。
-		if err := s.DB.Preload("Members").First(myTeam, "id = ?", myTeam.ID).Error; err != nil {
-			return nil, NotFound("战队不存在")
-		}
-	}
 	targetTeam, err := s.userTeamOf(target.ID)
 	if err != nil {
 		return nil, err
@@ -415,13 +435,17 @@ func (s *Service) CreateTransferOffer(actor *model.User, in TransferOfferInput) 
 		return nil, err
 	}
 
+	// 到这里 myTeam 已非空（authorizeTransferOffer 判过）；targetTeam 为空 = 自由身。
+	// 原队按「报价时」快照记下：他可能在被处理前自己退了队，
+	// 那种情况会在接受时被「仍在原队」的删行条件挡住（见 AcceptTransferOffer）。
+	fromTeamID := ""
+	if targetTeam != nil {
+		fromTeamID = targetTeam.ID
+	}
 	offer := &model.TransferOffer{
-		ID:     uuid.NewString(),
-		UserID: target.ID,
-		// 到这里 targetTeam / myTeam 都已非空（authorizeTransferOffer 逐条判过），
-		// 原队按「报价时」快照记下：他可能在被处理前自己退了队，
-		// 那种情况会在接受时被「仍在原队」的删行条件挡住（见 AcceptTransferOffer）。
-		FromTeamID: targetTeam.ID,
+		ID:         uuid.NewString(),
+		UserID:     target.ID,
+		FromTeamID: fromTeamID,
 		ToTeamID:   myTeam.ID,
 		Message:    message,
 		Status:     TransferStatusPending,
@@ -578,16 +602,11 @@ func (s *Service) AcceptTransferOffer(userID, offerID string) (*TransferView, er
 		if toTeam == nil {
 			return NotFound("受邀战队已解散")
 		}
+		// 邀请发出后战队才被停用的，接受这一头也要拦住。
+		if isTeamSuspended(toTeam) {
+			return Conflict("这支战队已停用，暂不能入队")
+		}
 		fromTeam := teams[offer.FromTeamID]
-
-		// 锁内重新数成员：事务外的读取可能已经被别人占了最后一个空位。
-		var toMembers []model.TeamMember
-		if err := tx.Where("team_id = ?", toTeam.ID).Find(&toMembers).Error; err != nil {
-			return err
-		}
-		if len(toMembers) >= maxMembersPerTeam {
-			return Conflict("「%s」已满员（3 主力 + 1 替补），无法接收转会", toTeam.Name)
-		}
 
 		if offer.FromTeamID != "" {
 			// 「仍在原队」是删行条件而不是事先断言：
@@ -606,10 +625,13 @@ func (s *Service) AcceptTransferOffer(userID, offerID string) (*TransferView, er
 			ID:       uuid.NewString(),
 			TeamID:   toTeam.ID,
 			UserID:   userID,
-			Role:     transferMemberRole(toMembers),
+			Role:     model.MemberMember,
 			JoinedAt: now,
 		}).Error; err != nil {
 			return Conflict("加入新战队失败：你可能已加入其它战队")
+		}
+		if err := endMercenaryContractsOnJoin(tx, toTeam.ID, userID); err != nil {
+			return err
 		}
 		if err := tx.Create(transfer).Error; err != nil {
 			return err

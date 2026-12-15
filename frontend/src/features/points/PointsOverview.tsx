@@ -37,7 +37,7 @@ const METRICS: {
 }[] = [
   { key: "tournaments", labelKey: "points.tournaments", labelFallback: "赛事", hint: "赛季收录", icon: Trophy, accent: "ember" },
   { key: "teams", labelKey: "points.teams", labelFallback: "战队", hint: "有效参赛", icon: UsersRound, accent: "flare" },
-  { key: "players", labelKey: "points.playersCount", labelFallback: "选手", hint: "实名选手", icon: Crosshair, accent: "ion" },
+  { key: "players", labelKey: "points.playersCount", labelFallback: "选手", hint: "注册选手", icon: Crosshair, accent: "ion" },
   { key: "matches", labelKey: "points.matches", labelFallback: "对局", hint: "已结算局", icon: Gamepad2, accent: "ember" },
   { key: "kills", labelKey: "points.kills", labelFallback: "击杀", hint: "累计击杀", icon: Skull, accent: "flare" },
 ];
@@ -272,65 +272,6 @@ export function PointsOverview({ className }: { className?: string }) {
           <Link to="/points?tab=players" className="text-ember/80 transition-colors hover:text-ember">
             {t("points.players", "选手数据")} →
           </Link>
-        </div>
-      </Panel>
-
-      {/* 04 · 计分口径：组别合并成一份总榜后，这里只讲「分怎么算」 */}
-      <Panel className="col-span-12 grid gap-4 p-4 sm:p-5 lg:grid-cols-12">
-        <div className="lg:col-span-4">
-          <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
-            SCORING MODEL
-          </div>
-          <h3 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.04em] text-white">
-            计分口径
-          </h3>
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            整个赛季一份总榜：所有有效赛事的名次分与击杀分累计，不再按组别拆分统计。
-          </p>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-3 lg:col-span-8">
-          {[
-            {
-              title: "ALGS 积分",
-              code: "PLACEMENT + KILLS",
-              text: "名次分按 ALGS 名次分表结算，1 击杀 = 1 分，单局击杀上限以赛事设定为准。",
-              tone: "text-ember",
-            },
-            {
-              title: "ELO 评分",
-              code: "PER PLAYER",
-              text: "EVO 计分模式逐局结算个人 ELO，归选手本人，与赛事榜、战队积分互不影响。",
-              tone: "text-flare",
-            },
-            {
-              title: "数据归属",
-              code: "TEAM → PLAYER",
-              text: "战队的赛事成绩分摊到队内每位选手；选手卡片与个人档案展示自己那份。",
-              tone: "text-ion",
-            },
-          ].map((item) => (
-            <div key={item.title} className="border border-line/60 bg-black/20 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className={cn("font-display text-[13px] font-semibold tracking-[0.06em]", item.tone)}>
-                  {item.title}
-                </span>
-                <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
-                  {item.code}
-                </span>
-              </div>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{item.text}</p>
-            </div>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line/60 pt-3 font-mono text-[11px] uppercase tracking-[0.16em] text-muted lg:col-span-12">
-          <span className="flex items-center gap-1.5">
-            <span className="h-1 w-1 rounded-full bg-ember" />
-            同分顺位：积分 → 吃鸡数 → 击杀数 → 最佳名次
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-1 w-1 rounded-full bg-flare" />
-            赛点制场次按门槛分单独标注
-          </span>
         </div>
       </Panel>
     </div>

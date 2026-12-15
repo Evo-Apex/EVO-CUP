@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/YtMour/ApexNexus/backend/internal/service"
 )
 
@@ -41,6 +42,87 @@ func (h *mercenaryHandler) mine(c *gin.Context) {
 		return
 	}
 	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// teamContracts 处理 GET /api/teams/:id/mercenaries：本队的雇佣兵（待回复的邀请只有队长看得到）。
+func (h *mercenaryHandler) teamContracts(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	items, err := h.svc.TeamMercenaryContracts(currentUser(c), id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// candidates 处理 GET /api/teams/:id/mercenary-candidates?q=：队长邀请雇佣兵时能挑的人。
+func (h *mercenaryHandler) candidates(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	items, err := h.svc.MercenaryCandidates(currentUser(c), id, c.Query("q"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items, "limit": service.MaxMercenaryTeams})
+}
+
+// invite 处理 POST /api/teams/:id/mercenaries：队长邀请一名选手当本队雇佣兵。
+func (h *mercenaryHandler) invite(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in service.MercenaryInviteInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	view, err := h.svc.InviteMercenary(currentUser(c), id, in)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusCreated, view)
+}
+
+// myContracts 处理 GET /api/me/mercenary-contracts：我收到的邀请和我当雇佣兵的战队。
+func (h *mercenaryHandler) myContracts(c *gin.Context) {
+	items, err := h.svc.MyMercenaryContracts(currentUser(c))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items, "limit": service.MaxMercenaryTeams})
+}
+
+// accept / decline / end 处理 POST /api/mercenary-contracts/:id/{accept,decline,end}。
+func (h *mercenaryHandler) accept(c *gin.Context) {
+	h.contractAction(c, h.svc.AcceptMercenaryContract)
+}
+
+func (h *mercenaryHandler) decline(c *gin.Context) {
+	h.contractAction(c, h.svc.DeclineMercenaryContract)
+}
+
+func (h *mercenaryHandler) end(c *gin.Context) {
+	h.contractAction(c, h.svc.EndMercenaryContract)
+}
+
+func (h *mercenaryHandler) contractAction(c *gin.Context, do func(*model.User, string) error) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	if err := do(currentUser(c), id); err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"ok": true})
 }
 
 // adminList 处理 GET /api/admin/mercenary-loans：后台全量租借流水（可带 limit）。

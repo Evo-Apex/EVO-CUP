@@ -35,7 +35,6 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { RANK_TIERS, normalizeRank, rankLabel } from "@/lib/ranks";
 import { cn } from "@/lib/utils";
 import type {
   BulkDeleteResult,
@@ -71,8 +70,6 @@ import {
 } from "../components/roles";
 import { VERIFY_FILTERS, VerifyBadge, verifyStatusOf } from "../components/verifyStatus";
 
-/** z.enum 需要字面量元组；RANK_TIERS 是普通数组，这里收窄一次。 */
-const RANK_TIER_VALUES = RANK_TIERS.map((item) => item.value) as [RankTier, ...RankTier[]];
 
 /**
  * 后台用户行：后端 /admin/users 回包字段。
@@ -275,7 +272,6 @@ const editUserSchema = z.object({
     .max(160, "邮箱最多 160 个字符")
     .refine((value) => value.includes("@"), "请输入有效邮箱"),
   eaId: z.string().trim().max(64, "EA ID 最多 64 个字符"),
-  rankTier: z.union([z.literal(""), z.enum(RANK_TIER_VALUES)]),
   // 角色不再写死五级：权限页能自建角色，这里必须能保留 / 选中它们。
   // 只读时（维护员 / 本人）Select 是 disabled，RHF 会把它从提交值里摘掉，
   // 所以这里必须可选，另在提交时按原值兜底。
@@ -289,8 +285,6 @@ function buildUserDefaults(user: AdminUserRow | null): EditUserValues {
     username: user?.username ?? "",
     email: user?.email ?? "",
     eaId: user?.eaId ?? "",
-    // 老数据可能存着「钻石 II」这类自由文本，先收敛成枚举再进 Select。
-    rankTier: normalizeRank(user?.rankTier),
     // 角色保留原值：自建角色不在本地字典里，落到 player 会在保存时把人悄悄降级。
     role: String(user?.role ?? "").trim().toLowerCase() || "player",
   };
@@ -358,7 +352,6 @@ function EditUserDialog({
       username: values.username.trim(),
       email: values.email.trim(),
       eaId: values.eaId.trim(),
-      rankTier: values.rankTier,
     };
     // maintainer 传 role 会 403，所以只有超级管理员才带这一项；
     // 只读时 value 可能被 RHF 摘掉，退回用户当前角色，别把空串发上去。
@@ -447,19 +440,6 @@ function EditUserDialog({
           </Label>
           <Input id="eu-email" type="email" maxLength={160} autoComplete="off" {...register("email")} />
           <FieldError>{errors.email?.message}</FieldError>
-        </Field>
-
-        <Field>
-          <Label htmlFor="eu-tier">段位</Label>
-          <Select id="eu-tier" {...register("rankTier")}>
-            <option value="">未填写</option>
-            {RANK_TIERS.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label} · {item.hint}
-              </option>
-            ))}
-          </Select>
-          <FieldError>{errors.rankTier?.message}</FieldError>
         </Field>
 
         <Field>
@@ -1143,7 +1123,7 @@ function BulkDeleteUsersDialog({
         <p className="text-[13px] leading-relaxed text-muted">删除账号会连带清理这些数据：</p>
         <ul className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <li>· 战队成员关系；他作为队长且队内只有自己时，战队与赛事报名一并删除</li>
-          <li>· 入队申请、转会报价与记录、求组队（LFT）与观战申请</li>
+          <li>· 转会邀请与记录、求组队（LFT）与观战申请</li>
           <li>· 站内通知、聊天消息 / 禁言 / 拦截记录、大厅帖子与点赞评论</li>
           <li>· 反馈与埋点保留内容，但会把账号脱敏成匿名</li>
         </ul>
@@ -1515,13 +1495,12 @@ function ReviewPlayerDialog({
               </span>
             </div>
             <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-              EA {row?.eaId || "——"} · QQ {row?.qq || "——"} ·{" "}
-              {row?.rankTierLabel || rankLabel(row?.rankTier)}
+              EA {row?.eaId || "——"} · QQ {row?.qq || "——"}
             </div>
           </div>
         </div>
 
-        {/* 两张截图并排：审核的实质就是「申报段位和截图里的段位是否一致」，放一起才能一眼比出来 */}
+        {/* 两张截图并排：上赛季排位和历史段位放一起，一眼看清选手水平 */}
         {row ? (
           <ScreenshotCompare row={row} name={displayNameOf(row)} onZoom={setShot} />
         ) : null}
@@ -1662,8 +1641,7 @@ function RequestInfoDialog({
               </span>
             </div>
             <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-              EA {row?.eaId || "——"} · QQ {row?.qq || "——"} ·{" "}
-              {row?.rankTierLabel || rankLabel(row?.rankTier)}
+              EA {row?.eaId || "——"} · QQ {row?.qq || "——"}
             </div>
           </div>
         </div>
@@ -1677,7 +1655,7 @@ function RequestInfoDialog({
           </p>
         ) : (
           <p className="border border-line/70 bg-panel-2/40 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
-            资料已齐全，但段位 / EA ID 仍需人工核对时也可以发这条要求：
+            资料已齐全，但截图 / EA ID 仍需人工核对时也可以发这条要求：
             选手会收到站内通知，可改完再提交。
           </p>
         )}
@@ -1869,7 +1847,6 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
               <TH className="w-[16%]">选手</TH>
               <TH className="w-[8rem]">EA ID</TH>
               <TH className="w-[7rem]">QQ</TH>
-              <TH className="w-[6rem]">段位</TH>
               <TH className="w-[9rem]">截图</TH>
               <TH className="w-[11rem]">缺失项</TH>
               <TH className="w-[12rem]">状态</TH>
@@ -1899,11 +1876,6 @@ function PlayerVerificationPanel({ pendingCount }: { pendingCount: number }) {
                     </TD>
                     <TD className="max-w-[8rem] truncate font-mono text-[12px] text-muted">
                       {row.qq || "——"}
-                    </TD>
-                    <TD className="whitespace-nowrap">
-                      <span className={row.rankTier ? "text-ink" : "text-muted"}>
-                        {row.rankTierLabel || rankLabel(row.rankTier)}
-                      </span>
                     </TD>
                     <TD>
                       <div className="flex items-center gap-1.5">
@@ -2479,7 +2451,6 @@ export default function Users() {
                   <TH className="w-[18%]">用户名</TH>
                   <TH className="w-[16%]">邮箱</TH>
                   <TH className="w-[8rem]">角色</TH>
-                  <TH className="w-[8rem]">段位</TH>
                   <TH className="w-[10rem]">战队</TH>
                   <TH className="w-[8rem]">EA ID</TH>
                   {/* v33 · C9：最近登录 + 状态两列（窄屏收起，与创建时间同档） */}
@@ -2524,11 +2495,6 @@ export default function Users() {
                         <TD className="max-w-[13rem] truncate text-muted">{user.email || "——"}</TD>
                         <TD>
                           <RoleBadge role={role} />
-                        </TD>
-                        <TD className="whitespace-nowrap">
-                          <span className={user.rankTier ? "text-ink" : "text-muted"}>
-                            {user.rankTierLabel || rankLabel(user.rankTier)}
-                          </span>
                         </TD>
                         <TD className="max-w-[11rem] truncate">
                           {teamName ? (

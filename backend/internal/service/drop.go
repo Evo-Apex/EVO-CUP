@@ -20,14 +20,14 @@ const (
 	dropPhaseComplete = "complete"
 )
 
-// dropMapNames 是跳点板支持的地图：key 入库，value 给前端显示。
+// dropMapNames 是跳点板支持的地图：key 入库，value 给前端显示（2026-12-15 起用中文名，同 maps.go）。
 var dropMapNames = map[string]string{
-	"worlds-edge":  "World's Edge",
-	"broken-moon":  "Broken Moon",
-	"storm-point":  "Storm Point",
-	"olympus":      "Olympus",
-	"kings-canyon": "Kings Canyon",
-	"edistrict":    "E-District",
+	"worlds-edge":  "世界尽头",
+	"broken-moon":  "残月",
+	"storm-point":  "风暴点",
+	"olympus":      "奥林匹斯",
+	"kings-canyon": "诸王峡谷",
+	"edistrict":    "电力区",
 }
 
 // DropBoardTeam 是跳点板上的一行：第几个选、选了哪个点。

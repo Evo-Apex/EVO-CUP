@@ -9,26 +9,16 @@ import {
   CalendarDays,
   ChevronRight,
   Clock3,
-  Gauge,
-  KeyRound,
-  ListOrdered,
-  Lock,
   MapPin,
   Radio,
-  ShieldCheck,
   Sparkles,
   Swords,
   Timer,
-  Trophy,
-  Users2,
-  Zap,
 } from "lucide-react";
 
 import { Aurora } from "@/components/fx/Aurora";
 import { CountUp } from "@/components/fx/CountUp";
-import { GradientText } from "@/components/fx/GradientText";
 import { Particles } from "@/components/fx/Particles";
-import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
 import { LiveDot, SectionTitle, TeamLogo, EmptyState } from "@/components/hud";
 import { Seo } from "@/components/Seo";
@@ -39,14 +29,11 @@ import { Skeleton } from "@/components/ui/misc";
 import { useTournamentStream } from "@/features/tournament/useTournamentStream";
 import {
   formatNewsDay,
-  newsCover,
   newsTags,
   type NewsListResponse,
 } from "@/features/news/NewsCard";
 import { api, qk } from "@/lib/api";
 import {
-  POSITION_ICONS,
-  POSITION_LABELS,
   countdown,
   formatDateTime,
   formatLabel,
@@ -64,82 +51,12 @@ import type {
   TournamentView,
 } from "@/lib/types";
 
-const MODULES = [
-  {
-    icon: Users2,
-    title: "三人小队与邀请码",
-    desc: "队长一键建队生成 6 位邀请码，3 名主力 + 1 名替补的槽位管理，自由人大厅按定位与段位筛选。",
-    tag: "SQUAD",
-    meta: "邀请码 · 6 位 · 实时席位",
-  },
-  {
-    icon: ShieldCheck,
-    title: "20 队名额锁定",
-    desc: "Redis Lua 脚本原子扣减，并发下不超卖。第 21 队自动落入候补队列，并显示实时排位。",
-    tag: "ATOMIC",
-    meta: "Lua 原子扣减 · 0 超卖",
-  },
-  {
-    icon: Timer,
-    title: "自动签到与递补",
-    desc: "开赛前 30 分钟自动开签到，前 5 分钟未签到正选自动失去资格，候补按顺序转正。",
-    tag: "CHECK-IN",
-    meta: "T-30 开启 · T-5 递补",
-  },
-  {
-    icon: KeyRound,
-    title: "房间码保险箱",
-    desc: "自定义房间密码只对已确认且已签到的队伍成员可见，从源头堵死外泄路径。",
-    tag: "VAULT",
-    meta: "CONFIRMED + CHECKED_IN",
-  },
-  {
-    icon: Trophy,
-    title: "ALGS 计分引擎",
-    desc: "官方名次分表 + 击杀分 + 同分顺位 + 赛点制，后台可自定义分表与单局击杀上限。",
-    tag: "SCORING",
-    meta: "名次分 · 击杀分 · 赛点",
-  },
-  {
-    icon: Radio,
-    title: "SSE 实时跳分",
-    desc: "裁判录入战绩后，所有前端积分榜通过 SSE 免刷新更新，赛点达标瞬间亮灯。",
-    tag: "STREAM",
-    meta: "Server-Sent Events · <1s",
-  },
-];
-
-const STEPS = [
-  { index: "01", title: "BUILD", desc: "创建三人小队，拉满主力位，拿到专属邀请码。", meta: "建队 · 邀请码" },
-  { index: "02", title: "LOCK", desc: "队长提交报名，锁定 20 队名额；超出进入候补。", meta: "报名 · 名额锁定" },
-  { index: "03", title: "CHECK-IN", desc: "T-30 签到通道开启，队长确认参赛；T-5 未签到自动让位。", meta: "签到 · 自动递补" },
-  { index: "04", title: "DROP", desc: "拿到房间码进房开打，裁判录分，积分榜实时跳动。", meta: "进房 · 实时积分" },
-];
-
-const LEGEND_ICONS: Record<string, string> = {
-  assault: "/assets/legends/bangaloreIcon.webp",
-  skirmisher: "/assets/legends/wraithIcon.webp",
-  recon: "/assets/legends/bloodhoundIcon.webp",
-  controller: "/assets/legends/causticIcon.webp",
-  support: "/assets/legends/lifelineIcon.webp",
-};
-
-const POSITIONS = [
-  { key: "assault", en: "ASSAULT", desc: "第一进场，撕开正面火力窗口，把队伍推进点位。" },
-  { key: "skirmisher", en: "SKIRMISHER", desc: "侧翼机动，拉扯与切入，专治僵持不下的正面。" },
-  { key: "recon", en: "RECON", desc: "扫描与信息位，提前看到下一圈该往哪走。" },
-  { key: "controller", en: "CONTROLLER", desc: "圈边分割与区域控制，把战场切成两半。" },
-  { key: "support", en: "SUPPORT", desc: "补给、复位与兜底，让全队多一条命。" },
-] as const;
-
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
 const CAL_META: Record<CalendarEventType, { label: string; tone: BadgeProps["tone"] }> = {
-  checkin_open: { label: "签到开启", tone: "flare" },
-  checkin_close: { label: "签到截止", tone: "ember" },
+  registration_close: { label: "报名截止", tone: "flare" },
   start: { label: "开赛", tone: "ion" },
   match: { label: "对局", tone: "default" },
-  my_checkin: { label: "我的签到", tone: "success" },
 };
 
 function dateParts(iso: string) {
@@ -157,17 +74,6 @@ function dateParts(iso: string) {
 
 function hideImage(event: SyntheticEvent<HTMLImageElement>) {
   event.currentTarget.style.display = "none";
-}
-
-/** 图片 404 / 失效时换一张同批素材，别让整块版面塌成黑框（只回退一次）。 */
-function withFallback(event: SyntheticEvent<HTMLImageElement>, fallback: string) {
-  const image = event.currentTarget;
-  if (image.dataset.fallback === "1") {
-    image.style.display = "none";
-    return;
-  }
-  image.dataset.fallback = "1";
-  image.src = fallback;
 }
 
 /** 只让这一小块每秒重渲染，倒计时不影响整页。 */
@@ -228,7 +134,7 @@ interface EditorialProps {
   news: NewsPost[];
 }
 
-const LOOP_NODES = ["建队", "报名", "签到", "进房", "计分", "夺冠"];
+const LOOP_NODES = ["建队", "报名", "进房", "计分", "夺冠"];
 
 /** 编辑式小节头：序号 + 大标题 + 一句话说明 + 右侧动作。 */
 function SectionHead({
@@ -275,12 +181,34 @@ function ArrowLink({ to, children }: { to: string; children: ReactNode }) {
   );
 }
 
+/** 首页「赛事统计」的三个数字（后端 GET /api/site-stats）。 */
+interface SiteStats {
+  /** 注册的战队数。 */
+  teams: number;
+  /** 注册的选手数：只算选手账号，不算管理员、维护者、主办方。 */
+  players: number;
+  /** 已举办的比赛数：只算已结束的赛事。 */
+  tournamentsHeld: number;
+}
+
+const SITE_STAT_ITEMS: { key: keyof SiteStats; unit: string; label: string }[] = [
+  { key: "teams", unit: "支", label: "注册的战队" },
+  { key: "players", unit: "人", label: "注册的选手" },
+  { key: "tournamentsHeld", unit: "场", label: "已举办的比赛" },
+];
+
 /* ==========================================================================
  * EVO · 首屏：黑白蓝三平面 + 左侧超大标题 7 列 + 右侧数据面板 + 通栏条带
  * ========================================================================== */
 function EvoHero({ live }: { live: LiveProps }) {
   const { t } = useTranslation();
   const { ongoing, open, rows, connected, playingCount, registeringCount, eventCount, nextEventAt } = live;
+  /* 「赛事统计」三个大数字；没取到时显示「—」，不拿假数字占位。 */
+  const { data: siteStats } = useQuery({
+    queryKey: ["home", "site-stats"],
+    queryFn: () => api.get<SiteStats>("/site-stats"),
+    staleTime: 60_000,
+  });
   const top = rows.slice(0, 3);
   const detail = focusLink(live);
 
@@ -302,14 +230,6 @@ function EvoHero({ live }: { live: LiveProps }) {
                 <br />
                 <span className="text-ember">玩家社区</span>
               </h1>
-
-              {/*
-                EVO 分站的副标题只做中性说明：主皮肤那句「20 支队伍 · 一个指挥中枢」
-                是 ALGS 版式的主张，挂在 EVO 域名上就前后对不上了。
-              */}
-              <p className="mt-6 max-w-xl text-[13px] leading-relaxed text-muted sm:text-sm">
-                Apex 英雄玩家的社区赛事平台：赛事、战队、积分与日历都在这里。
-              </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-2">
                 <Link to="/tournaments">
@@ -345,34 +265,23 @@ function EvoHero({ live }: { live: LiveProps }) {
                 <span>{ongoing ? `ROUND ${ongoing.roundsPlayed}/${ongoing.totalMatches}` : "STANDBY"}</span>
               </div>
 
-              <div className="mt-4 grid grid-cols-2 gap-4">
-                <div>
-                  <CountUp to={20} suffix="队" className="font-display text-3xl font-bold leading-none" />
-                  <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] opacity-70">
-                    单场队伍上限
+              <div className="mt-5 grid grid-cols-3 gap-3 sm:gap-4">
+                {SITE_STAT_ITEMS.map((item) => (
+                  <div key={item.key}>
+                    {siteStats ? (
+                      <CountUp
+                        to={siteStats[item.key]}
+                        suffix={item.unit}
+                        className="font-display text-4xl font-bold leading-none sm:text-5xl"
+                      />
+                    ) : (
+                      <span className="font-display text-4xl font-bold leading-none opacity-40 sm:text-5xl">—</span>
+                    )}
+                    <div className="mt-2 whitespace-nowrap font-mono text-[12px] uppercase tracking-[0.04em] opacity-70 sm:tracking-[0.18em]">
+                      {item.label}
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <CountUp to={60} suffix="人" className="font-display text-3xl font-bold leading-none" />
-                  <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] opacity-70">
-                    选手席位
-                  </div>
-                </div>
-                <div>
-                  <span className="font-display text-3xl font-bold leading-none">
-                    &lt;
-                    <CountUp to={1} suffix="s" className="font-display text-3xl font-bold leading-none" />
-                  </span>
-                  <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] opacity-70">
-                    SSE 跳分延迟
-                  </div>
-                </div>
-                <div>
-                  <CountUp to={0} suffix="次" className="font-display text-3xl font-bold leading-none" />
-                  <div className="mt-1 font-mono text-[12px] uppercase tracking-[0.18em] opacity-70">
-                    房间码外泄
-                  </div>
-                </div>
+                ))}
               </div>
 
               <div className="evo-hairline mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-3 font-mono text-[12px] uppercase tracking-[0.14em] opacity-80">
@@ -430,31 +339,18 @@ function EvoHero({ live }: { live: LiveProps }) {
         </div>
       </div>
 
-      {/* 平面三 · 通栏条带 + 蓝色横条 */}
-      <div className="relative mt-8 h-[200px] overflow-hidden border-y border-line/70 sm:h-[240px]">
-        <img
-          src={ongoing?.coverUrl || "/assets/hero-arena.webp"}
-          alt="三名传奇俯瞰峡谷竞技场"
-          className="skin-bg-media h-full w-full object-cover opacity-80 grayscale-[0.4]"
-          loading="eager"
-          fetchPriority="high"
-          decoding="async"
-          onError={hideImage}
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-void via-void/35 to-transparent" />
-        <Aurora className="absolute inset-0 opacity-20" intensity={0.4} />
-        <div className="absolute inset-x-0 bottom-0 evo-plane-blue evo-slant-right [--evo-bevel:14px]">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 font-mono text-[12px] uppercase tracking-[0.22em] sm:px-6">
-            <span>20 TEAMS · 60 SEATS · ALGS SCORING</span>
-            <span className="inline-flex flex-wrap items-center gap-3">
-              <span>LIVE {playingCount}</span>
-              <span>REG {registeringCount}</span>
-              <span className="inline-flex items-center gap-1">
-                <Timer className="h-3 w-3" />
-                <LiveCountdown iso={nextEventAt} />
-              </span>
+      {/* 平面三 · 蓝色横条 */}
+      <div className="evo-plane-blue evo-slant-right mt-8 [--evo-bevel:14px]">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 font-mono text-[12px] uppercase tracking-[0.22em] sm:px-6">
+          <span>20 TEAMS · 60 SEATS · ALGS SCORING</span>
+          <span className="inline-flex flex-wrap items-center gap-3">
+            <span>LIVE {playingCount}</span>
+            <span>REG {registeringCount}</span>
+            <span className="inline-flex items-center gap-1">
+              <Timer className="h-3 w-3" />
+              <LiveCountdown iso={nextEventAt} />
             </span>
-          </div>
+          </span>
         </div>
       </div>
     </section>
@@ -494,19 +390,24 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
             <Skeleton className="h-[380px] w-full" />
           ) : ongoing ? (
             <Link to={`/tournaments/${ongoing.id}`} className="group relative block h-full min-h-[380px]">
-              <img
-                src={ongoing.coverUrl || "/assets/covers/community-cup.webp"}
-                alt=""
-                className="absolute inset-0 h-full w-full object-cover opacity-70 grayscale-[0.35] transition-transform duration-[900ms] group-hover:scale-[1.03]"
-                loading="lazy"
-                decoding="async"
-                onError={hideImage}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-void via-void/45 to-transparent" />
+              {/* 只显示办赛方自己上传的封面；没有就是纯色底，不拿素材图兜底。 */}
+              {ongoing.coverUrl ? (
+                <>
+                  <img
+                    src={ongoing.coverUrl}
+                    alt=""
+                    className="absolute inset-0 h-full w-full object-cover opacity-70 grayscale-[0.35] transition-transform duration-[900ms] group-hover:scale-[1.03]"
+                    loading="lazy"
+                    decoding="async"
+                    onError={hideImage}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-void via-void/45 to-transparent" />
+                </>
+              ) : null}
 
               <div className="absolute inset-x-0 top-0 flex flex-wrap items-center justify-between gap-2 p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone="ember">{ongoing.status === "checkin" ? "签到进行中" : "比赛进行中"}</Badge>
+                  <Badge tone="ember">{ongoing.status === "checkin" ? "即将开赛" : "比赛进行中"}</Badge>
                   <Badge tone={ongoing.format === "match_point" ? "flare" : "ion"}>
                     {formatLabel(ongoing.format)}
                   </Badge>
@@ -660,9 +561,7 @@ export default function Home() {
   const topRows = standings?.rows ?? [];
   const nextEvent = events.find((event) => new Date(event.startsAt).getTime() > Date.now() + 60_000);
   const nextEventAt = nextEvent?.startsAt ?? (open && new Date(open.startsAt).getTime() > Date.now() ? open.startsAt : null);
-  const playingCount = tournaments.filter(
-    (item) => item.status === "ongoing" || item.status === "checkin",
-  ).length;
+  const playingCount = tournaments.filter((item) => item.status === "ongoing").length;
   const registeringCount = tournaments.filter((item) => item.status === "registering").length;
 
   const live: LiveProps = {
@@ -678,7 +577,7 @@ export default function Home() {
   };
 
   /*
-    首页 meta：<Seo /> 会自动补「 · ApexNexus」后缀，这里只传品牌名前半段。
+    首页 meta：<Seo /> 会自动补「 · EVO CUP」后缀，这里只传品牌名前半段。
   */
   const seo = (
     <Seo
@@ -699,10 +598,6 @@ export default function Home() {
   const matrixGrid = "grid gap-5 md:grid-cols-2 xl:grid-cols-3";
   const calendarGrid = "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6";
   const calendarEmpty = "col-span-2 sm:col-span-2 xl:col-span-5";
-  const positionsGrid = "grid gap-3 sm:grid-cols-2 xl:grid-cols-5";
-  const modulesGrid = "grid gap-4 sm:grid-cols-2 xl:grid-cols-3";
-  const stepsGrid = "grid gap-4 sm:grid-cols-2 xl:grid-cols-4";
-  const spotlightColor = "rgba(107,152,242,0.16)";
 
   return (
     <div className="space-y-14 pb-6 lg:space-y-20">
@@ -719,7 +614,6 @@ export default function Home() {
         <SectionTitle
           index="03 / TOURNAMENT MATRIX"
           title="赛事矩阵"
-          hint="进行中、报名中、即将开赛——按状态自动排位。"
           action={
             <Link
               to="/tournaments"
@@ -758,35 +652,7 @@ export default function Home() {
           />
         )}
 
-        <div className="mt-5 grid gap-4 md:grid-cols-3">
-          <div className="flex items-start gap-3 border border-line/70 bg-panel/40 px-4 py-3">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-ember" />
-            <div>
-              <div className="font-display text-sm text-ink">名额原子锁</div>
-              <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                20 个正选槽位由 Lua 脚本一次扣减，高并发下也不会超卖。
-              </p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3 border border-line/70 bg-panel/40 px-4 py-3">
-            <ListOrdered className="mt-0.5 h-4 w-4 shrink-0 text-flare" />
-            <div>
-              <div className="font-display text-sm text-ink">候补自动递补</div>
-              <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                候补队列实时排序，有人放弃名额时按顺位自动转正。
-              </p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3 border border-line/70 bg-panel/40 px-4 py-3">
-            <Gauge className="mt-0.5 h-4 w-4 shrink-0 text-ion" />
-            <div>
-              <div className="font-display text-sm text-ink">赛点实时判定</div>
-              <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                赛点制达标即亮 MP 标记，吃鸡瞬间冻结积分榜并产出冠军。
-              </p>
-            </div>
-          </div>
-        </div>
+        {/* 2026-12-15 去掉了名额原子锁、候补自动递补、赛点实时判定三块说明（维护者定的） */}
       </section>
 
       {/* 04 · CALENDAR */}
@@ -860,7 +726,7 @@ export default function Home() {
             <div>
               <div className="font-display text-base font-bold text-ink">打开作战日历</div>
               <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
-                签到 / 开赛 / 对局
+                报名截止 / 开赛 / 对局
               </div>
             </div>
             <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.2em] text-ember">
@@ -870,172 +736,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 05 · LEGENDS */}
-      <section className=" relative -mx-4 overflow-hidden border-y border-line/60 sm:-mx-6 lg:-mx-10">
-        <img
-          src="/assets/covers/legends-lineup.webp"
-          alt="五名传奇列队"
-          className="absolute inset-0 h-full w-full object-cover object-center opacity-45 [[data-mode=light]_&]:opacity-30"
-          loading="lazy"
-          decoding="async"
-          onError={hideImage}
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/30 [[data-mode=light]_&]:via-void/78" />
-        <div className="absolute inset-0 bg-gradient-to-t from-void via-transparent to-void/60 [[data-mode=light]_&]:to-void/45" />
-        <div className="scanline absolute inset-0" />
-
-        <div className="relative mx-auto w-full max-w-[1680px] px-4 py-14 sm:px-6 lg:px-10 lg:py-16">
-          <div className="grid grid-cols-12 gap-y-8 gap-x-2 lg:gap-8">
-            <div className="col-span-12 min-w-0 lg:col-span-4">
-              <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ion">
-                05 / LEGEND LINEUP
-              </div>
-              <h2 className="mt-2 font-display text-3xl font-bold uppercase leading-[1.02] text-ink sm:text-4xl">
-                五大定位
-                <br />
-                <GradientText>一支完整小队</GradientText>
-              </h2>
-              <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted">
-                三个人上场，五个位置各司其职：突击开团、游击切后、侦察喂信息、控制切圈、支援兜底。
-              </p>
-            </div>
-
-            <div className="col-span-12 lg:col-span-8">
-              <div className={positionsGrid}>
-                {POSITIONS.map((position) => (
-                  <div
-                    key={position.key}
-                    className="hud-frame clip-notch-sm border border-line/70 bg-void/75 p-4 backdrop-blur-sm transition-colors hover:border-ember/40"
-                  >
-                    <img
-                      src={LEGEND_ICONS[position.key]}
-                      alt=""
-                      loading="lazy"
-                      className="mb-2 h-16 w-16 object-contain object-left opacity-90"
-                    />
-                    <div className="font-display text-2xl leading-none text-ember">
-                      {POSITION_ICONS[position.key]}
-                    </div>
-                    <div className="mt-2.5 font-display text-base font-bold text-ink">
-                      {POSITION_LABELS[position.key]}
-                    </div>
-                    <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
-                      {position.en}
-                    </div>
-                    <p className="mt-2 text-[13px] leading-relaxed text-muted">{position.desc}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 06 · MODULES */}
-      <section className="border-y border-line/60 bg-panel-2 py-8">
-        <SectionTitle
-          index="06 / SYSTEM MODULES"
-          title="作战模块"
-          hint="赛事、战队、积分、资讯、工具与反馈。"
-          action={
-            <Link
-              to="/tournaments"
-              className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
-            >
-              去赛事里验证 <ChevronRight className="h-3 w-3" />
-            </Link>
-          }
-        />
-
-        <div className={modulesGrid}>
-          {MODULES.map((module) => {
-            const Icon = module.icon;
-            return (
-              <SpotlightCard
-                key={module.title}
-                className="hud-frame clip-notch-sm p-5"
-                spotlightColor={spotlightColor}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center border border-line/80 bg-void/60 text-ember">
-                    <Icon className="h-5 w-5" />
-                  </span>
-                  <span className="font-mono text-[11px] uppercase tracking-[0.24em] text-muted">
-                    {module.tag}
-                  </span>
-                </div>
-                <h3 className="mt-4 font-display text-lg font-semibold text-ink">{module.title}</h3>
-                <p className="mt-2 text-xs leading-relaxed text-muted">{module.desc}</p>
-                <div className="mt-4 flex items-center gap-2 border-t border-line/60 pt-3 font-mono text-[11px] uppercase tracking-[0.16em] text-ember/80">
-                  <span className="h-1 w-1 rounded-full bg-ember" />
-                  {module.meta}
-                </div>
-              </SpotlightCard>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 07 · FLOW */}
-      <section className="relative overflow-hidden border border-transparent bg-panel [border-radius:var(--radius-lg)]">
-        <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-30" />
-        <div className="relative grid grid-cols-12 gap-y-8 gap-x-2 p-6 sm:p-10 lg:gap-8">
-          <div className="col-span-12 lg:col-span-3">
-            <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ion">
-              07 / MATCH FLOW
-            </div>
-            <h2 className="mt-1 font-display text-3xl font-bold uppercase tracking-[0.04em] text-ink">
-              从报名到冠军
-            </h2>
-            <p className="mt-3 text-xs leading-relaxed text-muted">
-              四步走完整套流程，裁判只需要在最后一步录战绩。
-            </p>
-
-            {open ? (
-              <div className="mt-5">
-                <Link to={`/tournaments/${open.id}`}>
-                  <Button>
-                    报名 {open.title}
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </Link>
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
-                  <span>
-                    距开赛 <LiveCountdown iso={open.startsAt} className="text-flare" />
-                  </span>
-                  <span className="text-line">/</span>
-                  <span>
-                    {open.confirmedCount}/{open.maxTeams} 队
-                  </span>
-                </div>
-              </div>
-            ) : null}
-          </div>
-
-          <div className="col-span-12 lg:col-span-9">
-            <div className={stepsGrid}>
-              {STEPS.map((step) => (
-                <div key={step.index} className="relative border-t border-line pt-4">
-                  <span className="absolute -top-px left-0 h-px w-12 bg-ember" />
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[12px] tracking-[0.3em] text-ember">
-                      {step.index}
-                    </span>
-                    <Zap className="h-3.5 w-3.5 text-line" />
-                  </div>
-                  <div className="mt-2 font-display text-xl font-bold tracking-[0.12em] text-ink">
-                    {step.title}
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-muted">{step.desc}</p>
-                  <div className="mt-3 font-mono text-[11px] uppercase tracking-[0.18em] text-muted/70">
-                    {step.meta}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* 2026-12-15 去掉了「05 / MATCH FLOW 从报名到冠军」一节（维护者定的） */}
 
       {/* CTA */}
       <section
@@ -1049,17 +750,17 @@ export default function Home() {
               <Sparkles className="h-3 w-3" /> READY TO DROP
             </div>
             <h2 className="mt-2 font-display text-3xl font-bold uppercase tracking-[0.03em] text-ink sm:text-4xl">
-              三人小队，从建队到进房
+              组建你的战队，参加属于你的ALGS！
             </h2>
             <p className="mt-2 text-xs text-muted">
-              建队、报名、签到、进房，四步都在浏览器内完成。
+              建队、报名、进房，三步都在浏览器内完成。
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-4 font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
               <span className="inline-flex items-center gap-1.5">
                 <MapPin className="h-3 w-3 text-ion" /> 社区赛 · 全平台
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Timer className="h-3 w-3 text-flare" /> 开赛前 30 分钟签到
+                <Timer className="h-3 w-3 text-flare" /> 开赛前 3 小时截止报名
               </span>
             </div>
           </div>

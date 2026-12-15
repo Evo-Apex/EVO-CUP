@@ -67,12 +67,11 @@ TeamView：`{id, name, tag, logoUrl, description, captainId, inviteCode?, member
 | GET | `/api/tournaments/:id/stream` | - | **SSE**：`event: standings` / `event: tournament` / `event: registration` / `event: match`，`data:` 为对应 JSON |
 | POST | `/api/tournaments/:id/register` | 需（队长） | `{teamId}` → RegistrationView |
 | POST | `/api/tournaments/:id/withdraw` | 需（队长） | 204，自动递补候补 |
-| POST | `/api/tournaments/:id/checkin` | 需（队长） | → RegistrationView |
-| GET | `/api/tournaments/:id/room-code` | 需 | `{roomCode}`，仅 CONFIRMED+已签到队员可见 |
+| GET | `/api/tournaments/:id/room-code` | 需 | `{roomCode}`，仅 CONFIRMED 队员可见，开赛前 5 分钟解锁（2026-12-15 起取消签到，`/checkin` 接口已删除） |
 
 组别 `division`：`elite`（精英）/ `challenger`（挑战者，默认）/ `rookie`（新人）。列表接口的 `division` 传 `all` 或留空表示不筛，传其它值返回 400。
 
-TournamentView：`{id, slug, title, description, coverUrl, startsAt, checkinOpensAt, checkinClosesAt, maxTeams, format(points|match_point), division(elite|challenger|rookie), matchPointThreshold, killsCapPerMatch, totalMatches, status(draft|registering|checkin|ongoing|finished|cancelled), confirmedCount, waitlistCount, registeredCount, roundsPlayed, champion?, roomCodeUnlocked, myRegistration?, createdAt}`
+TournamentView：`{id, slug, title, description, coverUrl, startsAt, registrationClosesAt(开赛前 3 小时), maxTeams, mercenaryEnabled, format(points|match_point), division(elite|challenger|rookie), matchPointThreshold, killsCapPerMatch, totalMatches, status(draft|registering|checkin=报名已截止|ongoing|finished|cancelled), confirmedCount, waitlistCount, registeredCount, roundsPlayed, champion?, roomCodeUnlocked, myRegistration?, createdAt}`
 
 RegistrationView：`{id, status(pending|confirmed|waitlist|disqualified), waitlistPos, isCheckedIn, createdAt, team{id,name,tag,logoUrl}, teamSize, totalPoints, rank}`
 
@@ -90,9 +89,9 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 `CalendarView`：`{from, to, items: CalendarEvent[], counts: Record<type, number>}`
 
 `CalendarEvent`：
-`{id, type(checkin_open|checkin_close|start|match|my_checkin), title, subtitle, startsAt, endsAt?, allDay, tournamentId, tournamentSlug, tournamentTitle, status, format, coverUrl, myStatus?, teamName?, matchNumber?, mapName?, roomCodeReady}`
+`{id, type(registration_close|start|match), title, subtitle, startsAt, endsAt?, allDay, tournamentId, tournamentSlug, tournamentTitle, status, format, coverUrl, myStatus?, teamName?, matchNumber?, mapName?, roomCodeReady}`
 
-- 未登录也可读取公共赛程；登录后额外附带本人报名状态与签到提醒（`my_checkin`）。
+- 未登录也可读取公共赛程；登录后额外附带本人报名状态（`myStatus` / `teamName`）。
 - 窗口默认当前月 ~ 两个月后；最大跨度 120 天。
 
 ## 4.6 资讯

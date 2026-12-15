@@ -1,23 +1,14 @@
 import { Badge } from "@/components/ui/badge";
-import { POSITION_ICONS, positionLabel } from "@/lib/format";
-import { rankMeta } from "@/lib/ranks";
-import type { Position, TeamMemberView } from "@/lib/types";
+import { positionLabel } from "@/lib/format";
+import type { Position } from "@/lib/types";
 import { cn, initials } from "@/lib/utils";
 
-export const POSITION_VALUES = [
-  "assault",
-  "skirmisher",
-  "recon",
-  "controller",
-  "support",
-] as const;
+export const POSITION_VALUES = ["slot1", "slot2", "slot3"] as const;
 
-export const POSITION_OPTIONS: { value: Position; label: string; icon: string }[] =
-  POSITION_VALUES.map((value) => ({
-    value,
-    label: positionLabel(value),
-    icon: POSITION_ICONS[value] ?? "◇",
-  }));
+export const POSITION_OPTIONS: { value: Position; label: string }[] = POSITION_VALUES.map((value) => ({
+  value,
+  label: positionLabel(value),
+}));
 
 export async function copyToClipboard(text: string): Promise<boolean> {
   try {
@@ -67,52 +58,19 @@ export function MemberAvatar({
 }
 
 export function PositionBadge({ role, className }: { role?: string | null; className?: string }) {
+  // 只认一号位、二号位、三号位：旧数据里残留的定位（如 support）不显示。
+  if (!role || !(POSITION_VALUES as readonly string[]).includes(role)) return null;
   return (
     <Badge tone="ion" className={className}>
-      <span aria-hidden>{role ? POSITION_ICONS[role] ?? "◇" : "◇"}</span>
       {positionLabel(role)}
     </Badge>
   );
 }
 
+/** 队内只标队长（2026-12-15 起不分主力替补，普通队员不打标）。 */
 export function RoleBadge({ role }: { role: "captain" | "member" | "sub" }) {
-  if (role === "captain") {
-    return <Badge tone="ember">队长</Badge>;
-  }
-  if (role === "sub") {
-    return <Badge tone="flare">替补</Badge>;
-  }
-  return <Badge tone="success">主力</Badge>;
-}
-
-/**
- * 段位徽章：只按 8 档枚举渲染中文名与配色，不再展示 RP 数字。
- *
- * 为什么还留着 rp 参数：Lft / Teams 等页面暂时仍会传 `rp={null}`，
- * 直接删参数会让那些不归本文件维护的调用方编译失败；保留但忽略即可。
- */
-export function RankTag({
-  tier,
-  rp: _rp,
-  className,
-}: {
-  tier?: string | null;
-  rp?: number | null;
-  className?: string;
-}) {
-  const meta = rankMeta(tier);
-  if (!meta) {
-    return (
-      <span className={cn("font-mono text-[12px] tracking-wide text-muted/70", className)}>
-        未填写
-      </span>
-    );
-  }
-  return (
-    <Badge tone={meta.tone} className={cn("normal-case tracking-[0.08em]", className)}>
-      {meta.label}
-    </Badge>
-  );
+  if (role !== "captain") return null;
+  return <Badge tone="ember">队长</Badge>;
 }
 
 // 已废弃：邀请码入队组件随「申请制入队」一起下线（后端 invite_code 列仍在，前端不再展示）。
@@ -152,80 +110,8 @@ export function PositionPicker({
                 : "border-line bg-white/[0.03] text-muted hover:border-line/80 hover:text-ink",
             )}
           >
-            <span aria-hidden>{option.icon}</span>
             {option.label}
           </button>
-        );
-      })}
-    </div>
-  );
-}
-
-export function TeamSlotGrid({ members }: { members: TeamMemberView[] }) {
-  const starters = members.filter((member) => member.role !== "sub");
-  const subs = members.filter((member) => member.role === "sub");
-
-  const slots: { key: string; label: string; member: TeamMemberView | null }[] = [
-    { key: "starter-1", label: "主力 01", member: starters[0] ?? null },
-    { key: "starter-2", label: "主力 02", member: starters[1] ?? null },
-    { key: "starter-3", label: "主力 03", member: starters[2] ?? null },
-    { key: "sub-1", label: "替补 04", member: subs[0] ?? null },
-  ];
-
-  return (
-    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-      {slots.map((slot) => {
-        if (!slot.member) {
-          return (
-            <div
-              key={slot.key}
-              className="clip-notch-sm flex min-h-[118px] flex-col items-center justify-center border border-dashed border-line/80 bg-black/20 px-2 text-center"
-            >
-              <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
-                {slot.label}
-              </span>
-              <span className="mt-2 font-display text-sm tracking-[0.08em] text-muted/80">
-                席位空缺
-              </span>
-              <span className="mt-1 text-[12px] text-muted/50">等待招募加入</span>
-            </div>
-          );
-        }
-
-        const member = slot.member;
-        return (
-          <div
-            key={slot.key}
-            className="clip-notch-sm hud-frame relative border border-line/80 bg-panel-2/80 p-3.5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
-                {slot.label}
-              </span>
-              <RoleBadge role={member.role} />
-            </div>
-            <div className="mt-2.5 flex items-center gap-2.5">
-              <MemberAvatar
-                name={member.username}
-                avatarUrl={member.avatarUrl}
-                className="h-10 w-10 text-sm"
-              />
-              <div className="min-w-0">
-                <div className="truncate font-display text-sm font-semibold tracking-[0.06em] text-white">
-                  {member.username}
-                </div>
-                <div className="truncate font-mono text-[12px] text-muted">
-                  {member.eaId.length > 0 ? member.eaId : "未填写 EA ID"}
-                </div>
-              </div>
-            </div>
-            <div className="mt-2.5 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line/60 pt-2">
-              <RankTag tier={member.rankTier} className="min-w-0" />
-              {member.preferredRoles && member.preferredRoles.length > 0 ? (
-                <PositionBadge role={member.preferredRoles[0]} />
-              ) : null}
-            </div>
-          </div>
         );
       })}
     </div>

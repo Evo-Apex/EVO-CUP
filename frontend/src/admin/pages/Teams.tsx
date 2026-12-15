@@ -850,7 +850,7 @@ function DeleteTeamDialog({
         <p className="text-[13px] leading-relaxed text-muted">确定删除这支战队？以下数据会被一并清除：</p>
         <ul className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <li>· 全部战队成员（队长与队员都恢复自由身）</li>
-          <li>· 全站入队申请、转会报价与转会记录</li>
+          <li>· 转会邀请与转会记录</li>
           <li>· 赛事报名、跳点选择与单局成绩</li>
         </ul>
         <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
@@ -1006,7 +1006,7 @@ function BulkDeleteTeamsDialog({
         <p className="text-[13px] leading-relaxed text-muted">删除战队会连同这些数据一起清掉：</p>
         <ul className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <li>· 全部战队成员（队长与队员都恢复自由身）</li>
-          <li>· 全站入队申请、转会报价与转会记录</li>
+          <li>· 转会邀请与转会记录</li>
           <li>· 赛事报名、跳点选择与单局成绩</li>
         </ul>
         <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
@@ -1082,7 +1082,7 @@ export default function Teams() {
 
   /**
    * 停用 / 恢复战队：POST /admin/teams/:id/suspend|resume。
-   * 停用只冻结对外动作（申请 / 码入 / 邀请 / 审批通过一律 409），后台不受限；
+   * 停用只冻结对外动作（发邀请 / 发转会邀请 / 接受入队 / 报名一律 409），后台不受限；
    * 两段确认模式照 Admins.tsx：第一击 setConfirmId，第二击才发请求。
    */
   const statusMutation = useMutation({
@@ -1096,8 +1096,8 @@ export default function Teams() {
       const row = teams.find((item) => item.id === id);
       toast.success(suspend ? "战队已停用" : "战队已恢复", {
         description: suspend
-          ? `「${row?.name ?? ""}」停用期间申请 / 码入 / 邀请全 409，后台不受限。`
-          : `「${row?.name ?? ""}」的申请 / 入队 / 邀请已恢复。`,
+          ? `「${row?.name ?? ""}」停用期间不能发邀请、收队员、报名，后台照常管理。`
+          : `「${row?.name ?? ""}」已恢复，可以发邀请、收队员、报名。`,
       });
       setConfirmId(null);
       void queryClient.invalidateQueries({ queryKey: ["admin", "teams"] });
@@ -1180,7 +1180,7 @@ export default function Teams() {
       <PageHeader
         eyebrow="admin / teams"
         title="战队管理"
-        description="按队名 / 缩写检索，改资料、审资料、停用 / 恢复、删队都在这一页；队名点开是前台战队主页。停用只冻结对外动作（申请 / 码入 / 邀请 / 审批通过一律 409），后台管理不受限。"
+        description="按队名 / 缩写检索，改资料、审资料、停用 / 恢复、删队都在这一页；队名点开是前台战队主页。停用后这支队不能发邀请、收队员、报名，后台管理不受限。"
         actions={
           <>
             <Meta>
@@ -1427,7 +1427,7 @@ export default function Teams() {
                           <ShieldX className="h-3.5 w-3.5" />
                         </Button>
                         {/* 停用 / 恢复：两段确认，第二击才发请求（照 Admins.tsx 的账号停用）。
-                            停用冻结对外动作（申请 / 码入 / 邀请 / 审批通过全 409），后台不受限。 */}
+                            停用冻结对外动作（发邀请 / 发转会邀请 / 接受入队 / 报名全 409），后台不受限。 */}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -1437,8 +1437,8 @@ export default function Teams() {
                           )}
                           title={
                             suspended
-                              ? `恢复 ${team.name}：恢复后申请 / 入队 / 邀请全部放行`
-                              : `停用 ${team.name}：停用后申请 / 入队 / 邀请全 409，后台不受限`
+                              ? `恢复 ${team.name}：恢复后可以发邀请、收队员、报名`
+                              : `停用 ${team.name}：停用后不能发邀请、收队员、报名，后台照常管理`
                           }
                           disabled={statusMutation.isPending}
                           onClick={() => {
