@@ -27,6 +27,9 @@ import {
 
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
+import { Seo } from "@/components/Seo";
+import { brandForSkin } from "@/lib/brand";
+import { usePreferencesStore } from "@/store/preferences";
 
 import "./admin.css";
 import Dashboard from "./pages/Dashboard";
@@ -175,13 +178,18 @@ function visibleItems(role: AdminRole, perms: Set<string> | null): NavItem[] {
 }
 
 function SidebarBrand({ onClose }: { onClose?: () => void }) {
+  const skin = usePreferencesStore((state) => state.skin);
+  const brand = brandForSkin(skin);
+  const first = brand.id === "evo-cup" ? "EVO" : "Apex";
+  const second = brand.id === "evo-cup" ? "CUP" : "Nexus";
   return (
     <div className="flex h-16 shrink-0 items-center gap-4 border-b border-line px-4">
       <a href="/" className="flex min-w-0 items-center gap-4">
-        <img src="/assets/brand/apexnexus.png" alt="" className="h-9 w-9 shrink-0" />
+        <img src={brand.logo} alt={brand.name} className="h-9 w-9 shrink-0" />
         <span className="min-w-0">
           <span className="block truncate font-display text-[16px] font-bold uppercase leading-none tracking-[0.12em] text-ink">
-            Apex<span className="text-ember">Nexus</span>
+            {first}
+            <span className="text-ember">{second}</span>
           </span>
           <span className="mt-1 block font-mono text-[11px] uppercase tracking-[0.26em] text-muted">
             ops console
@@ -339,6 +347,7 @@ function useAdminDarkMode() {
 
 export function AdminApp() {
   const { t } = useTranslation();
+  const skin = usePreferencesStore((state) => state.skin);
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
   const location = useLocation();
@@ -469,9 +478,11 @@ export function AdminApp() {
   return (
     <div
       className="admin-shell min-h-screen bg-void text-ink"
-      data-skin="apex"
+      data-skin={skin}
       data-mode="dark"
     >
+      {/* 标题/OG/JSON-LD/页签图标跟品牌与皮肤走；/admin 在 isPrivatePath 里自动 noindex */}
+      <Seo />
       {/* 桌面固定侧栏 260px（1280 宽度下给内容区留 1020px，表格不挤） */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] flex-col border-r border-line bg-panel lg:flex">
         <SidebarBrand />
