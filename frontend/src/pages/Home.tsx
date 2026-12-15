@@ -53,6 +53,7 @@ import {
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { usePreferencesStore } from "@/store/preferences";
+import { useBrand } from "@/lib/brand";
 import type {
   CalendarEvent,
   CalendarEventType,
@@ -1263,6 +1264,7 @@ const SITE_STAT_ITEMS: { key: keyof SiteStats; unit: string; label: string }[] =
  * EVO · 首屏：黑白蓝三平面 + 左侧超大标题 7 列 + 右侧数据面板 + 通栏条带
  * ========================================================================== */
 function EvoHero({ live }: { live: LiveProps }) {
+  const brand = useBrand();
   const { t } = useTranslation();
   const { ongoing, open, rows, connected, playingCount, registeringCount, eventCount, nextEventAt } = live;
   /* 「赛事统计」三个大数字；没取到时显示「—」，不拿假数字占位。 */
@@ -1288,7 +1290,7 @@ function EvoHero({ live }: { live: LiveProps }) {
               </div>
 
               <h1 className="mt-6 font-display text-[clamp(2.5rem,8vw,6.8rem)] font-bold uppercase leading-[1.02] tracking-[0.01em]">
-                ApexNexus
+                {brand.name}
                 <br />
                 <span className="text-ember">玩家社区</span>
               </h1>
@@ -1308,7 +1310,7 @@ function EvoHero({ live }: { live: LiveProps }) {
               </div>
 
               <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-                <span>ApexNexus · PLAYER COMMUNITY</span>
+                <span>{brand.name} · PLAYER COMMUNITY</span>
                 <span className="hidden h-3 w-px bg-line sm:block" />
                 <span>SSE 实时跳分</span>
                 <span className="hidden h-3 w-px bg-line sm:block" />

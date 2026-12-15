@@ -34,6 +34,7 @@ import { MemberAvatar, RoleBadge } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
 import type { TeamView } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
+import { useBrand } from "@/lib/brand";
 
 const PROMO = [
   {
@@ -254,6 +255,7 @@ function TeamCardSkeleton() {
 }
 
 function GuestPanel() {
+  const brand = useBrand();
   return (
     <div className="space-y-6">
       <div className="grid gap-4 lg:grid-cols-12">
@@ -269,7 +271,7 @@ function GuestPanel() {
                 创建属于你的战队！
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-muted">
-                登录后即可创建、加入战队，组建你的最强三人组，征战 ApexNexus 吧！
+                登录后即可创建、加入战队，组建你的最强三人组，征战 {brand.name} 吧！
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

@@ -34,6 +34,7 @@ import { isAdmin, useAuthStore } from "@/store/auth";
 import { usePreferencesStore, type Skin } from "@/store/preferences";
 import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { useBrand } from "@/lib/brand";
 
 /* --------------------------------------------------------------------------
  * 品牌资源：EVO 分站用自己的三平面图标，apex / ember 仍用品牌 app 图标
@@ -179,6 +180,7 @@ const EVO_FOOTER_LINKS = FOOTER_LINKS.map((group) => ({
  * -------------------------------------------------------------------------- */
 
 function AlgsTicker() {
+  const brand = useBrand();
   return (
     <div className="algs-ticker" aria-label="赛事状态条">
       <span className="algs-ticker-cell is-lead">SPLIT 1</span>
@@ -190,7 +192,7 @@ function AlgsTicker() {
       </span>
       <span className="algs-ticker-spacer" aria-hidden="true" />
       <span className="algs-ticker-cell is-tail">
-        APEXNEXUS · COMMUNITY SERIES · YEAR 6
+        {brand.name.toUpperCase()} · COMMUNITY SERIES · YEAR 6
       </span>
     </div>
   );
@@ -355,6 +357,7 @@ function EmberFooter() {
 
 /** EVO：黑 / 白 / 蓝 三平面横条，0 圆角、左对齐大字号 */
 function EvoFooter() {
+  const brand = useBrand();
   return (
     <footer className="relative border-t border-line/70">
       <div className="mx-auto w-full max-w-[1680px] border-x border-line/60">
@@ -364,7 +367,7 @@ function EvoFooter() {
             <div className="flex items-center gap-3">
               <img src={EVO_LOGO} alt="" className="h-9 w-9" loading="lazy" decoding="async" />
               <div className="font-display text-3xl font-bold uppercase leading-none tracking-[0.08em] sm:text-4xl">
-                ApexNexus
+                {brand.name}
               </div>
             </div>
             <p className="mt-5 max-w-md text-[13px] leading-relaxed opacity-75">
@@ -418,7 +421,7 @@ function EvoFooter() {
               <li>20 队 · 名额锁定</li>
             </ul>
             <div className="mt-6 font-mono text-[12px] uppercase tracking-[0.2em] opacity-90">
-              © {new Date().getFullYear()} ApexNexus
+              © {new Date().getFullYear()} {brand.name}
             </div>
           </div>
         </div>

@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PlayersBoard } from "@/features/points/PlayersBoard";
 import { PointsOverview } from "@/features/points/PointsOverview";
 import { StandingsBoard } from "@/features/points/StandingsBoard";
+import { useBrand } from "@/lib/brand";
 
 type PointsTab = "overview" | "standings" | "players";
 
@@ -32,6 +33,7 @@ function parseTab(raw: string | null): PointsTab {
  * 前端继续发只会让「这个参数到底还管不管用」变成下一个人的疑问。
  */
 export default function Points() {
+  const brand = useBrand();
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -77,7 +79,7 @@ export default function Points() {
     () => ({
       "@context": "https://schema.org",
       "@type": "CollectionPage",
-      name: `${t("points.title", "赛事积分中心")} · ApexNexus`,
+      name: `${t("points.title", "赛事积分中心")} · ${brand.name}`,
       description,
       url:
         typeof window === "undefined"
@@ -85,7 +87,7 @@ export default function Points() {
           : `${window.location.origin}/points`,
       isPartOf: {
         "@type": "WebSite",
-        name: "ApexNexus",
+        name: brand.name,
         url: typeof window === "undefined" ? "/" : window.location.origin,
       },
     }),

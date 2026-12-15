@@ -90,7 +90,9 @@ export function Seo({
 
   const rawTitle = (title ?? routeMeta?.title ?? brandProfile.defaultTitle).trim() || brandProfile.defaultTitle;
   const fullTitle = withSiteSuffix(rawTitle, brandProfile.id);
-  const rawDescription = (description ?? routeMeta?.description ?? brandProfile.defaultDescription).trim();
+  const rawDescription = (description ?? routeMeta?.description ?? brandProfile.defaultDescription)
+    .trim()
+    .replaceAll("ApexNexus", brandProfile.name);
   const metaDescription = clampText(rawDescription || brandProfile.defaultDescription, 160);
   const shareDescription = clampText(rawDescription || brandProfile.defaultDescription, 200);
   const imageUrl = absoluteUrl(image ?? routeMeta?.image ?? brandProfile.defaultImage);

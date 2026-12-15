@@ -53,6 +53,7 @@ import { ApiError, api, qk } from "@/lib/api";
 import { formatDateTime, formatFullDateTime, fromNow } from "@/lib/format";
 import type { MercenaryContractView, MercenaryLoanView, TeamMemberView, TeamView } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
+import { useBrand } from "@/lib/brand";
 
 type MemberRole = "captain" | "member" | "sub";
 
@@ -445,6 +446,7 @@ function DissolveTeamDialog({ team, onClose }: { team: TeamView; onClose: () => 
 }
 
 export default function TeamDetail() {
+  const brand = useBrand();
   const { id } = useParams<{ id: string }>();
   const user = useAuthStore((state) => state.user);
   const queryClient = useQueryClient();
@@ -709,7 +711,7 @@ export default function TeamDetail() {
         title={team.name}
         description={
           team.description ||
-          `${team.name}（${team.tag}）· ApexNexus 战队档案：${memberCount} 名队员。`
+          `${team.name}（${team.tag}）· ${brand.name} 战队档案：${memberCount} 名队员。`
         }
         canonicalPath={`/teams/${team.id}`}
         type="profile"
@@ -798,7 +800,7 @@ export default function TeamDetail() {
                     报名赛事
                   </Button>
                 </Link>
-                <ShareMenu title={`${team.name} · ${team.tag}`} text={`${team.name} · ApexNexus 战队主页`} compact />
+                <ShareMenu title={`${team.name} · ${team.tag}`} text={`${team.name} · ${brand.name} 战队主页`} compact />
               </div>
             </div>
           </div>

@@ -18,6 +18,7 @@ import { POSITION_VALUES } from "@/features/team/shared";
 import type { HallPost, HallPostType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
+import { useBrand } from "@/lib/brand";
 
 /** 每个分类的空态文案：空列表时告诉用户下一步能干嘛，而不是只丢一句「暂无数据」。 */
 const EMPTY_COPY: Record<HallPostType, { title: string; description: string }> = {
@@ -54,6 +55,7 @@ function readInitialFilters(params: URLSearchParams): HallFilterState {
 }
 
 export default function Hall() {
+  const brand = useBrand();
   const token = useAuthStore((state) => state.token);
   const user = useAuthStore((state) => state.user);
 
@@ -207,8 +209,8 @@ export default function Hall() {
               variant="secondary"
               onClick={() =>
                 void shareLink({
-                  title: "ApexNexus 组队大厅",
-                  text: "ApexNexus 组队大厅：招募帖、求组帖与素材帖。",
+                  title: `${brand.name} 组队大厅`,
+                  text: `${brand.name} 组队大厅：招募帖、求组帖与素材帖。`,
                   url: hallBoardUrl(),
                 })
               }

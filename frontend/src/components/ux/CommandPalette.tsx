@@ -35,6 +35,7 @@ import { api, qk } from "@/lib/api";
 import { fromNow, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { NewsPost, TeamView, TournamentView } from "@/lib/types";
+import { useBrand } from "@/lib/brand";
 
 /** 与 cmdk 的 CommandFilter 同签名。 */
 type PaletteFilter = (value: string, search: string, keywords?: string[]) => number;
@@ -172,6 +173,7 @@ function PaletteFooter({ isMac }: { isMac: boolean }) {
  * 必须挂在 Router 内部（用 useNavigate）。
  */
 export function CommandPalette() {
+  const brand = useBrand();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -259,7 +261,7 @@ export function CommandPalette() {
       <CommandDialog
         open={open}
         onOpenChange={setOpen}
-        label={`${t("common.search")} · ApexNexus`}
+        label={`${t("common.search")} · ${brand.name}`}
         filter={filter}
         vimBindings={false}
         overlayClassName="fixed inset-0 z-[110] bg-void/80 backdrop-blur-sm"

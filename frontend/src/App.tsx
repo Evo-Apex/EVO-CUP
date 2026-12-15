@@ -10,6 +10,8 @@ import { WelcomeCurtain } from "@/components/ux/WelcomeCurtain";
 import { useAuthStore } from "@/store/auth";
 
 import { ThemeEntry } from "@/components/theme/ThemeEntry";
+import { BrandContext, brandForSkin } from "@/lib/brand";
+import { usePreferencesStore } from "@/store/preferences";
 
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
@@ -47,8 +49,12 @@ function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adm
 }
 
 export default function App() {
+  const skin = usePreferencesStore((state) => state.skin);
+  const brand = brandForSkin(skin);
+
   return (
-    <>
+    <BrandContext.Provider value={brand}>
+      <>
       {/* 开场幕布：只在本次会话第一次访问、且未关闭动效时播放 */}
       <WelcomeCurtain />
       <AuthBootstrap />
@@ -114,6 +120,7 @@ export default function App() {
       {/* ⌘K 命令面板：用到 useNavigate，必须挂在 Router 内部 */}
       <AnalyticsTracker />
       <CommandPalette />
-    </>
+      </>
+    </BrandContext.Provider>
   );
 }
