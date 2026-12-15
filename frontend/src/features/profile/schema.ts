@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { POSITION_VALUES } from "@/features/team/shared";
+import { RANK_VALUES } from "@/lib/ranks";
 import type { User } from "@/lib/types";
 
 /**
@@ -73,6 +74,7 @@ export const profileSchema = z
     // 上赛季排位图与历史段位图分开存：赛事组要看的是长期水平。
     rankScreenshotUrl: imageUrlField,
     historyRankScreenshotUrl: imageUrlField,
+    bestRankTier: z.union([z.literal(""), z.enum(RANK_VALUES)]),
     avatarUrl: imageUrlField,
     bio: z.string().trim().max(200, "简介最多 200 个字符"),
     // 两个开关始终随表单提交：后端用指针区分「没传」与「传 false」，
@@ -110,6 +112,7 @@ export function toFormValues(user: User): ProfileFormValues {
     preferredRoles: user.preferredRoles ?? [],
     rankScreenshotUrl: user.rankScreenshotUrl ?? "",
     historyRankScreenshotUrl: user.historyRankScreenshotUrl ?? "",
+    bestRankTier: user.bestRankTier ?? user.rankTier ?? "",
     avatarUrl: user.avatarUrl ?? "",
     bio: user.bio ?? "",
     openToTransfer: Boolean(user.openToTransfer),

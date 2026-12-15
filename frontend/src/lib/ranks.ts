@@ -26,6 +26,12 @@ export const RANK_TIERS: readonly RankMeta[] = [
   { value: "predator", label: "猎杀", hint: "服务器前 750", tone: "ember" },
 ];
 
+/** 八档枚举值（低 → 高），给表单 zod enum 与勋章墙用。 */
+export const RANK_VALUES = RANK_TIERS.map((item) => item.value) as [
+  RankTier,
+  ...RankTier[],
+];
+
 /** 把任意值（后端枚举 / 中文名 / 旧文本）收敛成段位枚举；识别不了返回空串。 */
 export function normalizeRank(raw: unknown): RankTier | "" {
   const value = String(raw ?? "").trim();

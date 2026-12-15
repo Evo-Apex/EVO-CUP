@@ -201,6 +201,9 @@ type ProfileInput struct {
 	PreferredRoles    *[]string `json:"preferredRoles"`
 	FavoriteLegends   *[]string `json:"favoriteLegends"`
 	RankTier          *string   `json:"rankTier"`
+	// BestRankTier 是最高段位（历史到过最高一档）；与 rankTier 分开存，
+	// 掉段之后最高段位不回退。空串表示清空。
+	BestRankTier        *string `json:"bestRankTier"`
 	RankScreenshotURL *string   `json:"rankScreenshotUrl"`
 	// HistoryRankScreenshotURL 是历史段位截图，与「上赛季排位图」分开存：
 	// 赛事组要看的是长期水平，单赛季的一张图换号代打的成本太低。
@@ -427,6 +430,13 @@ func (s *Service) UpdateProfile(userID string, in ProfileInput) (*model.User, er
 		// 写库前转成 model.RankTier 的底层字符串，GORM 才能落到 varchar 列；
 		// 空串同样写入，表示玩家清空了段位选择。
 		updates["rank_tier"] = string(tier)
+	}
+	if in.BestRankTier != nil {
+		tier, err := normalizeRankTier(*in.BestRankTier)
+		if err != nil {
+			return nil, err
+		}
+		updates["best_rank_tier"] = string(tier)
 	}
 	if in.RankScreenshotURL != nil {
 		screenshot, err := normalizePlayerImageURL(*in.RankScreenshotURL, "上赛季排位截图")

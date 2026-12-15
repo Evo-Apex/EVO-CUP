@@ -42,7 +42,7 @@ const KIND_HINTS: Record<ImageUploadProps["kind"], string> = {
   "team-logo": "建议 1:1 或横向构图，会展示在战队档案与排行榜上",
   "news-cover": "建议 16:9 横向构图，作为资讯封面",
   "rank-proof": "截取上赛季排位结算页，赛事组审核用",
-  "history-rank": "截取历史段位总览页，赛事组审核用",
+  "history-rank": "勋章界面截图，需包含全部段位勋章，赛事组审核用",
 };
 
 /**

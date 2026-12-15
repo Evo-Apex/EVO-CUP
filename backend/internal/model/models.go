@@ -546,6 +546,10 @@ type User struct {
 	FavoriteLegends StringList `gorm:"type:jsonb" json:"favoriteLegends"`
 	// RankTier 是 8 档段位枚举（见 RankTier）；RP 已从产品中移除。
 	RankTier          RankTier `gorm:"size:16" json:"rankTier"`
+	// BestRankTier 是最高段位：历史上到过的最高一档。空串表示老用户没补填，
+	// 前端与赛事组按 rankTier 兜底；历史段位的视觉证据是 HistoryRankScreenshotURL
+	// （勋章界面截图，需包含全部段位勋章），两者口径分开写，防止互相误导。
+	BestRankTier      RankTier `gorm:"size:16" json:"bestRankTier"`
 	RankScreenshotURL string   `gorm:"size:512" json:"rankScreenshotUrl"`
 	AvatarURL         string   `gorm:"size:512" json:"avatarUrl"`
 	Bio               string   `gorm:"size:280" json:"bio"`

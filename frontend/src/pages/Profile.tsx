@@ -1,5 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RankMedalWall } from "@/features/profile/RankMedalWall";
+import { RANK_TIERS, normalizeRank } from "@/lib/ranks";
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -436,6 +438,30 @@ function ProfileForm({ user }: { user: User }) {
             <FieldError>{form.formState.errors.avatarUrl?.message}</FieldError>
           </Field>
           <Field>
+            <Label htmlFor="profile-best-rank">最高段位（历史到过最高）</Label>
+            <Controller
+              control={form.control}
+              name="bestRankTier"
+              render={({ field }) => (
+                <Select
+                  id="profile-best-rank"
+                  value={field.value}
+                  onChange={(event) => field.onChange(event.target.value)}
+                  onBlur={field.onBlur}
+                  disabled={mutation.isPending}
+                >
+                  <option value="">未填写</option>
+                  {RANK_TIERS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            />
+            <FieldError>{form.formState.errors.bestRankTier?.message}</FieldError>
+          </Field>
+          <Field>
             {/* 审核材料按目录分开存：history-rank 与上赛季的 rank-proof 各归各的，
                 赛事组在后台能按目录比对，以后清理某一类也不会误删另一类 */}
             <Controller
@@ -448,7 +474,7 @@ function ProfileForm({ user }: { user: User }) {
                   value={field.value}
                   onChange={field.onChange}
                   disabled={mutation.isPending}
-                  hint="历史赛季的段位截图，赛事组用它判断长期水平；单张不超过 2MB"
+                  hint="勋章界面截图，需包含全部段位勋章；赛事组用它判断长期水平；单张不超过 2MB"
                 />
               )}
             />
@@ -831,6 +857,10 @@ export default function Profile() {
                 {user.rankScreenshotUrl && user.historyRankScreenshotUrl ? "已上传" : "待补齐"}
               </Badge>
             </div>
+            <RankMedalWall
+              best={normalizeRank(user.bestRankTier) || normalizeRank(user.rankTier)}
+              className="mt-3"
+            />
             <div className="mt-3 space-y-3">
               <RankShot title="上赛季排位" url={user.rankScreenshotUrl} />
               <RankShot title="历史段位" url={user.historyRankScreenshotUrl ?? ""} />

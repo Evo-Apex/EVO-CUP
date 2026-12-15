@@ -46,6 +46,8 @@ export interface User {
   rankTier: RankTier | "";
   /** 后端给的中文段位名，前端不自己拼。 */
   rankTierLabel?: string;
+  /** 最高段位：历史上到过的最高一档；空串表示老用户没补填，按 rankTier 兜底。 */
+  bestRankTier?: RankTier | "";
   rankScreenshotUrl: string;
   avatarUrl: string;
   bio: string;
