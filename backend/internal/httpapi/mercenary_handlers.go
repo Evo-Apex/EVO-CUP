@@ -44,7 +44,7 @@ func (h *mercenaryHandler) mine(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
-// teamContracts 处理 GET /api/teams/:id/mercenaries：本队的雇佣兵（待回复的邀请只有队长看得到）。
+// teamContracts 处理 GET /api/teams/:id/mercenaries：本队的雇佣兵（待回复的邀请只有队长和后台工作人员看得到）。
 func (h *mercenaryHandler) teamContracts(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {

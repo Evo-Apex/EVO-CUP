@@ -68,6 +68,15 @@ type CreateTournamentInput struct {
 	TotalMatches        int    `json:"totalMatches"`
 	CustomPoints        []int  `json:"customPoints"`
 	RoomCode            string `json:"roomCode"`
+	// 落点设置，空的按默认（跳伞）。
+	LandingMode    string   `json:"landingMode"`
+	LandingMaps    []string `json:"landingMaps"`
+	LandingOrder   string   `json:"landingOrder"`
+	LandingLead    int      `json:"landingLead"`
+	LandingSeconds int      `json:"landingSeconds"`
+	// EloEnabled 计不计入 ELO（不传按默认）；EloWeight 是系数 1.0-2.0，不传是 1。
+	EloEnabled *bool   `json:"eloEnabled"`
+	EloWeight  float64 `json:"eloWeight"`
 	// RewardType 缺省 none；Rewards 只有 custom（奖品或现金）才需要。
 	RewardType string             `json:"rewardType"`
 	Rewards    []model.RewardItem `json:"rewards"`
@@ -97,8 +106,15 @@ type TournamentPatch struct {
 	TotalMatches        *int    `json:"totalMatches"`
 	KillsCapPerMatch    *int    `json:"killsCapPerMatch"`
 	MatchPointThreshold *int    `json:"matchPointThreshold"`
-	DropMap             *string `json:"dropMap"`
-	DropMode            *string `json:"dropMode"`
+	// 落点设置，报名截止后不能再改。
+	LandingMode    *string   `json:"landingMode"`
+	LandingMaps    *[]string `json:"landingMaps"`
+	LandingOrder   *string   `json:"landingOrder"`
+	LandingLead    *int      `json:"landingLead"`
+	LandingSeconds *int      `json:"landingSeconds"`
+	// EloEnabled / EloWeight 和奖励一样，开赛后锁定。
+	EloEnabled *bool    `json:"eloEnabled"`
+	EloWeight  *float64 `json:"eloWeight"`
 	// RewardType / Rewards 开赛前可以改，开赛后锁定（见 rewards.go）。
 	RewardType *string             `json:"rewardType"`
 	Rewards    *[]model.RewardItem `json:"rewards"`
@@ -155,24 +171,31 @@ type TournamentView struct {
 	// ScoringMode 已从对外视图移除：ELO 不再是「赛事计分模式」，
 	// 锦标赛页面不再需要按它决定展示什么（个人 Elo 在选手数据里）。
 	// MinAverageElo 参赛门槛：上场名单的平均 ELO，0 = 无限制。
-	MinAverageElo       int `json:"minAverageElo"`
-	MatchPointThreshold int `json:"matchPointThreshold"`
-	KillsCapPerMatch    int `json:"killsCapPerMatch"`
-	TotalMatches        int `json:"totalMatches"`
+	MinAverageElo int `json:"minAverageElo"`
+	// EloEnabled 计不计入 ELO；EloWeight 是系数。
+	EloEnabled          bool    `json:"eloEnabled"`
+	EloWeight           float64 `json:"eloWeight"`
+	MatchPointThreshold int     `json:"matchPointThreshold"`
+	KillsCapPerMatch    int     `json:"killsCapPerMatch"`
+	TotalMatches        int     `json:"totalMatches"`
 	// RewardType：none / evo_points / custom；Rewards 永远是数组，只有 custom 才有内容。
-	RewardType       string             `json:"rewardType"`
-	Rewards          []model.RewardItem `json:"rewards"`
-	DropMap          string             `json:"dropMap"`
-	DropMode         string             `json:"dropMode"`
-	Status           string             `json:"status"`
-	ConfirmedCount   int                `json:"confirmedCount"`
-	WaitlistCount    int                `json:"waitlistCount"`
-	RegisteredCount  int                `json:"registeredCount"`
-	RoundsPlayed     int                `json:"roundsPlayed"`
-	Champion         *TeamBrief         `json:"champion,omitempty"`
-	RoomCodeUnlocked bool               `json:"roomCodeUnlocked"`
-	MyRegistration   *RegistrationView  `json:"myRegistration,omitempty"`
-	CreatedAt        time.Time          `json:"createdAt"`
+	RewardType string             `json:"rewardType"`
+	Rewards    []model.RewardItem `json:"rewards"`
+	// 落点设置：ship 跳伞 / random 随机跳点 / draft 选点。
+	LandingMode      string            `json:"landingMode"`
+	LandingMaps      []string          `json:"landingMaps"`
+	LandingOrder     string            `json:"landingOrder"`
+	LandingLead      int               `json:"landingLead"`
+	LandingSeconds   int               `json:"landingSeconds"`
+	Status           string            `json:"status"`
+	ConfirmedCount   int               `json:"confirmedCount"`
+	WaitlistCount    int               `json:"waitlistCount"`
+	RegisteredCount  int               `json:"registeredCount"`
+	RoundsPlayed     int               `json:"roundsPlayed"`
+	Champion         *TeamBrief        `json:"champion,omitempty"`
+	RoomCodeUnlocked bool              `json:"roomCodeUnlocked"`
+	MyRegistration   *RegistrationView `json:"myRegistration,omitempty"`
+	CreatedAt        time.Time         `json:"createdAt"`
 }
 
 // CreateTournament 管理员建赛。
@@ -225,6 +248,20 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if err := validateMinAverageElo(in.MinAverageElo); err != nil {
 		return nil, err
 	}
+	// 没说就按默认：官方大逃杀计入 ELO，别的不计。
+	eloEnabled := kind == model.KindOfficial && mode == model.ModeBattleRoyale
+	if in.EloEnabled != nil {
+		eloEnabled = *in.EloEnabled
+	}
+	eloWeight, err := normalizeEloWeight(in.EloWeight)
+	if err != nil {
+		return nil, err
+	}
+	landing, err := normalizeLanding(landingInput{Mode: in.LandingMode, Maps: in.LandingMaps, Order: in.LandingOrder,
+		Lead: in.LandingLead, Seconds: in.LandingSeconds})
+	if err != nil {
+		return nil, err
+	}
 	threshold := in.MatchPointThreshold
 	if format == model.FormatMatchPoint {
 		if threshold == 0 {
@@ -271,6 +308,8 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		MercenaryEnabled:    in.MercenaryEnabled,
 		Format:              format,
 		MinAverageElo:       in.MinAverageElo,
+		EloEnabled:          eloEnabled,
+		EloWeight:           eloWeight,
 		MatchPointThreshold: threshold,
 		KillsCapPerMatch:    in.KillsCapPerMatch,
 		TotalMatches:        totalMatches,
@@ -278,7 +317,11 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		RewardType:          rewardType,
 		Rewards:             rewards,
 		RoomCode:            strings.TrimSpace(in.RoomCode),
-		DropMap:             defaultDropMap,
+		LandingMode:         landing.Mode,
+		LandingMaps:         landing.Maps,
+		LandingOrder:        landing.Order,
+		LandingLead:         landing.Lead,
+		LandingSeconds:      landing.Seconds,
 		// 先筹备中：前台看不到、不能报名，管理员准备好了再开放报名（2026-12-16 维护者定的）。
 		Status:    model.TStatusDraft,
 		CreatedBy: adminID,
@@ -593,6 +636,24 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	if patch.RoomCode != nil {
 		updates["room_code"] = strings.TrimSpace(*patch.RoomCode)
 	}
+	if patch.EloEnabled != nil || patch.EloWeight != nil {
+		enabled, weight := t.EloEnabled, eloWeightOrDefault(t.EloWeight)
+		if patch.EloEnabled != nil {
+			enabled = *patch.EloEnabled
+		}
+		if patch.EloWeight != nil {
+			var err error
+			if weight, err = normalizeEloWeight(*patch.EloWeight); err != nil {
+				return nil, err
+			}
+		}
+		if enabled != t.EloEnabled || weight != eloWeightOrDefault(t.EloWeight) {
+			if rewardsLocked(&t, time.Now().UTC()) {
+				return nil, Conflict("比赛已经开始，ELO 设置不能再改")
+			}
+			updates["elo_enabled"], updates["elo_weight"] = enabled, weight
+		}
+	}
 	if patch.MinAverageElo != nil {
 		// 只影响此后的报名，已经报上名的队伍不动。
 		if err := validateMinAverageElo(*patch.MinAverageElo); err != nil {
@@ -673,21 +734,12 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		}
 		updates["kills_cap_per_match"] = *patch.KillsCapPerMatch
 	}
-	if patch.DropMap != nil {
-		key, err := normalizeDropMap(*patch.DropMap)
-		if err != nil {
-			return nil, err
-		}
-		updates["drop_map"] = key
+	landing, err := landingPatch(&t, patch, time.Now())
+	if err != nil {
+		return nil, err
 	}
-	if patch.DropMode != nil {
-		mode, err := normalizeDropMode(*patch.DropMode)
-		if err != nil {
-			return nil, err
-		}
-		updates["drop_mode"] = mode
-		// 换模式等于换顺序：清掉旧顺序，下次打开跳点板按新模式重排。
-		updates["drop_order"] = model.StringList{}
+	for column, value := range landing {
+		updates[column] = value
 	}
 	// 切模式会改变「默认能装多少队」：已确认的队伍不能被一纸切换挤掉。
 	// 有显式 maxTeams 时按显式值判定，否则按新模式默认值判定并同步写入 max_teams。
@@ -803,15 +855,10 @@ func (s *Service) DeleteTournament(actor *model.User, tournamentID string) error
 		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.Registration{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.DropPick{}).Error; err != nil {
+		if err := deleteLanding(tx, t.ID); err != nil {
 			return err
 		}
 		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.SpectatorApplication{}).Error; err != nil {
-			return err
-		}
-		// ELO 流水随赛事一起删：只有 draft / registering 可以删，理论上还没有流水，
-		// 但手工 SQL 或历史导入可能留下孤儿行（tournament_id 指向已删赛事）。
-		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.EloHistory{}).Error; err != nil {
 			return err
 		}
 		return tx.Where("id = ?", t.ID).Delete(&model.Tournament{}).Error
@@ -986,13 +1033,18 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			MercenaryEnabled:     t.MercenaryEnabled,
 			Format:               string(t.Format),
 			MinAverageElo:        t.MinAverageElo,
+			EloEnabled:           t.EloEnabled,
+			EloWeight:            eloWeightOrDefault(t.EloWeight),
 			MatchPointThreshold:  t.MatchPointThreshold,
 			KillsCapPerMatch:     t.KillsCapPerMatch,
 			TotalMatches:         t.TotalMatches,
 			RewardType:           string(rewardTypeOrDefault(t.RewardType)),
 			Rewards:              rewardsOrEmpty(t.Rewards),
-			DropMap:              dropMapKey(t.DropMap),
-			DropMode:             string(dropModeOrDefault(t.DropMode)),
+			LandingMode:          landingOf(t).Mode,
+			LandingMaps:          landingOf(t).Maps,
+			LandingOrder:         landingOf(t).Order,
+			LandingLead:          landingOf(t).Lead,
+			LandingSeconds:       landingOf(t).Seconds,
 			Status:               string(t.Status),
 			ConfirmedCount:       c[0],
 			WaitlistCount:        c[1],
@@ -1170,13 +1222,18 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		MercenaryEnabled:     t.MercenaryEnabled,
 		Format:               string(t.Format),
 		MinAverageElo:        t.MinAverageElo,
+		EloEnabled:           t.EloEnabled,
+		EloWeight:            eloWeightOrDefault(t.EloWeight),
 		MatchPointThreshold:  t.MatchPointThreshold,
 		KillsCapPerMatch:     t.KillsCapPerMatch,
 		TotalMatches:         t.TotalMatches,
 		RewardType:           string(rewardTypeOrDefault(t.RewardType)),
 		Rewards:              rewardsOrEmpty(t.Rewards),
-		DropMap:              dropMapKey(t.DropMap),
-		DropMode:             string(dropModeOrDefault(t.DropMode)),
+		LandingMode:          landingOf(t).Mode,
+		LandingMaps:          landingOf(t).Maps,
+		LandingOrder:         landingOf(t).Order,
+		LandingLead:          landingOf(t).Lead,
+		LandingSeconds:       landingOf(t).Seconds,
 		Status:               string(t.Status),
 		ConfirmedCount:       c[0],
 		WaitlistCount:        c[1],
@@ -2248,6 +2305,8 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		// 副本没必要把它重置成 algs，也不该丢掉源赛事的历史值。
 		ScoringMode:         src.ScoringMode,
 		MinAverageElo:       src.MinAverageElo,
+		EloEnabled:          src.EloEnabled,
+		EloWeight:           eloWeightOrDefault(src.EloWeight),
 		MatchPointThreshold: threshold,
 		KillsCapPerMatch:    src.KillsCapPerMatch,
 		TotalMatches:        totalMatches,
@@ -2257,10 +2316,13 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		Rewards:    append(model.RewardList{}, src.Rewards...),
 		// 房间码 / 跳点顺序 / 报名 / 比赛 / 选点全部不复制：
 		// 它们描述的是「这一场已经发生过什么」，带过去只会让副本看起来已经开赛。
-		DropMap:   dropMapKey(src.DropMap),
-		DropMode:  dropModeOrDefault(src.DropMode),
-		Status:    model.TStatusDraft,
-		CreatedBy: actorID,
+		LandingMode:    src.LandingMode,
+		LandingMaps:    src.LandingMaps,
+		LandingOrder:   src.LandingOrder,
+		LandingLead:    src.LandingLead,
+		LandingSeconds: src.LandingSeconds,
+		Status:         model.TStatusDraft,
+		CreatedBy:      actorID,
 	}
 }
 
@@ -2689,8 +2751,7 @@ func (s *Service) ZeroTeamMatchResult(actor *model.User, matchID, teamID string)
 		return nil, NotFound("该战队不在本赛事的已确认名单中")
 	}
 
-	// 判负置零会改变本局的名次分布：删除成绩与 ELO 重结算必须同一个事务，
-	// 否则会出现「成绩没了、分还在」—— 被置零的队伍仍占着名次、分数也没退回去。
+	// 只动积分榜；ELO 从 Overstat 的 CSV 算，罚分不影响 ELO。
 	removed := false
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
 		res := tx.Where("match_id = ? AND team_id = ?", match.ID, team.ID).Delete(&model.MatchResult{})
@@ -2702,14 +2763,10 @@ func (s *Service) ZeroTeamMatchResult(actor *model.User, matchID, teamID string)
 			return nil
 		}
 		removed = true
-		var remaining []model.MatchResult
-		if err := tx.Where("match_id = ?", match.ID).Find(&remaining).Error; err != nil {
-			return err
-		}
-		return s.settleElo(tx, t, &match, remaining)
+		return nil
 	})
 	if err != nil {
-		return nil, ErrFromDB(err, "判负置零失败（ELO 未重算，整场已回滚）")
+		return nil, ErrFromDB(err, "判负置零失败")
 	}
 	if !removed {
 		return nil, NotFound("该战队本局没有成绩记录")

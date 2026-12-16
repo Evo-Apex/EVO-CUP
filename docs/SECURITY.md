@@ -222,8 +222,8 @@ TRUSTED_PROXIES=127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00
 | 退赛 | `POST /api/tournaments/:id/withdraw` | ❌ 401 | ❌ 403 | ✅ | ❌ 403 |
 | 签到 | `POST /api/tournaments/:id/checkin` | ❌ 401 | ❌ 403 | ✅（需 confirmed + 窗口内） | ❌ 403 |
 | 取房间码 | `GET /api/tournaments/:id/room-code` | ❌ 401 | 需 confirmed + 已签到 + 已解锁 | 同左 | ✅ 直通（裁判排障） |
-| 选点 | `POST /api/tournaments/:id/drop-board/pick` | ❌ 401 | ❌ 403（队员不可代选） | ✅（须轮到本队） | ❌ 403 |
-| 重置跳点板 | `POST /api/admin/tournaments/:id/drop-board/reset` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ + 审计 |
+| 选点 | `POST /api/tournaments/:id/landing/pick` | ❌ 401 | ❌ 403（队员不可代选） | ✅（须轮到本队） | ❌ 403 |
+| 重新抽落点 | `POST /api/tournaments/:id/landing/reset` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ + 审计 |
 | 申请观战 | `POST /api/tournaments/:id/spectate` | ❌ 401 | ✅（未参赛、名额未满） | ✅ | ✅ |
 | 撤回观战 | `DELETE /api/tournaments/:id/spectate` | ❌ 401 | 仅自己 | 同左 | 同左 |
 | 查观战名单 | `GET /api/admin/tournaments/:id/spectators` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ |

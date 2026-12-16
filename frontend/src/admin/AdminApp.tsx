@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   FileText,
   DatabaseBackup,
+  Gauge,
   Gavel,
   Inbox,
   LayoutDashboard,
@@ -29,6 +30,7 @@ import Dashboard from "./pages/Dashboard";
 import News from "./pages/News";
 import Analytics from "./pages/Analytics";
 import Audit from "./pages/Audit";
+import EloPage from "./pages/Elo";
 import FeedbackQueue from "./pages/Feedback";
 import Appeals from "./pages/Appeals";
 import Backup from "./pages/Backup";
@@ -84,6 +86,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
       { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage"] },
       { to: "/admin/registrations", label: "报名", hint: "reg", icon: ClipboardCheck, perms: ["registrations.manage", "tournaments.manage"] },
+      { to: "/admin/elo", label: "ELO 和赛果", hint: "elo", icon: Gauge, perm: "elo.manage" },
       { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read" },
     ],
   },
@@ -507,6 +510,7 @@ export function AdminApp() {
             <Route path="news" element={gate("/admin/news", <News />)} />
             <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
             <Route path="registrations" element={gate("/admin/registrations", <Registrations />)} />
+            <Route path="elo" element={gate("/admin/elo", <EloPage />)} />
             <Route path="teams" element={gate("/admin/teams", <Teams />)} />
             {/* 维护员能看用户表，但页面内角色列 / 删除按钮按权限只读 */}
             <Route path="users" element={gate("/admin/users", <UsersPage />)} />

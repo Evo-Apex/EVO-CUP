@@ -101,6 +101,10 @@ func main() {
 
 	svc.HydrateFromDB(ctx)
 
+	// 以前按局结算的 ELO 换成从 Overstat 的数据算（只在有旧记录时动一次）。
+	if err := svc.MigrateEloToOverstat(); err != nil {
+		log.Fatalf("elo: %v", err)
+	}
 	if cfg.SeedDemo {
 		if err := service.SeedDemo(svc); err != nil {
 			log.Printf("seed: %v", err)

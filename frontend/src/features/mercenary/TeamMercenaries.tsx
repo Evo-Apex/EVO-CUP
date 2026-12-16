@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Search, UserPlus } from "lucide-react";
+import { IdCard, Loader2, Search, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/form";
-import { MemberAvatar } from "@/features/team/shared";
+import { EloCell, MemberAvatar } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
 import { rankLabel } from "@/lib/ranks";
 import type { MercenaryCandidateView, MercenaryContractView } from "@/lib/types";
@@ -24,17 +24,21 @@ import {
 
 /**
  * 战队页的「雇佣兵」一节（2026-12-15 维护者定的）：
- * - 生效中的雇佣兵谁都能看；待回复的邀请、「邀请雇佣兵」按钮只有队长有；
+ * - 生效中的雇佣兵谁都能看，没有时也显示这一节（2026-12-16 维护者定的）；待回复的邀请队长和网站管理员能看（后端只发给他们）；
+ * - 「邀请雇佣兵」「撤回邀请」按钮只有队长有；
  * - 队长、雇佣兵本人都能解除；雇佣兵在还没结束的赛事上场名单里时按钮是灰的。
  */
 export function TeamMercenaries({
   teamId,
   isCaptain,
   viewerId,
+  onOpenPlayer,
 }: {
   teamId: string;
   isCaptain: boolean;
   viewerId?: string;
+  /** 点雇佣兵打开选手卡片，和点队员一样。 */
+  onOpenPlayer: (item: MercenaryContractView) => void;
 }) {
   const queryClient = useQueryClient();
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -61,15 +65,12 @@ export function TeamMercenaries({
     onError: (error: Error) => toast.error(error.message),
   });
 
-  // 不是队长、队里也没有雇佣兵：这一节对他没有内容，整节不出现。
-  if (!isCaptain && active.length === 0) return null;
-
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">02 / MERCENARIES</span>
+            <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">03 / MERCENARIES</span>
             <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
           </div>
           <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">雇佣兵</h2>
@@ -89,7 +90,9 @@ export function TeamMercenaries({
         <Card className="p-4 text-xs text-muted">正在加载雇佣兵…</Card>
       ) : query.isError ? (
         <Card className="p-4 text-xs text-ember">{(query.error as Error).message}</Card>
-      ) : active.length === 0 && pending.length === 0 ? (
+      ) : items.length === 0 && !isCaptain ? (
+        <Card className="p-4 text-[13px] text-muted">还没有雇佣兵</Card>
+      ) : items.length === 0 ? (
         <EmptyState
           title="还没有雇佣兵"
           description="邀请其他选手当本队雇佣兵，对方同意后，报名时可以带他上场。"
@@ -97,25 +100,14 @@ export function TeamMercenaries({
         />
       ) : (
         <Card className="divide-y divide-line/60 p-0">
-          {active.map((item) => {
-            const name = mercenaryName(item);
-            const canEnd = isCaptain || viewerId === item.userId;
+          {[...active, ...pending].map((item) => {
+            const waiting = item.status === "pending";
+            const canEnd = isCaptain || (!waiting && viewerId === item.userId);
             return (
               <div key={item.id} className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <MemberAvatar name={name} className="h-11 w-11 text-sm" />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink">
-                        {name}
-                      </span>
-                      <Badge tone="ember">雇佣兵</Badge>
-                      {item.lockedBy ? <Badge tone="flare">比赛中</Badge> : null}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[12px] text-muted">
-                      {rankLabel(item.rankTier)} · ELO {formatMercenaryElo(item.eloRating)}
-                    </div>
-                  </div>
+                  <MercenaryIdentity item={item} onOpen={() => onOpenPlayer(item)} />
+                  <EloCell rating={item.eloRating} games={item.eloGames} />
                 </div>
                 {canEnd ? (
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -126,43 +118,12 @@ export function TeamMercenaries({
                       size="sm"
                       variant="ghost"
                       disabled={Boolean(item.lockedBy) || endMutation.isPending}
-                      onClick={() => setConfirming(item)}
+                      onClick={() => (waiting ? endMutation.mutate(item) : setConfirming(item))}
                     >
-                      解除
+                      {waiting ? "撤回邀请" : "解除"}
                     </Button>
                   </div>
                 ) : null}
-              </div>
-            );
-          })}
-          {pending.map((item) => {
-            const name = mercenaryName(item);
-            return (
-              <div key={item.id} className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center">
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <MemberAvatar name={name} className="h-11 w-11 text-sm opacity-70" />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-display text-base font-semibold tracking-[0.06em] text-muted">
-                        {name}
-                      </span>
-                      <Badge tone="muted">等对方回复</Badge>
-                    </div>
-                    <div className="mt-0.5 font-mono text-[12px] text-muted">
-                      {rankLabel(item.rankTier)} · ELO {formatMercenaryElo(item.eloRating)}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 sm:justify-end">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={endMutation.isPending}
-                    onClick={() => endMutation.mutate(item)}
-                  >
-                    撤回邀请
-                  </Button>
-                </div>
               </div>
             );
           })}
@@ -203,6 +164,39 @@ export function TeamMercenaries({
         <span />
       </Dialog>
     </section>
+  );
+}
+
+/** 雇佣兵的名字和所在战队，整块能点，打开选手卡片。 */
+function MercenaryIdentity({ item, onOpen }: { item: MercenaryContractView; onOpen: () => void }) {
+  const name = mercenaryName(item);
+  const waiting = item.status === "pending";
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`查看 ${name} 的选手卡片`}
+      className="group flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40"
+    >
+      <MemberAvatar
+        name={name}
+        avatarUrl={item.avatarUrl}
+        className="h-11 w-11 text-sm transition-colors group-hover:border-ember/60"
+      />
+      <span className="block min-w-0">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink transition-colors group-hover:text-ember">
+            {name}
+          </span>
+          <Badge tone={waiting ? "muted" : "ember"}>{waiting ? "等对方回复" : "雇佣兵"}</Badge>
+          {item.lockedBy ? <Badge tone="flare">比赛中</Badge> : null}
+          <IdCard className="h-3 w-3 shrink-0 text-muted/40 transition-colors group-hover:text-ember" aria-hidden />
+        </span>
+        <span className="mt-0.5 block truncate text-[12px] text-muted">
+          所在战队：{item.homeTeam ? item.homeTeam.name : "自由身"}
+        </span>
+      </span>
+    </button>
   );
 }
 

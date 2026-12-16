@@ -9,7 +9,7 @@
  *
  * 覆盖：注册验证码（缺失/错误/正确）、邀请码入队与一人一队、选手卡片、
  * 管理员用户编辑/改角色/删用户、维护员越权、建赛/跳点模式/删赛、
- * 跳点板真实选点链路、报名批量判罚与恢复、审计检索、今日待办。
+ * 落点设置、报名批量判罚与恢复、审计检索、今日待办。
  *
  * 设计约定：
  *   - 每个断言打印 PASS/FAIL，最后汇总；任何失败让进程退出码为 1；
@@ -199,6 +199,31 @@ async function main() {
   const accept = await call("POST", `/invites/${invite.data?.data?.id}/accept`, {}, tokenC);
   check("被邀请者接受入队", accept.status, 200);
 
+  section("2.5 战队参赛记录");
+  const record = await call("GET", `/teams/${teamId}/record`);
+  check("不登录也能看", record.status, 200);
+  check("没打过比赛是空列表", record.data?.data?.items?.length, 0);
+  check("战队不存在", (await call("GET", "/teams/not-a-team/record")).status, 404);
+
+  section("2.6 选手自己填 Overstat 账号");
+  const linkA = await call("POST", "/me/overstat", { link: "https://overstat.gg/player/9100001.E2E_Main/overview" }, tokenA);
+  check("粘贴主页网址", linkA.status, 201);
+  check("等待确认", linkA.data?.data?.items?.[0]?.status, "pending");
+  check("认不出来的网址", (await call("POST", "/me/overstat", { link: "https://example.com/1" }, tokenA)).status, 400);
+  check("同一个不能填两次", (await call("POST", "/me/overstat", { link: "9100001" }, tokenA)).status, 409);
+  await call("POST", "/me/overstat", { link: "9100002" }, tokenA);
+  await call("POST", "/me/overstat", { link: "9100003" }, tokenA);
+  check("最多 3 个", (await call("POST", "/me/overstat", { link: "9100004" }, tokenA)).status, 409);
+  check("选手不能自己确认", (await call("GET", "/admin/elo/claims", undefined, tokenA)).status, 403);
+  const claims = (await call("GET", "/admin/elo/claims", undefined, adminToken)).data?.data?.items ?? [];
+  const claimOf = (id) => claims.find((item) => item.overstatId === id)?.id;
+  check("管理员通过", (await call("PATCH", `/admin/elo/claims/${claimOf("9100001")}`, { approve: true }, adminToken)).status, 200);
+  check("管理员驳回", (await call("PATCH", `/admin/elo/claims/${claimOf("9100002")}`, { approve: false, note: "不是你的" }, adminToken)).status, 200);
+  const mine = (await call("GET", "/me/overstat", undefined, tokenA)).data?.data?.items ?? [];
+  check("已绑定", mine.find((item) => item.overstatId === "9100001")?.status, "bound");
+  check("驳回原因看得到", mine.find((item) => item.overstatId === "9100002")?.note, "不是你的");
+  check("别人不能再填", (await call("POST", "/me/overstat", { link: "9100001" }, tokenC)).status, 409);
+
   section("3. 选手卡片");
   const card = await call("GET", `/players/${userBId}`, undefined, tokenA);
   check("选手卡片", card.status, 200);
@@ -240,13 +265,16 @@ async function main() {
   check("每队 3 人", tour.data?.data?.teamSize, 3);
   const tourId = tour.data?.data?.id ?? "";
 
-  const board = await call("GET", `/tournaments/${tourId}/drop-board?mode=weak`, undefined, adminToken);
-  check("跳点板读取", board.status, 200);
-  check("模式=weak", board.data?.data?.mode, "weak");
-
-  const patchDrop = await call("PATCH", `/admin/tournaments/${tourId}`, { dropMode: "algs", dropMap: "storm-point" }, adminToken);
-  check("切模式", patchDrop.data?.data?.dropMode, "algs");
-  check("切地图", patchDrop.data?.data?.dropMap, "storm-point");
+  check("默认跳伞", tour.data?.data?.landingMode, "ship");
+  check("选点要选图", (await call("PATCH", `/admin/tournaments/${tourId}`, { landingMode: "draft" }, adminToken)).status, 400);
+  const landingPatch = await call("PATCH", `/admin/tournaments/${tourId}`, { landingMode: "draft", landingMaps: ["olympus", "storm-point"], landingSeconds: 30 }, adminToken);
+  check("改成选点", landingPatch.data?.data?.landingMode, "draft");
+  check("两张图", landingPatch.data?.data?.landingMaps?.length, 2);
+  const landing = await call("GET", `/tournaments/${tourId}/landing`);
+  check("落点公开可看", landing.status, 200);
+  check("报名中还没抽签", landing.data?.data?.phase, "open");
+  check("每张图不少于 20 个落点", (landing.data?.data?.maps ?? []).every((map) => map.spots.length >= 20), true);
+  check("没开始不能选", (await call("POST", `/tournaments/${tourId}/landing/pick`, { map: "olympus", spot: "rift" }, adminToken)).status, 409);
 
   const arena = await call(
     "POST",
@@ -265,37 +293,12 @@ async function main() {
   const delTour = await call("DELETE", `/admin/tournaments/${tourId}`, undefined, adminToken);
   check("删除草稿赛事", delTour.status, 204);
 
-  section("6. 跳点板：队长按顺位选点");
+  section("6. 落点：跳伞的比赛不用选点");
   const tours = await call("GET", "/admin/tournaments", undefined, adminToken);
   const ladder = (tours.data?.data?.items ?? []).find((t) => t.slug === "apexnexus-rookie-ladder");
   const ladderId = ladder?.id ?? "";
-  const reset = await call("POST", `/admin/tournaments/${ladderId}/drop-board/reset`, { mode: "algs", map: "worlds-edge" }, adminToken);
-  check("重置跳点板", reset.status, 200);
-  check("重置后顺位为 1", reset.data?.data?.currentOrder, 1);
-
-  const ladderTeams = await call("GET", "/admin/teams?limit=200", undefined, adminToken);
-  const byId = new Map((ladderTeams.data?.data?.items ?? []).map((t) => [t.id, t]));
-
-  const firstTeamId = reset.data?.data?.currentTeamId ?? "";
-  const firstTeam = byId.get(firstTeamId);
-  const firstCaptain = firstTeam?.members?.find((m) => m.userId === firstTeam.captainId)?.username ?? "";
-  const capToken = await login(firstCaptain);
-  const canPick = await call("GET", `/tournaments/${ladderId}/drop-board`, undefined, capToken);
-  check("当前顺位队长 canPick", canPick.data?.data?.canPick, true);
-
-  const pick = await call("POST", `/tournaments/${ladderId}/drop-board/pick`, { poi: "Fragment East" }, capToken);
-  check("队长提交选点", pick.status, 200);
-  check("顺位推进到 2", pick.data?.data?.currentOrder, 2);
-
-  const secondTeam = byId.get(pick.data?.data?.currentTeamId ?? "");
-  const secondCaptain = secondTeam?.members?.find((m) => m.userId === secondTeam.captainId)?.username ?? "";
-  const cap2Token = await login(secondCaptain);
-  const dupPoi = await call("POST", `/tournaments/${ladderId}/drop-board/pick`, { poi: "Fragment East" }, cap2Token);
-  check("重复点位被拒", dupPoi.status, 409);
-  const pick2 = await call("POST", `/tournaments/${ladderId}/drop-board/pick`, { poi: "Skyhook" }, cap2Token);
-  check("第二队选其它点", pick2.status, 200);
-  const outOfTurn = await call("POST", `/tournaments/${ladderId}/drop-board/pick`, { poi: "Lava City" }, capToken);
-  check("非顺位队长被拒", outOfTurn.status, 403);
+  check("以前的赛事按跳伞", (await call("GET", `/tournaments/${ladderId}/landing`)).data?.data?.phase, "ship");
+  check("不登录不能选", (await call("POST", `/tournaments/${ladderId}/landing/pick`, { map: "olympus", spot: "rift" })).status, 401);
 
   section("7. 报名批量判罚 / 恢复");
   const regs = await call("GET", `/admin/registrations?tournamentId=${ladderId}`, undefined, adminToken);
@@ -656,6 +659,42 @@ async function main() {
   const firstActor = (auditNames.data?.data?.actors ?? [])[0];
   check("审计聚合含用户名", firstActor ? typeof firstActor.username === "string" : true, true);
 
+  section("9.785 导入 Overstat 赛果 / ELO");
+  // 示例赛的数据是编的，和后端单测、graphics/ 用的是同一份
+  const { readFile } = await import("node:fs/promises");
+  const csv = (name) => readFile(new URL(`../../backend/internal/overstat/testdata/${name}.csv`, import.meta.url), "utf8");
+  const files = await Promise.all(
+    ["teams", "players", "game1", "game2", "game3", "game4", "game5", "game6"].map(async (name) => ({ name, text: await csv(name) })),
+  );
+  const overstat = { title: `E2E 示例赛 ${stamp}`, playedAt: new Date(Date.now() - 86400e3).toISOString(), eloWeight: 1, final: true, files };
+  const denied = await call("POST", "/admin/elo/imports/preview", overstat, tokenB);
+  check("选手不能导入", denied.status, 403);
+  const lacking = await call("POST", "/admin/elo/imports/preview", { ...overstat, files: files.slice(0, 2) }, adminToken);
+  check("有人没打满要每一局的", lacking.data?.data?.problem?.needGames, true);
+  const previewed = await call("POST", "/admin/elo/imports/preview", overstat, adminToken);
+  const previewPlayers = previewed.data?.data?.players ?? [];
+  check("预览赛果", previewed.status, 200);
+  check("全场加减分合计约为 0", Math.abs(previewPlayers.reduce((sum, p) => sum + p.delta, 0)) < 0.5, true);
+  const eloImported = await call("POST", "/admin/elo/imports", overstat, adminToken);
+  check("导入赛果", eloImported.status, 201);
+  const importedTwice = await call("POST", "/admin/elo/imports", overstat, adminToken);
+  check("同一份不能导两次", importedTwice.status, 409);
+  const firstOverstat = previewPlayers[0]?.overstatId ?? "";
+  const boundPlayer = await call("PATCH", `/admin/elo/players/${firstOverstat}`, { userId: userBId }, adminToken);
+  check("绑定选手账号", boundPlayer.status, 200);
+  const boundCard = await call("GET", `/players/${userBId}`);
+  check("绑定后卡片上是这场的分", boundCard.data?.data?.eloRating, previewPlayers[0]?.after);
+  const adjusted = await call("POST", "/admin/elo/adjustments", { userId: userBId, delta: 10, reason: "E2E 改分" }, adminToken);
+  check("手动改分", adjusted.status, 200);
+  const importRow = ((await call("GET", "/admin/elo/imports", undefined, adminToken)).data?.data?.items ?? []).find((row) => row.title === overstat.title);
+  const undone = await call("DELETE", `/admin/elo/imports/${importRow?.id}`, undefined, adminToken);
+  check("撤销导入", undone.status, 200);
+  const afterUndo = await call("GET", `/players/${userBId}`);
+  check("撤销后只剩手动改的分", afterUndo.data?.data?.eloRating, 2410);
+  const adjustment = ((await call("GET", "/admin/elo/adjustments", undefined, adminToken)).data?.data?.items ?? [])[0];
+  const adjustUndone = await call("DELETE", `/admin/elo/adjustments/${adjustment?.id}`, undefined, adminToken);
+  check("撤销改分", adjustUndone.status, 200);
+
   section("9.79 v29 改密 / 角色 / 全站备份 / ELO 归位");
 
   const selfPwd = await call("PATCH", "/me/password", {
@@ -698,8 +737,7 @@ async function main() {
   check("备份含角色表", Array.isArray(backupAll.data?.tables?.roles), true);
 
   const pointsPlayers = await call("GET", "/points/players?limit=5");
-  const firstPlayer = (pointsPlayers.data?.data?.items ?? [])[0];
-  check("选手数据含 ELO", firstPlayer ? typeof firstPlayer.eloRating === "number" : true, true);
+  check("选手榜", Array.isArray(pointsPlayers.data?.data?.rows) && Array.isArray(pointsPlayers.data?.data?.leaders), true);
 
   section("9.80 v30 合作方角色演练 / ELO 走势");
 
@@ -752,8 +790,7 @@ async function main() {
     `/tournaments/${ladderId}/matches`,
     "/calendar",
     "/news",
-    "/points/overview",
-    "/points/standings",
+    "/points/teams",
     "/points/players",
     "/hall",
     "/lft",
@@ -797,7 +834,7 @@ async function main() {
     check(`后台 ${path}`, res.status, 200);
   }
 
-  section("2.6 转会：选人池 → 报价 → 接受");
+  section("2.6 转会：自由选手市场 → 报价 → 接受");
   const playerD = `e2e_d_${stamp}`;
   const regD = await register(playerD, `${playerD}@apexnexus.gg`);
   check("注册 D（转会目标队队长）", regD.status, 201);
@@ -813,7 +850,7 @@ async function main() {
 
   await call("PATCH", "/me", { openToTransfer: true }, tokenB);
   const pool = await call("GET", "/transfers/pool?q=" + encodeURIComponent(playerB), undefined, tokenD);
-  check("转会选人池可搜到", (pool.data?.data?.items ?? []).some((item) => item.userId === userBId), true);
+  check("自由选手市场可搜到", (pool.data?.data?.items ?? []).some((item) => item.userId === userBId), true);
   const offer = await call("POST", "/transfers/offers", { userId: userBId, message: "来我们队" }, tokenD);
   check("发起转会邀请", offer.status, 201);
   const inbox = await call("GET", "/me/transfers", undefined, tokenB);
@@ -843,7 +880,6 @@ async function main() {
   check("删除测试转会队长", delD.status, 204);
   const delA = await call("DELETE", `/admin/users/${userAId}`, undefined, adminToken);
   check("删除测试队长（连带解散空队）", delA.status, 204);
-  await call("POST", `/admin/tournaments/${ladderId}/drop-board/reset`, { mode: "algs", map: "worlds-edge" }, adminToken);
 
   console.log(`\n===== 结果：${pass} 通过 / ${failures.length} 失败 =====`);
   if (failures.length > 0) {

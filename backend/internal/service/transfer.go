@@ -374,7 +374,7 @@ func (s *Service) tournamentsPlayedByUserIDs(userIDs []string) (map[string]int, 
 	}
 	var rows []row
 	if err := s.DB.Model(&model.EloHistory{}).
-		Select("user_id, COUNT(DISTINCT tournament_id) AS n").
+		Select("user_id, COUNT(DISTINCT import_id) AS n").
 		Where("user_id IN ?", userIDs).
 		Group("user_id").
 		Scan(&rows).Error; err != nil {

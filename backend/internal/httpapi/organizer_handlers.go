@@ -55,24 +55,3 @@ func (h *organizerHandler) update(c *gin.Context) {
 	h.svc.RecordAudit(currentUser(c), "organizer.tournament.update", "tournament", view.ID, detail)
 	respondOK(c, http.StatusOK, view)
 }
-
-// resetDrop 重置自己赛事的跳点板：清空选点与顺位，可选换地图 / 换模式。
-func (h *organizerHandler) resetDrop(c *gin.Context) {
-	id, ok := pathID(c, "id")
-	if !ok {
-		return
-	}
-	var in dropResetInput
-	// 允许空 body（等价于「只清空选点、不换地图」），与后台 reset 保持一致。
-	if !bindJSONOptional(c, &in) {
-		return
-	}
-	board, err := h.svc.ResetDropBoard(currentUser(c), id, in.Map, in.Mode)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	h.svc.RecordAudit(currentUser(c), "organizer.drop.reset", "tournament", board.TournamentID,
-		"主办人重置跳点板：地图="+board.Map)
-	respondOK(c, http.StatusOK, board)
-}

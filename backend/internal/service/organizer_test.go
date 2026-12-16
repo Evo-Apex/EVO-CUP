@@ -74,7 +74,7 @@ func TestStaffOnlyPatchFields(t *testing.T) {
 		{"只改前台字段", TournamentPatch{
 			Title: &str, Description: &str, CoverURL: &str,
 			MaxTeams: &num, Format: &str, RoomCode: &str, TotalMatches: &num,
-			DropMap: &str, DropMode: &str,
+			LandingMode: &str, LandingOrder: &str,
 		}, nil},
 		{"状态", TournamentPatch{Status: &str}, []string{"status"}},
 		{"参赛门槛", TournamentPatch{MinAverageElo: &num}, []string{"minAverageElo"}},

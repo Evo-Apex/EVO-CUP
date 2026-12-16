@@ -7,6 +7,8 @@
  * 会出现「档案里 2431 分、卡片里暂无」这种互相打脸的情况。
  */
 
+import { INITIAL_ELO } from "@/features/mercenary/shared";
+
 /** 后端 /me、/auth/me、/players/:id 里可能带的两个 ELO 字段。 */
 export interface EloSource {
   eloRating?: number | null;
@@ -35,14 +37,15 @@ function toNumber(value: unknown): number {
 /**
  * 读一份 ELO。
  *
- * 为什么 eloGames = 0 也算「暂无」：新账号的 eloRating 是初始分 2400、局数 0，
+ * 为什么没打过又是起始分算「暂无」：新账号的 eloRating 是初始分 2400、局数 0，
  * 那是入场券而不是战绩；直接显示「2400 分」会让没打过 ELO 赛事的人以为自己已经上榜。
- * 只有真正结算过至少一局，才把它当成可展示的读数。
+ * 结算过至少一局、或者管理员手动改过分，才当成可展示的读数。
  */
 export function readElo(source: EloSource | null | undefined): EloReadout {
   const rating = toNumber(source?.eloRating);
   const games = Math.max(0, Math.trunc(toNumber(source?.eloGames)));
-  const hasData = rating > 0 && games > 0;
+  // 没打过但分数不是起始分：管理员手动改过，也要显示，不然和战队名单上的分对不上。
+  const hasData = rating > 0 && (games > 0 || Math.round(rating) !== INITIAL_ELO);
 
   if (!hasData) {
     return { rating: null, games, hasData: false, scoreText: "暂无", text: "暂无" };
@@ -55,7 +58,7 @@ export function readElo(source: EloSource | null | undefined): EloReadout {
     games,
     hasData: true,
     scoreText: String(score),
-    text: `${score} 分 · ${games} 局`,
+    text: games > 0 ? `${score} 分 · ${games} 局` : `${score} 分`,
   };
 }
 

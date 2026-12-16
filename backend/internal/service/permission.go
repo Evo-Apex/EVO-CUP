@@ -56,6 +56,8 @@ const (
 	PermTournamentsDelete = "tournaments.delete"
 	// PermTournamentsManage 是旧版粗粒度赛事管理键，保留为别名。
 	PermTournamentsManage = "tournaments.manage"
+	// PermEloManage 允许导入 Overstat 赛果、绑定选手账号、手动改 ELO。
+	PermEloManage = "elo.manage"
 	// PermNewsPublish 允许发布 / 下架资讯（含草稿流转）。
 	PermNewsPublish = "news.publish"
 	// PermNewsManage 是旧版粗粒度资讯管理键，保留为别名。
@@ -127,6 +129,7 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermTournamentsDelete, Label: "删除赛事", Group: permissionGroupOps},
 	{Key: PermTournamentsManage, Label: "赛事管理（旧版）", Group: permissionGroupOps},
 	{Key: PermRegistrationsManage, Label: "报名管理", Group: permissionGroupOps},
+	{Key: PermEloManage, Label: "ELO 和赛果导入", Group: permissionGroupOps},
 	{Key: PermNewsPublish, Label: "发布资讯", Group: permissionGroupOps},
 	{Key: PermNewsManage, Label: "资讯管理（旧版）", Group: permissionGroupOps},
 	// 站点级元权限：谁能改「谁有什么能力」、谁能改站点行为、谁能换皮。
@@ -218,6 +221,7 @@ var maintainerPermissions = []string{
 	PermTournamentsUpdate,
 	PermTournamentsDelete,
 	PermTournamentsManage,
+	PermEloManage,
 	PermNewsPublish,
 	PermNewsManage,
 	PermFeedbackRead,

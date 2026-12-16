@@ -1,3 +1,4 @@
+import { INITIAL_ELO, eloOrInitial } from "@/features/mercenary/shared";
 import { Badge } from "@/components/ui/badge";
 import { positionLabel } from "@/lib/format";
 import type { Position } from "@/lib/types";
@@ -114,6 +115,25 @@ export function PositionPicker({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** 名单行右侧的 ELO：没打过的写「起始 ELO」，免得和选手卡片的「暂无」对不上。 */
+export function EloCell({ rating, games }: { rating?: number | null; games?: number | null }) {
+  const value = Math.round(eloOrInitial(rating));
+  const initial = !games && value === INITIAL_ELO;
+  return (
+    <div className="shrink-0 text-right">
+      <div className="text-[12px] text-muted">{initial ? "起始 ELO" : "ELO"}</div>
+      <div
+        className={cn(
+          "mt-1 font-display text-2xl font-bold leading-none tabular-nums",
+          initial ? "text-muted" : "text-ink",
+        )}
+      >
+        {value}
+      </div>
     </div>
   );
 }

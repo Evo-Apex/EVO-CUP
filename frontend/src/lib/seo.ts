@@ -141,8 +141,8 @@ const ROUTE_META: Record<string, RouteMeta> = {
     description: "赛事预告、版本动态与社区规则，由官方裁判组发布；每篇资讯带封面、标签与全文阅读。",
   },
   "/points": {
-    title: "赛事积分中心 · ALGS 积分榜",
-    description: "汇总整个赛季的战队积分、排名与选手数据，赛点制夺冠判定与积分榜冻结状态实时同步。",
+    title: "赛事积分中心 · 战队和选手 ELO 排名",
+    description: "EVO CUP 社区的战队和选手 ELO 排名，以及击杀、助攻、伤害等数据之最。",
   },
   "/teams": {
     title: "我的战队",

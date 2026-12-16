@@ -11,7 +11,7 @@
 | 每队人数 | 3 人（Trios），满编 60 人 | `teamSize=3`（固定） |
 | 计分 | 名次分 + 击杀分；ALGS 赛事多为「赛点制」（先到阈值再吃鸡） | `format=match_point` + `matchPointThreshold`（默认 50）或 `points` |
 | 局数 | 系列赛常为 6 局（视赛程） | `totalMatches` 默认 6（1–20） |
-| 跳点 | 队伍按种子/抽签顺序选点 | `dropMode` 在创建赛事时设定：`random` / `algs` / `weak` |
+| 落点 | 赛前选点（POI Draft），每张图选一轮 | `landingMode` 在创建赛事时设定：`ship` 跳伞 / `random` 随机跳点 / `draft` 选点 |
 
 来源：
 - [ALGS Year 5 Official Rules (PDF)](https://assets.ctfassets.net/yiybmxu7wtzi/Li2yDzi59Mbo9ucfCIkvN/04a1c5c5e8930f187250e4a5ce5b9294/ALGS_Year_5_Official_Rules_v2_Clean.pdf)
@@ -68,13 +68,11 @@
 | --- | --- | --- | --- |
 | 来源 `kind` | `official` 官方 / `community` 社区 | staff 建赛默认 official；用户申请通过后自动 community | 列表筛选、详情徽章、后台审核 |
 | 模式 `mode` | `battle_royale` / `casual` / `arena` | 建赛/编辑弹窗选择；社区申请里也要选 | 默认队伍数、每队人数、计分口径 |
-| 跳点模式 `dropMode` | `random` / `algs` / `weak` | **仅主办方在建赛/编辑时设定**（跳点页只读） | 生成选点顺位 |
+| 落点方式 `landingMode` | `ship` / `random` / `draft` | **仅主办方在建赛/编辑时设定**，报名截止后锁定 | 赛事页的落点 |
 
-### 5.1 跳点模式为什么不让战队在页面上切
+### 5.1 落点方式为什么报名截止后就锁定
 
-- 顺位是「赛前约定」的一部分，允许任何访问者切换等于让比赛规则可被观众改写；
-- 后端虽然只在「还没有任何选点」时采纳 mode，但首个打开页面的人仍可能是路人；
-- 现在统一为：主办方建赛时设定 → 跳点页只展示当前模式与规则说明 → 队伍只能按顺位选点。
+顺序是报名截止那一刻抽的。抽完再改，等于让主办方看着结果换规则，所以之后只能「重新抽签」，并且记进审计流水。
 
 ## 6. 后续可扩展
 

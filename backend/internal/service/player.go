@@ -12,8 +12,8 @@ import (
 )
 
 // 选手卡片（GET /api/players/:id）只读公开资料：
-// 不含 email / steamId / 段位截图等私有字段；战绩按「所在战队」归属到个人，
-// 与积分中心选手榜（points.go rankPlayerRows）保持同一口径。
+// 不含 email / steamId / 段位截图等私有字段。最近战绩是「所在战队」的成绩；
+// 生涯统计是个人数据（player_stats.go），和积分中心选手榜同一份。
 
 // recentMatchesLimit 是最近战绩的最大条数：前端表格一屏展示，再多也没有信息量。
 const recentMatchesLimit = 10
@@ -48,29 +48,20 @@ type PlayerTeamHistoryItem struct {
 	Current bool `json:"current"`
 }
 
-// PlayerStats 是选手统计卡：数值来自战队战绩归属到个人。
-type PlayerStats struct {
-	Kills         int `json:"kills"`
-	Matches       int `json:"matches"`
-	Points        int `json:"points"`
-	Wins          int `json:"wins"`
-	BestPlacement int `json:"bestPlacement"`
-	// Rank 榜单名次：跨赛事积分榜（PointsPlayers）才排名次，单卡接口不重复计算，
-	// 恒为 0，前端显示 “—”；后续要做「个人总榜」时在这里填名次即可。
-	Rank int `json:"rank"`
-}
-
-// PlayerRecentMatch 是最近比赛表格的一行。
+// PlayerRecentMatch 是最近比赛表格的一行：一场比赛（赛事）一行，各局加在一起。
 type PlayerRecentMatch struct {
-	Key             string     `json:"key"`
-	TournamentID    string     `json:"tournamentId"`
-	TournamentTitle string     `json:"tournamentTitle"`
-	MatchNumber     int        `json:"matchNumber"`
-	MapName         string     `json:"mapName"`
-	Placement       int        `json:"placement"`
-	Kills           int        `json:"kills"`
-	Points          int        `json:"points"`
-	PlayedAt        *time.Time `json:"playedAt"`
+	Key             string `json:"key"`
+	TournamentID    string `json:"tournamentId"`
+	TournamentTitle string `json:"tournamentTitle"`
+	Games           int    `json:"games"`
+	// Placement 是积分榜上的总名次；比赛还没打完时是当前名次，0 表示没有。
+	Placement int `json:"placement"`
+	Kills     int `json:"kills"`
+	Points    int `json:"points"`
+	// EloDelta 是这场的 ELO 变动；不计入 ELO、还没结算的是 null。
+	EloDelta *float64   `json:"eloDelta"`
+	PlayedAt *time.Time `json:"playedAt"`
+	teamID   string
 }
 
 // PlayerEloHistoryItem 是 ELO 走势折线上的一个点。
@@ -110,8 +101,10 @@ type PlayerProfile struct {
 	CreatedAt       time.Time               `json:"createdAt"`
 	Team            *PlayerTeam             `json:"team"`
 	TeamHistory     []PlayerTeamHistoryItem `json:"teamHistory"`
-	Stats           PlayerStats             `json:"stats"`
-	RecentMatches   []PlayerRecentMatch     `json:"recentMatches"`
+	// MercenaryTeams 是他现在当雇佣兵的战队（生效中的关系，战队页本来就公开）。
+	MercenaryTeams []*TeamBrief        `json:"mercenaryTeams"`
+	Stats          PlayerStats         `json:"stats"`
+	RecentMatches  []PlayerRecentMatch `json:"recentMatches"`
 	// EloRating / EloGames 是选手个人的 ELO 读数（ELO 归位后 ELO 只记在选手身上）。
 	// 与 GET /api/points/players 的 eloRating / eloGames 同一口径：
 	// 0 分回落到起评分、展示保留两位小数，见 service/elo.go 的 playerEloSnapshot。
@@ -137,13 +130,11 @@ type playerMatchRow struct {
 	MatchID         string    `gorm:"column:match_id"`
 	TournamentID    string    `gorm:"column:tournament_id"`
 	TournamentTitle string    `gorm:"column:tournament_title"`
-	MatchNumber     int       `gorm:"column:match_number"`
-	MapName         string    `gorm:"column:map_name"`
+	StartsAt        time.Time `gorm:"column:starts_at"`
 	TeamID          string    `gorm:"column:team_id"`
 	Placement       int       `gorm:"column:placement"`
 	Kills           int       `gorm:"column:kills"`
 	Points          int       `gorm:"column:points"`
-	CreatedAt       time.Time `gorm:"column:created_at"`
 }
 
 // playerEloHistoryRow 是 ELO 走势的取数行：elo_histories LEFT JOIN tournaments。
@@ -180,8 +171,9 @@ func (s *Service) PlayerProfile(userID string) (*PlayerProfile, error) {
 		PreferredRoles:  nonNilStrings(user.PreferredRoles),
 		CreatedAt:       user.CreatedAt,
 		// 空切片而不是 nil：JSON 输出 []，前端按数组遍历不会崩。
-		TeamHistory:   make([]PlayerTeamHistoryItem, 0),
-		RecentMatches: make([]PlayerRecentMatch, 0),
+		TeamHistory:    make([]PlayerTeamHistoryItem, 0),
+		MercenaryTeams: make([]*TeamBrief, 0),
+		RecentMatches:  make([]PlayerRecentMatch, 0),
 	}
 	// ELO 记在选手身上，与所在战队无关：无队选手同样有个人 Elo。
 	profile.EloRating, profile.EloGames = playerEloSnapshot(&user)
@@ -218,7 +210,18 @@ func (s *Service) PlayerProfile(userID string) (*PlayerProfile, error) {
 		}
 	}
 
-	// 战绩按「所在战队」归属；无队选手没有可归属的战绩，直接给全零统计。
+	var contracts []model.MercenaryContract
+	if err := s.DB.Preload("Team").Where("user_id = ? AND status = ?", user.ID, MercenaryContractActive).
+		Order("created_at").Find(&contracts).Error; err != nil {
+		return nil, ErrFromDB(err, "读取雇佣兵关系失败")
+	}
+	for i := range contracts {
+		if contracts[i].Team != nil {
+			profile.MercenaryTeams = append(profile.MercenaryTeams, briefFromTeam(contracts[i].Team))
+		}
+	}
+
+	// 最近战绩按「所在战队」归属；没有战队就没有最近战绩。
 	teamIDs := make([]string, 0, len(memberships))
 	for _, m := range memberships {
 		teamIDs = append(teamIDs, m.TeamID)
@@ -230,8 +233,15 @@ func (s *Service) PlayerProfile(userID string) (*PlayerProfile, error) {
 			return nil, err
 		}
 	}
-	profile.Stats = buildPlayerStats(rows)
+	stats, err := s.loadPlayerStats(user.ID)
+	if err != nil {
+		return nil, err
+	}
+	profile.Stats = stats[user.ID]
 	profile.RecentMatches = buildRecentMatches(rows, recentMatchesLimit)
+	if err := s.fillRecentMatches(user.ID, profile.RecentMatches); err != nil {
+		return nil, err
+	}
 	return profile, nil
 }
 
@@ -264,7 +274,7 @@ func (s *Service) PlayerEloHistory(userID string, limit int) (*PlayerEloHistory,
 		Select(`COALESCE(eh.rating_after, 0) AS rating_after,
 		        COALESCE(eh.delta, 0) AS delta,
 		        eh.created_at AS created_at,
-		        COALESCE(t.title, '') AS tournament_title,
+		        COALESCE(NULLIF(eh.title, ''), t.title, '') AS tournament_title,
 		        COALESCE(eh.match_id::text, '') AS match_id`).
 		// LEFT JOIN 而不是 JOIN：赛事被删 / 联表不到标题时，这一局的分数仍要还给选手，
 		// 不能因为「标题没了」就把整段历史吞掉。
@@ -294,12 +304,12 @@ func (s *Service) loadPlayerMemberships(userID string) ([]playerTeamRow, error) 
 }
 
 // loadPlayerMatchRows 读取这些队伍的全部已录成绩。
-// JOIN matches / tournaments 只为拿排序与展示字段（match_number / map_name / created_at / title）。
+// JOIN matches / tournaments 只为拿排序与展示字段（title / starts_at）。
 func (s *Service) loadPlayerMatchRows(teamIDs []string) ([]playerMatchRow, error) {
 	rows := make([]playerMatchRow, 0, 32)
 	err := s.DB.Table("match_results AS mr").
 		Select(`m.id AS match_id, m.tournament_id AS tournament_id, t.title AS tournament_title,
-		        m.match_number AS match_number, m.map_name AS map_name, m.created_at AS created_at,
+		        t.starts_at AS starts_at,
 		        mr.team_id AS team_id, mr.placement AS placement, mr.kills AS kills, mr.points AS points`).
 		Joins("JOIN matches m ON m.id = mr.match_id").
 		Joins("JOIN tournaments t ON t.id = m.tournament_id").
@@ -308,73 +318,87 @@ func (s *Service) loadPlayerMatchRows(teamIDs []string) ([]playerMatchRow, error
 	return rows, err
 }
 
-// buildPlayerStats 把战绩行集聚合成统计卡（纯函数）。
+// buildRecentMatches 把每一局的成绩按「赛事 + 战队」合成一行（纯函数），按开赛时间倒序。
 //
-// 聚合放在 Go 而不是 SQL：同一份行集同时喂 stats 与 recentMatches，
-// 聚合口径只有一份可测的实现；SQL 只负责取数。口径与积分中心（points.go aggregateTeams）一致：
-// 击杀/积分直接求和；场次按去重后的 match_id 计数；吃鸡次数 = 名次为 1 的场次数；
-// 最佳名次取历史最小值（名次越小越好）。
-func buildPlayerStats(rows []playerMatchRow) PlayerStats {
-	stats := PlayerStats{Rank: 0}
-	seenMatches := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		if row.MatchID == "" || row.TeamID == "" {
-			continue // 防御脏行：缺主键的行不计入，避免污染累计
-		}
-		stats.Kills += row.Kills
-		stats.Points += row.Points
-		if row.Placement == 1 {
-			stats.Wins++
-		}
-		if row.Placement > 0 && (stats.BestPlacement == 0 || row.Placement < stats.BestPlacement) {
-			stats.BestPlacement = row.Placement
-		}
-		if !seenMatches[row.MatchID] {
-			seenMatches[row.MatchID] = true
-			stats.Matches++
-		}
-	}
-	return stats
-}
-
-// buildRecentMatches 组装最近战绩（纯函数）：
-// 按比赛时间倒序、同时刻按局号倒序；key 用 matchID:teamID 保证 React 列表 key 唯一
-// （同一个人在不同队伍的同一场比赛会产生两条记录，只按 matchID 会撞 key）。
+// 2026-12-16 维护者定的：一场比赛有好几张地图，一局一行看不出整场结果；
+// ELO 也是整场结算一次，一局一行没法写变动。名次和 ELO 变动由 fillRecentMatches 补。
 func buildRecentMatches(rows []playerMatchRow, limit int) []PlayerRecentMatch {
 	if limit <= 0 {
 		limit = recentMatchesLimit
 	}
-	sorted := make([]playerMatchRow, len(rows))
-	copy(sorted, rows)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		a, b := sorted[i], sorted[j]
-		if !a.CreatedAt.Equal(b.CreatedAt) {
-			return a.CreatedAt.After(b.CreatedAt)
+	items := make([]PlayerRecentMatch, 0, limit)
+	index := map[string]int{}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		if row.MatchID == "" || row.TeamID == "" {
+			continue // 跳过缺主键的脏行
 		}
-		if a.MatchNumber != b.MatchNumber {
-			return a.MatchNumber > b.MatchNumber
+		key := row.TournamentID + ":" + row.TeamID
+		at, ok := index[key]
+		if !ok {
+			at = len(items)
+			index[key] = at
+			startsAt := row.StartsAt
+			items = append(items, PlayerRecentMatch{Key: key, TournamentID: row.TournamentID,
+				TournamentTitle: row.TournamentTitle, PlayedAt: &startsAt, teamID: row.TeamID})
 		}
-		return a.MatchID < b.MatchID
-	})
-	if len(sorted) > limit {
-		sorted = sorted[:limit]
+		items[at].Kills += row.Kills
+		items[at].Points += row.Points
+		if game := row.MatchID + ":" + row.TeamID; !seen[game] {
+			seen[game] = true
+			items[at].Games++
+		}
 	}
-	items := make([]PlayerRecentMatch, 0, len(sorted))
-	for _, row := range sorted {
-		playedAt := row.CreatedAt
-		items = append(items, PlayerRecentMatch{
-			Key:             row.MatchID + ":" + row.TeamID,
-			TournamentID:    row.TournamentID,
-			TournamentTitle: row.TournamentTitle,
-			MatchNumber:     row.MatchNumber,
-			MapName:         mapDisplayName(row.MapName),
-			Placement:       row.Placement,
-			Kills:           row.Kills,
-			Points:          row.Points,
-			PlayedAt:        &playedAt,
-		})
+	sort.SliceStable(items, func(i, j int) bool {
+		if !items[i].PlayedAt.Equal(*items[j].PlayedAt) {
+			return items[i].PlayedAt.After(*items[j].PlayedAt)
+		}
+		return items[i].Key < items[j].Key
+	})
+	if len(items) > limit {
+		items = items[:limit]
 	}
 	return items
+}
+
+// fillRecentMatches 补上每场的总名次（和积分榜同一份计算）和这名选手的 ELO 变动。
+func (s *Service) fillRecentMatches(userID string, items []PlayerRecentMatch) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.TournamentID)
+	}
+	var changes []struct {
+		TournamentID string
+		Delta        float64
+	}
+	if err := s.DB.Model(&model.EloHistory{}).Select("tournament_id, SUM(delta) AS delta").
+		Where("user_id = ? AND kind = ? AND tournament_id IN ?", userID, "match", ids).
+		Group("tournament_id").Scan(&changes).Error; err != nil {
+		return ErrFromDB(err, "读取 ELO 变动失败")
+	}
+	deltas := make(map[string]float64, len(changes))
+	for _, change := range changes {
+		deltas[change.TournamentID] = roundElo(change.Delta)
+	}
+	for i := range items {
+		if delta, ok := deltas[items[i].TournamentID]; ok {
+			items[i].EloDelta = &delta
+		}
+		standings, err := s.TournamentStandings(items[i].TournamentID)
+		if err != nil {
+			return err
+		}
+		for _, row := range standings.Rows {
+			if row.TeamID == items[i].teamID {
+				items[i].Placement = row.Rank
+				break
+			}
+		}
+	}
+	return nil
 }
 
 // buildEloHistory 把行集整理成「按时间升序」的走势（纯函数）。

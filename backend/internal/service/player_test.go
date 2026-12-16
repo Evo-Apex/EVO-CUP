@@ -14,13 +14,13 @@ import (
 
 func playerMatchRowOf(matchID, teamID string, matchNumber, placement, kills, points int, at time.Time) playerMatchRow {
 	return playerMatchRow{
-		MatchID:     matchID,
-		TeamID:      teamID,
-		MatchNumber: matchNumber,
-		Placement:   placement,
-		Kills:       kills,
-		Points:      points,
-		CreatedAt:   at,
+		MatchID:      matchID,
+		TournamentID: "cup",
+		TeamID:       teamID,
+		Placement:    placement,
+		Kills:        kills,
+		Points:       points,
+		StartsAt:     at,
 	}
 }
 
@@ -35,92 +35,30 @@ func playerEloHistoryRowOf(matchID, title string, ratingAfter, delta float64, at
 	}
 }
 
-func TestBuildPlayerStatsEmptyResult(t *testing.T) {
-	stats := buildPlayerStats(nil)
-	if stats.Kills != 0 || stats.Matches != 0 || stats.Points != 0 ||
-		stats.Wins != 0 || stats.BestPlacement != 0 || stats.Rank != 0 {
-		t.Fatalf("empty rows must yield all-zero stats, got %+v", stats)
-	}
-
-	// 脏行（缺 match / team 主键）同样不能污染累计。
-	stats = buildPlayerStats([]playerMatchRow{
-		{MatchID: "", TeamID: "t1", Kills: 5, Points: 20, Placement: 2},
-		{MatchID: "m1", TeamID: "", Kills: 5, Points: 20, Placement: 2},
-	})
-	if stats.Matches != 0 || stats.Kills != 0 || stats.Points != 0 || stats.BestPlacement != 0 {
-		t.Fatalf("dirty rows must be skipped, got %+v", stats)
-	}
-}
-
-func TestBuildPlayerStatsSingleMatch(t *testing.T) {
-	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	stats := buildPlayerStats([]playerMatchRow{
-		playerMatchRowOf("m1", "t1", 1, 4, 6, 25, at),
-	})
-	if stats.Kills != 6 || stats.Matches != 1 || stats.Points != 25 {
-		t.Fatalf("single match totals wrong: %+v", stats)
-	}
-	if stats.Wins != 0 || stats.BestPlacement != 4 {
-		t.Fatalf("single non-win match must keep placement 4, got %+v", stats)
-	}
-	if stats.Rank != 0 {
-		t.Fatalf("rank must stay 0 (cross-event leaderboard is not computed here), got %d", stats.Rank)
-	}
-}
-
-func TestBuildPlayerStatsBestPlacementIsMin(t *testing.T) {
+// TestBuildRecentMatchesOneRowPerEvent：一场比赛一行，各局的击杀、积分加在一起。
+func TestBuildRecentMatchesOneRowPerEvent(t *testing.T) {
 	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	stats := buildPlayerStats([]playerMatchRow{
-		playerMatchRowOf("m1", "t1", 1, 5, 2, 10, base),
-		playerMatchRowOf("m2", "t1", 2, 1, 8, 30, base.Add(24*time.Hour)),
-		playerMatchRowOf("m3", "t1", 3, 3, 4, 18, base.Add(48*time.Hour)),
-	})
-	if stats.BestPlacement != 1 {
-		t.Fatalf("best placement must be the minimum (1), got %d", stats.BestPlacement)
+	row := func(cup, match string, kills, points int, at time.Time) playerMatchRow {
+		item := playerMatchRowOf(match, "t1", 1, 2, kills, points, at)
+		item.TournamentID = cup
+		return item
 	}
-	if stats.Wins != 1 || stats.Matches != 3 || stats.Kills != 14 || stats.Points != 58 {
-		t.Fatalf("aggregates wrong: %+v", stats)
-	}
-}
-
-func TestBuildPlayerStatsCountsDistinctMatches(t *testing.T) {
-	// 历史数据里同一个人可能同时挂在两支队伍上，同一 match_id 只计一场。
-	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	stats := buildPlayerStats([]playerMatchRow{
-		playerMatchRowOf("m1", "t1", 1, 2, 5, 20, at),
-		playerMatchRowOf("m1", "t2", 1, 7, 3, 8, at),
-	})
-	if stats.Matches != 1 {
-		t.Fatalf("matches must count distinct match ids, got %d", stats.Matches)
-	}
-	if stats.Kills != 8 || stats.Points != 28 {
-		t.Fatalf("kills/points must sum across teams, got %+v", stats)
-	}
-}
-
-func TestBuildRecentMatchesOrderingAndLimit(t *testing.T) {
-	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	later := base.Add(2 * time.Hour)
 	rows := []playerMatchRow{
-		playerMatchRowOf("m-old", "t1", 1, 10, 0, 0, base),
-		playerMatchRowOf("m-new", "t1", 3, 1, 9, 30, later),
-		// 与 m-new 同一时间：局号大的排前面（同时间按 match_number DESC）。
-		playerMatchRowOf("m-2", "t1", 2, 4, 2, 12, later),
+		row("old", "a1", 1, 2, base),
+		row("new", "c1", 9, 21, base.Add(48*time.Hour)),
+		row("new", "c2", 6, 15, base.Add(48*time.Hour)),
+		row("new", "c3", 4, 11, base.Add(48*time.Hour)),
+		row("mid", "b1", 3, 5, base.Add(24*time.Hour)),
 	}
 	items := buildRecentMatches(rows, 2)
-	if len(items) != 2 {
-		t.Fatalf("limit must clamp, got %d", len(items))
+	if len(items) != 2 || items[0].TournamentID != "new" || items[1].TournamentID != "mid" {
+		t.Fatalf("want newest two events, got %+v", items)
 	}
-	// 对外结构只暴露 key，排序断言直接看 key（key = matchID:teamID）。
-	if items[0].Key != "m-new:t1" || items[1].Key != "m-2:t1" {
-		t.Fatalf("order must be created_at DESC then match_number DESC, got %s then %s",
-			items[0].Key, items[1].Key)
+	if items[0].Games != 3 || items[0].Kills != 19 || items[0].Points != 47 {
+		t.Fatalf("games of one event must be summed, got %+v", items[0])
 	}
-	if items[1].MatchNumber != 2 || items[1].Kills != 2 || items[1].Points != 12 {
-		t.Fatalf("row fields must flow through: %+v", items[1])
-	}
-	if items[0].PlayedAt == nil || !items[0].PlayedAt.Equal(later) {
-		t.Fatalf("playedAt must come from matches.created_at, got %v", items[0].PlayedAt)
+	if items[0].EloDelta != nil {
+		t.Fatalf("ELO stays null until settled, got %v", *items[0].EloDelta)
 	}
 }
 
@@ -131,7 +69,7 @@ func TestBuildRecentMatchesKeysUniquePerTeam(t *testing.T) {
 		playerMatchRowOf("m1", "t2", 1, 7, 3, 8, at),
 	}, 0)
 	if len(items) != 2 || items[0].Key == items[1].Key {
-		t.Fatalf("same match in different teams must produce unique keys, got %+v", items)
+		t.Fatalf("same event in different teams must produce unique keys, got %+v", items)
 	}
 }
 
@@ -169,7 +107,7 @@ func TestPlayerProfileJSONContract(t *testing.T) {
 			TeamID: "t1", Name: "Alpha", Tag: "A", LogoURL: "/t.svg",
 			Role: "captain", JoinedAt: at, Current: true,
 		}},
-		Stats:         buildPlayerStats([]playerMatchRow{playerMatchRowOf("m1", "t1", 1, 1, 9, 30, at)}),
+		Stats:         PlayerStats{Events: 1, Games: 6, Kills: 9, Assists: 4, Damage: 5200, BestKills: 5},
 		RecentMatches: buildRecentMatches([]playerMatchRow{playerMatchRowOf("m1", "t1", 1, 1, 9, 30, at)}, 0),
 	}
 	raw, err := json.Marshal(profile)
@@ -183,8 +121,8 @@ func TestPlayerProfileJSONContract(t *testing.T) {
 		`"stats":`, `"recentMatches":`,
 		// ELO 归位：选手卡片要带个人 Elo 读数（与积分中心选手榜同一口径）。
 		`"eloRating":`, `"eloGames":`,
-		`"kills":`, `"matches":`, `"points":`, `"wins":`, `"bestPlacement":`, `"rank":`,
-		`"key":`, `"tournamentId":`, `"tournamentTitle":`, `"matchNumber":`, `"mapName":`,
+		`"events":`, `"kills":`, `"points":`, `"assists":`, `"damage":`, `"bestKills":`,
+		`"key":`, `"tournamentId":`, `"tournamentTitle":`, `"games":`, `"eloDelta":`,
 		`"placement":`, `"playedAt":`, `"teamId":`, `"name":`, `"tag":`, `"logoUrl":`, `"role":`,
 		`"joinedAt":`, `"current":`,
 	}

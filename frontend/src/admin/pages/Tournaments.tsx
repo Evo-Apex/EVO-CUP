@@ -10,19 +10,19 @@ import {
   ExternalLink,
   ListChecks,
   Loader2,
-  MapPin,
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   ShieldAlert,
   Swords,
   Trash2,
   TriangleAlert,
   Trophy,
+  Upload,
   X,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -42,14 +42,19 @@ import {
   tournamentModeDefaultTeams,
   tournamentModeMeta,
 } from "@/features/applications/meta";
-import { DROP_MODES } from "@/features/drop/modes";
+import {
+  DEFAULT_LANDING,
+  LandingSettingField,
+  landingChanges,
+  landingError,
+  landingSettingOf,
+  type LandingSetting,
+} from "@/features/landing/LandingSettingField";
 import { rewardsLocked } from "@/features/tournament/rewards";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
-import { APEX_MAPS } from "@/lib/maps";
 import type {
   BulkDeleteResult,
-  DropMode,
   RewardItem,
   RewardType,
   TournamentKind,
@@ -74,6 +79,7 @@ import {
   Toolbar,
   ToolbarField,
 } from "../components/AdminKit";
+import { EloSettingField } from "../components/EloSettingField";
 import { EntryEloField, entryEloError, entryEloNumber, entryEloOf } from "../components/EntryEloField";
 import { RewardsEditor, useRewardsForm } from "../components/RewardsEditor";
 
@@ -196,6 +202,12 @@ const createSchema = z
     mode: z.enum(["battle_royale", "casual", "arena"]),
     format: z.enum(["points", "match_point"]),
     entryElo: entryEloField,
+    eloEnabled: z.boolean(),
+    eloWeight: z.number(),
+    landing: z.custom<LandingSetting>().superRefine((value, ctx) => {
+      const message = landingError(value);
+      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    }),
     /** 雇佣兵开关：只影响报名校验，建赛时一次定死。 */
     mercenaryEnabled: z.boolean(),
     /** 只有赛点制才提交；积分制下字段隐藏，必填在 superRefine 里按赛制判断。 */
@@ -227,6 +239,12 @@ const editSchema = z
     description: z.string().trim().max(400, "说明最多 400 字"),
     format: z.enum(["points", "match_point"]),
     entryElo: entryEloField,
+    eloEnabled: z.boolean(),
+    eloWeight: z.number(),
+    landing: z.custom<LandingSetting>().superRefine((value, ctx) => {
+      const message = landingError(value);
+      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    }),
     mercenaryEnabled: z.boolean(),
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
@@ -248,9 +266,6 @@ const editSchema = z
       .max(200, "赛点门槛最多 200 分"),
     /** 空串 = 不改变状态（草稿不能写回 draft，接口也不接受）。 */
     status: z.enum(["", "registering", "checkin", "ongoing", "finished", "cancelled"]),
-    // 跳点板：地图与选点模式都落库，改模式会清空旧顺位（后端行为）。
-    dropMap: z.string().min(1, "请选择跳点地图"),
-    dropMode: z.enum(["random", "algs", "weak"]),
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
@@ -296,8 +311,6 @@ interface EditSnapshot {
   totalMatches: number;
   matchPointThreshold: number;
   status: string;
-  dropMap: string;
-  dropMode: string;
 }
 
 function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
@@ -314,8 +327,6 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
     totalMatches: tournament?.totalMatches ?? DEFAULT_TOTAL_MATCHES,
     matchPointThreshold: tournament?.matchPointThreshold ?? 50,
     status: tournament?.status ?? "registering",
-    dropMap: tournament?.dropMap || "worlds-edge",
-    dropMode: tournament?.dropMode || "random",
   };
 }
 
@@ -329,6 +340,9 @@ function buildCreateDefaults(): CreateValues {
     mode: "battle_royale",
     format: "match_point",
     entryElo: entryEloOf(),
+    eloEnabled: true,
+    eloWeight: 1,
+    landing: DEFAULT_LANDING,
     mercenaryEnabled: false,
     matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
     totalMatches: DEFAULT_TOTAL_MATCHES,
@@ -344,6 +358,9 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     description: snapshot.description,
     format: snapshot.format === "points" ? "points" : "match_point",
     entryElo: entryEloOf(tournament?.minAverageElo),
+    eloEnabled: tournament?.eloEnabled ?? false,
+    eloWeight: tournament?.eloWeight ?? 1,
+    landing: landingSettingOf(tournament),
     mercenaryEnabled: snapshot.mercenaryEnabled,
     kind: snapshot.kind === "official" ? "official" : "community",
     mode: (["battle_royale", "casual", "arena"].includes(snapshot.mode)
@@ -354,8 +371,6 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     totalMatches: snapshot.totalMatches,
     matchPointThreshold: snapshot.matchPointThreshold,
     status: status && isPatchableStatus(status) ? (status as EditValues["status"]) : "",
-    dropMap: snapshot.dropMap,
-    dropMode: (snapshot.dropMode === "algs" || snapshot.dropMode === "weak" ? snapshot.dropMode : "random") as EditValues["dropMode"],
   };
 }
 
@@ -383,12 +398,20 @@ function NewTournamentDialog({
     mode: "onSubmit",
   });
 
+  // 没动过「计入 ELO」时跟着来源和模式走：官方大逃杀默认计入（和后端的默认一致）
+  const [eloTouched, setEloTouched] = useState(false);
+  const eloDefault = watch("kind") === "official" && watch("mode") === "battle_royale";
+  useEffect(() => {
+    if (!eloTouched) setValue("eloEnabled", eloDefault);
+  }, [eloDefault, eloTouched, setValue]);
+
   // 队伍上限跟着比赛模式走，不用填（2026-12-16 维护者定的）
   const rewardsForm = useRewardsForm(tournamentModeDefaultTeams(watch("mode")));
 
   useEffect(() => {
     if (!open) return;
     reset(defaults);
+    setEloTouched(false);
     rewardsForm.reset();
     // rewardsForm 每次渲染都是新对象，放进依赖会把正在填的表单冲掉
   }, [open, defaults, reset]);
@@ -422,6 +445,13 @@ function NewTournamentDialog({
       mode: TournamentMode;
       format: CreateValues["format"];
       minAverageElo: number;
+      eloEnabled: boolean;
+      eloWeight: number;
+      landingMode: string;
+      landingMaps: string[];
+      landingOrder: string;
+      landingLead: number;
+      landingSeconds: number;
       mercenaryEnabled: boolean;
       matchPointThreshold?: number;
       totalMatches?: number;
@@ -454,6 +484,9 @@ function NewTournamentDialog({
       mode: values.mode,
       format: values.format,
       minAverageElo: entryEloNumber(values.entryElo),
+      eloEnabled: values.eloEnabled,
+      eloWeight: values.eloWeight,
+      ...values.landing,
       mercenaryEnabled: values.mercenaryEnabled,
       // 赛点制不提交总局数：留空后端会按默认 6 落库，传旧值反而会凭空改赛程长度。
       // 积分制不提交赛点门槛：计分用不到它。
@@ -633,6 +666,24 @@ function NewTournamentDialog({
 
         <RewardsEditor id="nt-reward" form={rewardsForm} />
 
+        <LandingSettingField
+          id="nt-landing"
+          value={watch("landing")}
+          error={isSubmitted ? (errors.landing?.message as string | undefined) : undefined}
+          onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+        />
+
+        <EloSettingField
+          id="nt-elo-weight"
+          enabled={watch("eloEnabled")}
+          weight={watch("eloWeight")}
+          onChange={(next) => {
+            if (next.enabled !== watch("eloEnabled")) setEloTouched(true);
+            setValue("eloEnabled", next.enabled, { shouldDirty: true });
+            setValue("eloWeight", next.weight, { shouldDirty: true });
+          }}
+        />
+
         <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
           <input
             type="checkbox"
@@ -675,7 +726,6 @@ function EditTournamentDialog({
 }) {
   const queryClient = useQueryClient();
   const defaults = useMemo(() => buildEditDefaults(tournament), [tournament]);
-  const [resetOpen, setResetOpen] = useState(false);
 
   const {
     register,
@@ -706,26 +756,10 @@ function EditTournamentDialog({
     rewardsForm.reset(tournament?.rewardType, tournament?.rewards);
   }, [open, tournament?.id, reset]);
 
-  useEffect(() => {
-    // 关窗时顺手收起「清空选点」的二次确认，下次打开不会带着上一场的确认层。
-    if (!open) setResetOpen(false);
-  }, [open]);
-
-  // 清空选点会连带删掉 drop_picks 并重排 drop_order，成功后跳点页缓存必须失效。
-  const resetMutation = useMutation({
-    mutationFn: () =>
-      api.resetDropBoard(tournament?.id ?? "", {
-        map: getValues("dropMap"),
-        mode: getValues("dropMode") as DropMode,
-      }),
-    onSuccess: (board) => {
-      toast.success(`跳点板已重置：${board.mapName} · ${board.modeName}`);
-      void queryClient.invalidateQueries({ queryKey: ["drop-board"] });
-      void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
-      setResetOpen(false);
-    },
-    onError: (error) => toast.error((error as Error).message || "重置失败"),
-  });
+  // 和后端 landingPatch 一样：筹备中、报名截止（开赛前 3 小时）之前能改
+  const landingOpen =
+    tournament?.status === "draft" ||
+    (tournament?.status === "registering" && Date.parse(tournament.startsAt) - Date.now() > 3 * 3600_000);
 
   const mutation = useMutation({
     mutationFn: (vars: { id: string; payload: Record<string, unknown> }) =>
@@ -757,6 +791,8 @@ function EditTournamentDialog({
     if (values.format !== original.format) payload.format = values.format;
     const minAverageElo = entryEloNumber(values.entryElo);
     if (minAverageElo !== (tournament.minAverageElo ?? 0)) payload.minAverageElo = minAverageElo;
+    if (values.eloEnabled !== (tournament.eloEnabled ?? false)) payload.eloEnabled = values.eloEnabled;
+    if (values.eloWeight !== (tournament.eloWeight ?? 1)) payload.eloWeight = values.eloWeight;
     if (values.kind !== original.kind) payload.kind = values.kind;
     if (values.mode !== original.mode) payload.mode = values.mode;
     if (values.mercenaryEnabled !== original.mercenaryEnabled) {
@@ -775,8 +811,7 @@ function EditTournamentDialog({
       payload.matchPointThreshold = values.matchPointThreshold;
     }
     if (values.status && values.status !== original.status) payload.status = values.status;
-    if (values.dropMap !== original.dropMap) payload.dropMap = values.dropMap;
-    if (values.dropMode !== original.dropMode) payload.dropMode = values.dropMode;
+    Object.assign(payload, landingChanges(landingSettingOf(tournament), values.landing));
     const rewards = rewardsForm.payload();
     if (
       !rewardLocked &&
@@ -999,6 +1034,17 @@ function EditTournamentDialog({
 
         <RewardsEditor id="et-reward" form={rewardsForm} locked={rewardLocked} />
 
+        <EloSettingField
+          id="et-elo-weight"
+          enabled={watch("eloEnabled")}
+          weight={watch("eloWeight")}
+          locked={rewardLocked}
+          onChange={(next) => {
+            setValue("eloEnabled", next.enabled, { shouldDirty: true });
+            setValue("eloWeight", next.weight, { shouldDirty: true });
+          }}
+        />
+
         <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
           <input
             type="checkbox"
@@ -1013,95 +1059,19 @@ function EditTournamentDialog({
           </span>
         </label>
 
-        {/* 跳点板：左队伍右地图的选点页由 /tournaments/:id/drop 承载，
-            这里只负责「用哪张图、按什么顺序生成顺位」。 */}
-        <section className="border border-line/70 bg-panel/40 p-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.22em] text-ember">
-              <MapPin className="h-3.5 w-3.5" aria-hidden />
-              跳点板 DROP BOARD
-            </span>
-            {tournament ? (
-              <a
-                href={`/tournaments/${tournament.id}/drop`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.16em] text-ink transition-colors hover:text-ember"
-              >
-                打开跳点板
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            ) : null}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field>
-              <Label htmlFor="et-drop-map">跳点地图</Label>
-              <Select id="et-drop-map" {...register("dropMap")}>
-                {APEX_MAPS.map((map) => (
-                  <option key={map.id} value={map.id}>
-                    {map.name}
-                  </option>
-                ))}
-              </Select>
-              <FieldError>{errors.dropMap?.message}</FieldError>
-            </Field>
-            <Field>
-              <Label htmlFor="et-drop-mode">选点模式</Label>
-              <Select id="et-drop-mode" {...register("dropMode")}>
-                {DROP_MODES.map((item) => (
-                  <option key={item.key} value={item.key}>
-                    {item.label}
-                  </option>
-                ))}
-              </Select>
-              <p className="mt-1 font-mono text-[11px] uppercase leading-relaxed tracking-[0.12em] text-muted">
-                随机 / ALGS 上局名次 / 弱者优先；换模式会清空旧顺位
-              </p>
-            </Field>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
-            <p className="text-[12px] leading-relaxed text-muted">
-              已经有人选过点时，改模式不会重排；需要重开就点右侧「清空选点」。
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setResetOpen(true)}
-              disabled={!tournament}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              清空选点
-            </Button>
-          </div>
-        </section>
+        <LandingSettingField
+          id="et-landing"
+          value={watch("landing")}
+          teams={tournament?.maxTeams}
+          locked={!landingOpen}
+          error={errors.landing?.message as string | undefined}
+          onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: true })}
+        />
 
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
           只提交改动过的字段 · PATCH /api/admin/tournaments/:id
         </p>
       </form>
-
-      {/* 清空选点：破坏性操作，单独一层确认，避免和「保存修改」混在一起误触。 */}
-      <Dialog
-        open={resetOpen}
-        onOpenChange={setResetOpen}
-        title="清空跳点选点"
-        description={tournament ? `${tournament.title}：所有队伍已锁定的点位会被删除，顺位按当前模式重新生成。` : undefined}
-        footer={
-          <>
-            <Button type="button" variant="ghost" onClick={() => setResetOpen(false)} disabled={resetMutation.isPending}>
-              取消
-            </Button>
-            <Button type="button" onClick={() => resetMutation.mutate()} disabled={resetMutation.isPending || !tournament}>
-              {resetMutation.isPending ? "清空中" : "确认清空"}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-[13px] leading-relaxed text-muted">
-          已选点位不可恢复，队长需要重新选一遍。只想换点位的话，让队长在跳点板里自己重选即可，不必清空。
-        </p>
-      </Dialog>
     </Dialog>
   );
 }
@@ -1963,14 +1933,24 @@ export default function Tournaments() {
                           开放报名
                         </Button>
                       ) : (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          title="录分"
-                          onClick={() => setScoreTarget(tournament)}
-                        >
-                          <ClipboardList className="h-3.5 w-3.5" /> 录分
-                        </Button>
+                        <>
+                          {["checkin", "ongoing", "finished"].includes(tournament.status) ? (
+                            <Link
+                              to={`/admin/elo?tournament=${tournament.id}`}
+                              className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "whitespace-nowrap")}
+                            >
+                              <Upload className="h-3.5 w-3.5" /> 导入赛果
+                            </Link>
+                          ) : null}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title="Overstat 用不了时，手动填每一局"
+                            onClick={() => setScoreTarget(tournament)}
+                          >
+                            <ClipboardList className="h-3.5 w-3.5" /> 录分
+                          </Button>
+                        </>
                       )}
                     </div>
                   </TD>

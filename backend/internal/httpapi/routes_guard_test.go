@@ -109,7 +109,7 @@ func TestAdminOnlyRejectsPlayer(t *testing.T) {
 	}
 }
 
-func TestDropBoardRoutesRegisteredWithGuards(t *testing.T) {
+func TestLandingRoutesRegisteredWithGuards(t *testing.T) {
 	router := newRoutedEngine(t, config.Config{})
 
 	registered := map[string]bool{}
@@ -117,18 +117,19 @@ func TestDropBoardRoutesRegisteredWithGuards(t *testing.T) {
 		registered[route.Method+" "+route.Path] = true
 	}
 	want := []string{
-		"GET /api/tournaments/:id/drop-board",
-		"POST /api/tournaments/:id/drop-board/pick",
-		"POST /api/admin/tournaments/:id/drop-board/reset",
+		"GET /api/tournaments/:id/landing",
+		"POST /api/tournaments/:id/landing/pick",
+		"POST /api/tournaments/:id/landing/return",
+		"POST /api/tournaments/:id/landing/reset",
 	}
 	for _, key := range want {
 		if !registered[key] {
-			t.Fatalf("跳点板路由 %s 未注册", key)
+			t.Fatalf("落点路由 %s 未注册", key)
 		}
 	}
 
-	// 选点必须登录；重置必须在 /api/admin 下（authRequired + adminOnly）。
-	for _, key := range []string{"POST /api/tournaments/t1/drop-board/pick", "POST /api/admin/tournaments/t1/drop-board/reset"} {
+	// 选点、重新抽签都必须登录；是不是队长、主办人由 service 判。
+	for _, key := range []string{"POST /api/tournaments/t1/landing/pick", "POST /api/tournaments/t1/landing/reset"} {
 		parts := strings.SplitN(key, " ", 2)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(parts[0], parts[1], nil))
@@ -146,8 +147,7 @@ func TestPublicListRoutesEmitETag(t *testing.T) {
 		"/api/tournaments",
 		"/api/tournaments/:id/registrations",
 		"/api/tournaments/:id/standings",
-		"/api/points/overview",
-		"/api/points/standings",
+		"/api/points/teams",
 		"/api/points/players",
 		"/api/site-stats",
 		"/api/news",
@@ -204,7 +204,6 @@ func TestProtectedServiceMethodsExist(t *testing.T) {
 		func() error { return service.AuthorizeRegisterAsParticipant(1) },
 		func() error { return service.AuthorizeSpectatorApply(1) },
 		func() error { return service.AuthorizeRoomCode(nil, player, true) },
-		func() error { return service.AuthorizeDropPick("picking", "t1", "t1", player.ID, team) },
 		func() error { return service.AuthorizeTournamentAdmin(player) },
 	}
 	for i, guard := range guards {

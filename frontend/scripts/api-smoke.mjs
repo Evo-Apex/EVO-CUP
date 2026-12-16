@@ -40,7 +40,7 @@ const publicPaths = [
   "/news?limit=5",
   "/lft?limit=5",
   "/teams?limit=5",
-  "/points/overview",
+  "/points/teams",
   "/hall?limit=5",
 ];
 

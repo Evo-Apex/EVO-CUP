@@ -69,6 +69,8 @@ import {
   type AdminRole,
 } from "../components/roles";
 import { VERIFY_FILTERS, VerifyBadge, verifyStatusOf } from "../components/verifyStatus";
+import { OverstatClaimInfo, OverstatClaimsPanel, useOverstatClaims } from "@/admin/components/OverstatClaims";
+import { refreshElo } from "@/admin/components/elo/shared";
 
 
 /**
@@ -1181,6 +1183,8 @@ interface PlayerVerificationRow {
   verifyNote?: string;
   /** 后端现算的「现在还缺哪些必填项」，比只看状态更能反映能不能通过。 */
   missingFields?: string[];
+  /** 通过资料时没绑上的 Overstat 账号和原因，只有审核那一次的回包带。 */
+  overstatProblems?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
@@ -1431,7 +1435,12 @@ function ReviewPlayerDialog({
         status: vars.status,
         note: vars.note,
       }),
-    onSuccess: (_saved, vars) => {
+    onSuccess: (saved, vars) => {
+      if (vars.status === "approved" && claims.length > 0) refreshElo(queryClient);
+      void queryClient.invalidateQueries({ queryKey: ["admin", "overstat-claims"] });
+      if (saved.overstatProblems?.length) {
+        toast.error(`Overstat 账号没绑上：${saved.overstatProblems.join("；")}`);
+      }
       toast.success(
         vars.status === "approved"
           ? `${row ? displayNameOf(row) : "该选手"} 的资料已通过`
@@ -1450,6 +1459,7 @@ function ReviewPlayerDialog({
   const pending = mutation.isPending;
   const noteOk = approve || note.trim().length > 0;
   const missing = row?.missingFields ?? [];
+  const claims = useOverstatClaims().filter((claim) => claim.userId === row?.id);
 
   return (
     <Dialog
@@ -1503,6 +1513,21 @@ function ReviewPlayerDialog({
         {/* 两张截图并排：上赛季排位和历史段位放一起，一眼看清选手水平 */}
         {row ? (
           <ScreenshotCompare row={row} name={displayNameOf(row)} onZoom={setShot} />
+        ) : null}
+
+        {claims.length > 0 ? (
+          <div className="border border-line/70 bg-panel-2/40 px-4 py-3">
+            <div className="text-[13px] font-semibold text-ink">
+              Overstat 账号{approve ? "（通过资料时一起绑定）" : ""}
+            </div>
+            <ul className="mt-2 space-y-2">
+              {claims.map((claim) => (
+                <li key={claim.id}>
+                  <OverstatClaimInfo claim={claim} />
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
 
         {approve ? (
@@ -2134,6 +2159,8 @@ export default function Users() {
     retry: false,
   });
   const pendingVerify = pendingVerifyQuery.data?.total ?? 0;
+  // 页签上的数字把待确认的 Overstat 账号也算进去：它们在同一页处理
+  const pendingReview = pendingVerify + useOverstatClaims().length;
 
   const teamByUser = useMemo(() => {
     const map = new Map<string, { name: string; tag: string }>();
@@ -2330,12 +2357,12 @@ export default function Users() {
           <span
             className={cn(
               "border px-1.5 font-mono text-[11px] tabular-nums tracking-[0.14em]",
-              pendingVerify > 0
+              pendingReview > 0
                 ? "border-warning/40 bg-warning/10 text-warning"
                 : "border-line bg-void/40 text-muted",
             )}
           >
-            {pendingVerify}
+            {pendingReview}
           </span>
         </AdminTab>
       </div>
@@ -2354,7 +2381,10 @@ export default function Users() {
       ) : null}
 
       {tab === "verify" ? (
-        <PlayerVerificationPanel pendingCount={pendingVerify} />
+        <>
+          <OverstatClaimsPanel />
+          <PlayerVerificationPanel pendingCount={pendingVerify} />
+        </>
       ) : (
         <>
           <Panel>

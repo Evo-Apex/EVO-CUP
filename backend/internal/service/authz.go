@@ -140,30 +140,6 @@ func AuthorizeRoomCode(reg *model.Registration, user *model.User, unlocked bool)
 	return nil
 }
 
-// AuthorizeDropPick 校验跳点选点资格：回合必须进行中、必须轮到本队、且操作人必须是队长。
-//
-// team 传的是「当前顺位队伍」的模型，viewerID 是操作人；
-// 只判断 myTeamID == currentTeamID 是不够的 —— 那只是「你队轮到了」，
-// 并不代表「你是队长」，普通队员必须被挡住。
-func AuthorizeDropPick(phase, currentTeamID, myTeamID, viewerID string, team *model.Team) error {
-	if viewerID == "" {
-		return Unauthorized("请先登录")
-	}
-	if phase != dropPhasePicking {
-		return Conflict("选点已经结束")
-	}
-	if currentTeamID == "" {
-		return Conflict("当前没有轮到任何队伍")
-	}
-	if currentTeamID != myTeamID {
-		return Forbidden("还没轮到你队选点")
-	}
-	if team == nil || !isTeamCaptain(team, viewerID) {
-		return Forbidden("仅队长可选点")
-	}
-	return nil
-}
-
 // AuthorizeTournamentAdmin 是后台写操作的统一守卫（admin / maintainer 均可）。
 // 路由层已经有 staffOnly，这里是第二道：服务层单独被调用时也不会漏。
 func AuthorizeTournamentAdmin(actor *model.User) error {

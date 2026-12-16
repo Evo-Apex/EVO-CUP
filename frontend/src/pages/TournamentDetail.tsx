@@ -4,11 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronLeft,
-  ChevronRight,
   Clock,
   Handshake,
   KeyRound,
-  MapPin,
 
   RefreshCw,
   ShieldCheck,
@@ -18,7 +16,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -40,7 +38,8 @@ import {
   tournamentModeMeta,
   tournamentModeSummary,
 } from "@/features/applications/meta";
-import { dropModeMeta, normalizeDropMode } from "@/features/drop/modes";
+import { LandingBoard } from "@/features/landing/LandingBoard";
+import { landingModeLabel } from "@/features/landing/meta";
 import SpectatorPanel from "@/features/spectator/SpectatorPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
@@ -53,7 +52,6 @@ import { mapLabel } from "@/lib/maps";
 import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
-  DropBoard,
   MatchView,
   StandingsView,
   TournamentDetailResponse,
@@ -295,11 +293,6 @@ export default function TournamentDetail() {
   const matches = matchesQuery.data?.items ?? [];
   const mercenaryRows = mercenaryQuery.data?.items ?? [];
 
-  // 跳点信息直接取赛事详情里的 dropMap/dropMode：不再单独请求 drop-board，
-  // 因为那个接口首次访问会生成并落库顺位，详情页每次浏览都请求等于一次写放大。
-  const dropMapName = mapLabel(tournament.dropMap);
-  const dropModeText = dropModeMeta(normalizeDropMode(tournament.dropMode)).label;
-
   // 来源 / 模式：后端给了中文名就用后端的，没给才用前端字典兜底。
   const kindLabel = tournamentKindLabel(tournament.kind, tournament.kindLabel);
   const modeMeta = tournamentModeMeta(tournament.mode);
@@ -535,7 +528,8 @@ export default function TournamentDetail() {
 
       {/* 12 栏主体：主列 8 + 侧栏 4 */}
       <div className="grid items-start gap-5 lg:grid-cols-12">
-        <div className="min-w-0 lg:col-span-8">
+        <div className="min-w-0 space-y-6 lg:col-span-8">
+          <LandingBoard tournamentId={tournament.id} />
           <Tabs value={tab} onValueChange={setTab} defaultValue="standings">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <TabsList>
@@ -722,52 +716,6 @@ export default function TournamentDetail() {
           <RegistrationPanel tournament={tournament} />
           <RewardsCard tournament={tournament} />
 
-          {/* 跳点板入口：查询失败只降级成静态说明，不阻塞详情页其它区块 */}
-          <Card className="p-4">
-            <div className="flex items-center justify-between border-b border-line/60 pb-2">
-              <div className="font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
-                跳点板
-              </div>
-              <MapPin className="h-3.5 w-3.5 text-ember" />
-            </div>
-
-            <dl className="mt-2 divide-y divide-line/40 text-xs">
-              <div className="flex items-center justify-between gap-3 py-1.5">
-                <dt className="text-muted">比赛模式</dt>
-                <dd className="text-[12px] text-ink">{modeSummary}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3 py-1.5">
-                <dt className="text-muted">地图</dt>
-                <dd className="font-display text-sm tracking-wide text-ink">{dropMapName || "待定"}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3 py-1.5">
-                <dt className="text-muted">选点模式</dt>
-                {/* 只读：跳点模式只由主办方在后台设定，参赛队伍不能改 */}
-                <dd className="inline-flex items-center gap-1.5 text-[12px] text-ink">
-                  {dropModeText}
-                  <Badge tone="muted">只读</Badge>
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3 py-1.5">
-                <dt className="text-muted">已确认队伍</dt>
-                <dd className="font-mono text-[12px] tabular-nums text-ink">
-                  {tournament.confirmedCount} / {tournament.maxTeams}
-                </dd>
-              </div>
-            </dl>
-
-            <Link
-              to={`/tournaments/${tournament.slug || tournament.id}/drop`}
-              className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mt-3 w-full")}
-            >
-              进入跳点板
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Link>
-            <p className="mt-2 font-mono text-[11px] leading-relaxed tracking-[0.12em] text-muted">
-              左队伍、右地图，只有当前顺位队长能提交；选点模式由主办方在创建赛事时设定，队伍只能查看。
-            </p>
-          </Card>
-
           {/* 观战与参赛分流：已报名参赛的队伍成员不再展示观战入口 */}
           {tournament.myRegistration ? null : <SpectatorPanel tournament={tournament} />}
 
@@ -780,6 +728,20 @@ export default function TournamentDetail() {
             </div>
             {/* 2026-12-15 去掉了来源、比赛模式、每队人数、单局击杀上限、报名截止（维护者定的） */}
             <dl className="mt-2 divide-y divide-line/40 text-xs">
+              <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">落点</dt>
+                <dd className="text-right font-display text-sm tracking-wide text-ink">
+                  {landingModeLabel(tournament.landingMode)}
+                </dd>
+              </div>
+              {tournament.landingMaps.length > 0 ? (
+                <div className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-muted">地图</dt>
+                  <dd className="text-right font-display text-sm tracking-wide text-ink">
+                    {tournament.landingMaps.map(mapLabel).join("、")}
+                  </dd>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">赛制</dt>
                 <dd className="font-display text-sm tracking-wide text-ink">
@@ -794,6 +756,12 @@ export default function TournamentDetail() {
                 <dt className="text-muted">参赛门槛</dt>
                 <dd className="tabular-nums text-ink">
                   {tournament.minAverageElo ? `平均 ELO ${tournament.minAverageElo} 以上` : "无限制"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">计入 ELO</dt>
+                <dd className="tabular-nums text-ink">
+                  {tournament.eloEnabled ? ((tournament.eloWeight ?? 1) > 1 ? `是，系数 ${tournament.eloWeight}` : "是") : "否"}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-1.5">
