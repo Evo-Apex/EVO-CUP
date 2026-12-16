@@ -194,7 +194,19 @@ func Migrate(db *gorm.DB) error {
 	if err := cleanupLegacyPositions(db); err != nil {
 		return err
 	}
-	return cleanupLegacySubs(db)
+	if err := cleanupLegacySubs(db); err != nil {
+		return err
+	}
+	return dropTournamentDivision(db)
+}
+
+// dropTournamentDivision 删掉 tournaments.division（连同它的索引）。
+//
+// 2026-12-16 起赛事不分组别，改用参赛门槛 min_average_elo（维护者定的，同意直接从数据库删）。
+// 列已经不在时什么也不做，重复执行没有影响。
+// 不跑 AutoMigrate 的生产环境用 migrations/0021_min_average_elo.sql 手工执行同样的改动。
+func dropTournamentDivision(db *gorm.DB) error {
+	return db.Exec(`ALTER TABLE tournaments DROP COLUMN IF EXISTS division`).Error
 }
 
 // cleanupLegacySubs 把旧数据里的替补（role = sub）改成普通队员。

@@ -50,7 +50,7 @@ const (
 	PermTeamsManage = "teams.manage"
 	// PermTournamentsCreate 允许创建赛事（含复刻）。
 	PermTournamentsCreate = "tournaments.create"
-	// PermTournamentsUpdate 允许编辑赛事（状态 / 组别 / 局数 / 计分参数）。
+	// PermTournamentsUpdate 允许编辑赛事（状态 / 参赛门槛 / 局数 / 计分参数）。
 	PermTournamentsUpdate = "tournaments.update"
 	// PermTournamentsDelete 允许硬删除赛事。
 	PermTournamentsDelete = "tournaments.delete"

@@ -32,7 +32,7 @@ func (h *organizerHandler) list(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
-// update 更新自己办的赛事；status / division / 计分参数由服务层拒绝（403）。
+// update 更新自己办的赛事；status / 参赛门槛 / 计分参数由服务层拒绝（403）。
 func (h *organizerHandler) update(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {

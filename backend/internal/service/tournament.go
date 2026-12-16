@@ -60,13 +60,17 @@ type CreateTournamentInput struct {
 	// ScoringMode 是历史字段（algs / elo），仅为兼容旧客户端保留：
 	// ELO 归位后任何赛事录分都会结算个人 Elo，这个字段不再影响结算、
 	// 也不再写库；新前端不再提交它。
-	ScoringMode         string `json:"scoringMode"`
-	Division            string `json:"division"`
+	ScoringMode string `json:"scoringMode"`
+	// MinAverageElo 参赛门槛：上场名单的平均 ELO，0 = 无限制。
+	MinAverageElo       int    `json:"minAverageElo"`
 	MatchPointThreshold int    `json:"matchPointThreshold"`
 	KillsCapPerMatch    int    `json:"killsCapPerMatch"`
 	TotalMatches        int    `json:"totalMatches"`
 	CustomPoints        []int  `json:"customPoints"`
 	RoomCode            string `json:"roomCode"`
+	// RewardType 缺省 none；Rewards 只有 custom（奖品或现金）才需要。
+	RewardType string             `json:"rewardType"`
+	Rewards    []model.RewardItem `json:"rewards"`
 }
 
 // TournamentPatch 是后台 PATCH 赛事的入参：全部字段可选，只改传了的。
@@ -88,13 +92,16 @@ type TournamentPatch struct {
 	// 依赖它（见 service/elo.go 的 eloApplies），这里既不校验也不写库。
 	ScoringMode         *string `json:"scoringMode"`
 	Status              *string `json:"status"`
-	Division            *string `json:"division"`
+	MinAverageElo       *int    `json:"minAverageElo"`
 	RoomCode            *string `json:"roomCode"`
 	TotalMatches        *int    `json:"totalMatches"`
 	KillsCapPerMatch    *int    `json:"killsCapPerMatch"`
 	MatchPointThreshold *int    `json:"matchPointThreshold"`
 	DropMap             *string `json:"dropMap"`
 	DropMode            *string `json:"dropMode"`
+	// RewardType / Rewards 开赛前可以改，开赛后锁定（见 rewards.go）。
+	RewardType *string             `json:"rewardType"`
+	Rewards    *[]model.RewardItem `json:"rewards"`
 }
 
 // RegistrationView 是报名名单的一行。
@@ -147,21 +154,25 @@ type TournamentView struct {
 	Format           string `json:"format"`
 	// ScoringMode 已从对外视图移除：ELO 不再是「赛事计分模式」，
 	// 锦标赛页面不再需要按它决定展示什么（个人 Elo 在选手数据里）。
-	Division            string            `json:"division"`
-	MatchPointThreshold int               `json:"matchPointThreshold"`
-	KillsCapPerMatch    int               `json:"killsCapPerMatch"`
-	TotalMatches        int               `json:"totalMatches"`
-	DropMap             string            `json:"dropMap"`
-	DropMode            string            `json:"dropMode"`
-	Status              string            `json:"status"`
-	ConfirmedCount      int               `json:"confirmedCount"`
-	WaitlistCount       int               `json:"waitlistCount"`
-	RegisteredCount     int               `json:"registeredCount"`
-	RoundsPlayed        int               `json:"roundsPlayed"`
-	Champion            *TeamBrief        `json:"champion,omitempty"`
-	RoomCodeUnlocked    bool              `json:"roomCodeUnlocked"`
-	MyRegistration      *RegistrationView `json:"myRegistration,omitempty"`
-	CreatedAt           time.Time         `json:"createdAt"`
+	// MinAverageElo 参赛门槛：上场名单的平均 ELO，0 = 无限制。
+	MinAverageElo       int `json:"minAverageElo"`
+	MatchPointThreshold int `json:"matchPointThreshold"`
+	KillsCapPerMatch    int `json:"killsCapPerMatch"`
+	TotalMatches        int `json:"totalMatches"`
+	// RewardType：none / evo_points / custom；Rewards 永远是数组，只有 custom 才有内容。
+	RewardType       string             `json:"rewardType"`
+	Rewards          []model.RewardItem `json:"rewards"`
+	DropMap          string             `json:"dropMap"`
+	DropMode         string             `json:"dropMode"`
+	Status           string             `json:"status"`
+	ConfirmedCount   int                `json:"confirmedCount"`
+	WaitlistCount    int                `json:"waitlistCount"`
+	RegisteredCount  int                `json:"registeredCount"`
+	RoundsPlayed     int                `json:"roundsPlayed"`
+	Champion         *TeamBrief         `json:"champion,omitempty"`
+	RoomCodeUnlocked bool               `json:"roomCodeUnlocked"`
+	MyRegistration   *RegistrationView  `json:"myRegistration,omitempty"`
+	CreatedAt        time.Time          `json:"createdAt"`
 }
 
 // CreateTournament 管理员建赛。
@@ -211,8 +222,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if totalMatches < 1 || totalMatches > 20 {
 		return nil, BadRequest("总局数需在 1-20 之间")
 	}
-	division, err := normalizeDivision(in.Division)
-	if err != nil {
+	if err := validateMinAverageElo(in.MinAverageElo); err != nil {
 		return nil, err
 	}
 	threshold := in.MatchPointThreshold
@@ -239,6 +249,10 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		}
 		custom = model.IntList(in.CustomPoints)
 	}
+	rewardType, rewards, err := normalizeRewards(in.RewardType, in.Rewards, maxTeams)
+	if err != nil {
+		return nil, err
+	}
 
 	tournament := &model.Tournament{
 		ID:              uuid.NewString(),
@@ -256,15 +270,18 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		// 是否接受雇佣兵由建赛人显式勾选，缺省关闭（见 CreateTournamentInput 的说明）。
 		MercenaryEnabled:    in.MercenaryEnabled,
 		Format:              format,
-		Division:            division,
+		MinAverageElo:       in.MinAverageElo,
 		MatchPointThreshold: threshold,
 		KillsCapPerMatch:    in.KillsCapPerMatch,
 		TotalMatches:        totalMatches,
 		CustomPoints:        custom,
+		RewardType:          rewardType,
+		Rewards:             rewards,
 		RoomCode:            strings.TrimSpace(in.RoomCode),
 		DropMap:             defaultDropMap,
-		Status:              model.TStatusRegistering,
-		CreatedBy:           adminID,
+		// 先筹备中：前台看不到、不能报名，管理员准备好了再开放报名（2026-12-16 维护者定的）。
+		Status:    model.TStatusDraft,
+		CreatedBy: adminID,
 	}
 	if err := s.DB.Create(tournament).Error; err != nil {
 		return nil, err
@@ -311,24 +328,6 @@ func slugify(raw string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
-}
-
-// normalizeDivision 校验并归一化赛事组别；空值回落为默认的 challenger。
-func normalizeDivision(raw string) (model.Division, error) {
-	d := model.Division(strings.ToLower(strings.TrimSpace(raw)))
-	if d == "" {
-		return model.DivisionChallenger, nil
-	}
-	// all 只用于列表筛选，不是可创建的组别 —— 否则会多出一场「全组别」赛事，
-	// 积分榜归组、报名筛选全部要额外解释。
-	if d == model.DivisionAll {
-		return "", BadRequest("「全组别」只用于筛选，创建赛事请选择具体组别或自定义")
-	}
-	if !d.Valid() {
-		return "", BadRequest("未知赛事组别：%s（可选 %s / %s / %s，或 2-24 位小写字母/数字/中划线的自定义组别）",
-			raw, model.DivisionElite, model.DivisionChallenger, model.DivisionRookie)
-	}
-	return d, nil
 }
 
 // normalizeTournamentKind 校验赛事来源：空值回落官方赛，只接受 official / community。
@@ -464,92 +463,6 @@ func tournamentModeCapacityError(confirmed, maxTeams int) error {
 	return nil
 }
 
-// divisionFilter 解析查询串里的组别过滤：空或 all 表示不筛选。
-func divisionFilter(raw string) (model.Division, bool, error) {
-	v := strings.ToLower(strings.TrimSpace(raw))
-	if v == "" || v == "all" {
-		return "", false, nil
-	}
-	d := model.Division(v)
-	if !d.Valid() {
-		return "", false, BadRequest("未知组别：%s（可选 all / %s / %s / %s）",
-			raw, model.DivisionElite, model.DivisionChallenger, model.DivisionRookie)
-	}
-	return d, true, nil
-}
-
-// divisionOrDefault 给历史空值兜底，避免前端拿到空字符串。
-func divisionOrDefault(d model.Division) string {
-	if d == "" {
-		return string(model.DivisionChallenger)
-	}
-	return string(d)
-}
-
-// DivisionCountView 是「组别汇总」的一行：组别值 + 中文名 + 该组别下的赛事数。
-//
-// 三个字段一起返回而不是让前端自己映射 Label：
-// 自定义组别（major / open-qualifier）没有中文名，前端得留一份「内置组别 → 中文」
-// 的映射表，两处映射迟早会漂移（后端改了中文名，前端还显示旧名）。
-type DivisionCountView struct {
-	Division string `json:"division"`
-	Label    string `json:"label"`
-	Count    int64  `json:"count"`
-}
-
-// TournamentDivisions 统计各赛事组别的赛事数量，供列表页的组别筛选与首页汇总使用。
-//
-// 口径与 ListTournaments 的默认列表完全一致：draft（还没发布）与 cancelled
-// 不计数 —— 组别汇总展示的是「观众能在列表里点进去的赛事」，
-// 把草稿和取消的场次算进去，会出现「汇总说精英组 5 场、点进去只有 2 场」。
-//
-// 历史行的 division 可能是空串：按 divisionOrDefault 归到挑战者组，
-// 否则会多出一个没有中文名、筛选也点不到的「空组别」。
-func (s *Service) TournamentDivisions() ([]*DivisionCountView, error) {
-	type divisionRow struct {
-		Division string
-		Total    int64
-	}
-	var rows []divisionRow
-	err := s.DB.Model(&model.Tournament{}).
-		Select("division, COUNT(*) AS total").
-		Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled}).
-		Group("division").
-		Scan(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-
-	// 归并空串与显式 challenger：两者是同一组，不归并会在汇总里出现两行「挑战者组」。
-	counts := make(map[model.Division]int64, len(rows))
-	for _, row := range rows {
-		if row.Total <= 0 {
-			continue
-		}
-		counts[model.Division(divisionOrDefault(model.Division(row.Division)))] += row.Total
-	}
-	views := make([]*DivisionCountView, 0, len(counts))
-	for division, total := range counts {
-		if total <= 0 {
-			continue
-		}
-		views = append(views, &DivisionCountView{
-			Division: string(division),
-			Label:    division.Label(),
-			Count:    total,
-		})
-	}
-	// 按中文名排序：前端直接渲染成筛选列表，按 label 排才符合中文界面的阅读顺序；
-	// 同名的两行（理论上不该出现）再按组别值兜底，保证每次响应顺序稳定。
-	sort.SliceStable(views, func(i, j int) bool {
-		if views[i].Label != views[j].Label {
-			return views[i].Label < views[j].Label
-		}
-		return views[i].Division < views[j].Division
-	})
-	return views, nil
-}
-
 // TournamentMercenaries 返回某场赛事名下的雇佣兵租借（公开只读）。
 //
 // 视图与排序都在 mercenary.go（mercenaryTournamentViews）：这里只负责
@@ -625,7 +538,7 @@ func (s *Service) TournamentMercenaries(tournamentID string) ([]*TournamentMerce
 	return mercenaryTournamentViews(loans, teamByID, userByID), nil
 }
 
-// UpdateTournament 管理员更新赛事：状态 / 组别 / 局数 / 房间码 / 基本信息 / 跳点参数。
+// UpdateTournament 管理员更新赛事：状态 / 参赛门槛 / 局数 / 房间码 / 基本信息 / 跳点参数。
 //
 // 所有字段都是可选的，只有出现了才写库；startsAt 变化会顺带重算旧列里存的
 // 报名截止 / 房间码解锁时间（定时任务按 startsAt 现算，不读这两列，这里只为数据一致）。
@@ -665,6 +578,13 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		default:
 			return nil, BadRequest("未知赛事状态")
 		}
+		startsAt := t.StartsAt
+		if patch.StartsAt != nil {
+			startsAt = patch.StartsAt.UTC()
+		}
+		if err := checkOpenRegistration(t.Status, next, startsAt, time.Now().UTC()); err != nil {
+			return nil, err
+		}
 		updates["status"] = next
 		if next == model.TStatusCancelled {
 			updates["champion_team_id"] = ""
@@ -673,12 +593,12 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	if patch.RoomCode != nil {
 		updates["room_code"] = strings.TrimSpace(*patch.RoomCode)
 	}
-	if patch.Division != nil {
-		division, err := normalizeDivision(*patch.Division)
-		if err != nil {
+	if patch.MinAverageElo != nil {
+		// 只影响此后的报名，已经报上名的队伍不动。
+		if err := validateMinAverageElo(*patch.MinAverageElo); err != nil {
 			return nil, err
 		}
-		updates["division"] = division
+		updates["min_average_elo"] = *patch.MinAverageElo
 	}
 	if patch.MercenaryEnabled != nil {
 		// 直接写布尔列：已经提交过、带 mercenary=true 的阵容不做回收，
@@ -789,6 +709,18 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 			updates["max_teams"] = nextMax
 		}
 	}
+	// 奖励放在队伍上限之后算：名次不能超过改完以后的上限。
+	nextMaxTeams := t.MaxTeams
+	if v, ok := updates["max_teams"].(int); ok {
+		nextMaxTeams = v
+	}
+	rewardChanges, err := rewardUpdates(&t, patch, nextMaxTeams, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	for column, value := range rewardChanges {
+		updates[column] = value
+	}
 	if len(updates) > 0 {
 		if err := s.DB.Model(&t).Updates(updates).Error; err != nil {
 			return nil, err
@@ -802,7 +734,7 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	if status, ok := updates["status"].(model.TournamentStatus); ok && shouldReleaseMercenaryLoans(status) {
 		s.ReleaseMercenaryLoans(t.ID)
 	}
-	// 状态 / 组别 / 局数 / 房间码都会改变列表与详情，创建与取消同走这一条失效路径。
+	// 状态 / 参赛门槛 / 局数 / 房间码都会改变列表与详情，创建与取消同走这一条失效路径。
 	s.InvalidateTournaments(tournamentID)
 	view, _, err := s.TournamentDetail(tournamentID, adminID)
 	if err != nil {
@@ -810,6 +742,15 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	}
 	s.publish(tournamentID, "tournament", view)
 	return view, nil
+}
+
+// checkOpenRegistration 拦住「一开放报名就已经截止」：筹备中的赛事可能放了很久，
+// 开放以后又不能改回筹备中，所以离开赛不到 3 小时要先改开赛时间。
+func checkOpenRegistration(from, to model.TournamentStatus, startsAt, now time.Time) error {
+	if from == model.TStatusDraft && to == model.TStatusRegistering && !now.Before(registrationCloseTime(startsAt)) {
+		return BadRequest("离开赛不到 3 小时，报名已经截止，请先改开赛时间再开放报名")
+	}
+	return nil
 }
 
 // deletableTournamentStatus 判断赛事是否允许硬删除。
@@ -946,26 +887,22 @@ func normalizeTournamentPage(limit, offset int) (int, int) {
 	return limit, offset
 }
 
-// ListTournaments 按状态 / 组别 / 来源 / 模式列出赛事。
+// ListTournaments 按状态 / 来源 / 模式列出赛事。
 //
-// 空状态 = 全部非草稿赛事；组别、kind、mode 传空或 all 表示该维度不筛选。
+// 空状态 = 全部非草稿赛事；kind、mode 传空或 all 表示该维度不筛选。
 // 等价于分页的第一页，保留给不需要分页的调用方。
-func (s *Service) ListTournaments(status, division, kind, mode string) ([]*TournamentView, error) {
-	return s.ListTournamentsPage(status, division, kind, mode, 0, 0)
+func (s *Service) ListTournaments(status, kind, mode string) ([]*TournamentView, error) {
+	return s.ListTournamentsPage(status, kind, mode, 0, 0)
 }
 
 // ListTournamentsPage 是带可选分页与筛选的赛事列表。
-// 结果按「状态 + 组别 + 来源 + 模式 + limit + offset」缓存 5s；
+// 结果按「状态 + 来源 + 模式 + limit + offset」缓存 5s；
 // 写操作通过 InvalidateTournaments 让版本号 +1。
-func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit, offset int) ([]*TournamentView, error) {
+func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset int) ([]*TournamentView, error) {
 	limit, offset = normalizeTournamentPage(limit, offset)
 	// 先 trim 再拼 key：key 与 SQL 必须用同一个值，否则 " registering " 和 "registering"
 	// 会落到同一个 key 上（一个查不到数据、一个有数据），等于缓存投毒。
 	status = strings.TrimSpace(status)
-	filter, hasDivision, err := divisionFilter(division)
-	if err != nil {
-		return nil, err
-	}
 	kindValue, hasKind, err := kindFilter(kind)
 	if err != nil {
 		return nil, err
@@ -975,8 +912,7 @@ func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit
 		return nil, err
 	}
 
-	// kind / mode 也是筛选维度，必须进缓存 key：把它们拼进原本只放组别的那一段，
-	// 不同组合就不会共用同一份缓存（listCacheKey 的签名不在本文件维护）。
+	// kind / mode 也是筛选维度，必须进缓存 key，不同组合才不会共用同一份缓存。
 	kindKey := "all"
 	if hasKind {
 		kindKey = string(kindValue)
@@ -985,7 +921,7 @@ func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit
 	if hasMode {
 		modeKey = string(modeValue)
 	}
-	cacheScope := divisionLabel(division) + "|" + kindKey + "|" + modeKey
+	cacheScope := kindKey + "|" + modeKey
 
 	cacheKey := ""
 	if s.cacheOn() {
@@ -1002,9 +938,6 @@ func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit
 		query = query.Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled})
 	} else {
 		query = query.Where("status = ?", status)
-	}
-	if hasDivision {
-		query = query.Where("division = ?", filter)
 	}
 	if hasKind {
 		query = query.Where("kind = ?", kindValue)
@@ -1052,10 +985,12 @@ func (s *Service) ListTournamentsPage(status, division, kind, mode string, limit
 			TeamSize:             teamSizeOrDefault(t.TeamSize),
 			MercenaryEnabled:     t.MercenaryEnabled,
 			Format:               string(t.Format),
-			Division:             divisionOrDefault(t.Division),
+			MinAverageElo:        t.MinAverageElo,
 			MatchPointThreshold:  t.MatchPointThreshold,
 			KillsCapPerMatch:     t.KillsCapPerMatch,
 			TotalMatches:         t.TotalMatches,
+			RewardType:           string(rewardTypeOrDefault(t.RewardType)),
+			Rewards:              rewardsOrEmpty(t.Rewards),
 			DropMap:              dropMapKey(t.DropMap),
 			DropMode:             string(dropModeOrDefault(t.DropMode)),
 			Status:               string(t.Status),
@@ -1234,10 +1169,12 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		TeamSize:             teamSizeOrDefault(t.TeamSize),
 		MercenaryEnabled:     t.MercenaryEnabled,
 		Format:               string(t.Format),
-		Division:             divisionOrDefault(t.Division),
+		MinAverageElo:        t.MinAverageElo,
 		MatchPointThreshold:  t.MatchPointThreshold,
 		KillsCapPerMatch:     t.KillsCapPerMatch,
 		TotalMatches:         t.TotalMatches,
+		RewardType:           string(rewardTypeOrDefault(t.RewardType)),
+		Rewards:              rewardsOrEmpty(t.Rewards),
 		DropMap:              dropMapKey(t.DropMap),
 		DropMode:             string(dropModeOrDefault(t.DropMode)),
 		Status:               string(t.Status),
@@ -1428,6 +1365,9 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		return nil, Conflict("该战队已报名本赛事")
 	}
 	if err := s.checkRosterNotTaken(t.ID, team.ID, roster); err != nil {
+		return nil, err
+	}
+	if err := s.checkAverageElo(t.MinAverageElo, roster); err != nil {
 		return nil, err
 	}
 
@@ -2178,7 +2118,7 @@ type CloneTournamentInput struct {
 
 // CloneTournament 把一场现有赛事复制成一场全新的 draft。
 //
-// 复制范围只包含「配置」：来源 / 模式 / 人数 / 赛制 / 组别 / 队数 / 局数 / 赛点门槛 /
+// 复制范围只包含「配置」：来源 / 模式 / 人数 / 赛制 / 参赛门槛 / 队数 / 局数 / 赛点门槛 /
 // 击杀上限 / 自定义分表 / 跳点地图与模式 / 简介 / 封面。
 // 报名、比赛、成绩与选点一律不复制 —— 副本的意义是「同一套规则再来一场」，
 // 把上一场的成绩带过去会让积分榜一开局就有分，等于历史数据串场。
@@ -2300,18 +2240,21 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		Kind:            kindOrDefault(src.Kind),
 		Mode:            mode,
 		TeamSize:        teamSizeOrDefault(src.TeamSize),
-		// 雇佣兵开关属于赛事规则（跟赛制/组别一类），不是「已发生的事实」，
+		// 雇佣兵开关属于赛事规则（跟赛制一类），不是「已发生的事实」，
 		// 因此要随副本一起复制；否则复刻一场雇佣兵赛会变回默认关闭。
 		MercenaryEnabled: src.MercenaryEnabled,
 		Format:           format,
 		// ScoringMode 仅作为历史列原样复制：它不再影响结算，
 		// 副本没必要把它重置成 algs，也不该丢掉源赛事的历史值。
 		ScoringMode:         src.ScoringMode,
-		Division:            model.Division(divisionOrDefault(src.Division)),
+		MinAverageElo:       src.MinAverageElo,
 		MatchPointThreshold: threshold,
 		KillsCapPerMatch:    src.KillsCapPerMatch,
 		TotalMatches:        totalMatches,
 		CustomPoints:        custom,
+		// 奖励跟赛制一样属于赛事设置，随副本复制；副本开赛前还能改。
+		RewardType: rewardTypeOrDefault(src.RewardType),
+		Rewards:    append(model.RewardList{}, src.Rewards...),
 		// 房间码 / 跳点顺序 / 报名 / 比赛 / 选点全部不复制：
 		// 它们描述的是「这一场已经发生过什么」，带过去只会让副本看起来已经开赛。
 		DropMap:   dropMapKey(src.DropMap),
@@ -2772,7 +2715,7 @@ func (s *Service) ZeroTeamMatchResult(actor *model.User, matchID, teamID string)
 		return nil, NotFound("该战队本局没有成绩记录")
 	}
 
-	// 成绩变了：单赛事积分榜、组别积分榜与列表（RoundsPlayed）全部失效。
+	// 成绩变了：单赛事积分榜、积分中心与列表（RoundsPlayed）全部失效。
 	s.InvalidateTournaments(t.ID)
 	standings, err := s.ComputeStandings(t.ID)
 	if err != nil {

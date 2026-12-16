@@ -45,6 +45,7 @@ import SpectatorPanel from "@/features/spectator/SpectatorPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
+import { RewardsCard } from "@/features/tournament/RewardsCard";
 import StandingsTable from "@/features/tournament/StandingsTable";
 import { useSecondTick, useTournamentStream } from "@/features/tournament/useTournamentStream";
 import { ApiError, api, qk } from "@/lib/api";
@@ -719,6 +720,7 @@ export default function TournamentDetail() {
 
         <aside className="min-w-0 space-y-4 lg:col-span-4 lg:sticky lg:top-20">
           <RegistrationPanel tournament={tournament} />
+          <RewardsCard tournament={tournament} />
 
           {/* 跳点板入口：查询失败只降级成静态说明，不阻塞详情页其它区块 */}
           <Card className="p-4">
@@ -789,6 +791,12 @@ export default function TournamentDetail() {
                 <dd className="font-mono tabular-nums text-ink">{tournament.totalMatches}</dd>
               </div>
               <div className="flex items-center justify-between gap-3 py-1.5">
+                <dt className="text-muted">参赛门槛</dt>
+                <dd className="tabular-nums text-ink">
+                  {tournament.minAverageElo ? `平均 ELO ${tournament.minAverageElo} 以上` : "无限制"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-muted">允许雇佣兵</dt>
                 <dd className={tournament.mercenaryEnabled ? "text-ion" : "text-ink"}>
                   {tournament.mercenaryEnabled ? "是" : "否"}
@@ -854,6 +862,9 @@ export default function TournamentDetail() {
             </div>
             <ul className="mt-2 space-y-1.5 text-[12px] leading-relaxed text-muted">
               <li>· 由队长代表战队报名，队里满 3 人才能提交，报名时选 3～4 人上场。</li>
+              {tournament.minAverageElo ? (
+                <li>· 上场名单的平均 ELO 要在 {tournament.minAverageElo} 以上才能报名，雇佣兵也算在内。</li>
+              ) : null}
               {tournament.mercenaryEnabled ? (
                 <li>· 本场允许带本队雇佣兵，最多 2 名，算进人数。</li>
               ) : null}

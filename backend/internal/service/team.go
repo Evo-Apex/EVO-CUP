@@ -59,6 +59,7 @@ type TeamMemberView struct {
 	RankTier       string    `json:"rankTier"`
 	RankTierLabel  string    `json:"rankTierLabel"`
 	PreferredRoles []string  `json:"preferredRoles"`
+	EloRating      float64   `json:"eloRating"` // 和选手卡片同一个读数，报名时算平均 ELO 用
 	Role           string    `json:"role"`
 	JoinedAt       time.Time `json:"joinedAt"`
 }
@@ -120,6 +121,7 @@ func buildTeamView(team *model.Team, includeInvite bool) *TeamView {
 			item.RankTier = string(member.User.RankTier)
 			item.RankTierLabel = member.User.RankTier.Label()
 			item.PreferredRoles = member.User.PreferredRoles
+			item.EloRating, _ = playerEloSnapshot(member.User)
 		}
 		view.Members = append(view.Members, item)
 	}

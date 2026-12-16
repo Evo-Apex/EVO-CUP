@@ -12,9 +12,16 @@ export const mercenaryKeys = {
 /** 一名选手同时最多当几支战队的雇佣兵（和后端 MaxMercenaryTeams 一致；接口也会带回 limit）。 */
 export const MERCENARY_TEAM_LIMIT = 3;
 
+/** 没有 ELO 的选手按起始分算（和后端 EloInitRating 一致）。 */
+export const INITIAL_ELO = 2400;
+
 /** ELO 没结算过时按初始分 2400 显示。 */
 export function formatMercenaryElo(rating?: number | null): string {
-  return String(Math.round(rating && rating > 0 ? rating : 2400));
+  return String(Math.round(eloOrInitial(rating)));
+}
+
+export function eloOrInitial(rating?: number | null): number {
+  return rating && rating > 0 ? rating : INITIAL_ELO;
 }
 
 export function mercenaryName(item: Pick<MercenaryContractView, "nickname" | "username">): string {

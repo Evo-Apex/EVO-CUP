@@ -271,11 +271,11 @@ func TestRoundEloKeepsTwoDecimals(t *testing.T) {
 }
 
 func TestEloStageWeightIsNeutral(t *testing.T) {
-	// 没有「赛段」字段：一律 1.00，不能按组别（水平分层）去猜。
+	// 没有「赛段」字段：一律 1.00，不能拿别的字段去猜。
 	if got := eloStageWeightFor(nil); got != 1 {
 		t.Fatalf("缺省阶段权重应为 1，got %v", got)
 	}
-	if got := eloStageWeightFor(&model.Tournament{Division: model.DivisionElite}); got != 1 {
+	if got := eloStageWeightFor(&model.Tournament{Kind: model.KindOfficial}); got != 1 {
 		t.Fatalf("精英组不是赛段，权重仍应为 1，got %v", got)
 	}
 }

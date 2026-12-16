@@ -301,64 +301,6 @@ const (
 	FormatMatchPoint Format = "match_point"
 )
 
-// Division 是赛事组别：同一个赛季内按水平分层的三条赛道。
-type Division string
-
-const (
-	DivisionAll        Division = "all"        // 全组别（筛选用；不是可报名的组别）
-	DivisionElite      Division = "elite"      // 精英组
-	DivisionChallenger Division = "challenger" // 挑战者组（默认组别）
-	DivisionRookie     Division = "rookie"     // 新人组
-)
-
-// Valid 判断组别取值是否合法。
-//
-// 除三个内置组别外，允许运营自定义组别（如 major / open-qualifier）：
-// 规则是 2-24 位小写字母、数字或中划线，且不能以符号开头。
-// 数据库列本来就是字符串，自定义组别不需要迁移。
-func (d Division) Valid() bool {
-	if d == DivisionElite || d == DivisionChallenger || d == DivisionRookie || d == DivisionAll {
-		return true
-	}
-	raw := string(d)
-	if len(raw) < 2 || len(raw) > 24 {
-		return false
-	}
-	for i, r := range raw {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-		case r == '-':
-			if i == 0 {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// Divisions 返回内置组别（不含 all：它是筛选值，不是可创建的组别）。
-func Divisions() []Division {
-	return []Division{DivisionElite, DivisionChallenger, DivisionRookie}
-}
-
-// Label 返回组别中文名；自定义组别原样返回。
-func (d Division) Label() string {
-	switch d {
-	case DivisionAll:
-		return "全组别"
-	case DivisionElite:
-		return "精英组"
-	case DivisionChallenger:
-		return "挑战者组"
-	case DivisionRookie:
-		return "新人组"
-	default:
-		return string(d)
-	}
-}
-
 // DropMode 是跳点板选点顺序的生成模式。
 //
 //   - random：完全随机（默认，适合赛前娱乐局）
@@ -663,13 +605,17 @@ type Tournament struct {
 	Format           Format `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。
-	ScoringMode         ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`
-	Division            Division    `gorm:"size:16;not null;default:challenger;index" json:"division"`
-	MatchPointThreshold int         `gorm:"not null;default:50" json:"matchPointThreshold"`
-	KillsCapPerMatch    int         `gorm:"not null;default:0" json:"killsCapPerMatch"`
-	TotalMatches        int         `gorm:"not null;default:6" json:"totalMatches"`
-	CustomPoints        IntList     `gorm:"type:jsonb" json:"customPoints"`
-	RoomCode            string      `gorm:"size:64" json:"roomCode"`
+	ScoringMode ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`
+	// MinAverageElo 参赛门槛：上场名单的平均 ELO 至少多少才能报名，0 = 无限制（2026-12-16 起代替组别）。
+	MinAverageElo       int     `gorm:"not null;default:0" json:"minAverageElo"`
+	MatchPointThreshold int     `gorm:"not null;default:50" json:"matchPointThreshold"`
+	KillsCapPerMatch    int     `gorm:"not null;default:0" json:"killsCapPerMatch"`
+	TotalMatches        int     `gorm:"not null;default:6" json:"totalMatches"`
+	CustomPoints        IntList `gorm:"type:jsonb" json:"customPoints"`
+	// RewardType / Rewards 是本场奖励（2026-12-16 加的）：明细只有「奖品或现金」才有。
+	RewardType RewardType `gorm:"size:16;not null;default:none" json:"rewardType"`
+	Rewards    RewardList `gorm:"type:jsonb" json:"rewards"`
+	RoomCode   string     `gorm:"size:64" json:"roomCode"`
 	// DropMap / DropOrder 是「跳点板」：地图槽位与按模式抽出的选点顺序（teamID 列表）。
 	DropMap string `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
 	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。

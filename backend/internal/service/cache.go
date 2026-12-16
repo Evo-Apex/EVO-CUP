@@ -39,7 +39,7 @@ const (
 	cacheNSDetail = "tdetail"
 	// cacheNSStand 单赛事积分榜。
 	cacheNSStand = "tstand"
-	// cacheNSPoints 积分中心组别榜（版本号控制）。
+	// cacheNSPoints 积分中心总榜（版本号控制）。
 	cacheNSPoints = "pstand"
 
 	// cacheOpTimeout 单次 Redis 操作上限。超时按失败处理，请求回落到数据库。
@@ -55,7 +55,7 @@ const (
 	tournamentDetailTTL = 2 * time.Second
 	// tournamentStandingsTTL 单赛事积分榜缓存 2s。
 	tournamentStandingsTTL = 2 * time.Second
-	// pointsStandingsTTL 组别积分榜缓存 2s。
+	// pointsStandingsTTL 积分中心榜单缓存 2s。
 	pointsStandingsTTL = 2 * time.Second
 
 	// cacheL1TTLDefault 是进程内 L1 的默认 TTL（200ms）。
@@ -386,15 +386,15 @@ func (s *Service) AttachCache(client *redis.Client, localTTL time.Duration) *Cac
 func (s *Service) cacheOn() bool { return s.Cache.Enabled() }
 
 // listCacheKey 组装赛事列表 key：版本号 + 全部影响结果的参数。
-func (s *Service) listCacheKey(status, division string, limit, offset int) string {
+func (s *Service) listCacheKey(status, scope string, limit, offset int) string {
 	return cacheNSList + ":" + s.Cache.Version(s.ctx(), cacheNSList) + ":" +
-		status + ":" + division + ":" + strconv.Itoa(limit) + ":" + strconv.Itoa(offset)
+		status + ":" + scope + ":" + strconv.Itoa(limit) + ":" + strconv.Itoa(offset)
 }
 
 // InvalidateTournaments 让与某场赛事相关的缓存失效。
 //
 // 覆盖：所有赛事列表页（版本号 +1）、该赛事的详情与积分榜（精确 DEL）、
-// 组别积分榜（版本号 +1，因为它聚合了该赛事的成绩）。
+// 积分中心榜单（版本号 +1，因为它聚合了该赛事的成绩）。
 func (s *Service) InvalidateTournaments(tournamentID string) {
 	if !s.cacheOn() {
 		// 缓存关闭时仍要清本地：Enable/Disable 边界上不能让旧载荷漏出去。
@@ -412,7 +412,7 @@ func (s *Service) InvalidateTournaments(tournamentID string) {
 	}
 }
 
-// InvalidatePoints 只让组别积分榜失效（例如批量导入成绩后手动调用）。
+// InvalidatePoints 只让积分中心榜单失效（例如批量导入成绩后手动调用）。
 func (s *Service) InvalidatePoints() {
 	if !s.cacheOn() {
 		if s.Cache != nil {
