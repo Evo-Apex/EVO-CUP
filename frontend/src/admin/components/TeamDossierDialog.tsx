@@ -1,0 +1,156 @@
+import { Badge } from "@/components/ui/badge";
+import { TeamLogo } from "@/components/hud";
+import { Dialog } from "@/components/ui/dialog";
+import { formatDateTime } from "@/lib/format";
+import { regStatusLabel } from "@/lib/format";
+import type { TeamView } from "@/lib/types";
+
+import { EmptyBlock, Meta, TD, TH, THead, TR, TableWrap } from "./AdminKit";
+
+/**
+ * 战队档案弹窗：赛事战队管理里点队名开的那一层。
+ *
+ * 队伍数据由面板一次拉全 200 支后传进来（不二次请求），这里只负责摆：
+ * 头部 logo / 审核与冻结状态 / 简介，中间本场赛事的报名口径，
+ * 下面成员表（角色 / 段位 / EA ID / 入队时间）。
+ */
+
+const ROLE_LABELS: Record<string, string> = {
+  captain: "队长",
+  member: "队员",
+  sub: "替补",
+};
+
+const VERIFY_LABELS: Record<string, string> = {
+  approved: "审核通过",
+  pending: "待审核",
+  rejected: "已驳回",
+};
+
+export function TeamDossierDialog({
+  team,
+  reg,
+  open,
+  onOpenChange,
+}: {
+  team: TeamView | null;
+  reg?: { status: string; contactQq?: string; createdAt: string } | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const captain = team?.members.find((member) => member.userId === team.captainId) ?? null;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="战队档案"
+      description={team ? `${team.name}${team.tag ? ` · ${team.tag}` : ""}` : undefined}
+      className="max-w-2xl"
+    >
+      {team ? (
+        <div className="space-y-4">
+          <div className="flex items-start gap-3">
+            <TeamLogo src={team.logoUrl} name={team.name} size="lg" />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-display text-[15px] font-semibold text-ink">{team.name}</span>
+                {team.tag ? (
+                  <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                    {team.tag}
+                  </span>
+                ) : null}
+                {team.status === "suspended" ? (
+                  <Badge tone="danger" title={team.suspendedAt ? `停用于 ${formatDateTime(team.suspendedAt)}` : undefined}>
+                    冻结
+                  </Badge>
+                ) : (
+                  <Badge tone="muted">启用</Badge>
+                )}
+                {team.verifyStatus && team.verifyStatus !== "approved" ? (
+                  <Badge tone="ion">{VERIFY_LABELS[team.verifyStatus] ?? team.verifyStatus}</Badge>
+                ) : null}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                <span>成员 {team.memberCount} 人</span>
+                {captain ? <span>· 队长 {captain.username}</span> : null}
+                {team.elo && team.elo.rank > 0 ? (
+                  <span>· ELO {team.elo.average}（#{team.elo.rank}）</span>
+                ) : null}
+                <span>· 创建 {formatDateTime(team.createdAt)}</span>
+              </div>
+              {team.description ? (
+                <p className="mt-1.5 text-[12px] leading-5 text-muted">{team.description}</p>
+              ) : null}
+            </div>
+          </div>
+
+          {reg ? (
+            <div className="border border-line/70 bg-void/30 px-3 py-2">
+              <Meta>
+                本场报名：{regStatusLabel(reg.status)}
+                {reg.contactQq ? ` · 联系 QQ ${reg.contactQq}` : ""} · 报名于{" "}
+                {formatDateTime(reg.createdAt)}
+              </Meta>
+            </div>
+          ) : null}
+
+          <TableWrap>
+            <table className="w-full">
+              <THead>
+                <TR>
+                  <TH className="w-[34%]">成员</TH>
+                  <TH className="w-[14%]">角色</TH>
+                  <TH className="w-[18%]">段位</TH>
+                  <TH className="w-[20%]">EA ID</TH>
+                  <TH className="w-[14%]">加入</TH>
+                </TR>
+              </THead>
+              <tbody>
+                {(team.members ?? []).length === 0 ? (
+                  <TR>
+                    <TD colSpan={5}>
+                      <EmptyBlock title="还没有成员" hint="转会或邀请通过后名单会出现在这里" />
+                    </TD>
+                  </TR>
+                ) : (
+                  team.members.map((member) => (
+                    <TR key={member.userId}>
+                      <TD>
+                        <div className="flex items-center gap-2">
+                          <TeamLogo src={member.avatarUrl} name={member.username} size="xs" />
+                          <span className="min-w-0 truncate text-[12px] text-ink">
+                            {member.nickname || member.username}
+                            {member.nickname ? (
+                              <span className="ml-1.5 font-mono text-[11px] text-muted">
+                                {member.username}
+                              </span>
+                            ) : null}
+                          </span>
+                        </div>
+                      </TD>
+                      <TD>
+                        <Badge tone={member.role === "captain" ? "flare" : "muted"}>
+                          {ROLE_LABELS[member.role] ?? member.role}
+                        </Badge>
+                      </TD>
+                      <TD className="text-[12px] text-muted">
+                        {member.rankTierLabel || member.rankTier || "——"}
+                      </TD>
+                      <TD className="font-mono text-[12px] text-muted">{member.eaId || "——"}</TD>
+                      <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
+                        {formatDateTime(member.joinedAt)}
+                      </TD>
+                    </TR>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </TableWrap>
+        </div>
+      ) : (
+        <p className="py-4 text-[12px] text-muted">战队数据加载中…</p>
+      )}
+    </Dialog>
+  );
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Search, Trash2, UserPlus, UsersRound } from "lucide-react";
 import { toast } from "sonner";
@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
-import type { TeamBrief } from "@/lib/types";
+import type { TeamBrief, TeamView } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -21,13 +21,19 @@ import {
   TR,
   TableWrap,
 } from "../components/AdminKit";
+import { Pager } from "./Pager";
+import { TeamDossierDialog } from "./TeamDossierDialog";
 
 /**
  * 赛事战队管理：针对一场赛事手动添加 / 删除战队。
  *
  * 添加走 POST /admin/tournaments/:id/registrations（运营拍板，不走选手侧
- * 报名闸）；删除复用 bulk-delete 的 registrations 资源（单条 ids），
+ * 报名闸）；删除复用 bulk-delete 的 registrations 资源（单条或批量），
  * 与报名管理页同一套名额副作用，不另开口径。
+ *
+ * 列表侧三件便捷：队名搜索过滤、分页（默认 10 条/页）、页内多选批量移出；
+ * 点队名开战队档案弹窗（成员 / 段位 / 审核状态），队伍数据一次拉全 200 支
+ * 在面板里做映射，弹窗不再发第二次请求。
  */
 
 interface ManageRegRow {
@@ -52,7 +58,12 @@ export function TeamManagePanel({
 
   const [keyword, setKeyword] = useState("");
   const [search, setSearch] = useState("");
+  const [teamFilter, setTeamFilter] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [dossierTeamId, setDossierTeamId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(keyword.trim().toLowerCase()), 300);
@@ -63,9 +74,18 @@ export function TeamManagePanel({
     if (!open) {
       setKeyword("");
       setSearch("");
+      setTeamFilter("");
       setConfirmId(null);
+      setSelectedIds(new Set());
+      setDossierTeamId(null);
+      setPage(1);
     }
   }, [open]);
+
+  // 换赛事 / 换筛选 / 换条数都回到第一页，免得停在空页上。
+  useEffect(() => {
+    setPage(1);
+  }, [tournamentId, teamFilter, pageSize]);
 
   const regsQuery = useQuery({
     queryKey: qk.admin("registrations", `manage:${tournamentId}`),
@@ -83,6 +103,13 @@ export function TeamManagePanel({
     enabled: open,
   });
 
+  // 档案弹窗的队伍来源：一次拉全 200 支做 id → TeamView 映射。
+  const teamsMapQuery = useQuery({
+    queryKey: qk.admin("teams", "manage-dossier"),
+    queryFn: () => api.get<{ items: TeamView[] }>("/admin/teams?limit=200"),
+    enabled: open,
+  });
+
   const rows = regsQuery.data?.items ?? [];
   // 「已在阵中」只挡活记录：withdrawn / disqualified 的队后端走复活分支，
   // 界面上不该把它们灰掉，否则移出过的队再也加不回来。
@@ -92,6 +119,40 @@ export function TeamManagePanel({
       .map((row) => row.team?.id)
       .filter(Boolean),
   );
+
+  const filteredRows = useMemo(() => {
+    const needle = teamFilter.trim().toLowerCase();
+    if (!needle) return rows;
+    return rows.filter((row) => {
+      const name = (row.team?.name ?? "").toLowerCase();
+      const tag = (row.team?.tag ?? "").toLowerCase();
+      return name.includes(needle) || tag.includes(needle);
+    });
+  }, [rows, teamFilter]);
+
+  const pagedRows = useMemo(
+    () => filteredRows.slice((page - 1) * pageSize, page * pageSize),
+    [filteredRows, page, pageSize],
+  );
+
+  const pageIds = useMemo(() => pagedRows.map((row) => row.id), [pagedRows]);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+  const togglePage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) pageIds.forEach((id) => next.delete(id));
+      else pageIds.forEach((id) => next.add(id));
+      return next;
+    });
+  };
+  const toggleRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
@@ -129,176 +190,280 @@ export function TeamManagePanel({
     },
   });
 
-  const pending = addMutation.isPending || removeMutation.isPending;
+  const bulkRemoveMutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      api.post<{ deleted?: number; failed?: unknown[] }>("/admin/bulk-delete", {
+        resource: "registrations",
+        ids,
+      }),
+    onSuccess: (result, vars) => {
+      const failed = Array.isArray(result?.failed) ? result.failed.length : 0;
+      toast.success(
+        failed > 0
+          ? `移出 ${vars.length - failed} 支，${failed} 支被拒绝`
+          : `${vars.length} 支战队已移出本场赛事`,
+      );
+      setSelectedIds(new Set());
+      invalidate();
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
+  const pending =
+    addMutation.isPending || removeMutation.isPending || bulkRemoveMutation.isPending;
+  const selectedCount = selectedIds.size;
+  const dossierTeam =
+    teamsMapQuery.data?.items.find((team) => team.id === dossierTeamId) ?? null;
+  const dossierReg = rows.find((row) => row.team?.id === dossierTeamId) ?? null;
 
   return (
     <div className="space-y-4">
-        <div className="border border-line/70 bg-void/30 p-3">
-          <Label htmlFor="team-manage-search" className="mb-1.5 block">
-            添加战队
-          </Label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-            <Input
-              id="team-manage-search"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="搜战队名 / 缩写…"
-              className="pl-8"
-              autoComplete="off"
-            />
-          </div>
-          <div className="mt-2 max-h-56 space-y-1 overflow-y-auto">
-            {teamsQuery.isLoading ? (
-              <p className="px-1 py-2 text-[12px] text-muted">加载战队…</p>
-            ) : (teamsQuery.data?.items ?? []).length === 0 ? (
-              <p className="px-1 py-2 text-[12px] text-muted">没搜到战队</p>
-            ) : (
-              (teamsQuery.data?.items ?? []).map((team) => {
-                const taken = takenTeamIds.has(team.id);
-                return (
-                  <div
-                    key={team.id}
-                    className="flex items-center gap-2 border border-line/50 bg-void/20 px-2 py-1.5"
-                  >
-                    <TeamLogo src={team.logoUrl} name={team.name} size="xs" />
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
-                      {team.name}
-                      {team.tag ? (
-                        <span className="ml-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-                          {team.tag}
-                        </span>
-                      ) : null}
-                    </span>
-                    {taken ? (
-                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted/70">
-                        已在阵中
-                      </span>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 gap-1.5 px-2"
-                        disabled={pending}
-                        onClick={() => addMutation.mutate(team.id)}
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        添加
-                      </Button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
+      <div className="border border-line/70 bg-void/30 p-3">
+        <Label htmlFor="team-manage-search" className="mb-1.5 block">
+          添加战队
+        </Label>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+          <Input
+            id="team-manage-search"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            placeholder="搜战队名 / 缩写…"
+            className="pl-8"
+            autoComplete="off"
+          />
         </div>
-
-        <div>
-          <div className="mb-1.5 flex items-center gap-2">
-            <UsersRound className="h-3.5 w-3.5 text-muted" />
-            <Meta>当前报名（{rows.length}）</Meta>
-            {regsQuery.isFetching ? <Loader2 className="h-3 w-3 animate-spin text-muted" /> : null}
-          </div>
-          <TableWrap>
-            <table className="w-full">
-              <THead>
-                <TR>
-                  <TH className="w-[34%]">战队</TH>
-                  <TH className="w-[16%]">状态</TH>
-                  <TH className="w-[12%]">阵容</TH>
-                  <TH className="w-[16%]">联系 QQ</TH>
-                  <TH className="w-[14%]">报名时间</TH>
-                  <TH className="w-12 text-right">操作</TH>
-                </TR>
-              </THead>
-              <tbody>
-                {regsQuery.isLoading ? (
-                  <TR>
-                    <TD colSpan={6}>
-                      <p className="py-3 text-[12px] text-muted">加载报名…</p>
-                    </TD>
-                  </TR>
-                ) : rows.length === 0 ? (
-                  <TR>
-                    <TD colSpan={6}>
-                      <EmptyBlock title="还没有战队报名" hint="上面搜一支战队，点「添加」放进本场赛事" />
-                    </TD>
-                  </TR>
-                ) : (
-                  rows.map((row) => (
-                    <TR key={row.id}>
-                      <TD>
-                        <div className="flex items-center gap-2">
-                          <TeamLogo src={row.team?.logoUrl} name={row.team?.name ?? "?"} size="xs" />
-                          <span className="min-w-0 truncate text-[12px] text-ink">
-                            {row.team?.name ?? "——"}
-                            {row.team?.tag ? (
-                              <span className="ml-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-                                {row.team.tag}
-                              </span>
-                            ) : null}
-                          </span>
-                        </div>
-                      </TD>
-                      <TD>
-                        <Badge tone={row.status === "confirmed" ? "success" : row.status === "withdrawn" || row.status === "disqualified" ? "danger" : "ion"}>
-                          {regStatusLabel(row.status)}
-                        </Badge>
-                      </TD>
-                      <TD className="font-mono text-[12px] tabular-nums text-muted">
-                        {row.roster?.length ?? row.teamSize ?? 0} 人
-                      </TD>
-                      <TD className="font-mono text-[12px] text-muted">{row.contactQq || "——"}</TD>
-                      <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
-                        {formatDateTime(row.createdAt)}
-                      </TD>
-                      <TD className="text-right">
-                        {confirmId === row.id ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-2 text-ember"
-                              disabled={pending}
-                              onClick={() => removeMutation.mutate(row.id)}
-                            >
-                              确认移出
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-2"
-                              disabled={pending}
-                              onClick={() => setConfirmId(null)}
-                            >
-                              取消
-                            </Button>
-                          </span>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            title="移出本场赛事"
-                            aria-label={`移出《${tournament?.title ?? ""}》的战队 ${row.team?.name ?? ""}`}
-                            onClick={() => setConfirmId(row.id)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        )}
-                      </TD>
-                    </TR>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </TableWrap>
+        <div className="mt-2 max-h-56 space-y-1 overflow-y-auto">
+          {teamsQuery.isLoading ? (
+            <p className="px-1 py-2 text-[12px] text-muted">加载战队…</p>
+          ) : (teamsQuery.data?.items ?? []).length === 0 ? (
+            <p className="px-1 py-2 text-[12px] text-muted">没搜到战队</p>
+          ) : (
+            (teamsQuery.data?.items ?? []).map((team) => {
+              const taken = takenTeamIds.has(team.id);
+              return (
+                <div
+                  key={team.id}
+                  className="flex items-center gap-2 border border-line/50 bg-void/20 px-2 py-1.5"
+                >
+                  <TeamLogo src={team.logoUrl} name={team.name} size="xs" />
+                  <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
+                    {team.name}
+                    {team.tag ? (
+                      <span className="ml-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                        {team.tag}
+                      </span>
+                    ) : null}
+                  </span>
+                  {taken ? (
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted/70">
+                      已在阵中
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 gap-1.5 px-2"
+                      disabled={pending}
+                      onClick={() => addMutation.mutate(team.id)}
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      添加
+                    </Button>
+                  )}
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
+
+      <div>
+        <div className="mb-1.5 flex flex-wrap items-center gap-2">
+          <UsersRound className="h-3.5 w-3.5 text-muted" />
+          <Meta>当前报名（{filteredRows.length}）</Meta>
+          {regsQuery.isFetching ? <Loader2 className="h-3 w-3 animate-spin text-muted" /> : null}
+          <div className="ml-auto flex items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <Input
+                value={teamFilter}
+                onChange={(event) => setTeamFilter(event.target.value)}
+                placeholder="过滤队名…"
+                className="h-7 w-40 pl-8 text-[12px]"
+                autoComplete="off"
+              />
+            </div>
+            {selectedCount > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 gap-1.5 px-2 text-ember"
+                disabled={pending}
+                onClick={() => bulkRemoveMutation.mutate([...selectedIds])}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                移出选中（{selectedCount}）
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        <TableWrap>
+          <table className="w-full">
+            <THead>
+              <TR>
+                <TH className="w-8">
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected}
+                    onChange={togglePage}
+                    disabled={pageIds.length === 0}
+                    aria-label="选择本页全部"
+                    className="h-3.5 w-3.5 cursor-pointer accent-ember"
+                  />
+                </TH>
+                <TH className="w-[32%]">战队</TH>
+                <TH className="w-[16%]">状态</TH>
+                <TH className="w-[10%]">阵容</TH>
+                <TH className="w-[14%]">联系 QQ</TH>
+                <TH className="w-[16%]">报名时间</TH>
+                <TH className="w-12 text-right">操作</TH>
+              </TR>
+            </THead>
+            <tbody>
+              {regsQuery.isLoading ? (
+                <TR>
+                  <TD colSpan={7}>
+                    <p className="py-3 text-[12px] text-muted">加载报名…</p>
+                  </TD>
+                </TR>
+              ) : pagedRows.length === 0 ? (
+                <TR>
+                  <TD colSpan={7}>
+                    <EmptyBlock
+                      title={teamFilter ? "没有匹配的战队" : "还没有战队报名"}
+                      hint={teamFilter ? "换个过滤词试试" : "上面搜一支战队，点「添加」放进本场赛事"}
+                    />
+                  </TD>
+                </TR>
+              ) : (
+                pagedRows.map((row) => (
+                  <TR key={row.id}>
+                    <TD>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(row.id)}
+                        onChange={() => toggleRow(row.id)}
+                        aria-label={`选择 ${row.team?.name ?? row.id}`}
+                        className="h-3.5 w-3.5 cursor-pointer accent-ember"
+                      />
+                    </TD>
+                    <TD>
+                      <div className="flex items-center gap-2">
+                        <TeamLogo src={row.team?.logoUrl} name={row.team?.name ?? "?"} size="xs" />
+                        <button
+                          type="button"
+                          className="min-w-0 truncate text-left text-[12px] text-ink hover:underline"
+                          title={`查看 ${row.team?.name ?? ""} 的战队档案`}
+                          onClick={() => setDossierTeamId(row.team?.id ?? null)}
+                        >
+                          {row.team?.name ?? "——"}
+                          {row.team?.tag ? (
+                            <span className="ml-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                              {row.team.tag}
+                            </span>
+                          ) : null}
+                        </button>
+                      </div>
+                    </TD>
+                    <TD>
+                      <Badge
+                        tone={
+                          row.status === "confirmed"
+                            ? "success"
+                            : row.status === "withdrawn" || row.status === "disqualified"
+                              ? "danger"
+                              : "ion"
+                        }
+                      >
+                        {regStatusLabel(row.status)}
+                      </Badge>
+                    </TD>
+                    <TD className="font-mono text-[12px] tabular-nums text-muted">
+                      {row.roster?.length ?? row.teamSize ?? 0} 人
+                    </TD>
+                    <TD className="font-mono text-[12px] text-muted">{row.contactQq || "——"}</TD>
+                    <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
+                      {formatDateTime(row.createdAt)}
+                    </TD>
+                    <TD className="text-right">
+                      {confirmId === row.id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-ember"
+                            disabled={pending}
+                            onClick={() => removeMutation.mutate(row.id)}
+                          >
+                            确认移出
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2"
+                            disabled={pending}
+                            onClick={() => setConfirmId(null)}
+                          >
+                            取消
+                          </Button>
+                        </span>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          title="移出本场赛事"
+                          aria-label={`移出《${tournament?.title ?? ""}》的战队 ${row.team?.name ?? ""}`}
+                          onClick={() => setConfirmId(row.id)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </TD>
+                  </TR>
+                ))
+              )}
+            </tbody>
+          </table>
+        </TableWrap>
+
+        <Pager
+          total={filteredRows.length}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={setPageSize}
+          sizes={[10, 25, 50]}
+        />
+      </div>
+
+      <TeamDossierDialog
+        team={dossierTeam}
+        reg={dossierReg}
+        open={Boolean(dossierTeamId)}
+        onOpenChange={(next) => {
+          if (!next) setDossierTeamId(null);
+        }}
+      />
+    </div>
   );
 }
 
