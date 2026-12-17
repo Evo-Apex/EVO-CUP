@@ -414,6 +414,36 @@ function EditUserDialog({
       }
     >
       <form id="edit-user-form" className="space-y-4" onSubmit={onSubmit} noValidate>
+        {/* 复核块：头像 + 行内全字段——用户自己上传的图与资料在这里一眼对完。 */}
+        {user ? (
+          <div className="flex items-start gap-4 border border-line/70 bg-void/30 p-3">
+            <TeamLogo src={user.avatarUrl} name={user.username} size="lg" />
+            <dl className="grid min-w-0 flex-1 gap-x-4 gap-y-1 text-[12px]">
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">邮箱</dt>
+                <dd className="min-w-0 truncate text-ink">{user.email}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">EA ID</dt>
+                <dd className="min-w-0 truncate text-ink">{user.eaId || "—"}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">战队</dt>
+                <dd className="min-w-0 truncate text-ink">
+                  {user.teamName ? `${user.teamName}${user.teamTag ? ` · ${user.teamTag}` : ""}` : "—"}
+                </dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">段位</dt>
+                <dd className="min-w-0 truncate text-ink">{user.rankTierLabel || user.rankTier || "—"}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">注册</dt>
+                <dd className="min-w-0 truncate text-ink">{user.createdAt?.slice(0, 10) || "—"}</dd>
+              </div>
+            </dl>
+          </div>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="eu-username">

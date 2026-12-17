@@ -528,6 +528,26 @@ function EditTeamDialog({
       }
     >
       <form id="admin-edit-team-form" className="space-y-4" onSubmit={onSubmit} noValidate>
+        {/* 复核块：队徽 + 行内信息——队徽是队长上传的图，复核时对着看。 */}
+        {team ? (
+          <div className="flex items-start gap-4 border border-line/70 bg-void/30 p-3">
+            <TeamLogo src={team.logoUrl} name={team.name} size="lg" />
+            <dl className="grid min-w-0 flex-1 gap-x-4 gap-y-1 text-[12px]">
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">缩写</dt>
+                <dd className="min-w-0 truncate font-mono uppercase text-ink">{team.tag || "—"}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">成员</dt>
+                <dd className="min-w-0 truncate text-ink">{team.members?.length ?? 0} 人</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">简介</dt>
+                <dd className="min-w-0 truncate text-ink">{team.description || "—"}</dd>
+              </div>
+            </dl>
+          </div>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="et-name">队名</Label>

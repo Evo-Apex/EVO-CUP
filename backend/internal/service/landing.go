@@ -524,6 +524,11 @@ func (s *Service) landingView(b *landingBoard, viewer *model.User) (*LandingView
 	view := &LandingView{Mode: b.setting.Mode, Phase: "ship", Maps: []model.LandingMap{}, Order: b.setting.Order, Seconds: b.setting.Seconds,
 		DrawAt: registrationCloseTime(t.StartsAt), StartAt: b.startAt(), Now: time.Now().UTC(), Teams: []LandingTeamView{}, Upcoming: []string{}}
 	if b.setting.Mode == model.LandingShip {
+		// 跳伞期没有选点板，但地图面板不能对着空 maps 硬渲染：把模板全图
+		// 塞进 view 当预览，前端 MapStage 拿得到 spots，跳点图露脸不断链。
+		for _, preview := range model.LandingMaps {
+			view.Maps = append(view.Maps, preview)
+		}
 		return view, nil
 	}
 	for _, id := range b.setting.Maps {
