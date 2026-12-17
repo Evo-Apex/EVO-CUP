@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Search, Trash2, UserPlus, UsersRound } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Search,
+  Trash2,
+  UserPlus,
+  UsersRound,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { TeamLogo } from "@/components/hud";
@@ -10,7 +18,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
-import type { TeamBrief, TeamView } from "@/lib/types";
+import type { TeamView } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -31,20 +39,23 @@ import { TeamDossierDialog } from "./TeamDossierDialog";
  * 报名闸）；删除复用 bulk-delete 的 registrations 资源（单条或批量），
  * 与报名管理页同一套名额副作用，不另开口径。
  *
- * 列表侧三件便捷：队名搜索过滤、分页（默认 10 条/页）、页内多选批量移出；
- * 点队名开战队档案弹窗（成员 / 段位 / 审核状态），队伍数据一次拉全 200 支
- * 在面板里做映射，弹窗不再发第二次请求。
+ * 添加区与报名列表各自分页（10 条/页）：添加区支持队名过滤、只看可添加、
+ * 页内多选批量添加（逐条提交、失败汇总进 toast）；报名列表支持过滤、
+ * 多选批量移出。点队名开战队档案弹窗。队伍数据一次拉全 200 支，
+ * 添加区 / 档案弹窗共用这份映射，不再各发请求。
  */
 
 interface ManageRegRow {
   id: string;
   status: string;
   createdAt: string;
-  team: TeamBrief | null;
+  team: { id: string; name: string; tag: string; logoUrl: string } | null;
   teamSize?: number;
   roster?: { id: string; name: string }[];
   contactQq?: string;
 }
+
+const PICKER_PAGE_SIZE = 10;
 
 export function TeamManagePanel({
   tournament,
@@ -64,6 +75,10 @@ export function TeamManagePanel({
   const [dossierTeamId, setDossierTeamId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  // 添加区自己的状态：分页 + 多选 + 只看可添加。
+  const [pickerPage, setPickerPage] = useState(1);
+  const [pickerSelected, setPickerSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [hideTaken, setHideTaken] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(keyword.trim().toLowerCase()), 300);
@@ -79,13 +94,20 @@ export function TeamManagePanel({
       setSelectedIds(new Set());
       setDossierTeamId(null);
       setPage(1);
+      setPickerPage(1);
+      setPickerSelected(new Set());
+      setHideTaken(false);
     }
   }, [open]);
 
-  // 换赛事 / 换筛选 / 换条数都回到第一页，免得停在空页上。
+  // 换赛事 / 换过滤 / 换条数都回到第一页，免得停在空页上。
   useEffect(() => {
     setPage(1);
   }, [tournamentId, teamFilter, pageSize]);
+
+  useEffect(() => {
+    setPickerPage(1);
+  }, [tournamentId, search, hideTaken]);
 
   const regsQuery = useQuery({
     queryKey: qk.admin("registrations", `manage:${tournamentId}`),
@@ -96,14 +118,7 @@ export function TeamManagePanel({
     enabled: open && Boolean(tournamentId),
   });
 
-  const teamsQuery = useQuery({
-    queryKey: qk.admin("teams", `manage:${search}`),
-    queryFn: () =>
-      api.get<{ items: TeamBrief[] }>(`/admin/teams?q=${encodeURIComponent(search)}&limit=20`),
-    enabled: open,
-  });
-
-  // 档案弹窗的队伍来源：一次拉全 200 支做 id → TeamView 映射。
+  // 队伍映射：添加区与档案弹窗共用，一次拉全 200 支。
   const teamsMapQuery = useQuery({
     queryKey: qk.admin("teams", "manage-dossier"),
     queryFn: () => api.get<{ items: TeamView[] }>("/admin/teams?limit=200"),
@@ -113,12 +128,52 @@ export function TeamManagePanel({
   const rows = regsQuery.data?.items ?? [];
   // 「已在阵中」只挡活记录：withdrawn / disqualified 的队后端走复活分支，
   // 界面上不该把它们灰掉，否则移出过的队再也加不回来。
-  const takenTeamIds = new Set(
-    rows
-      .filter((row) => ["pending", "confirmed", "waitlist"].includes(row.status))
-      .map((row) => row.team?.id)
-      .filter(Boolean),
+  const takenTeamIds = useMemo(
+    () =>
+      new Set(
+        rows
+          .filter((row) => ["pending", "confirmed", "waitlist"].includes(row.status))
+          .map((row) => row.team?.id)
+          .filter(Boolean),
+      ),
+    [rows],
   );
+
+  // ---- 添加区：过滤 + 分页 + 多选 ----
+  const allTeams = teamsMapQuery.data?.items ?? [];
+  const pickerRows = useMemo(() => {
+    const needle = search;
+    return allTeams
+      .filter((team) => {
+        if (needle) {
+          const name = team.name.toLowerCase();
+          const tag = (team.tag ?? "").toLowerCase();
+          if (!name.includes(needle) && !tag.includes(needle)) return false;
+        }
+        if (hideTaken && takenTeamIds.has(team.id)) return false;
+        return true;
+      })
+      .slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE);
+  }, [allTeams, search, hideTaken, takenTeamIds, pickerPage]);
+
+  const pickerPages = Math.max(1, Math.ceil((allTeams.filter((team) => {
+    if (search) {
+      const name = team.name.toLowerCase();
+      const tag = (team.tag ?? "").toLowerCase();
+      if (!name.includes(search) && !tag.includes(search)) return false;
+    }
+    if (hideTaken && takenTeamIds.has(team.id)) return false;
+    return true;
+  }).length) / PICKER_PAGE_SIZE));
+
+  const togglePicker = (id: string) => {
+    setPickerSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const filteredRows = useMemo(() => {
     const needle = teamFilter.trim().toLowerCase();
@@ -161,12 +216,43 @@ export function TeamManagePanel({
 
   const addMutation = useMutation({
     mutationFn: (teamId: string) =>
-      api.post<ManageRegRow>(`/admin/tournaments/${encodeURIComponent(tournamentId)}/registrations`, {
-        teamId,
-      }),
+      api.post<ManageRegRow>(
+        `/admin/tournaments/${encodeURIComponent(tournamentId)}/registrations`,
+        { teamId },
+      ),
     onSuccess: (saved) => {
       toast.success(`战队「${saved.team?.name ?? ""}」已添加进本场赛事`);
       setConfirmId(null);
+      invalidate();
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
+  // 批量添加：逐条提交（服务端逐条判定 409/复活），失败项汇总进 toast。
+  const batchAddMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const failed: string[] = [];
+      for (const id of ids) {
+        try {
+          await api.post<ManageRegRow>(
+            `/admin/tournaments/${encodeURIComponent(tournamentId)}/registrations`,
+            { teamId: id },
+          );
+        } catch {
+          failed.push(id);
+        }
+      }
+      return { ok: ids.length - failed.length, failed: failed.length };
+    },
+    onSuccess: (result) => {
+      if (result.failed > 0) {
+        toast.success(`添加 ${result.ok} 支，${result.failed} 支被拒绝（已在阵中？）`);
+      } else {
+        toast.success(`${result.ok} 支战队已添加进本场赛事`);
+      }
+      setPickerSelected(new Set());
       invalidate();
     },
     onError: (error) => {
@@ -212,18 +298,46 @@ export function TeamManagePanel({
   });
 
   const pending =
-    addMutation.isPending || removeMutation.isPending || bulkRemoveMutation.isPending;
+    addMutation.isPending ||
+    batchAddMutation.isPending ||
+    removeMutation.isPending ||
+    bulkRemoveMutation.isPending;
   const selectedCount = selectedIds.size;
+  const pickerSelectedCount = pickerSelected.size;
   const dossierTeam =
-    teamsMapQuery.data?.items.find((team) => team.id === dossierTeamId) ?? null;
+    allTeams.find((team) => team.id === dossierTeamId) ?? null;
   const dossierReg = rows.find((row) => row.team?.id === dossierTeamId) ?? null;
 
   return (
     <div className="space-y-4">
       <div className="border border-line/70 bg-void/30 p-3">
-        <Label htmlFor="team-manage-search" className="mb-1.5 block">
-          添加战队
-        </Label>
+        <div className="mb-1.5 flex flex-wrap items-center gap-2">
+          <Label htmlFor="team-manage-search" className="block">
+            添加战队
+          </Label>
+          <label className="ml-auto flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+            <input
+              type="checkbox"
+              checked={hideTaken}
+              onChange={(event) => setHideTaken(event.target.checked)}
+              className="h-3.5 w-3.5 cursor-pointer accent-ember"
+            />
+            只看可添加
+          </label>
+          {pickerSelectedCount > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 gap-1.5 px-2 text-ember"
+              disabled={pending}
+              onClick={() => batchAddMutation.mutate([...pickerSelected])}
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              添加选中（{pickerSelectedCount}）
+            </Button>
+          ) : null}
+        </div>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <Input
@@ -235,19 +349,28 @@ export function TeamManagePanel({
             autoComplete="off"
           />
         </div>
-        <div className="mt-2 max-h-56 space-y-1 overflow-y-auto">
-          {teamsQuery.isLoading ? (
+        <div className="mt-2 max-h-72 space-y-1 overflow-y-auto">
+          {teamsMapQuery.isLoading ? (
             <p className="px-1 py-2 text-[12px] text-muted">加载战队…</p>
-          ) : (teamsQuery.data?.items ?? []).length === 0 ? (
-            <p className="px-1 py-2 text-[12px] text-muted">没搜到战队</p>
+          ) : pickerRows.length === 0 ? (
+            <p className="px-1 py-2 text-[12px] text-muted">
+              {allTeams.length === 0 ? "还没有战队" : "没搜到战队，或都被过滤掉了"}
+            </p>
           ) : (
-            (teamsQuery.data?.items ?? []).map((team) => {
+            pickerRows.map((team) => {
               const taken = takenTeamIds.has(team.id);
               return (
                 <div
                   key={team.id}
                   className="flex items-center gap-2 border border-line/50 bg-void/20 px-2 py-1.5"
                 >
+                  <input
+                    type="checkbox"
+                    checked={pickerSelected.has(team.id)}
+                    onChange={() => togglePicker(team.id)}
+                    aria-label={`选择战队 ${team.name}`}
+                    className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-ember"
+                  />
                   <TeamLogo src={team.logoUrl} name={team.name} size="xs" />
                   <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
                     {team.name}
@@ -256,6 +379,9 @@ export function TeamManagePanel({
                         {team.tag}
                       </span>
                     ) : null}
+                    <span className="ml-1.5 font-mono text-[11px] text-muted/70">
+                      {team.memberCount ?? 0} 人
+                    </span>
                   </span>
                   {taken ? (
                     <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted/70">
@@ -278,6 +404,34 @@ export function TeamManagePanel({
               );
             })
           )}
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <Meta>共 {pickerPages * PICKER_PAGE_SIZE > allTeams.length ? allTeams.length : pickerPages * PICKER_PAGE_SIZE} 支可列</Meta>
+          <div className="flex items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              disabled={pickerPage <= 1}
+              onClick={() => setPickerPage(pickerPage - 1)}
+              aria-label="添加区上一页"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </Button>
+            <span className="min-w-12 text-center font-mono text-[12px] tabular-nums text-muted">
+              {pickerPage} / {pickerPages}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              disabled={pickerPage >= pickerPages}
+              onClick={() => setPickerPage(pickerPage + 1)}
+              aria-label="添加区下一页"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -315,24 +469,22 @@ export function TeamManagePanel({
         <TableWrap>
           <table className="w-full">
             <THead>
-              <TR>
-                <TH className="w-8">
-                  <input
-                    type="checkbox"
-                    checked={allPageSelected}
-                    onChange={togglePage}
-                    disabled={pageIds.length === 0}
-                    aria-label="选择本页全部"
-                    className="h-3.5 w-3.5 cursor-pointer accent-ember"
-                  />
-                </TH>
-                <TH className="w-[32%]">战队</TH>
-                <TH className="w-[16%]">状态</TH>
-                <TH className="w-[10%]">阵容</TH>
-                <TH className="w-[14%]">联系 QQ</TH>
-                <TH className="w-[16%]">报名时间</TH>
-                <TH className="w-12 text-right">操作</TH>
-              </TR>
+              <TH className="w-8">
+                <input
+                  type="checkbox"
+                  checked={allPageSelected}
+                  onChange={togglePage}
+                  disabled={pageIds.length === 0}
+                  aria-label="选择本页全部"
+                  className="h-3.5 w-3.5 cursor-pointer accent-ember"
+                />
+              </TH>
+              <TH className="w-[32%]">战队</TH>
+              <TH className="w-[16%]">状态</TH>
+              <TH className="w-[10%]">阵容</TH>
+              <TH className="w-[14%]">联系 QQ</TH>
+              <TH className="w-[16%]">报名时间</TH>
+              <TH className="w-12 text-right">操作</TH>
             </THead>
             <tbody>
               {regsQuery.isLoading ? (

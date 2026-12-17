@@ -22,10 +22,26 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 const VERIFY_LABELS: Record<string, string> = {
+  none: "未审核",
   approved: "审核通过",
   pending: "待审核",
   rejected: "已驳回",
 };
+
+const VERIFY_TONES: Record<string, "muted" | "success" | "ion" | "danger"> = {
+  none: "muted",
+  approved: "success",
+  pending: "ion",
+  rejected: "danger",
+};
+
+/** 零值时间兜底：0001-01-01 这种占位创建时间显示成破折号，不糊一脸日期。 */
+function formatStableDate(value: string | null | undefined): string {
+  if (!value) return "——";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime()) || parsed.getFullYear() <= 1900) return "——";
+  return formatDateTime(value);
+}
 
 export function TeamDossierDialog({
   team,
@@ -67,8 +83,10 @@ export function TeamDossierDialog({
                 ) : (
                   <Badge tone="muted">启用</Badge>
                 )}
-                {team.verifyStatus && team.verifyStatus !== "approved" ? (
-                  <Badge tone="ion">{VERIFY_LABELS[team.verifyStatus] ?? team.verifyStatus}</Badge>
+                {team.verifyStatus ? (
+                  <Badge tone={VERIFY_TONES[team.verifyStatus] ?? "muted"}>
+                    {VERIFY_LABELS[team.verifyStatus] ?? team.verifyStatus}
+                  </Badge>
                 ) : null}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
@@ -77,7 +95,7 @@ export function TeamDossierDialog({
                 {team.elo && team.elo.rank > 0 ? (
                   <span>· ELO {team.elo.average}（#{team.elo.rank}）</span>
                 ) : null}
-                <span>· 创建 {formatDateTime(team.createdAt)}</span>
+                <span>· 创建 {formatStableDate(team.createdAt)}</span>
               </div>
               {team.description ? (
                 <p className="mt-1.5 text-[12px] leading-5 text-muted">{team.description}</p>
@@ -98,13 +116,11 @@ export function TeamDossierDialog({
           <TableWrap>
             <table className="w-full">
               <THead>
-                <TR>
-                  <TH className="w-[34%]">成员</TH>
-                  <TH className="w-[14%]">角色</TH>
-                  <TH className="w-[18%]">段位</TH>
-                  <TH className="w-[20%]">EA ID</TH>
-                  <TH className="w-[14%]">加入</TH>
-                </TR>
+                <TH className="w-[34%]">成员</TH>
+                <TH className="w-[14%]">角色</TH>
+                <TH className="w-[18%]">段位</TH>
+                <TH className="w-[20%]">EA ID</TH>
+                <TH className="w-[14%]">加入</TH>
               </THead>
               <tbody>
                 {(team.members ?? []).length === 0 ? (
@@ -121,7 +137,7 @@ export function TeamDossierDialog({
                           <TeamLogo src={member.avatarUrl} name={member.username} size="xs" />
                           <span className="min-w-0 truncate text-[12px] text-ink">
                             {member.nickname || member.username}
-                            {member.nickname ? (
+                            {member.nickname && member.nickname !== member.username ? (
                               <span className="ml-1.5 font-mono text-[11px] text-muted">
                                 {member.username}
                               </span>
@@ -139,7 +155,7 @@ export function TeamDossierDialog({
                       </TD>
                       <TD className="font-mono text-[12px] text-muted">{member.eaId || "——"}</TD>
                       <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
-                        {formatDateTime(member.joinedAt)}
+                        {formatStableDate(member.joinedAt)}
                       </TD>
                     </TR>
                   ))
