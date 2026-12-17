@@ -1037,11 +1037,9 @@ function DeleteRoleDialog({
 /* 保存走 PUT 整矩阵差集（与默认相同的格回收覆盖行），重置走 DELETE 一键回默认。 */
 /* -------------------------------------------------------------------------- */
 
-/** 页面开放登记（与后端 pageAccessDefs 同一张表）：角色抽屉与管理员名单
- *  都按它认 page.* 键——新页面要按人/按角色开关，在这里加一行。 */
-const PAGE_ACCESS: { key: string; label: string; path: string }[] = [
-  { key: "page.admins", label: "管理员页", path: "/admin/admins" },
-];
+/** 页面开放登记剔除（2026-12-17 爸爸拍板）：page.* 的角色级开关从矩阵抽屉
+ *  移除，归「管理员」名单的逐人开关管（Admins.tsx 走 API 的 pages 字段，
+ *  后端 pageAccessDefs 仍是唯一事实源）；矩阵只摆权限目录里的键。 */
 
 function RoleDrawer({
   roleKey,
@@ -1133,15 +1131,7 @@ function RoleDrawer({
           (item) => (draft[item.key] ?? false) !== (detail.permissions[item.key] ?? false),
         ).length
       : 0;
-  /** 页面开放的改动数：保存按钮也要认页面开关（它不在权限目录里）。 */
-  const pageDirtyCells =
-    detail && draft
-      ? PAGE_ACCESS.filter(
-          (page) => (draft[page.key] ?? true) !== (detail.permissions[page.key] ?? true),
-        ).length
-      : 0;
-  const dirtyTotal = dirtyCells + pageDirtyCells;
-  const dirty = dirtyTotal > 0;
+  const dirty = dirtyCells > 0;
   const busy = saveMutation.isPending || resetMutation.isPending;
 
   /** 分组：与矩阵同一口径（后端目录顺序，不重排）。 */
@@ -1243,60 +1233,6 @@ function RoleDrawer({
           {detail.role.description ? (
             <p className="text-[12px] leading-relaxed text-muted">{detail.role.description}</p>
           ) : null}
-
-          {/* 页面开放：page.* 的角色级开关——这里关掉，该角色全族人都进不去
-              对应页面；个人可在「管理员」名单的权限抽屉里单独开回（个人层压角色层）。 */}
-          <div className="border border-line bg-void/30 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ember/80">
-                页面开放
-              </span>
-              <span className="font-mono text-[10px] tracking-[0.14em] text-muted/70">
-                默认开放 · 个人覆盖优先
-              </span>
-            </div>
-            <div className="mt-1.5 grid gap-1 sm:grid-cols-2">
-              {PAGE_ACCESS.map((page) => {
-                const checked = draft[page.key] ?? true;
-                return (
-                  <label
-                    key={page.key}
-                    className={cn(
-                      "flex cursor-pointer items-start gap-1.5 border px-2 py-1 transition-colors",
-                      checked
-                        ? "border-ember/40 bg-ember/[0.06]"
-                        : "border-warning/40 bg-warning/[0.05]",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        setDraft((prev) =>
-                          prev ? { ...prev, [page.key]: !prev[page.key] } : prev,
-                        )
-                      }
-                      disabled={busy}
-                      className="mt-0.5 h-3.5 w-3.5 accent-[color:var(--accent)]"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1">
-                        <span className="block truncate text-[12px] text-ink">{page.label}</span>
-                        {!checked ? (
-                          <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.12em] text-warning">
-                            关闭
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="block truncate font-mono text-[10px] tracking-[0.08em] text-muted/80">
-                        {page.path} · {page.key}
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
 
           {/* 权限清单：逐格勾选 + 「≠ 默认」标记 */}
           <div className="max-h-[46vh] space-y-3 overflow-y-auto pr-1">
