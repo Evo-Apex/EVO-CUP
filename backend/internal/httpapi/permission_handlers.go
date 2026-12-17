@@ -51,6 +51,9 @@ func (h *permissionHandler) me(c *gin.Context) {
 	}
 	respondOK(c, http.StatusOK, gin.H{
 		"permissions": h.svc.PermissionKeysForUser(user),
+		// rank 与 AuthorizeTargetRank 同一张表：用户页改密码闸门据此
+		// 灰掉「目标等级高于本账号」的行，不让人对着 403 猜原因。
+		"rank": h.svc.RoleRankForUser(user),
 	})
 }
 
@@ -241,7 +244,6 @@ func (h *permissionHandler) userPermsSet(c *gin.Context) {
 // userPermsReset 清掉某人的全部覆盖、回到角色生效列：
 
 // ---- fixup3: permissionMatrixResponse ----
-
 
 // permissionMatrixResponse 是后台矩阵页的完整响应。
 //

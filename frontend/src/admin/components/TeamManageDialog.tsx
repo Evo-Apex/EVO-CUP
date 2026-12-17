@@ -40,14 +40,12 @@ interface ManageRegRow {
   contactQq?: string;
 }
 
-export function TeamManageDialog({
+export function TeamManagePanel({
   tournament,
-  open,
-  onOpenChange,
+  open = true,
 }: {
   tournament: { id: string; title: string } | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  open?: boolean;
 }) {
   const queryClient = useQueryClient();
   const tournamentId = tournament?.id ?? "";
@@ -127,14 +125,7 @@ export function TeamManageDialog({
   const pending = addMutation.isPending || removeMutation.isPending;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title="战队管理"
-      description={tournament ? `《${tournament.title}》· 手动添加 / 删除参赛战队` : undefined}
-      className="max-w-3xl"
-    >
-      <div className="space-y-4">
+    <div className="space-y-4">
         <div className="border border-line/70 bg-void/30 p-3">
           <Label htmlFor="team-manage-search" className="mb-1.5 block">
             添加战队
@@ -301,6 +292,28 @@ export function TeamManageDialog({
           </TableWrap>
         </div>
       </div>
+  );
+}
+
+/** 弹窗壳：赛事列表行入口用；独立页 TournamentTeams 直接挂面板，口径不分叉。 */
+export function TeamManageDialog({
+  tournament,
+  open,
+  onOpenChange,
+}: {
+  tournament: { id: string; title: string } | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="战队管理"
+      description={tournament ? `《${tournament.title}》· 手动添加 / 删除参赛战队` : undefined}
+      className="max-w-3xl"
+    >
+      <TeamManagePanel tournament={tournament} open={open} />
     </Dialog>
   );
 }

@@ -211,8 +211,11 @@ func AuthorizeTargetRank(actorRank, targetRank int, actorIsSuper bool) error {
 	if actorIsSuper {
 		return nil
 	}
-	if targetRank >= actorRank {
-		return Forbidden("目标账号等级不低于操作者：身份级操作只能作用于等级更低的账号，超级管理员除外")
+	// 同级放行（Papa 2026-12-17 定的口径）：维护员拿着 users.password 要能互改
+	// 对方密码，同级互改拿到的只是对等权力，不算提权链；真正的洞是「低改高」
+	// （维护员重置超管再登录接管后台），那一侧继续封死，超管豁免照旧。
+	if targetRank > actorRank {
+		return Forbidden("目标账号等级高于操作者：身份级操作只能作用于同级或更低的账号，超级管理员除外")
 	}
 	return nil
 }

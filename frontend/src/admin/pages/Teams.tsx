@@ -31,6 +31,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Pager } from "@/admin/components/Pager";
 import type { BulkDeleteResult, TeamView, VerifyStatus } from "@/lib/types";
 
 import {
@@ -1139,6 +1140,18 @@ export default function Teams() {
     [teams, verifyFilter],
   );
 
+  // 客户端分页：列表一次拉全（后端上限 200），分页只切渲染窗口；
+  // 搜索词 / 审核筛选 / 每页条数任一变化都回到第一页。
+  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [keyword, verifyFilter, pageSize]);
+  const paged = useMemo(
+    () => filtered.slice((page - 1) * pageSize, page * pageSize),
+    [filtered, page, pageSize],
+  );
+
   const memberTotal = teams.reduce((sum, team) => sum + (team.memberCount ?? 0), 0);
   const filtersActive = keyword !== "" || verifyFilter !== "all";
 
@@ -1322,7 +1335,7 @@ export default function Teams() {
               <TH className="w-[13.5rem] text-right">操作</TH>
             </THead>
             <tbody>
-              {filtered.map((team) => {
+              {paged.map((team) => {
                 const captain = captainOf(team);
                 const status = verifyStatusOf(team);
                 // 停用只在 suspended 时画徽章（active 不占列）：绝大多数队都是
@@ -1502,6 +1515,14 @@ export default function Teams() {
             </tbody>
           </TableWrap>
         )}
+
+        <Pager
+          total={filtered.length}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={setPageSize}
+        />
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>

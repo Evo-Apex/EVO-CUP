@@ -249,7 +249,6 @@ var builtinRoleRanks = map[string]int{
 
 // RoleRank 返回角色 key 的等级分：内置五档直查，自建角色按 base 折算，
 // 未知角色按 player（最低档）处理。
-//
 // 等级只用于「身份级操作」的相对高低判定（AuthorizeTargetRank），
 // 不是展示字段 —— 前端要展示时读 /api/admin/roles 回包，不硬编码这份表。
 func (s *Service) RoleRank(role string) int {
@@ -264,6 +263,15 @@ func (s *Service) RoleRank(role string) int {
 		}
 	}
 	return builtinRoleRanks[string(model.RolePlayer)]
+}
+
+// RoleRankForUser 返回某用户实际持有的等级分：/api/me/permissions 用它回 rank，
+// 用户页改密码闸门据此灰掉「目标等级更高」的行，与服务端 AuthorizeTargetRank 同源。
+func (s *Service) RoleRankForUser(user *model.User) int {
+	if user == nil {
+		return builtinRoleRanks[string(model.RolePlayer)]
+	}
+	return s.RoleRank(roleString(user))
 }
 
 // roleDefinitionCacheEntry 是缓存里的一份角色定义（存值而不是指针，避免共享改写）。

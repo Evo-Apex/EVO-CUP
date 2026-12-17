@@ -36,6 +36,7 @@ import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Pager } from "@/admin/components/Pager";
 import type {
   BulkDeleteResult,
   RankTier,
@@ -212,8 +213,22 @@ function RoleBadge({ role }: { role: unknown }) {
 
 const PASSWORD_PERMISSION = "users.password";
 
+/**
+ * 角色等级分：与后端 builtinRoleRanks 同一张表，只用于前端灰按钮。
+ * 最终判定在服务端 AuthorizeTargetRank（/me/permissions 回的 rank 同源）。
+ */
+const ROLE_RANKS: Record<string, number> = {
+  admin: 50,
+  maintainer: 40,
+  organizer: 30,
+  captain: 20,
+  player: 10,
+};
+
 interface MyPermissionsPayload {
   permissions?: unknown;
+  /** 操作者自己的等级分（与 AuthorizeTargetRank 同源表）。 */
+  rank?: number;
 }
 
 interface PermissionCatalogPayload {
@@ -226,7 +241,7 @@ interface PermissionCatalogPayload {
  * 与「数据备份」页用同一把缓存键（qk.admin("me-permissions")）：同一份能力清单
  * 在后台各页之间复用，不会因为多开一个后台页就多发一次请求。
  */
-function usePermissionKeys(): { loading: boolean; failed: boolean; has: (key: string) => boolean } {
+function usePermissionKeys(): { loading: boolean; failed: boolean; has: (key: string) => boolean; rank: number } {
   const user = useAuthStore((s) => s.user);
   const role = String(user?.role ?? "").trim().toLowerCase();
 
@@ -234,9 +249,10 @@ function usePermissionKeys(): { loading: boolean; failed: boolean; has: (key: st
     queryKey: qk.admin("me-permissions"),
     queryFn: async () => {
       const payload = await api.get<MyPermissionsPayload>("/me/permissions");
-      return Array.isArray(payload?.permissions)
+      const keys = Array.isArray(payload?.permissions)
         ? payload.permissions.filter((key): key is string => typeof key === "string")
         : [];
+      return { keys, rank: typeof payload?.rank === "number" ? payload.rank : 0 };
     },
     retry: false,
     staleTime: 60_000,
@@ -250,7 +266,7 @@ function usePermissionKeys(): { loading: boolean; failed: boolean; has: (key: st
     staleTime: 60_000,
   });
 
-  const me = meQuery.data ?? null;
+  const me = meQuery.data?.keys ?? null;
   const column = catalogQuery.data?.matrix?.[role] ?? {};
 
   return {
@@ -258,6 +274,7 @@ function usePermissionKeys(): { loading: boolean; failed: boolean; has: (key: st
     failed: meQuery.isError && catalogQuery.isError,
     // 拿不到结论时一律 false：宁可先禁用，也不要让没权限的人白填两遍密码。
     has: (key: string) => (me !== null ? me.includes(key) : column[key] === true),
+    rank: meQuery.data?.rank ?? 0,
   };
 }
 
@@ -2293,6 +2310,11 @@ export default function Users() {
   const permissions = usePermissionKeys();
   const canSetPassword = permissions.has(PASSWORD_PERMISSION);
   const superAdmin = isSuperAdmin(myRole);
+  // 自己的等级分：优先 /me/permissions 回的 rank，回包没带再按角色查表兜底。
+  const myRank = permissions.rank > 0 ? permissions.rank : (ROLE_RANKS[myRole as string] ?? 10);
+  // 身份等级闸的前端影子：目标等级比本账号高（且自己不是超管）时改不了，
+  // 行内按钮直接灰掉并写明原因，不让人对着服务端 403 猜。
+  const rankBlocked = (row: AdminUserRow) => !superAdmin && (row.rank ?? 0) > myRank;
 
   const [tab, setTab] = useState<"users" | "verify">("users");
   const [search, setSearch] = useState("");
@@ -2368,6 +2390,18 @@ export default function Users() {
             (user) => String(user.role ?? "").trim().toLowerCase() === roleFilter,
           ),
     [users, roleFilter],
+  );
+
+  // 客户端分页：列表一次拉全（后端上限 200），分页只切渲染窗口；
+  // 搜索词 / 角色筛选 / 每页条数任一变化都回到第一页。
+  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [keyword, roleFilter, pageSize]);
+  const paged = useMemo(
+    () => filtered.slice((page - 1) * pageSize, page * pageSize),
+    [filtered, page, pageSize],
   );
 
   // 只数内置角色：自建角色的人数不混进「超管 / 维护」两个数字里，免得越看越对不上。
@@ -2679,7 +2713,7 @@ export default function Users() {
                   <TH className="w-[8.5rem] text-right">操作</TH>
                 </THead>
                 <tbody>
-                  {filtered.map((user) => {
+                  {paged.map((user) => {
                     const isSelf = me?.id === user.id;
                     // 状态口径与状态列徽章同源：后端 AdminUserView 的 status 字段
                     const suspended = user.status === "suspended";
@@ -2688,6 +2722,7 @@ export default function Users() {
                     const team = teamByUser.get(user.id);
                     const teamName = user.teamName || team?.name || "";
                     const teamTag = user.teamTag || team?.tag || "";
+                    const blockedByRank = rankBlocked(user);
                     return (
                       <TR key={user.id}>
                         {superAdmin ? (
@@ -2765,9 +2800,15 @@ export default function Users() {
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8"
-                              title={canSetPassword ? "改密码" : "需要 users.password 权限"}
+                              title={
+                                blockedByRank
+                                  ? "目标账号等级高于本账号：身份级改密只能作用于同级或更低，超级管理员除外"
+                                  : canSetPassword
+                                    ? "改密码"
+                                    : "需要 users.password 权限"
+                              }
                               aria-label={`修改 ${user.username} 的密码`}
-                              disabled={!canSetPassword}
+                              disabled={!canSetPassword || blockedByRank}
                               onClick={() => openPassword(user)}
                             >
                               <KeyRound className="h-3.5 w-3.5" />
@@ -2857,6 +2898,14 @@ export default function Users() {
               </TableWrap>
             )}
 
+            <Pager
+              total={filtered.length}
+              page={page}
+              pageSize={pageSize}
+              onPage={setPage}
+              onPageSize={setPageSize}
+            />
+
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
               <Meta>
                 PATCH /api/admin/users/:id · 改密码 /:id/password · 停用/恢复走
@@ -2876,7 +2925,7 @@ export default function Users() {
             canEditRole={superAdmin}
             isSelf={editing?.id === me?.id}
             roleOptions={roleOptions}
-            canChangePassword={canSetPassword}
+            canChangePassword={canSetPassword && (!editing || !rankBlocked(editing))}
             onChangePassword={openPassword}
             onOpenChange={(open) => {
               setEditOpen(open);

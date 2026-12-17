@@ -211,8 +211,8 @@ func TestRequireAdminLegacyGuard(t *testing.T) {
 	wantStatus(t, "RequireAdmin 拒绝未登录", RequireAdmin(nil), http.StatusUnauthorized)
 }
 
-// TestAuthorizeTargetRank 钉死身份等级闸门（v33 · C2）：
-// 维护员拿着 users.password 也不能重置超管密码 —— 目标等级必须严格更低。
+// TestAuthorizeTargetRank 钉死身份等级闸门（v33 · C2，2026-12-17 放宽同级）：
+// 维护员拿着 users.password 能互改同级密码，但不能重置超管 —— 目标等级不能更高。
 func TestAuthorizeTargetRank(t *testing.T) {
 	const (
 		rankSuper  = 50
@@ -224,9 +224,9 @@ func TestAuthorizeTargetRank(t *testing.T) {
 	wantStatus(t, "超管改超管", AuthorizeTargetRank(rankSuper, rankSuper, true), 0)
 	wantStatus(t, "维护员改玩家", AuthorizeTargetRank(rankStaff, rankPlayer, false), 0)
 	wantStatus(t, "维护员改组织员", AuthorizeTargetRank(rankStaff, rankOrg, false), 0)
-	wantStatus(t, "维护员改维护员（同级互改）", AuthorizeTargetRank(rankStaff, rankStaff, false), http.StatusForbidden)
+	wantStatus(t, "维护员改维护员（同级互改放行）", AuthorizeTargetRank(rankStaff, rankStaff, false), 0)
 	wantStatus(t, "维护员改超管（提权链）", AuthorizeTargetRank(rankStaff, rankSuper, false), http.StatusForbidden)
-	wantStatus(t, "玩家改玩家", AuthorizeTargetRank(rankPlayer, rankPlayer, false), http.StatusForbidden)
+	wantStatus(t, "玩家改玩家（同级互改放行）", AuthorizeTargetRank(rankPlayer, rankPlayer, false), 0)
 }
 
 // TestRoleRank 钉死等级表：内置五档 + 自建角色按 base 折算 + 未知按 player。
