@@ -44,7 +44,7 @@ export default function TournamentTeams() {
     <div className="space-y-4">
       <PageHeader
         eyebrow="运营"
-        title="战队管理"
+        title="赛事战队管理"
         description="针对某场赛事手动添加或删除参赛战队：搜队直接放进 confirmed 报名，移出走批量删除同一条名额口径。"
       />
       <Panel>

@@ -474,6 +474,12 @@ func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID stri
 	if actor == nil || strings.TrimSpace(actor.ID) == "" {
 		return nil, Unauthorized("请先登录")
 	}
+	// 权限闸与报名管理页同一把键：adminOnly 中间件只回答「是不是后台 staff」，
+	// 这里回答「能不能碰报名记录」——删除走 bulk-delete 的 RequireAdminAccess，
+	// 添加走 registrations.manage，超管豁免照旧。
+	if err := s.RequirePermissionForUser(actor, PermRegistrationsManage); err != nil {
+		return nil, err
+	}
 	t, err := s.loadTournament(tournamentID)
 	if err != nil {
 		return nil, err

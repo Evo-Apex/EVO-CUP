@@ -84,7 +84,14 @@ export function TeamManagePanel({
   });
 
   const rows = regsQuery.data?.items ?? [];
-  const takenTeamIds = new Set(rows.map((row) => row.team?.id).filter(Boolean));
+  // 「已在阵中」只挡活记录：withdrawn / disqualified 的队后端走复活分支，
+  // 界面上不该把它们灰掉，否则移出过的队再也加不回来。
+  const takenTeamIds = new Set(
+    rows
+      .filter((row) => ["pending", "confirmed", "waitlist"].includes(row.status))
+      .map((row) => row.team?.id)
+      .filter(Boolean),
+  );
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
@@ -309,7 +316,7 @@ export function TeamManageDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="战队管理"
+      title="赛事战队管理"
       description={tournament ? `《${tournament.title}》· 手动添加 / 删除参赛战队` : undefined}
       className="max-w-3xl"
     >

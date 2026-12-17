@@ -1949,7 +1949,7 @@ export default function Tournaments() {
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8"
-                        title="战队管理"
+                        title="赛事战队管理"
                         aria-label={`管理《${tournament.title}》的参赛战队`}
                         onClick={() => setManage(tournament)}
                       >
