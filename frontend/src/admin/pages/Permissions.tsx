@@ -1190,7 +1190,7 @@ function RoleDrawer({
             }}
           >
             {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-            {dirty && !saveMutation.isPending ? `保存（${dirtyTotal} 格改动）` : "保存"}
+            {dirty && !saveMutation.isPending ? `保存（${dirtyCells} 格改动）` : "保存"}
           </Button>
         </>
       }
