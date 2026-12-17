@@ -138,6 +138,7 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermTournamentsDelete, Label: "删除赛事", Group: permissionGroupOps},
 	{Key: PermTournamentsManage, Label: "赛事管理（旧版）", Group: permissionGroupOps},
 	{Key: PermRegistrationsManage, Label: "报名管理", Group: permissionGroupOps},
+	{Key: PermApplicationsReview, Label: "办赛申请审核", Group: permissionGroupCommunity},
 	{Key: PermEloManage, Label: "ELO 和赛果导入", Group: permissionGroupOps},
 	{Key: PermNewsPublish, Label: "发布资讯", Group: permissionGroupOps},
 	{Key: PermNewsManage, Label: "资讯管理（旧版）", Group: permissionGroupOps},
@@ -225,6 +226,7 @@ func resolvePermissionAliases(permissions map[string]bool, explicit map[string]b
 // 它们仍是 BulkManagePermission 与历史 handler 的闸门，维护员此前的批量
 // 删除 / 报名处理能力不能因为细分而凭空消失。
 var maintainerPermissions = []string{
+	PermApplicationsReview,
 	PermRegistrationsManage,
 	PermUsersPassword,
 	PermUsersManage,

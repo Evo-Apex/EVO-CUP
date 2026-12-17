@@ -31,6 +31,7 @@ import { api, qk } from "@/lib/api";
 import { TOURNAMENT_STATUS_LABELS, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
+import { usePreferencesStore } from "@/store/preferences";
 import type { TournamentKind, TournamentView } from "@/lib/types";
 
 const FILTERS = [
@@ -67,6 +68,7 @@ export default function Tournaments() {
   const [kind, setKind] = useState<TournamentKind | "">(() => readKindParam(searchParams.get("kind")));
   const [keyword, setKeyword] = useState("");
   const token = useAuthStore((state) => state.token);
+  const skin = usePreferencesStore((state) => state.skin);
   const navigate = useNavigate();
   const [applyOpen, setApplyOpen] = useState(false);
 
@@ -206,10 +208,13 @@ export default function Tournaments() {
               </div>
 
               <div className="mt-5 flex flex-wrap items-center gap-2">
-                <Button size="sm" onClick={openApply}>
-                  <FilePlus2 className="h-3.5 w-3.5" />
-                  申请办赛
-                </Button>
+                {/* 办赛申请是 apex / ember 皮肤的入口；EVO 分站先不开放（2026-12-17 定的规则）。 */}
+                {skin !== "evo" ? (
+                  <Button size="sm" onClick={openApply}>
+                    <FilePlus2 className="h-3.5 w-3.5" />
+                    申请办赛
+                  </Button>
+                ) : null}
                 <Button
                   size="sm"
                   variant="outline"
