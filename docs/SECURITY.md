@@ -326,7 +326,7 @@ TRUSTED_PROXIES=127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00
 ### 6.5 公开列表的 ETag / 缓存
 
 - 只有**与登录态无关**的公开列表走 `respondPublicJSON`（赛事列表 / 报名名单 /
-  单赛事积分榜 / 组别榜 / 资讯 / 求组队 / 战队名册）。
+  单赛事积分榜 / 积分中心 / 资讯 / 求组队 / 战队名册）。
 - 这些响应里的敏感字段本来就是空值：公开报名名单的 `contactQq`、`lastRankScreenshotUrl`、
   `seasonBadges`、`roster` 恒为空；战队名册不含 `inviteCode`。
 - **新增接口时注意**：任何带 `myRegistration` / `liked` / 个人资料的响应**禁止**

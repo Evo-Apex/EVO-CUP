@@ -3,7 +3,6 @@ package service
 import (
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
@@ -510,15 +509,4 @@ func (s *Service) PointsPlayers(divisionRaw string, limit int) (*PointsPlayers, 
 // 非法的旧组别名也不该把公开只读接口变成 400。
 func pointsDivisionLabel(string) string {
 	return "all"
-}
-
-// divisionLabel 归一化赛事筛选用的组别名（空 = all）。
-//
-// 只服务于赛事列表 / 详情：积分中心已经不用它（见 pointsDivisionLabel）。
-func divisionLabel(raw string) string {
-	v := strings.ToLower(strings.TrimSpace(raw))
-	if v == "" {
-		return "all"
-	}
-	return v
 }

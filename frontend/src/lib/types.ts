@@ -63,6 +63,8 @@ export interface TeamMemberView {
   rankTier: RankTier | "";
   rankTierLabel?: string;
   preferredRoles: Position[] | null;
+  /** 个人 ELO，没有分数时是起始分 2400。 */
+  eloRating?: number;
   role: "captain" | "member" | "sub";
   joinedAt: string;
 }
@@ -166,6 +168,23 @@ export interface RegistrationView {
   roster?: RegistrationRosterEntry[];
 }
 
+/** 奖励方式：无 / EVO 积分（不写明细）/ 奖品或现金。 */
+export type RewardType = "none" | "evo_points" | "custom";
+
+/** 奖励明细的一行：名次奖励按每支战队算，MVP 按个人算。 */
+export interface RewardItem {
+  target: "rank" | "mvp";
+  /** 名次范围，含两头；MVP 都是 0。 */
+  rankFrom: number;
+  rankTo: number;
+  kind: "item" | "cash";
+  /** 奖品用：名称和数量。 */
+  name: string;
+  quantity: number;
+  /** 现金用，单位元。 */
+  amount: number;
+}
+
 export interface TournamentView {
   id: string;
   slug: string;
@@ -187,10 +206,13 @@ export interface TournamentView {
   /** 计分模式：algs / elo（EVO Evaluator）。 */
   scoringMode?: "algs" | "elo";
   scoringModeLabel?: string;
-  division: Division | string;
+  /** 参赛门槛：上场名单的平均 ELO 至少多少，0 = 无限制。 */
+  minAverageElo?: number;
   matchPointThreshold: number;
   killsCapPerMatch: number;
   totalMatches: number;
+  rewardType?: RewardType;
+  rewards?: RewardItem[];
   /** 跳点板：地图 key 与选点模式（random / algs / weak）。 */
   dropMap: string;
   dropMode: string;
@@ -336,8 +358,6 @@ export interface CalendarView {
   items: CalendarEvent[];
   counts: Record<string, number>;
 }
-
-export type Division = "elite" | "challenger" | "rookie";
 
 export interface NewsPost {
   id: string;
@@ -720,15 +740,8 @@ export interface TransferView {
 }
 
 /* -------------------------------------------------------------------------
- * v23：组别汇总 / 后台批量 / 后台建用户
+ * v23：后台批量 / 后台建用户
  * ---------------------------------------------------------------------- */
-
-/** 赛事列表筛选用：库里出现过的组别及数量（含自定义组别）。 */
-export interface DivisionSummary {
-  division: string;
-  label: string;
-  count: number;
-}
 
 /** 后台批量删除结果（逐项成功/失败，失败项带原因）。 */
 export interface BulkDeleteResult {

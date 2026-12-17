@@ -13,6 +13,7 @@ import { Link, Navigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Seo } from "@/components/Seo";
+import { StartTimePicker } from "@/components/StartTimePicker";
 import { EmptyState, PageHeader, TournamentStatusBadge } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/
 import { Skeleton } from "@/components/ui/misc";
 import { DROP_MODES, dropModeMeta } from "@/features/drop/modes";
 import { api, qk } from "@/lib/api";
-import { formatDateTime, statusLabel } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { APEX_MAPS, mapLabel } from "@/lib/maps";
 import type { DropMode, TournamentView } from "@/lib/types";
 import { isAdmin, useAuthStore } from "@/store/auth";
@@ -39,14 +40,13 @@ interface EditValues {
   title: string;
   description: string;
   startsAt: string;
-  maxTeams: string;
   totalMatches: string;
   roomCode: string;
   dropMap: string;
   dropMode: DropMode;
 }
 
-/** 后端存 UTC，datetime-local 要的是本地时间串。 */
+/** 后端存 UTC，开赛时间选择器要的是本地时间串。 */
 function toLocalInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -59,7 +59,6 @@ function buildDefaults(tournament: TournamentView): EditValues {
     title: tournament.title,
     description: tournament.description,
     startsAt: toLocalInput(tournament.startsAt),
-    maxTeams: String(tournament.maxTeams),
     totalMatches: String(tournament.totalMatches),
     roomCode: "",
     dropMap: tournament.dropMap,
@@ -78,7 +77,6 @@ function buildPatch(initial: EditValues, next: EditValues): Record<string, unkno
     const parsed = new Date(next.startsAt);
     if (!Number.isNaN(parsed.getTime())) patch.startsAt = parsed.toISOString();
   }
-  if (next.maxTeams !== initial.maxTeams) patch.maxTeams = Number(next.maxTeams);
   if (next.totalMatches !== initial.totalMatches) patch.totalMatches = Number(next.totalMatches);
   if (next.roomCode.trim().length > 0) patch.roomCode = next.roomCode.trim();
   if (next.dropMap !== initial.dropMap) patch.dropMap = next.dropMap;
@@ -124,11 +122,6 @@ function EditTournamentDialog({
     setError(null);
     if (values.title.trim().length < 4) {
       setError("赛事标题至少 4 个字符");
-      return;
-    }
-    const maxTeams = Number(values.maxTeams);
-    if (!Number.isFinite(maxTeams) || maxTeams < 2 || maxTeams > 20) {
-      setError("队伍上限需在 2-20 之间");
       return;
     }
     if (Object.keys(patch).length === 0) {
@@ -180,11 +173,10 @@ function EditTournamentDialog({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field>
             <Label htmlFor="org-starts">开赛时间</Label>
-            <Input
+            <StartTimePicker
               id="org-starts"
-              type="datetime-local"
               value={values.startsAt}
-              onChange={(event) => setValues({ ...values, startsAt: event.target.value })}
+              onChange={(startsAt) => setValues({ ...values, startsAt })}
             />
           </Field>
           <Field>
@@ -195,17 +187,6 @@ function EditTournamentDialog({
               placeholder="赛前再补也行"
               maxLength={64}
               onChange={(event) => setValues({ ...values, roomCode: event.target.value })}
-            />
-          </Field>
-          <Field>
-            <Label htmlFor="org-max">队伍上限（2-20）</Label>
-            <Input
-              id="org-max"
-              type="number"
-              min={2}
-              max={20}
-              value={values.maxTeams}
-              onChange={(event) => setValues({ ...values, maxTeams: event.target.value })}
             />
           </Field>
           <Field>
@@ -287,7 +268,6 @@ function TournamentCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <TournamentStatusBadge status={tournament.status} />
-            <Badge tone="muted">{statusLabel(tournament.division)}</Badge>
             <Badge tone="ion">
               <Users className="h-3 w-3" aria-hidden />
               {tournament.confirmedCount}/{tournament.maxTeams}

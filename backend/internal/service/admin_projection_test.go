@@ -51,10 +51,7 @@ func TestBuildAdminTournamentViewsDraftOnly(t *testing.T) {
 	if !view.StartsAt.Equal(start) || !view.CreatedAt.Equal(created) {
 		t.Fatalf("时间字段应在投影中原样透传，got startsAt=%v createdAt=%v", view.StartsAt, view.CreatedAt)
 	}
-	// 与 TournamentDetail 一致的历史空值兜底：division / dropMap / dropMode 不能是空串。
-	if view.Division != string(model.DivisionChallenger) {
-		t.Fatalf("空 division 应回落 challenger，got %q", view.Division)
-	}
+	// 与 TournamentDetail 一致的历史空值兜底：dropMap / dropMode 不能是空串。
 	if view.DropMap != defaultDropMap {
 		t.Fatalf("空 dropMap 应回落 %q，got %q", defaultDropMap, view.DropMap)
 	}

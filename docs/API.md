@@ -59,7 +59,7 @@ TeamView：`{id, name, tag, logoUrl, description, captainId, inviteCode?, member
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/tournaments?status=&division=` | - | `{items: TournamentView[]}` |
+| GET | `/api/tournaments?status=&kind=&mode=` | - | `{items: TournamentView[]}` |
 | GET | `/api/tournaments/:id` | 可选 | `{tournament, registrations}` |
 | GET | `/api/tournaments/:id/registrations` | - | `{items: RegistrationView[]}` |
 | GET | `/api/tournaments/:id/standings` | - | StandingsView |
@@ -69,9 +69,9 @@ TeamView：`{id, name, tag, logoUrl, description, captainId, inviteCode?, member
 | POST | `/api/tournaments/:id/withdraw` | 需（队长） | 204，自动递补候补 |
 | GET | `/api/tournaments/:id/room-code` | 需 | `{roomCode}`，仅 CONFIRMED 队员可见，开赛前 5 分钟解锁（2026-12-15 起取消签到，`/checkin` 接口已删除） |
 
-组别 `division`：`elite`（精英）/ `challenger`（挑战者，默认）/ `rookie`（新人）。列表接口的 `division` 传 `all` 或留空表示不筛，传其它值返回 400。
+参赛门槛 `minAverageElo`：报名时上场名单（含雇佣兵）的平均 ELO 至少多少，0-9999 的整数，0 = 无限制；没有分数的选手按起始分 2400 算。2026-12-16 起代替组别 `division`（数据库列已删）。
 
-TournamentView：`{id, slug, title, description, coverUrl, startsAt, registrationClosesAt(开赛前 3 小时), maxTeams, mercenaryEnabled, format(points|match_point), division(elite|challenger|rookie), matchPointThreshold, killsCapPerMatch, totalMatches, status(draft|registering|checkin=报名已截止|ongoing|finished|cancelled), confirmedCount, waitlistCount, registeredCount, roundsPlayed, champion?, roomCodeUnlocked, myRegistration?, createdAt}`
+TournamentView：`{id, slug, title, description, coverUrl, startsAt, registrationClosesAt(开赛前 3 小时), maxTeams, mercenaryEnabled, format(points|match_point), minAverageElo, matchPointThreshold, killsCapPerMatch, totalMatches, status(draft|registering|checkin=报名已截止|ongoing|finished|cancelled), confirmedCount, waitlistCount, registeredCount, roundsPlayed, champion?, roomCodeUnlocked, myRegistration?, createdAt}`
 
 RegistrationView：`{id, status(pending|confirmed|waitlist|disqualified), waitlistPos, isCheckedIn, createdAt, team{id,name,tag,logoUrl}, teamSize, totalPoints, rank}`
 
@@ -112,11 +112,11 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/points/overview?division=all` | - | 概览 + 两个 Top5 |
-| GET | `/api/points/standings?division=&limit=50` | - | 战队榜 |
-| GET | `/api/points/players?division=&limit=50` | - | 选手榜 |
+| GET | `/api/points/overview` | - | 概览 + 两个 Top5 |
+| GET | `/api/points/standings?limit=50` | - | 战队榜 |
+| GET | `/api/points/players?limit=50` | - | 选手榜 |
 
-`division`：`all`（默认，不筛组别）/ `elite` / `challenger` / `rookie`；其它值返回 400。`limit` 默认 50、上限 200。
+`limit` 默认 50、上限 200。
 
 `PointsOverview`：`{division, tournaments, teams, players, matches, kills, topTeams: [{teamId, name, tag, logoUrl, points, wins}], topPlayers: [{userId, username, teamName, kills, matches, bestPlacement}]}`
 
@@ -126,11 +126,11 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 计算口径：
 
-- 只统计组别内状态非 `draft` / `cancelled` 的赛事；每场赛事的成绩完全由既有 `ComputeStandings`（`scoring.Compute`）算出后再跨赛事累加，不新增任何计分规则。
-- **队伍**：`points` / `kills` 是组别内各场赛事的求和；`tournaments` = 该队**至少打过一局**的赛事数；`wins` = 在这些赛事里最终名次第 1 的次数；`bestRank` = 历史最佳名次；`lastEventAt` = 最近一场有成绩赛事的开赛时间。
+- 只统计状态非 `draft` / `cancelled` 的赛事；每场赛事的成绩完全由既有 `ComputeStandings`（`scoring.Compute`）算出后再跨赛事累加，不新增任何计分规则。
+- **队伍**：`points` / `kills` 是各场赛事的求和；`tournaments` = 该队**至少打过一局**的赛事数；`wins` = 在这些赛事里最终名次第 1 的次数；`bestRank` = 历史最佳名次；`lastEventAt` = 最近一场有成绩赛事的开赛时间。
 - **选手**：现有数据模型只有队伍级战绩，因此选手数据按“所在战队”归属——`kills` / `matches` / `points` / `wins` / `bestPlacement` 全部等于该选手所在战队的对应累计值，`matches` 即战队打完的总局数（局数之和），同队成员的这几项完全相同。选手若同时属于多支战队，取累计积分更高的那一支。
 - 排序：战队榜按 `points` 降序 → `wins` 降序 → `kills` 降序 → 队名升序；选手榜按 `kills` 降序 → `points` 降序 → `username` 升序。
-- 组别内没有数据时返回空数组（`{"rows": []}`），不报错。
+- 没有数据时返回空数组（`{"rows": []}`），不报错。
 
 
 ## 4.8 组队大厅
@@ -182,7 +182,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/organizer/tournaments` | 登录（organizer/staff） | `{items: TournamentView[]}`，只含自己创建的赛事 |
-| PATCH | `/api/organizer/tournaments/:id` | 主办人 / staff | 可改 `title/description/coverUrl/startsAt/maxTeams/totalMatches/roomCode/dropMap/dropMode`；`status/division/matchPointThreshold/killsCapPerMatch` 传了直接 403 |
+| PATCH | `/api/organizer/tournaments/:id` | 主办人 / staff | 可改 `title/description/coverUrl/startsAt/maxTeams/totalMatches/roomCode/dropMap/dropMode`；`status/minAverageElo/matchPointThreshold/killsCapPerMatch/rewardType/rewards` 传了直接 403 |
 | POST | `/api/organizer/tournaments/:id/drop-board/reset` | 主办人 / staff | 重置自己赛事的跳点板 |
 
 越权判定在 `service.AuthorizeTournamentManage`：staff 放行全部，organizer 只放行 `CreatedBy == 自己` 的赛事，其它角色一律 403。
@@ -224,9 +224,9 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 | 方法 | 路径 | 请求体 |
 | --- | --- | --- |
-| POST | `/api/admin/tournaments` | `{title, description?, coverUrl?, startsAt(ISO), maxTeams?, format?, division?, matchPointThreshold?, killsCapPerMatch?, totalMatches?, customPoints?[20], roomCode?}` |
-| PATCH | `/api/admin/tournaments/:id` | `{status?, division?, roomCode?, totalMatches?, matchPointThreshold?, dropMap?, dropMode?, title?, description?, startsAt?, maxTeams?, format?, killsCapPerMatch?}` |
-| POST | `/api/admin/tournaments/:id/clone` | `{title, startsAt?}` → 201 新 draft 赛事（复制模式/组别/局数/跳点等，不复制报名与成绩） |
+| POST | `/api/admin/tournaments` | `{title, description?, coverUrl?, startsAt(ISO), maxTeams?, format?, minAverageElo?, matchPointThreshold?, killsCapPerMatch?, totalMatches?, customPoints?[20], roomCode?, rewardType?, rewards?}`；奖励见下方说明。创建后是 `draft`（筹备中），用 PATCH `status: registering` 开放报名，离开赛不到 3 小时时返回 400，开放后不能改回 `draft` |
+| PATCH | `/api/admin/tournaments/:id` | `{status?, minAverageElo?, roomCode?, totalMatches?, matchPointThreshold?, dropMap?, dropMode?, title?, description?, startsAt?, maxTeams?, format?, killsCapPerMatch?, rewardType?, rewards?}`；开赛后改奖励 409 |
+| POST | `/api/admin/tournaments/:id/clone` | `{title, startsAt?}` → 201 新 draft 赛事（复制模式/参赛门槛/奖励/局数/跳点等，不复制报名与成绩） |
 | DELETE | `/api/admin/tournaments/:id` | 204；只有 `draft / registering` 可硬删，其余 409（避免成绩断档，请改用取消） |
 | GET | `/api/admin/tournaments/:id/matches/:matchId/results.csv` | text/csv，表头 `teamId,teamName,placement,kills`；无结果时导出录入模板 |
 | POST | `/api/admin/tournaments/:id/matches/:matchId/results/import` | `{csv}` → StandingsView；整局替换，任一行非法 400 带行号 |
@@ -239,7 +239,9 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 **赛事来源与模式**：`kind` = `official(官方) | community(社区)`；`mode` = `battle_royale(大逃杀，默认 20 队) | casual(娱乐，默认 4 队) | arena(竞技场，固定 2 队 3v3)`；`teamSize` 默认 3。列表接口支持 `?kind=` 与 `?mode=` 过滤。
 
-`division` 取值 `elite|challenger|rookie`，省略时创建赛事按 `challenger`、PATCH 传空串回落到 `challenger`。改 `dropMode` 会清空已有选点顺位（下次打开跳点板按新模式重排）。
+**赛事奖励**：`rewardType` = `none(无，默认) | evo_points(EVO 积分，不写明细) | custom(奖品或现金)`；`custom` 时 `rewards` 写 1-20 行，其余两种会清空明细。每行 `{target, rankFrom, rankTo, kind, name, quantity, amount}`：`target` = `rank | mvp`；名次从 `rankFrom` 到 `rankTo`，`rankTo` 传 0 表示只有一个名次，不能超过 `maxTeams`；`kind` = `item`（用 `name` + `quantity`）或 `cash`（用 `amount`，单位元）。名次奖励按每支战队算，MVP 按个人算。奖品和现金可以混着写，同一名次可以写几行。网站只展示，不发放。
+
+改 `dropMode` 会清空已有选点顺位（下次打开跳点板按新模式重排）。
 
 ### 5.1 后台联动
 
@@ -337,7 +339,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | POST | `/api/transfers/offers/:id/decline` | 登录 | 拒绝转会 |
 | GET | `/api/admin/transfers?limit=` | staff | 后台转会流水 |
 
-赛事创建/更新：`teamSize` 不再作为可配项（固定 3 人）；`division` 支持自定义（`all` 仅用于列表筛选）；`mercenaryEnabled` 控制雇佣兵。
+赛事创建/更新：`teamSize` 不再作为可配项（固定 3 人）；`mercenaryEnabled` 控制雇佣兵。
 反馈：`type=cheat` 时 `target` 必填。
 
 ---
@@ -347,7 +349,6 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | PATCH | `/api/me` | 登录 | 新增 `livePlatform`（douyin/bilibili/douyu/空）与 `liveUrl`（http(s)，≤512） |
-| GET | `/api/tournaments/divisions` | 公开 | 库里出现过的组别汇总 `{items:[{division,label,count}]}` |
 | GET | `/api/teams/:id/mercenary-loans` | 队长 | 本队雇佣兵租借记录 |
 | GET | `/api/me/mercenary-loans` | 登录 | 我的雇佣兵租借 |
 | GET | `/api/admin/mercenary-loans` | staff | 后台租借流水 |

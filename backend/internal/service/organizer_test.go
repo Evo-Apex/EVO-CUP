@@ -77,12 +77,12 @@ func TestStaffOnlyPatchFields(t *testing.T) {
 			DropMap: &str, DropMode: &str,
 		}, nil},
 		{"状态", TournamentPatch{Status: &str}, []string{"status"}},
-		{"组别", TournamentPatch{Division: &str}, []string{"division"}},
+		{"参赛门槛", TournamentPatch{MinAverageElo: &num}, []string{"minAverageElo"}},
 		{"赛点门槛", TournamentPatch{MatchPointThreshold: &num}, []string{"matchPointThreshold"}},
 		{"击杀上限", TournamentPatch{KillsCapPerMatch: &num}, []string{"killsCapPerMatch"}},
 		{"全部后台字段", TournamentPatch{
-			Status: &str, Division: &str, MatchPointThreshold: &num, KillsCapPerMatch: &num,
-		}, []string{"status", "division", "matchPointThreshold", "killsCapPerMatch"}},
+			Status: &str, MinAverageElo: &num, MatchPointThreshold: &num, KillsCapPerMatch: &num,
+		}, []string{"status", "minAverageElo", "matchPointThreshold", "killsCapPerMatch"}},
 		// 后台字段混在前台字段里时，只返回后台字段，且保持固定顺序，便于错误文案稳定断言。
 		{"混合字段", TournamentPatch{
 			Title: &str, KillsCapPerMatch: &num, Status: &str, TotalMatches: &num,

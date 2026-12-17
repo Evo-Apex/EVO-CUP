@@ -206,7 +206,7 @@ func SeedDemo(svc *Service) error {
 		created = append(created, seededTeam{team: team, captain: captain})
 	}
 
-	// 一场进行中的赛点制赛事（精英组）：已有 3 局战绩。
+	// 一场进行中的赛点制赛事：已有 3 局战绩。
 	ongoing := &model.Tournament{
 		ID:                  uuid.NewString(),
 		Slug:                "apexnexus-community-cup-s1",
@@ -217,7 +217,6 @@ func SeedDemo(svc *Service) error {
 		CheckinClosesAt:     now.Add(-45 * time.Minute),
 		MaxTeams:            20,
 		Format:              model.FormatMatchPoint,
-		Division:            model.DivisionElite,
 		MatchPointThreshold: 50,
 		KillsCapPerMatch:    0,
 		TotalMatches:        8,
@@ -299,7 +298,6 @@ func SeedDemo(svc *Service) error {
 		CheckinClosesAt:  now.Add(26*time.Hour - roomCodeLead),
 		MaxTeams:         20,
 		Format:           model.FormatPoints,
-		Division:         model.DivisionRookie,
 		KillsCapPerMatch: 0,
 		TotalMatches:     6,
 		RoomCode:         "AXN-RK-2210",
@@ -328,7 +326,7 @@ func SeedDemo(svc *Service) error {
 		cover     string
 		offset    time.Duration
 		format    model.Format
-		division  model.Division
+		minElo    int
 		maxTeams  int
 		total     int
 		threshold int
@@ -336,10 +334,10 @@ func SeedDemo(svc *Service) error {
 		status    model.TournamentStatus
 		teams     int
 	}{
-		{"霓虹突袭杯 · 夜场", "neon-blitz-night", "夜场快节奏积分赛，6 局定胜负。", "", 72 * time.Hour, model.FormatPoints, model.DivisionChallenger, 20, 6, 0, "AXN-NB-3341", model.TStatusRegistering, 4},
-		{"峡谷邀请赛 · 大师组", "canyon-invitational", "面向大师段位的邀请赛，赛点门槛 55。", "", 8 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionElite, 20, 8, 55, "AXN-CI-7719", model.TStatusRegistering, 3},
-		{"赛点之夜 #07", "matchpoint-night-07", "8 局赛点制，达标吃鸡即夺冠。", "", 12 * 24 * time.Hour, model.FormatMatchPoint, model.DivisionChallenger, 16, 8, 50, "AXN-MP-0712", model.TStatusRegistering, 2},
-		{"周末闪击战 · 已结束", "weekend-blitz-finished", "上周末的 4 局积分赛，冠军已产生。", "", -5 * 24 * time.Hour, model.FormatPoints, model.DivisionRookie, 8, 4, 0, "AXN-WB-5508", model.TStatusFinished, 4},
+		{"霓虹突袭杯 · 夜场", "neon-blitz-night", "夜场快节奏积分赛，6 局定胜负。", "", 72 * time.Hour, model.FormatPoints, 0, 20, 6, 0, "AXN-NB-3341", model.TStatusRegistering, 4},
+		{"峡谷邀请赛 · 大师组", "canyon-invitational", "面向大师段位的邀请赛，赛点门槛 55。", "", 8 * 24 * time.Hour, model.FormatMatchPoint, 2450, 20, 8, 55, "AXN-CI-7719", model.TStatusRegistering, 3},
+		{"赛点之夜 #07", "matchpoint-night-07", "8 局赛点制，达标吃鸡即夺冠。", "", 12 * 24 * time.Hour, model.FormatMatchPoint, 0, 16, 8, 50, "AXN-MP-0712", model.TStatusRegistering, 2},
+		{"周末闪击战 · 已结束", "weekend-blitz-finished", "上周末的 4 局积分赛，冠军已产生。", "", -5 * 24 * time.Hour, model.FormatPoints, 0, 8, 4, 0, "AXN-WB-5508", model.TStatusFinished, 4},
 	}
 	for _, spec := range extras {
 		start := now.Add(spec.offset)
@@ -354,7 +352,7 @@ func SeedDemo(svc *Service) error {
 			CheckinClosesAt:     start.Add(-roomCodeLead),
 			MaxTeams:            spec.maxTeams,
 			Format:              spec.format,
-			Division:            spec.division,
+			MinAverageElo:       spec.minElo,
 			TotalMatches:        spec.total,
 			MatchPointThreshold: spec.threshold,
 			RoomCode:            spec.room,
@@ -463,12 +461,11 @@ func seedNews(svc *Service, adminID string, now time.Time) error {
 			age:    3 * time.Hour,
 		},
 		{
-			slug:    "release-divisions-and-points",
-			title:   "版本说明：赛事组别与积分中心上线",
-			summary: "新增 elite / challenger / rookie 三条组别赛道，以及跨赛事的积分中心。",
-			body: "本次更新带来两块新能力。\n\n" +
-				"一、赛事组别：每场赛事都会归属到 elite（精英）、challenger（挑战者）、rookie（新人）之一，默认 challenger；赛事列表支持按组别筛选。\n\n" +
-				"二、积分中心：按组别把多场赛事的成绩加总，输出战队榜与选手榜。选手数据按所在战队的赛事成绩归属，同队成员共享同一份战队数据。\n\n" +
+			slug:    "release-points-center",
+			title:   "版本说明：积分中心上线",
+			summary: "新增跨赛事的积分中心：战队榜与选手榜一页看全。",
+			body: "积分中心把整个赛季各场赛事的成绩加总，输出战队榜与选手榜。\n\n" +
+				"选手数据按所在战队的赛事成绩归属，同队成员共享同一份战队数据。\n\n" +
 				"其它：后台新增数据看板、用户与战队检索、跨赛事报名总览。",
 			tags:   model.StringList{"版本说明", "产品"},
 			status: model.NewsPublished,
@@ -488,11 +485,11 @@ func seedNews(svc *Service, adminID string, now time.Time) error {
 			age:    72 * time.Hour,
 		},
 		{
-			slug:    "s2-division-plan-draft",
-			title:   "草稿：S2 组别赛道规划（未发布）",
-			summary: "内部讨论稿：S2 拟扩到 5 条组别赛道，升降级规则待定。",
+			slug:    "s2-schedule-draft",
+			title:   "草稿：S2 赛程规划（未发布）",
+			summary: "内部讨论稿：S2 的场次和参赛门槛待定。",
 			body: "内部讨论稿，尚未定稿。\n\n" +
-				"待办：确认升降级名额、组别切换窗口、以及跨组别选手的参赛限制。\n\n" +
+				"待办：确认每周场次、开赛时间和平均 ELO 门槛。\n\n" +
 				"（本篇为 draft，仅后台可见，用于验证草稿状态。）",
 			tags:   model.StringList{"内部", "规划"},
 			status: model.NewsDraft,

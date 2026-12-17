@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
-
-	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
 
 // 这些用例只覆盖纯计算与纯校验逻辑，不依赖数据库，因此可在 CI 里直接跑。
@@ -225,53 +223,5 @@ func TestNormalizeLimitAndClampRows(t *testing.T) {
 	}
 	if got := clampRows(rows, 2); len(got) != 2 || got[1] != 2 {
 		t.Fatalf("limit 2 should clamp, got %+v", got)
-	}
-}
-
-func TestDivisionHelpers(t *testing.T) {
-	if d, err := normalizeDivision(""); err != nil || d != model.DivisionChallenger {
-		t.Fatalf("empty division should default to challenger, got %v %v", d, err)
-	}
-	if d, err := normalizeDivision(" ELITE "); err != nil || d != model.DivisionElite {
-		t.Fatalf("division should be trimmed and lowercased, got %v %v", d, err)
-	}
-	// 自定义组别：2-24 位小写字母/数字/中划线都算合法（silver 是合法自定义组别）。
-	if d, err := normalizeDivision("silver"); err != nil || d != model.Division("silver") {
-		t.Fatalf("custom division should be accepted, got %v %v", d, err)
-	}
-	// 「all」只用于筛选，创建赛事时应拒绝。
-	if _, err := normalizeDivision("all"); err == nil {
-		t.Fatal("division all should be rejected on create")
-	}
-	// 非法自定义组别：含中文/大写/空格。
-	if _, err := normalizeDivision("大师组"); err == nil {
-		t.Fatal("non-ascii division should be rejected")
-	}
-
-	for _, raw := range []string{"", "all", " ALL "} {
-		d, ok, err := divisionFilter(raw)
-		if err != nil || ok || d != "" {
-			t.Fatalf("divisionFilter(%q) should skip filtering, got %q %v %v", raw, d, ok, err)
-		}
-	}
-	if d, ok, err := divisionFilter("rookie"); err != nil || !ok || d != model.DivisionRookie {
-		t.Fatalf("divisionFilter(rookie) failed: %q %v %v", d, ok, err)
-	}
-	// 自定义组别也可以作为筛选项（列已放宽为 2-24 位小写字母/数字/中划线）。
-	if d, ok, err := divisionFilter("diamond"); err != nil || !ok || d != model.Division("diamond") {
-		t.Fatalf("custom division filter should be accepted, got %q %v %v", d, ok, err)
-	}
-	if _, _, err := divisionFilter("大师组"); err == nil {
-		t.Fatal("non-ascii division filter should be rejected")
-	}
-
-	if got := divisionOrDefault(""); got != string(model.DivisionChallenger) {
-		t.Fatalf("empty division should render challenger, got %q", got)
-	}
-	if got := divisionOrDefault(model.DivisionElite); got != "elite" {
-		t.Fatalf("elite should render as elite, got %q", got)
-	}
-	if got := divisionLabel(""); got != "all" {
-		t.Fatalf("empty division label should be all, got %q", got)
 	}
 }

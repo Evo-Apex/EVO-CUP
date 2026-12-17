@@ -450,7 +450,7 @@ func TestNewTournamentCloneCopiesFields(t *testing.T) {
 		Mode:                model.ModeCasual,
 		TeamSize:            2,
 		Format:              model.FormatMatchPoint,
-		Division:            model.DivisionElite,
+		MinAverageElo:       2500,
 		MatchPointThreshold: 80,
 		KillsCapPerMatch:    12,
 		TotalMatches:        8,
@@ -489,10 +489,10 @@ func TestNewTournamentCloneCopiesFields(t *testing.T) {
 		clone.TeamSize != 2 || clone.Format != model.FormatMatchPoint {
 		t.Fatalf("模式类字段没复制：%+v", clone)
 	}
-	if clone.Division != model.DivisionElite || clone.MatchPointThreshold != 80 ||
+	if clone.MinAverageElo != 2500 || clone.MatchPointThreshold != 80 ||
 		clone.KillsCapPerMatch != 12 || clone.TotalMatches != 8 {
-		t.Fatalf("计分类字段没复制：组别=%q 门槛=%d 击杀上限=%d 局数=%d",
-			clone.Division, clone.MatchPointThreshold, clone.KillsCapPerMatch, clone.TotalMatches)
+		t.Fatalf("计分类字段没复制：参赛门槛=%d 赛点门槛=%d 击杀上限=%d 局数=%d",
+			clone.MinAverageElo, clone.MatchPointThreshold, clone.KillsCapPerMatch, clone.TotalMatches)
 	}
 	if clone.DropMap != "storm-point" || clone.DropMode != model.DropModeWeak {
 		t.Fatalf("跳点配置没复制：%q / %q", clone.DropMap, clone.DropMode)
@@ -528,7 +528,6 @@ func TestNewTournamentCloneFallsBack(t *testing.T) {
 		MaxTeams:            0,
 		Mode:                model.ModeArena,
 		Format:              "",
-		Division:            "",
 		TotalMatches:        0,
 		CustomPoints:        model.IntList{1, 2, 3}, // 不是 20 档，不算有效分表
 		MatchPointThreshold: 0,
@@ -543,9 +542,6 @@ func TestNewTournamentCloneFallsBack(t *testing.T) {
 	}
 	if clone.Format != model.FormatPoints {
 		t.Fatalf("空赛制应回落 points，实际 %q", clone.Format)
-	}
-	if clone.Division != model.DivisionChallenger {
-		t.Fatalf("空组别应回落挑战者组，实际 %q", clone.Division)
 	}
 	if clone.TotalMatches != 6 {
 		t.Fatalf("0 局应回落 6 局，实际 %d", clone.TotalMatches)

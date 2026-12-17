@@ -513,6 +513,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               onOpenChange={setFormOpen}
               tournamentId={tournament.id}
               mercenaryEnabled={Boolean(tournament.mercenaryEnabled)}
+              minAverageElo={tournament.minAverageElo ?? 0}
               team={selectedTeam}
               onRegistered={invalidateAll}
             />

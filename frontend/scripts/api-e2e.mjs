@@ -229,10 +229,11 @@ async function main() {
   const tour = await call(
     "POST",
     "/admin/tournaments",
-    { title: `E2E 冒烟赛 ${stamp}`, description: "自动化冒烟", startsAt, maxTeams: 20, format: "points", division: "challenger", totalMatches: 6 },
+    { title: `E2E 冒烟赛 ${stamp}`, description: "自动化冒烟", startsAt, maxTeams: 20, format: "points", totalMatches: 6 },
     adminToken,
   );
   check("建赛", tour.status, 201);
+  check("新赛事先是筹备中", tour.data?.data?.status, "draft");
   check("默认来源=official", tour.data?.data?.kind, "official");
   check("默认模式=battle_royale", tour.data?.data?.mode, "battle_royale");
   check("默认 20 队", tour.data?.data?.maxTeams, 20);
@@ -479,11 +480,7 @@ async function main() {
     check("撤销判罚（无判罚可撤销时跳过）", true, true);
   }
 
-  section("9.75 v23 组别汇总 / 直播资料 / 后台批量");
-  const divisions = await call("GET", "/tournaments/divisions");
-  check("组别汇总", divisions.status, 200);
-  check("汇总含内置组别", (divisions.data?.data?.items ?? []).length >= 1, true);
-
+  section("9.75 直播资料 / 后台批量");
   const live = await call("PATCH", "/me", {
     livePlatform: "bilibili",
     liveUrl: "https://live.bilibili.com/123456",
@@ -633,7 +630,6 @@ async function main() {
     kind: "community",
     mode: "battle_royale",
     format: "points",
-    division: "rookie",
     totalMatches: 6,
     scoringMode: "elo",
     startsAt: eloStarts,
@@ -757,8 +753,8 @@ async function main() {
     "/calendar",
     "/news",
     "/points/overview",
-    "/points/standings?division=challenger",
-    "/points/players?division=challenger",
+    "/points/standings",
+    "/points/players",
     "/hall",
     "/lft",
     "/teams",

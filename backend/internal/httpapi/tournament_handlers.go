@@ -24,7 +24,7 @@ func (h *tournamentHandler) list(c *gin.Context) {
 	// limit/offset 可选：不传时等价于旧行为（第一页 50 条），旧前端无需改动。
 	// kind / mode 同理：不传等价于不筛，非法值由 service 返回 400。
 	items, err := h.svc.ListTournamentsPage(
-		c.Query("status"), c.Query("division"), c.Query("kind"), c.Query("mode"),
+		c.Query("status"), c.Query("kind"), c.Query("mode"),
 		queryInt(c, "limit", 0), queryInt(c, "offset", 0))
 	if err != nil {
 		respondError(c, err)
@@ -172,7 +172,7 @@ func (h *tournamentHandler) create(c *gin.Context) {
 		return
 	}
 	h.svc.RecordAudit(currentUser(c), "tournament.create", "tournament", tournament.ID,
-		"创建赛事："+tournament.Title+"（"+tournament.Division+" / "+tournament.Status+"）")
+		"创建赛事："+tournament.Title+"（"+tournament.Status+"）")
 	respondOK(c, http.StatusCreated, tournament)
 }
 
@@ -543,8 +543,8 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	if in.Status != nil {
 		parts = append(parts, "状态→"+*in.Status)
 	}
-	if in.Division != nil {
-		parts = append(parts, "组别→"+*in.Division)
+	if in.MinAverageElo != nil {
+		parts = append(parts, fmt.Sprintf("参赛门槛→平均 ELO %d", *in.MinAverageElo))
 	}
 	if in.Kind != nil {
 		parts = append(parts, "来源→"+*in.Kind)
@@ -571,6 +571,9 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	}
 	if in.MatchPointThreshold != nil {
 		parts = append(parts, fmt.Sprintf("赛点门槛→%d", *in.MatchPointThreshold))
+	}
+	if in.RewardType != nil || in.Rewards != nil {
+		parts = append(parts, "奖励已更新")
 	}
 	return strings.Join(parts, "，")
 }

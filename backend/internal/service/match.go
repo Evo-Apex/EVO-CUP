@@ -265,7 +265,7 @@ func (s *Service) SubmitResults(adminID, matchID string, inputs []ResultInput) (
 	if err != nil {
 		return nil, ErrFromDB(err, "录入成绩失败（整场已回滚）")
 	}
-	// 成绩变了：单赛事积分榜、组别积分榜与列表（RoundsPlayed）全部失效。
+	// 成绩变了：单赛事积分榜、积分中心与列表（RoundsPlayed）全部失效。
 	s.InvalidateTournaments(t.ID)
 
 	standings, err := s.ComputeStandings(t.ID)

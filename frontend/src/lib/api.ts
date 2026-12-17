@@ -170,7 +170,7 @@ export const api = {
   organizerTournaments: () =>
     request<{ items: TournamentView[] }>("/organizer/tournaments"),
 
-  /** 组织者编辑自己办的赛事（状态/组别等后台字段会被后端拒绝）。 */
+  /** 组织者编辑自己办的赛事（状态/参赛门槛等后台字段会被后端拒绝）。 */
   patchOrganizerTournament: (idOrSlug: string, body: Record<string, unknown>) =>
     request<TournamentView>(`/organizer/tournaments/${encodeURIComponent(idOrSlug)}`, {
       method: "PATCH",

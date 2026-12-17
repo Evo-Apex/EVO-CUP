@@ -74,8 +74,7 @@ func playerEloSnapshot(user *model.User) (float64, int) {
 // eloStageWeightFor 返回该赛事的阶段权重 W。
 //
 // 赛事级 W 需要一个「赛段」字段（常规赛 / 赛区决赛 / 全球总决赛）；
-// 没有这个字段时一律 1.00，绝不按 division（水平分组）去猜 ——
-// 组别是「谁跟谁打」，赛段是「这一场有多重要」，两件事不能互相替代。
+// 没有这个字段时一律 1.00，不拿别的字段去猜。
 func eloStageWeightFor(_ *model.Tournament) float64 { return eloStageWeight }
 
 // eloPlayer 是一名参与结算的上场队员（赛前快照）。

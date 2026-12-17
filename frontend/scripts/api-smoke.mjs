@@ -36,7 +36,6 @@ async function call(path) {
 const publicPaths = [
   "/health",
   "/tournaments?limit=5",
-  "/tournaments/divisions",
   "/transfers?limit=5",
   "/news?limit=5",
   "/lft?limit=5",
@@ -52,9 +51,6 @@ for (const path of publicPaths) {
   const res = await call(path);
   check(`公开 ${path}`, res.status === 200, `实际 ${res.status}`);
 }
-
-const divisions = await call("/tournaments/divisions");
-check("组别汇总结构", Array.isArray(divisions.data?.data?.items));
 
 const tournaments = await call("/tournaments?limit=5");
 check("赛事列表结构", Array.isArray(tournaments.data?.data?.items));

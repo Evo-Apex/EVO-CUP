@@ -142,7 +142,7 @@ const ROUTE_META: Record<string, RouteMeta> = {
   },
   "/points": {
     title: "赛事积分中心 · ALGS 积分榜",
-    description: "按组别汇总整个赛季的战队积分、排名与选手数据，赛点制夺冠判定与积分榜冻结状态实时同步。",
+    description: "汇总整个赛季的战队积分、排名与选手数据，赛点制夺冠判定与积分榜冻结状态实时同步。",
   },
   "/teams": {
     title: "我的战队",
