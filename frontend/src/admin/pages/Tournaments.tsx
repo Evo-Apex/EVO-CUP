@@ -20,6 +20,7 @@ import {
   TriangleAlert,
   Trophy,
   Upload,
+  UsersRound,
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -33,6 +34,7 @@ import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/
 import { StartTimePicker, ceilToQuarter } from "@/components/StartTimePicker";
 import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
+import { TeamManageDialog } from "@/admin/components/TeamManageDialog";
 import {
   TOURNAMENT_KINDS,
   TOURNAMENT_MODES,
@@ -1591,6 +1593,8 @@ export default function Tournaments() {
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<AdminTournament | null>(null);
+  /** 战队管理弹窗的目标赛事：手动添加 / 删除参赛队用。 */
+  const [manage, setManage] = useState<AdminTournament | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminTournament | null>(null);
   const [opening, setOpening] = useState<AdminTournament | null>(null);
@@ -1945,6 +1949,16 @@ export default function Tournaments() {
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8"
+                        title="战队管理"
+                        aria-label={`管理《${tournament.title}》的参赛战队`}
+                        onClick={() => setManage(tournament)}
+                      >
+                        <UsersRound className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
                         title="复制"
                         aria-label={`复制《${tournament.title}》为一场新赛事`}
                         onClick={() => setCloning(tournament)}
@@ -2093,6 +2107,14 @@ export default function Tournaments() {
       >
         <div className="max-h-[72vh] overflow-y-auto pr-1">
           {scoreTarget ? <ScoreEntryPanel tournament={scoreTarget} /> : null}
+
+          <TeamManageDialog
+            tournament={manage}
+            open={Boolean(manage)}
+            onOpenChange={(open) => {
+              if (!open) setManage(null);
+            }}
+          />
         </div>
       </Dialog>
     </div>

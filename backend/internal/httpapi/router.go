@@ -350,6 +350,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/restore", backups.restore)
 	admin.POST("/users", adminBulk.createUser)
 	admin.GET("/registrations", adminMgr.registrations)
+	admin.POST("/tournaments/:id/registrations", adminMgr.adminRegisterTeam)
 	// 批量判罚 / 审计检索 / 今日待办：后台运营三件套
 	admin.POST("/registrations/actions", adminExtra.registrationBulkAction)
 	admin.GET("/audit/filtered", adminExtra.auditFiltered)

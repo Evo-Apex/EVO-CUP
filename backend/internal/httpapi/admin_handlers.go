@@ -178,6 +178,25 @@ func (h *adminHandler) registrations(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
+// adminRegisterTeamInput 是 POST /api/admin/tournaments/:id/registrations 的入参。
+type adminRegisterTeamInput struct {
+	TeamID string `json:"teamId"`
+}
+
+// adminRegisterTeam 是后台手动添加战队：运营从战队搜索里点一支，直接放进本场报名。
+func (h *adminHandler) adminRegisterTeam(c *gin.Context) {
+	var in adminRegisterTeamInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	view, err := h.svc.AdminRegisterTeam(currentUser(c), c.Param("id"), in.TeamID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
 // tournaments 返回全量赛事（含草稿/取消），供管理后台使用。
 func (h *adminHandler) tournaments(c *gin.Context) {
 	items, err := h.svc.AdminTournaments()

@@ -7,6 +7,7 @@ import (
 
 	"github.com/YtMour/ApexNexus/backend/internal/lobby"
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -459,4 +460,100 @@ func (s *Service) notifyRegistrationAction(
 		body += "工作人员说明：" + note
 	}
 	s.notify(captainID, notifType, title, body, link)
+}
+
+// AdminRegisterTeam 是后台手动添加战队：运营拍板把一支「该上这张板」的队
+// 直接放进 confirmed 报名，管理不符合要求的赛事队伍用。
+//
+// 选手侧的三道闸（报名阶段 / 人数闸 / 观战互斥）这里都不走——人工添加就是
+// 运营判断；名额闸仍走分配器（满了落候补，和选手侧同口径）。
+//
+// 队里已有记录时：pending / confirmed / waitlist 算重复，Conflict 拒绝；
+// withdrawn / disqualified 算复活——翻回 confirmed 并重拍阵容快照。
+func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID string) (*AdminRegistrationView, error) {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return nil, Unauthorized("请先登录")
+	}
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" {
+		return nil, BadRequest("请选择要添加的战队")
+	}
+	var team model.Team
+	if err := s.DB.Preload("Members.User").First(&team, "id = ?", teamID).Error; err != nil {
+		return nil, NotFound("战队不存在")
+	}
+
+	ids := make([]string, 0, len(team.Members))
+	for _, member := range team.Members {
+		ids = append(ids, member.UserID)
+	}
+	roster, rosterErr := rosterFromPlayers(&team, ids, nil)
+	if rosterErr != nil {
+		// 人数闸是运营判断：不够也先收进名单，roster 按队员原样快照。
+		roster = make([]model.RosterEntry, 0, len(team.Members))
+		for i := range team.Members {
+			roster = append(roster, rosterEntryOf(&team.Members[i]))
+		}
+	}
+
+	// 联系 QQ 与段位截图取队长个人资料，和选手侧同口径；没填就留空。
+	captainQQ, captainShot := "", ""
+	for _, member := range team.Members {
+		if member.UserID != team.CaptainID || member.User == nil {
+			continue
+		}
+		captainQQ = member.User.QQ
+		captainShot = member.User.RankScreenshotURL
+	}
+	contactQQ, qqErr := normalizeContactQQ(captainQQ)
+	if qqErr != nil {
+		contactQQ = ""
+	}
+	screenshotURL, shotErr := normalizeRankScreenshotURL(captainShot, "上赛季排位截图")
+	if shotErr != nil {
+		screenshotURL = ""
+	}
+
+	outcome, err := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
+	if err != nil {
+		return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+	}
+	status := model.RegConfirmed
+	if outcome.Status == lobby.StatusWaitlist {
+		status = model.RegWaitlist
+	}
+
+	var reg model.Registration
+	if err := s.DB.Where("tournament_id = ? AND team_id = ?", t.ID, team.ID).First(&reg).Error; err == nil {
+		if reg.Status == model.RegPending || reg.Status == model.RegConfirmed || reg.Status == model.RegWaitlist {
+			return nil, Conflict("该战队已有本赛事的报名记录（%s），先移出再添加", registrationStatusLabel(reg.Status))
+		}
+		reg.Status = status
+		reg.Roster = roster
+		reg.ContactQQ = contactQQ
+		reg.LastRankScreenshotURL = screenshotURL
+		reg.WaitlistPos = outcome.WaitlistPos
+		if err := s.DB.Save(&reg).Error; err != nil {
+			return nil, err
+		}
+	} else {
+		reg = model.Registration{
+			ID:                    uuid.NewString(),
+			TournamentID:          t.ID,
+			TeamID:                team.ID,
+			Status:                status,
+			WaitlistPos:           outcome.WaitlistPos,
+			ContactQQ:             contactQQ,
+			LastRankScreenshotURL: screenshotURL,
+			Roster:                roster,
+		}
+		if err := s.DB.Create(&reg).Error; err != nil {
+			return nil, err
+		}
+	}
+	return s.adminRegistrationView(t, &reg), nil
 }
