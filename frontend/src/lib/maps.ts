@@ -10,7 +10,9 @@ export const LANDING_MAPS: { id: string; name: string }[] = [
 ];
 
 export function mapImage(id: string): string {
-  return `/assets/maps/real/${id}.webp`;
+  // v=2 是缓存戳：2026-12-17 发现 CF 边缘节点把 worlds-edge 的旧版存进了缓存，
+  // 裸 URL 一直回边缘旧货（42970B 旧裁切），带戳换新缓存键强制回 origin。
+  return `/assets/maps/real/${id}.webp?v=2`;
 }
 
 /** 地图编号 → 显示名，认不出来就原样显示。 */
@@ -25,7 +27,7 @@ export const APEX_MAPS: ApexMap[] = [
   {
     id: "worlds-edge",
     name: "世界尽头",
-    image: "/assets/maps/real/worlds-edge.webp",
+    image: "/assets/maps/real/worlds-edge.webp?v=2",
     pois: [
       { id: "fragment-east", name: "Fragment East", x: 45, y: 55, tier: "hot" },
       { id: "fragment-west", name: "Fragment West", x: 35, y: 58, tier: "hot" },
@@ -47,7 +49,7 @@ export const APEX_MAPS: ApexMap[] = [
   {
     id: "storm-point",
     name: "风暴点",
-    image: "/assets/maps/real/storm-point.webp",
+    image: "/assets/maps/real/storm-point.webp?v=2",
     pois: [
       { id: "barometer", name: "Barometer", x: 44, y: 26, tier: "hot" },
       { id: "command", name: "Command Center", x: 70, y: 18, tier: "hot" },
@@ -69,7 +71,7 @@ export const APEX_MAPS: ApexMap[] = [
   {
     id: "olympus",
     name: "奥林匹斯",
-    image: "/assets/maps/real/olympus.webp",
+    image: "/assets/maps/real/olympus.webp?v=2",
     pois: [
       { id: "elysium", name: "Elysium", x: 50, y: 40, tier: "hot" },
       { id: "gardens", name: "Gardens", x: 70, y: 74, tier: "mid" },
