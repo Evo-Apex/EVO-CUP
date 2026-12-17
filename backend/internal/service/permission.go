@@ -58,6 +58,7 @@ const (
 	PermTournamentsManage = "tournaments.manage"
 	// PermEloManage 允许导入 Overstat 赛果、绑定选手账号、手动改 ELO。
 	PermEloManage = "elo.manage"
+	PermApplicationsReview = "applications.review"
 	// PermNewsPublish 允许发布 / 下架资讯（含草稿流转）。
 	PermNewsPublish = "news.publish"
 	// PermNewsManage 是旧版粗粒度资讯管理键，保留为别名。

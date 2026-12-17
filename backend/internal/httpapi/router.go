@@ -51,6 +51,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	points := &pointsHandler{svc: svc}
 	siteStats := &siteStatsHandler{svc: svc}
 	adminMgr := &adminHandler{svc: svc}
+	applications := &applicationHandler{svc: svc}
+	drops := &dropHandler{svc: svc}
+	chats := &chatHandler{svc: svc}
 	notices := &notificationHandler{svc: svc}
 	hall := &hallHandler{svc: svc}
 	feedback := &feedbackHandler{svc: svc}
@@ -98,6 +101,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/lft", lft.list)
 	api.GET("/invite-codes/:code", teams.lookup)
 	// 选手卡片：公开只读（只暴露公开资料，邮箱/Steam/密码一律不出网）。
+	// 站点设置公开投影：EVO 域名与锁定开关，前端首开据此决定皮肤
+	api.GET("/public/settings", siteSettings.public)
 	// 租借名单公开只读：战队页与赛事详情都要显示「本场雇佣兵」
 	api.GET("/tournaments/:id/mercenaries", tournaments.mercenaries)
 	api.GET("/tournaments/:id/elo-standings", tournaments.eloStandings)
@@ -129,6 +134,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/hall/:id/like", authRequired(svc), hall.like)
 	api.POST("/hall/:id/comments", authRequired(svc), hall.comment)
 	api.DELETE("/hall/:id", authRequired(svc), hall.remove)
+
+	// 社区办赛申请：提交需登录，个人列表在 /me 下，审核在 /admin 下
+	api.POST("/tournament-applications", authRequired(svc), applications.create)
 
 	// 反馈：登录可选（支持匿名）；埋点：无需登录
 	api.POST("/feedback", authOptional(svc), feedback.create)
@@ -178,6 +186,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 反馈已读水位（v33 · E-2）：角标读未读数，反馈页把运营回复刷成已读
 	me.GET("/feedback/unread", feedback.unread)
 	me.POST("/feedback/seen", feedback.markSeen)
+	me.GET("/tournament-applications", applications.mine) // 社区办赛申请（大版本功能）；入队申请 2026-12-15 已删
 
 	// 战队
 	api.GET("/teams", teams.list)
@@ -218,6 +227,16 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/tournaments/:id/spectate", authRequired(svc), spectators.apply)
 	api.GET("/tournaments/:id/spectate", authRequired(svc), spectators.status)
 	api.DELETE("/tournaments/:id/spectate", authRequired(svc), spectators.withdraw)
+	api.GET("/chat/messages", authRequired(svc), chats.list)
+	api.POST("/chat/messages", authRequired(svc), chats.send)
+	api.DELETE("/chat/messages/:id", authRequired(svc), chats.remove)
+	api.POST("/chat/messages/:id/report", authRequired(svc), chats.report)
+	api.GET("/chat/state", authRequired(svc), chats.state)
+	api.GET("/chat/stream", authRequired(svc), chats.stream)
+	api.GET("/chat/presence", authRequired(svc), chats.presence)
+	api.GET("/chat/unread", authRequired(svc), chats.unread)
+	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
+	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
 
 	// 通知中心（需登录）
 	notifications := api.Group("/notifications", authRequired(svc))
@@ -230,6 +249,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	org := api.Group("/organizer", authRequired(svc))
 	org.GET("/tournaments", organizers.list)
 	org.PATCH("/tournaments/:id", organizers.update)
+	org.POST("/tournaments/:id/drop-board/reset", organizers.resetDrop)
 
 	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
 	admin := api.Group("/admin", authRequired(svc), adminOnly(svc))
@@ -238,6 +258,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.DELETE("/tournaments/:id", tournaments.remove)
 	admin.POST("/tournaments/:id/clone", tournaments.clone)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
+	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
 	admin.GET("/matches/:id/legends", tournaments.matchLegends)
 	admin.DELETE("/matches/:id", tournaments.deleteMatch)
@@ -269,6 +290,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/users", adminMgr.users)
 	admin.PATCH("/users/:id", adminMgr.updateUser)
 	admin.DELETE("/users/:id", adminMgr.deleteUser)
+	// 管理员名单与停用/恢复（v33 · C9）
+	admin.GET("/admins", adminMgr.admins)
+	admin.GET("/admins/stats", adminMgr.adminsStats)
 	admin.POST("/users/:id/suspend", adminMgr.suspendUser)
 	admin.POST("/users/:id/resume", adminMgr.resumeUser)
 	admin.GET("/teams", adminMgr.teams)
@@ -328,6 +352,27 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/feedback", feedback.adminList)
 	admin.PATCH("/feedback/:id", feedback.adminUpdateStatus)
 	admin.GET("/analytics", analytics.report)
+
+	// 管理员：社区办赛申请审核（通过即自动建 draft 赛事）
+	admin.GET("/tournament-applications", applications.adminList)
+	admin.PATCH("/tournament-applications/:id", applications.adminReview)
+	admin.GET("/chat/messages", chats.adminMessages)
+	admin.DELETE("/chat/messages/:id", chats.adminDeleteMessage)
+	admin.GET("/chat/mutes", chats.adminMutes)
+	admin.POST("/chat/mutes", chats.adminMute)
+	admin.DELETE("/chat/mutes/:userId", chats.adminUnmute)
+	admin.GET("/chat/moderation-events", chats.adminModerationEvents)
+	admin.GET("/chat/blocklist", chats.adminBlocklist)
+	admin.POST("/chat/blocklist", chats.adminAddBlock)
+	admin.DELETE("/chat/blocklist/:id", chats.adminRemoveBlock)
+	admin.GET("/chat/word-suggestions", chats.adminWordSuggestions)
+	admin.GET("/permissions", permissions.matrix)
+	admin.PATCH("/permissions", permissions.update)
+	admin.GET("/users/:id/permissions", permissions.userPermsDetail)
+	admin.PUT("/users/:id/permissions", permissions.userPermsSet)
+	admin.DELETE("/users/:id/permissions", permissions.userPermsReset)
+	admin.PUT("/roles/:key/permissions", roles.setPermissions)
+	admin.DELETE("/roles/:key/permissions", roles.resetPermissions)
 
 	return router
 }

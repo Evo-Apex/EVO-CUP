@@ -1,4 +1,4 @@
-import type { PlayerProfile, TournamentView } from "@/lib/types";
+import type { DropBoard, DropMode, PlayerProfile, TournamentView } from "@/lib/types";
 
 let authToken: string | null = null;
 
@@ -135,6 +135,21 @@ export const api = {
   /** 选手卡片。后端暂时没有这个接口时，调用方用公开数据兜底（见 features/player）。 */
   playerProfile: (userId: string) =>
     request<PlayerProfile>(`/players/${encodeURIComponent(userId)}`),
+
+  // ---- 回灌：drop board api ----
+  dropBoard: (idOrSlug: string, mode?: DropMode) =>
+    request<DropBoard>(
+      `/tournaments/${encodeURIComponent(idOrSlug)}/drop-board${
+        mode ? `?mode=${encodeURIComponent(mode)}` : ""
+      }`,
+    ),
+
+  /** 当前顺位队伍的队长提交点位；POI 不可重复，重复会返回 409。 */
+  pickDropPOI: (idOrSlug: string, poi: string) =>
+    request<DropBoard>(`/tournaments/${encodeURIComponent(idOrSlug)}/drop-board/pick`, {
+      method: "POST",
+      body: JSON.stringify({ poi }),
+    }),
 
   /** 组织者（主播/爱好者）自己办的赛事列表。 */
   organizerTournaments: () =>

@@ -134,6 +134,16 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 
+	// 跳点板整场重置与「清理残留选点」都是 `WHERE tournament_id = ?` 的批量删/全量读
+	// （见 service/drop.go resetDrop / loadDropState）。唯一索引 idx_drop_pick_team
+	// 虽然以 tournament_id 打头，但它服务于「一队一赛事一点」的约束，planner 对它做
+	// 单列前缀过滤的代价估算不稳；补独立单列索引让 tournament_id 条件稳定命中。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_drop_picks_tournament ON drop_picks (tournament_id)`,
+	).Error; err != nil {
+		return err
+	}
+
 	// 后台审计流水按时间倒序取最近 N 条（service.AuditLogs：ORDER BY created_at DESC
 	// LIMIT 200）。audit_logs 没有时间索引，行数涨上来后每次都要全表排序；
 	// DESC 索引让「倒序 + top-N」变成一次索引扫描。

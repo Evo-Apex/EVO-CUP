@@ -54,3 +54,79 @@ func (h *roleHandler) list(c *gin.Context) {
 	}
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
+
+// ---- fixup2: roleHandler.resetPermissions ----
+
+// resetPermissions 清掉某角色全部覆盖、回到默认矩阵：
+// DELETE /api/admin/roles/:key/permissions
+func (h *roleHandler) resetPermissions(c *gin.Context) {
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	view, err := h.svc.ResetRolePermissions(currentUser(c), key)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// ---- fixup2: roleHandler.setPermissions ----
+
+// setPermissions 整矩阵保存某角色覆盖：PUT /api/admin/roles/:key/permissions
+//
+// 回包与 detail 同形状：抽屉保存完直接重绘，不用再拉一次。
+func (h *roleHandler) setPermissions(c *gin.Context) {
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	var in rolePermissionsInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	if in.Permissions == nil {
+		respondError(c, service.BadRequest("permissions 必填"))
+		return
+	}
+	view, err := h.svc.BulkSetRolePermissions(currentUser(c), key, in.Permissions)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// resetPermissions 清掉某角色全部覆盖、回到默认矩阵：
+
+// ---- fixup3: rolePermissionsInput ----
+
+func (h *roleHandler) detail(c *gin.Context) {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermPermissionsManage); err != nil {
+		respondError(c, err)
+		return
+	}
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	view, err := h.svc.RoleDetail(currentUser(c), key)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
+// rolePermissionsInput 是 PUT /api/admin/roles/:key/permissions 的入参。
+//
+// permissions 是完整目标矩阵 {key: bool}：抽屉里勾完一次全量提交，
+// 差集语义（见 service.rolePermissionDiff）—— 与默认相同的格清成无覆盖。
+type rolePermissionsInput struct {
+	Permissions map[string]bool `json:"permissions"`
+}
+
+// setPermissions 整矩阵保存某角色覆盖：PUT /api/admin/roles/:key/permissions
+//
+// 回包与 detail 同形状：抽屉保存完直接重绘，不用再拉一次。

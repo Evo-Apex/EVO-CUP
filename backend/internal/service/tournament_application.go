@@ -275,7 +275,6 @@ func (s *Service) createDraftTournamentForApplication(app *model.TournamentAppli
 		Mode:                mode,
 		TeamSize:            mode.TeamSize(),
 		Format:              format,
-		Division:            model.DivisionChallenger,
 		MatchPointThreshold: threshold,
 		TotalMatches:        applicationDefaultMatches,
 		DropMap:             defaultDropMap,

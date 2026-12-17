@@ -14,17 +14,17 @@ import (
 
 // 观战路由只验装配与登录闸门，不碰数据库。
 
-// newTestRouter 不接数据库装出整张路由表：路由测试只看装配与登录闸门，
+// newTestRouterSpectator 不接数据库装出整张路由表：路由测试只看装配与登录闸门，
 // 没有 token 就是 401，走不到任何 DB 分支；uploadStore 传 nil，
 // 上传路由照注册、打到才回 503。
-func newTestRouter(t *testing.T) *gin.Engine {
+func newTestRouterSpectator(t *testing.T) *gin.Engine {
 	t.Helper()
 	svc := service.New(nil, nil, events.NewHub(), "test-secret")
 	return NewRouter(svc, config.Config{}, nil)
 }
 
 func TestSpectatorRoutesRegistered(t *testing.T) {
-	router := newTestRouter(t)
+	router := newTestRouterSpectator(t)
 	registered := map[string]bool{}
 	for _, route := range router.Routes() {
 		registered[route.Method+" "+route.Path] = true
@@ -43,7 +43,7 @@ func TestSpectatorRoutesRegistered(t *testing.T) {
 }
 
 func TestSpectatorRequiresLogin(t *testing.T) {
-	router := newTestRouter(t)
+	router := newTestRouterSpectator(t)
 	cases := []struct {
 		method string
 		path   string

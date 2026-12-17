@@ -1,30 +1,19 @@
 package service
 
+import (
+	"log"
+	"sort"
+	"time"
+
+	"github.com/YtMour/ApexNexus/backend/internal/model"
+)
+
 // admin_staff.go —— 管理员名单与账号停用/恢复（v33 · C9，条目 6）。
 //
 // 「管理员」的口径与 adminOnly 门禁完全一致：AdminAccess(role) == true，
 // 即内置 admin / maintainer，加上 base 指向它们的自建角色。
 // 停用是「踢出」语义：Authenticate 每个请求都读库，suspended 立刻 403，
 // token 本身不作废（无状态 JWT 的既有取舍，见 AdminSetPassword 注释）。
-
-import (
-	"fmt"
-	"log"
-	"sort"
-	"strings"
-	"time"
-
-	"github.com/YtMour/ApexNexus/backend/internal/model"
-	"gorm.io/gorm"
-)
-
-// 账号状态取值（v33 · C9）：status 列只有这两个合法值。
-const (
-	// UserStatusActive 是正常账号（迁移默认值）。
-	UserStatusActive = "active"
-	// UserStatusSuspended 是被停用的账号：Authenticate 403 account_suspended。
-	UserStatusSuspended = "suspended"
-)
 
 const (
 	// auditActionUserSuspend / auditActionUserResume 是停用/恢复的审计动作名。
@@ -152,106 +141,6 @@ func (s *Service) AdminAdminsStats() AdminAdminStats {
 //
 // 审计与通知都在服务层：与 AdminSetPassword 同一条纪律 ——
 // 账号被停用而本人不知道，等于凭空消失。
-func (s *Service) SetUserSuspended(actor *model.User, userID string, suspend bool) (*AdminUserView, error) {
-	if err := s.RequirePermissionForUser(actor, PermUsersManage); err != nil {
-		return nil, err
-	}
-	if s.DB == nil {
-		return nil, databaseUnavailable()
-	}
-	userID = strings.TrimSpace(userID)
-	if userID == "" {
-		return nil, NotFound("用户不存在")
-	}
-	var user model.User
-	err := s.DB.First(&user, "id = ?", userID).Error
-	if err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return nil, NotFound("用户不存在")
-		}
-		return nil, err
-	}
-
-	if user.ID == actor.ID {
-		if suspend {
-			return nil, BadRequest("不能停用自己：换一个管理员来停你，或用 resume 之外的路径恢复")
-		}
-		return nil, BadRequest("自己没有被停用的可能：resume 只对他人有意义")
-	}
-
-	// 等级闸门：与 AdminSetPassword 同款 —— 超管豁免，其余目标等级必须严格更低。
-	actorRank := s.RoleRank(roleString(actor))
-	targetRank := s.RoleRank(string(user.Role))
-	if err := AuthorizeTargetRank(actorRank, targetRank, IsSuperAdmin(actor)); err != nil {
-		return nil, err
-	}
-
-	status := user.Status
-	if status == "" {
-		status = UserStatusActive
-	}
-	if suspend && status == UserStatusSuspended {
-		return nil, Conflict("账号 %s 已处于停用状态", user.Username)
-	}
-	if !suspend && status == UserStatusActive {
-		return nil, Conflict("账号 %s 当前就是启用状态", user.Username)
-	}
-
-	if suspend {
-		// 「最后一名启用中的超管」守卫：停用他 = 整个后台没人能进。
-		// 超管口径含自建 base=admin 的角色，所以按定义集合数，不只数 role=admin。
-		if s.isUserSuperTier(&user) {
-			count, err := s.countActiveSuperAdmins(user.ID)
-			if err != nil {
-				return nil, err
-			}
-			if count == 0 {
-				return nil, Conflict("系统至少需要保留一名启用中的超级管理员")
-			}
-		}
-	}
-
-	now := time.Now()
-	updates := map[string]any{"status": UserStatusActive}
-	if suspend {
-		updates["status"] = UserStatusSuspended
-		updates["suspended_at"] = &now
-	} else {
-		updates["suspended_at"] = nil
-	}
-	if err := s.DB.Model(&model.User{}).Where("id = ?", user.ID).Updates(updates).Error; err != nil {
-		return nil, ErrFromDB(err, "更新账号状态失败")
-	}
-	user.Status = updates["status"].(string)
-	user.SuspendedAt = nil
-	if suspend {
-		user.SuspendedAt = &now
-	}
-
-	verb := "恢复"
-	if suspend {
-		verb = "停用"
-	}
-	s.RecordAudit(actor,
-		map[bool]string{true: auditActionUserSuspend, false: auditActionUserResume}[suspend],
-		"user", user.ID,
-		fmt.Sprintf("%s账号：%s（角色 %s / 目标等级 %d / 操作者等级 %d）",
-			verb, user.Username, user.Role, targetRank, actorRank))
-	s.notify(user.ID, notifyAccountStatus,
-		map[bool]string{true: "账号已被停用", false: "账号已恢复"}[suspend],
-		map[bool]string{
-			true:  fmt.Sprintf("赛事组停用了你的账号（操作者：%s）。停用期间无法登录与使用后台；恢复请联系赛事组。", roleString(actor)),
-			false: fmt.Sprintf("赛事组恢复了你的账号（操作者：%s）。", roleString(actor)),
-		}[suspend],
-		"/profile")
-
-	view := buildAdminUserView(&user)
-	view.Rank = targetRank
-	return view, nil
-}
-
-// countActiveSuperAdmins 数「启用中」的超管账号（排除 excludeID）。
-// 超管口径与 AdminAccess 同源：role 定义本身是超管档，或 base 指向 admin。
 func (s *Service) countActiveSuperAdmins(excludeID string) (int64, error) {
 	superKeys := make([]string, 0, 2)
 	superKeys = append(superKeys, string(model.RoleAdmin))

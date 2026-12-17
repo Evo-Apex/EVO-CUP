@@ -61,3 +61,28 @@ func (h *settingsHandler) update(c *gin.Context) {
 	}
 	respondOK(c, http.StatusOK, out)
 }
+
+// ---- 回灌七：settings public（皮肤引导投影） ----
+
+// public 读公开设置：GET /api/public/settings → {evoDomains, evoLock}
+//
+// 显式 no-store：evoLock 是「现在能不能进 EVO」的开关，
+// 前端在后台点完「锁定」再刷新前台页面时必须立刻看到新值；
+// 让浏览器 / 中间代理按启发式缓存几秒，会造成「后台已经锁了、前台还能进」的错觉。
+//
+// 回包里只有这两个键：公开接口是白名单投影，任何密钥都不会出现在这里。
+func (h *settingsHandler) public(c *gin.Context) {
+	out, err := h.svc.PublicSettings()
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	respondOK(c, http.StatusOK, out)
+}
+
+// admin 读后台设置：GET /api/admin/settings → {evoDomains, evoLock, backupDaily, backupKeep}
+//
+// 比公开接口多两个备份字段：后台页要把当前的「每日备份开关 / 保留天数」
+// 填进表单；公开接口对匿名开放，绝不透出备份配置。
+// 读口只要 theme.manage：前端把备份卡按「读得到、改不了」处理。

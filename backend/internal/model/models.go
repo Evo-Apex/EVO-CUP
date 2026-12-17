@@ -427,6 +427,10 @@ type RosterEntry struct {
 	Nickname          string   `json:"nickname" gorm:"size:64"`
 	EAID              string   `json:"eaId" gorm:"size:64"`
 	RankTier          RankTier `json:"rankTier" gorm:"size:16"`
+	// BestRankTier 是最高段位：历史上到过的最高一档。空串表示老用户没补填，
+	// 前端与赛事组按 rankTier 兜底；历史段位的视觉证据是 HistoryRankScreenshotURL
+	// （勋章界面截图，需包含全部段位勋章），两者口径分开写，防止互相误导。
+	BestRankTier      RankTier `gorm:"size:16" json:"bestRankTier"`
 	RankScreenshotURL string   `json:"rankScreenshotUrl" gorm:"size:512"`
 	// Mercenary 标记这条阵容记录是「雇佣兵临时补位」：不占本队固定名额，
 	// 每队首发最多 2 名，且只有启用雇佣兵的赛事才允许勾。
@@ -561,6 +565,11 @@ type Tournament struct {
 	// Kind / Mode / TeamSize：官方或社区、大逃杀或竞技场、每队人数。
 	Kind     TournamentKind `gorm:"size:16;not null;default:official;index" json:"kind"`
 	Mode     TournamentMode `gorm:"size:16;not null;default:battle_royale;index" json:"mode"`
+	// DropMap / DropOrder 是「跳点板」：地图槽位与按模式抽出的选点顺序（teamID 列表）。
+	DropMap string `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
+	DropOrder      StringList       `gorm:"type:jsonb" json:"dropOrder"`
+	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
+	DropMode       DropMode         `gorm:"size:16;not null;default:random" json:"dropMode"`
 	TeamSize int            `gorm:"not null;default:3" json:"teamSize"`
 	// MercenaryEnabled 是否允许雇佣兵临时补位（每队首发最多 2 名雇佣兵）。
 	MercenaryEnabled bool   `gorm:"not null;default:false" json:"mercenaryEnabled"`
@@ -863,12 +872,13 @@ const (
 	PenaltyDisqualify PenaltyType = "disqualify"  // 取消报名资格
 	PenaltyWithdraw   PenaltyType = "withdraw"    // 移出报名
 	PenaltyZeroResult PenaltyType = "zero_result" // 单局成绩置零（判负）
+	PenaltyChatMute   PenaltyType = "chat_mute"   // 聊天禁言
 )
 
 // Valid 判断判罚类型是否合法。
 func (p PenaltyType) Valid() bool {
 	switch p {
-	case PenaltyDisqualify, PenaltyWithdraw, PenaltyZeroResult:
+	case PenaltyDisqualify, PenaltyWithdraw, PenaltyZeroResult, PenaltyChatMute:
 		return true
 	default:
 		return false
@@ -1120,3 +1130,171 @@ func (TournamentApplication) TableName() string { return "tournament_application
 func (SpectatorApplication) TableName() string { return "spectator_applications" }
 
 var ErrNotFound = errors.New("not found")
+
+
+// ---- 回灌：EVO 剪掉的 chat / drop 模型块（大版本功能保留） ----
+
+// ChatRoomType 是聊天频道类型。
+//
+// 为什么只有三种：社区赛的场景就三类 —— 全站大厅、某支战队内部、某场赛事的参赛/观战群。
+// 私聊需要好友关系与更细的权限，等有真实需求再加，不在第一版里挖坑。
+
+type ChatRoomType string
+
+// DropPick 是跳点板上的一条选点：每支队每场赛事只能选一个点位。
+
+type DropPick struct {
+	ID           string    `gorm:"type:uuid;primaryKey" json:"id"`
+	TournamentID string    `gorm:"type:uuid;uniqueIndex:idx_drop_pick_team;not null" json:"tournamentId"`
+	TeamID       string    `gorm:"type:uuid;uniqueIndex:idx_drop_pick_team;not null" json:"teamId"`
+	POI          string    `gorm:"column:poi;size:64;not null" json:"poi"`
+	PickOrder    int       `gorm:"not null;default:0" json:"pickOrder"`
+	PickedAt     time.Time `json:"pickedAt"`
+}
+
+// ChatReportStatus 是举报的处理状态。
+
+type ChatReportStatus string
+
+func (DropPick) TableName() string       { return "drop_picks" }
+func (ChatMessage) TableName() string          { return "chat_messages" }
+func (ChatMute) TableName() string             { return "chat_mutes" }
+func (ChatModerationEvent) TableName() string  { return "chat_moderation_events" }
+
+// ---- 回灌二：chat/drop 家族块补齐 ----
+
+// DropMode 是跳点板选点顺序的生成模式。
+//
+//   - random：完全随机（默认，适合赛前娱乐局）
+//   - algs：按上一局名次升序，没打完的按当前排名（贴近 ALGS 的“上局名次优先”）
+//   - weak：按当前总积分升序（弱者先选，照顾弱队）
+
+type DropMode string
+
+// DropModes 返回全部合法选点模式，供校验与文档使用。
+
+// DropModeLabel 是模式的中文名。
+
+// ChatMessage 是一条聊天消息。
+
+type ChatMessage struct {
+	ID        string       `gorm:"type:uuid;primaryKey" json:"id"`
+	RoomType  ChatRoomType `gorm:"size:16;not null;index:idx_chat_room_created,priority:1" json:"roomType"`
+	RoomID    string       `gorm:"type:uuid;not null;index:idx_chat_room_created,priority:2" json:"roomId"`
+	UserID    string       `gorm:"type:uuid;not null;index" json:"userId"`
+	Body      string       `gorm:"size:300;not null" json:"body"`
+	CreatedAt time.Time    `gorm:"index:idx_chat_room_created,priority:3" json:"createdAt"`
+	// 软删除：保留行是为了审计（谁删的、什么时候），查询侧过滤 deleted_at IS NULL。
+	DeletedAt *time.Time `json:"deletedAt,omitempty"`
+	DeletedBy string     `gorm:"type:uuid" json:"deletedBy,omitempty"`
+	User      *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+// ChatMute 是聊天禁言记录：一人一条，续期覆盖。
+
+type ChatMute struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID    string    `gorm:"type:uuid;uniqueIndex;not null" json:"userId"`
+	Reason    string    `gorm:"size:200" json:"reason"`
+	CreatedBy string    `gorm:"type:uuid" json:"createdBy"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	CreatedAt time.Time `json:"createdAt"`
+	User      *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+// ChatModerationEvent 是一次「被拦下的发言」留档，供后台看屏蔽词命中情况。
+//
+// 只存片段与分类，不存完整原文：过滤命中的内容本身往往就是违规文本，
+// 没必要在库里再复制一份；片段足够复盘「为什么拦」。
+
+type ChatModerationEvent struct {
+	ID       string       `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID   string       `gorm:"type:uuid;index;not null" json:"userId"`
+	RoomType ChatRoomType `gorm:"size:16;not null" json:"roomType"`
+	RoomID   string       `gorm:"type:uuid;not null" json:"roomId"`
+	Category string       `gorm:"size:24;not null;index" json:"category"`
+	Snippet  string       `gorm:"size:120" json:"snippet"`
+	// Matched 是命中的词（逗号分隔，最多 3 个），后台据此统计「该补哪些词」。
+	Matched   string    `gorm:"size:120" json:"matched"`
+	CreatedAt time.Time `gorm:"index" json:"createdAt"`
+	User      *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+// ChatBlocklist 是后台维护的「追加词库」：静态词表在代码里，运营补的词入库。
+//
+// 为什么不直接改代码里的词表：补词是运营动作，不该要求发版；
+// 静态词表保留为「基线」，后台加的词只增不减地叠加，删错了也不至于把基线弄丢。
+
+type ChatBlocklist struct {
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	Word      string    `gorm:"size:64;uniqueIndex;not null" json:"word"`
+	Category  string    `gorm:"size:24;not null" json:"category"`
+	CreatedBy string    `gorm:"type:uuid" json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// ChatReport 是一条聊天举报。
+
+type ChatReport struct {
+	ID         string           `gorm:"type:uuid;primaryKey" json:"id"`
+	MessageID  string           `gorm:"type:uuid;index;not null" json:"messageId"`
+	ReporterID string           `gorm:"type:uuid;index;not null" json:"reporterId"`
+	Reason     string           `gorm:"size:32;not null" json:"reason"`
+	Note       string           `gorm:"size:300" json:"note"`
+	Status     ChatReportStatus `gorm:"size:16;not null;default:open;index" json:"status"`
+	HandledBy  string           `gorm:"type:uuid" json:"handledBy,omitempty"`
+	HandledAt  *time.Time       `json:"handledAt,omitempty"`
+	CreatedAt  time.Time        `json:"createdAt"`
+}
+
+// ---- 回灌三：chat room 常量 ----
+
+const (
+	RoomGlobal     ChatRoomType = "global"     // 全站大厅（RoomID 固定为全零 UUID）
+	RoomTeam       ChatRoomType = "team"       // 战队频道（仅队员可读写）
+	RoomTournament ChatRoomType = "tournament" // 赛事频道（参赛 / 观战 / 主办方可读写）
+)
+
+const GlobalRoomID = "00000000-0000-0000-0000-000000000000"
+
+// ---- 回灌四：chat report 状态常量 ----
+
+const (
+	ReportOpen      ChatReportStatus = "open"      // 待处理
+	ReportResolved  ChatReportStatus = "resolved"  // 已处理（删消息 / 禁言）
+	ReportDismissed ChatReportStatus = "dismissed" // 驳回（不违规）
+)
+
+// ---- 回灌五：DropMode.Label ----
+
+func (m DropMode) Label() string {
+	switch m {
+	case DropModeALGS:
+		return "上局名次优先"
+	case DropModeWeak:
+		return "弱者优先"
+	case DropModeRandom:
+		return "随机"
+	default:
+		return string(m)
+	}
+}
+
+// ---- 回灌六b：DropMode 常量 ----
+
+const (
+	DropModeRandom DropMode = "random"
+	DropModeALGS   DropMode = "algs"
+	DropModeWeak   DropMode = "weak"
+)
+
+// ---- 回灌六c：DropMode.Valid ----
+
+func (m DropMode) Valid() bool {
+	switch m {
+	case DropModeRandom, DropModeALGS, DropModeWeak:
+		return true
+	default:
+		return false
+	}
+}

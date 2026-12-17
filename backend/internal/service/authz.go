@@ -216,3 +216,24 @@ func AuthorizeTargetRank(actorRank, targetRank int, actorIsSuper bool) error {
 	}
 	return nil
 }
+
+// ---- 回灌六：AuthorizeDropPick（跳点板鉴权） ----
+
+func AuthorizeDropPick(phase, currentTeamID, myTeamID, viewerID string, team *model.Team) error {
+	if viewerID == "" {
+		return Unauthorized("请先登录")
+	}
+	if phase != dropPhasePicking {
+		return Conflict("选点已经结束")
+	}
+	if currentTeamID == "" {
+		return Conflict("当前没有轮到任何队伍")
+	}
+	if currentTeamID != myTeamID {
+		return Forbidden("还没轮到你队选点")
+	}
+	if team == nil || !isTeamCaptain(team, viewerID) {
+		return Forbidden("仅队长可选点")
+	}
+	return nil
+}

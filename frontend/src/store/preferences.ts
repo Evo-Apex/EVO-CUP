@@ -1,5 +1,8 @@
 import { create } from "zustand";
 
+import { getSiteSettings, matchHostTheme } from "@/lib/siteSettings";
+
+export type Skin = "apex" | "ember" | "evo";
 export type ThemeMode = "system" | "dark" | "light";
 export type ResolvedMode = "dark" | "light";
 export type Language = "zh-CN" | "en-US" | "ja-JP" | "ko-KR" | "es-ES" | "pt-BR" | "fr-FR" | "de-DE";
@@ -17,6 +20,54 @@ export const LANGUAGES: { value: Language; label: string; short: string }[] = [
   { value: "de-DE", label: "Deutsch", short: "DE" },
 ];
 
+export interface SkinOption {
+  value: Skin;
+  label: string;
+  hint: string;
+}
+
+/**
+ * 全部皮肤。
+ *
+ * 切换器渲染的是下面按站点过滤过的 SKINS；这里保留全量，是因为「校验本地存储」必须认得出
+ * 每一套皮肤——EVO 分站上的老用户可能存的是 apex，不能把他的选择当成脏数据丢掉。
+ */
+const ALL_SKINS: SkinOption[] = [
+  { value: "apex", label: "ALGS 全球系列", hint: "红橙黑撞色 · 转播 HUD" },
+  { value: "ember", label: "余烬缎带", hint: "暖黑舞台 · 鎏金紫红" },
+  { value: "evo", label: "EVO 三平面", hint: "黑白蓝 · 0 圆角斜切" },
+];
+
+/**
+ * 皮肤切换器里可见的皮肤。
+ *
+ * 默认全量；站点设置拉到之后由 applySiteSettings() 收窄：
+ * 只有「命中 EVO 域名 + 后台 lock=true」才剩单个 evo —— 域名和主题必须是同一套品牌，
+ * 否则用户切回 apex 后，地址栏是分站域名、界面却是主站皮肤，截图和分享出去全是错位的。
+ * lock=false 时域名只当「首开默认」，切换器保持全量，用户可以自己切回去。
+ *
+ * 用 let 导出：设置是启动时才拿到的（main.tsx await 完再 apply），
+ * 而 PreferencesMenu 每次渲染都重新读这个绑定，不需要额外订阅。
+ */
+export let SKINS: SkinOption[] = ALL_SKINS;
+
+/** 当前站点是否 EVO 品牌分站：只看后台配置的域名清单，前端不再写死正则。 */
+export function isEvoHost(): boolean {
+  if (typeof window === "undefined") return false;
+  return matchHostTheme(window.location.hostname) !== null;
+}
+
+/**
+ * 皮肤是否被站点设置锁死。
+ *
+ * 两个条件必须同时成立：命中后台配置的 EVO 域名，且后台把 evoLock 打开。
+ * lock=false 时域名只决定首开默认，用户随时可以切回主皮肤。
+ */
+export function isSkinLocked(): boolean {
+  if (typeof window === "undefined") return false;
+  return getSiteSettings().evoLock && matchHostTheme(window.location.hostname) !== null;
+}
+
 function prefersLight(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: light)").matches;
 }
@@ -27,28 +78,43 @@ export function resolveMode(mode: ThemeMode): ResolvedMode {
 }
 
 interface PreferencesState {
+  skin: Skin;
   mode: ThemeMode;
   resolvedMode: ResolvedMode;
   language: Language;
+  setSkin: (skin: Skin) => void;
   setMode: (mode: ThemeMode) => void;
   setLanguage: (language: Language) => void;
 }
 
 interface StoredPreferences {
+  skin: Skin;
   mode: ThemeMode;
   language: Language;
+  /** 本地有没有一份「用户自己选过」的皮肤。首次访问时 EVO 分站可以替用户选，之后就不动。 */
+  hasSkin: boolean;
 }
 
 function readStored(): StoredPreferences {
-  const fallback: StoredPreferences = { mode: "system", language: "zh-CN" };
+  const fallback: StoredPreferences = {
+    // 站点设置还没拉到 / 拉失败时一律按主站起步；命中 EVO 域名由 applySiteSettings()
+    // 在首屏渲染前改掉，见下面的调用顺序说明。
+    skin: "apex",
+    mode: "system",
+    language: "zh-CN",
+    hasSkin: false,
+  };
   if (typeof window === "undefined") return fallback;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<{ mode: ThemeMode; language: Language }>;
+    const parsed = JSON.parse(raw) as Partial<{ skin: Skin; mode: ThemeMode; language: Language }>;
+    const hasSkin = Boolean(parsed.skin && ALL_SKINS.some((s) => s.value === parsed.skin));
     return {
+      skin: hasSkin ? (parsed.skin as Skin) : fallback.skin,
       mode: parsed.mode === "light" || parsed.mode === "dark" || parsed.mode === "system" ? parsed.mode : fallback.mode,
       language: LANGUAGES.some((l) => l.value === parsed.language) ? (parsed.language as Language) : fallback.language,
+      hasSkin,
     };
   } catch {
     return fallback;
@@ -57,34 +123,38 @@ function readStored(): StoredPreferences {
 
 const initial = readStored();
 
-/**
- * 把偏好落到 <html> 上。皮肤恒为 evo —— data-skin="evo" 是唯一的皮肤
- * （index.css 的 token 区只有一套变量），明暗双模式由 data-mode 承担。
- */
-export function applyPreferences(mode: ThemeMode, language: Language) {
+export function applyPreferences(skin: Skin, mode: ThemeMode, language: Language) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   const resolved = resolveMode(mode);
-  root.dataset.skin = "evo";
+  root.dataset.skin = skin;
   root.dataset.mode = resolved;
   root.dataset.modePreference = mode;
   root.lang = language;
   root.style.colorScheme = resolved;
 }
 
-applyPreferences(initial.mode, initial.language);
+applyPreferences(initial.skin, initial.mode, initial.language);
 
 export const usePreferencesStore = create<PreferencesState>((set, get) => {
   const persist = () => {
-    const { mode, language } = get();
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ mode, language }));
-    applyPreferences(mode, language);
+    const { skin, mode, language } = get();
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ skin, mode, language }));
+    applyPreferences(skin, mode, language);
     set({ resolvedMode: resolveMode(mode) });
   };
 
   return {
     ...initial,
     resolvedMode: resolveMode(initial.mode),
+    setSkin: (skin) => {
+      // 后台锁定（EVO 域名 + evoLock=true）时不允许切走：这里挡的是 /apex/* 这类直达链接
+      // 和旧书签，免得出现「域名是 EVO、主题却是 ALGS」的半吊子状态。
+      // 锁定期的强制 evo 不走 setSkin，见 applySiteSettings() —— 它不写本地存储。
+      if (isSkinLocked() && skin !== "evo") return;
+      set({ skin });
+      persist();
+    },
     setMode: (mode) => {
       set({ mode });
       persist();
@@ -96,15 +166,45 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => {
   };
 });
 
+/**
+ * 把站点设置落到偏好里：main.tsx 在首屏渲染前调用一次（在 loadSiteSettings() 之后）。
+ *
+ * 顺序有意义：
+ *  1) 先算可见皮肤 SKINS —— 锁定状态下切换器只剩 evo；
+ *  2) 锁定：直接把皮肤钉成 evo，且刻意不写 localStorage。后台以后解锁时，
+ *     用户浏览器里存的还是他自己选过的皮肤，而不是被强制期偷偷改过的 evo；
+ *  3) 未锁定：域名只决定首开默认 —— 本地已经存过皮肤的人一律不动，
+ *     只有首次访问且命中 EVO 域名才落 evo（走 setSkin，同时写本地存储与应用 data-skin）。
+ */
+export function applySiteSettings(): void {
+  if (typeof window === "undefined") return;
+
+  const locked = isSkinLocked();
+  SKINS = locked ? ALL_SKINS.filter((item) => item.value === "evo") : ALL_SKINS;
+
+  const state = usePreferencesStore.getState();
+  if (locked) {
+    if (state.skin === "evo") return;
+    // 不走 setSkin：它会把强制值写进本地存储，解锁后就再也回不到用户原来的选择。
+    applyPreferences("evo", state.mode, state.language);
+    usePreferencesStore.setState({ skin: "evo", resolvedMode: resolveMode(state.mode) });
+    return;
+  }
+
+  if (!initial.hasSkin && isEvoHost()) {
+    state.setSkin("evo");
+  }
+}
+
 if (typeof window !== "undefined" && window.matchMedia) {
   const media = window.matchMedia("(prefers-color-scheme: light)");
   const onChange = () => {
     // 后台钉死暗色（见 AdminApp useAdminDarkMode）：人在 /admin 时系统切浅色
     // 不跟——否则运营到一半系统翻白，后台会闪一帧。
     if (window.location.pathname.startsWith("/admin")) return;
-    const { mode, language } = usePreferencesStore.getState();
+    const { skin, mode, language } = usePreferencesStore.getState();
     if (mode === "system") {
-      applyPreferences(mode, language);
+      applyPreferences(skin, mode, language);
       usePreferencesStore.setState({ resolvedMode: resolveMode(mode) });
     }
   };

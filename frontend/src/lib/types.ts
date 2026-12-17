@@ -46,6 +46,8 @@ export interface User {
   rankTier: RankTier | "";
   /** 后端给的中文段位名，前端不自己拼。 */
   rankTierLabel?: string;
+  /** 最高段位：历史上到过的最高一档；空串表示老用户没补填，按 rankTier 兜底。 */
+  bestRankTier?: RankTier | "";
   rankScreenshotUrl: string;
   avatarUrl: string;
   bio: string;
@@ -369,6 +371,8 @@ export interface CalendarView {
   items: CalendarEvent[];
   counts: Record<string, number>;
 }
+
+export type Division = "elite" | "challenger" | "rookie";
 
 export interface NewsPost {
   id: string;
@@ -904,3 +908,97 @@ export interface EloStandingView {
   avgRating: number;
   players: { userId: string; username: string; nickname?: string; rating: number }[];
 }
+
+// ---- 回灌：drop / points 类型 ----
+
+export interface DropTeam {
+  order: number;
+  teamId: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  poi: string;
+  pickedAt?: string | null;
+}
+
+/** picking = 还在选点；complete = 全部队伍选完。 */
+
+export type DropMode = "random" | "algs" | "weak";
+
+/* -------------------------------------------------------------------------
+ * 选手卡片（PLAYER CARD）
+ * ---------------------------------------------------------------------- */
+
+/** 队长 / 队员；sub（替补）是 2026-12-15 以前的旧数据，现在一律算队员。 */
+
+export interface DropBoard {
+  tournamentId: string;
+  /** 地图 key（worlds-edge / broken-moon / storm-point / olympus / kings-canyon / edistrict）。 */
+  map: string;
+  /** 后端给的地图展示名，前端不自己拼。 */
+  mapName: string;
+  /** 当前选点模式（服务端落库值，前端切换只影响排序与下一次生成）。 */
+  mode: DropMode;
+  modeName: string;
+  phase: DropPhase;
+  /** 当前该谁选（1 起，complete 时等于队伍总数）。 */
+  currentOrder: number;
+  /** 当前顺位队伍 id，complete 时为空串。 */
+  currentTeamId: string;
+  /** 当前登录用户所在队伍中、在选点顺序里的那一支；未登录为空串。 */
+  myTeamId: string;
+  /** 只有「当前顺位队伍的队长」为 true。 */
+  canPick: boolean;
+  teams: DropTeam[];
+}
+
+/**
+ * 跳点页的展示模式：
+ * - random：按后端抽签顺序（真实选点顺位）
+ * - algs  ：ALGS 常规赛种子顺位，强队先选
+ * - weak  ：弱者优先，名次靠后的先选
+ * 只是列表的排序视角，真正能选点的队伍永远以后端 currentTeamId 为准。
+ */
+
+export interface PointsOverview {
+  division: string;
+  tournaments: number;
+  teams: number;
+  players: number;
+  matches: number;
+  kills: number;
+  topTeams: {
+    teamId: string;
+    name: string;
+    tag: string;
+    logoUrl: string;
+    points: number;
+    wins: number;
+  }[];
+  topPlayers: {
+    userId: string;
+    username: string;
+    teamName: string;
+    kills: number;
+    matches: number;
+    bestPlacement: number;
+  }[];
+}
+
+export interface PointsStandingRow {
+  rank: number;
+  teamId: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  points: number;
+  tournaments: number;
+  wins: number;
+  kills: number;
+  bestRank: number;
+  lastEventAt?: string | null;
+}
+
+export type DropPhase = "picking" | "complete";
+
+/** GET /api/tournaments/:id/drop-board 的响应。 */

@@ -299,12 +299,8 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
   const title = base ? `${base.slice(0, 60 - CLONE_SUFFIX.length)}${CLONE_SUFFIX}` : "";
   return {
     title,
-<<<<<<< HEAD
-    startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + CLONE_START_OFFSET_MS))),
-=======
     brand: tournament?.brand === "evo-cup" ? "evo-cup" : "apexnexus",
-    startsAt: toLocalInput(new Date(Date.now() + CLONE_START_OFFSET_MS)),
->>>>>>> parent of f08ee8f (Revert "feat(brand): 双品牌体系 — 站点默认 ApexNexus + 赛事专门品牌 EVO CUP")
+    startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + CLONE_START_OFFSET_MS))),
   };
 }
 
@@ -345,12 +341,8 @@ function buildCreateDefaults(): CreateValues {
   return {
     title: "",
     description: "",
-<<<<<<< HEAD
-    startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + 24 * 60 * 60 * 1000))),
-=======
     brand: "apexnexus",
-    startsAt: toLocalInput(new Date(Date.now() + 24 * 60 * 60 * 1000)),
->>>>>>> parent of f08ee8f (Revert "feat(brand): 双品牌体系 — 站点默认 ApexNexus + 赛事专门品牌 EVO CUP")
+    startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + 24 * 60 * 60 * 1000))),
     // 后台是官方控制台，默认建官方赛；社区赛走办赛申请流程，也能在这里手动改。
     kind: "official",
     mode: "battle_royale",
