@@ -113,29 +113,19 @@ func (h *eloHandler) done(c *gin.Context, err error) {
 	respondOK(c, http.StatusOK, gin.H{"ok": true})
 }
 
-// myOverstat / addOverstat / removeOverstat 处理 /api/me/overstat：选手自己填的 Overstat 账号。
+// myOverstat 处理 GET /api/me/overstat：选手的 Overstat 账号（管理员后台填写，选手侧只读）。
 func (h *eloHandler) myOverstat(c *gin.Context) { h.respondMyOverstat(c, http.StatusOK) }
 
-func (h *eloHandler) addOverstat(c *gin.Context) {
+// adminSetOverstat 处理 POST /api/admin/elo/accounts：管理员替选手填 Overstat 账号（选手侧只读）。
+func (h *eloHandler) adminSetOverstat(c *gin.Context) {
 	var in struct {
-		Link string `json:"link"`
+		UserID string `json:"userId"`
+		Link   string `json:"link"`
 	}
 	if !bindJSON(c, &in) {
 		return
 	}
-	if err := h.svc.AddOverstatAccount(currentUser(c), in.Link); err != nil {
-		respondError(c, err)
-		return
-	}
-	h.respondMyOverstat(c, http.StatusCreated)
-}
-
-func (h *eloHandler) removeOverstat(c *gin.Context) {
-	if err := h.svc.RemoveOverstatClaim(currentUser(c), c.Param("id")); err != nil {
-		respondError(c, err)
-		return
-	}
-	h.respondMyOverstat(c, http.StatusOK)
+	h.done(c, h.svc.AdminSetOverstatAccount(currentUser(c), in.UserID, in.Link))
 }
 
 func (h *eloHandler) respondMyOverstat(c *gin.Context, status int) {

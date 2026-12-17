@@ -169,8 +169,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.GET("/invites", lft.invites)
 	me.POST("/verify", adminVerify.submit)
 	me.GET("/overstat", elo.myOverstat)
-	me.POST("/overstat", elo.addOverstat)
-	me.DELETE("/overstat/:id", elo.removeOverstat)
 	me.GET("/transfers", transfers.mine)
 	me.GET("/mercenary-loans", merc.mine)
 	me.GET("/mercenary-contracts", merc.myContracts)
@@ -262,6 +260,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.DELETE("/elo/adjustments/:id", elo.undoAdjust)
 	admin.GET("/elo/claims", elo.claims)
 	admin.PATCH("/elo/claims/:id", elo.reviewClaim)
+	admin.POST("/elo/accounts", elo.adminSetOverstat)
 
 	// 管理员：后台联动
 	admin.GET("/tournaments", adminMgr.tournaments)

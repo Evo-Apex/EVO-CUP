@@ -69,7 +69,7 @@ import {
   type AdminRole,
 } from "../components/roles";
 import { VERIFY_FILTERS, VerifyBadge, verifyStatusOf } from "../components/verifyStatus";
-import { OverstatClaimInfo, OverstatClaimsPanel, useOverstatClaims } from "@/admin/components/OverstatClaims";
+import { AdminOverstatForm, OverstatClaimInfo, OverstatClaimsPanel, useOverstatClaims } from "@/admin/components/OverstatClaims";
 import { refreshElo } from "@/admin/components/elo/shared";
 
 
@@ -2382,6 +2382,7 @@ export default function Users() {
 
       {tab === "verify" ? (
         <>
+          <AdminOverstatForm />
           <OverstatClaimsPanel />
           <PlayerVerificationPanel pendingCount={pendingVerify} />
         </>
