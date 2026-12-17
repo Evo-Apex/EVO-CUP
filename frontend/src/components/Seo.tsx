@@ -16,6 +16,8 @@ import {
   type JsonLdNode,
 } from "@/lib/seo";
 import { brandById, type BrandId } from "@/lib/brand";
+import { usePreferencesStore } from "@/store/preferences";
+import { useSkinIcon } from "@/lib/skinIcon";
 
 export interface SeoProps {
   /** 页面标题；不传则用路由默认值。 */
@@ -80,6 +82,9 @@ export function Seo({
   const pathname = normalizePath(location.pathname);
   const routeMeta = useMemo(() => resolveRouteMeta(pathname), [pathname]);
   const brandProfile = brandById(brand);
+  // /login 这类不经过 AppShell 的独立整页也靠这里换页签图标。
+  const skin = usePreferencesStore((state) => state.skin);
+  useSkinIcon(skin);
 
   const rawTitle = (title ?? routeMeta?.title ?? brandProfile.defaultTitle).trim() || brandProfile.defaultTitle;
   const fullTitle = withSiteSuffix(rawTitle, brand);

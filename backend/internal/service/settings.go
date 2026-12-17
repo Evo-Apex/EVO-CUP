@@ -183,7 +183,7 @@ func (s *Service) PublicSettings() (PublicSettings, error) {
 		return PublicSettings{EVODomains: []string{}}, databaseUnavailable()
 	}
 	var rows []model.Setting
-	if err := s.DB.Where("key IN ?", []string{SettingEVODomains, SettingEVOLock}).
+	if err := s.DB.Where("key IN ?", []string{SettingEVODomains, SettingEVOLock, SettingThemeDefaultSkin, SettingThemeDisabledSkins}).
 		Find(&rows).Error; err != nil {
 		return PublicSettings{EVODomains: []string{}}, ErrFromDB(err, "读取站点设置失败")
 	}
@@ -202,6 +202,10 @@ func (s *Service) PublicSettings() (PublicSettings, error) {
 type PublicSettings struct {
 	EVODomains []string `json:"evoDomains"`
 	EVOLock    bool     `json:"evoLock"`
+	// DefaultSkin 是首访用户的默认皮肤（空串 = 未设置，前端回落 evo）。
+	DefaultSkin string `json:"defaultSkin"`
+	// DisabledSkins 是被后台屏蔽的皮肤：切换器里不再出现，已选中的会被换走。
+	DisabledSkins []string `json:"disabledSkins"`
 }
 
 const (
@@ -209,6 +213,11 @@ const (
 	SettingEVODomains = "evo.domains"
 	// SettingEVOLock 是 EVO 锁定开关（"true" / "false"）。
 	SettingEVOLock = "evo.lock"
+
+	// SettingThemeDefaultSkin 是首访默认皮肤键（apex / ember / evo，空 = 未设置）。
+	SettingThemeDefaultSkin = "theme.defaultSkin"
+	// SettingThemeDisabledSkins 是被屏蔽的皮肤键（逗号分隔子集）。
+	SettingThemeDisabledSkins = "theme.disabledSkins"
 
 	// evoDomainMaxCount 是域名列表上限。
 	//
@@ -225,13 +234,20 @@ const (
 // 设置表以后可能放第三方密钥，公共接口不能因为「多了一行」开始漏数据。
 // 备份开关 / 保留天数有意不认：它们只属于后台视图（AdminSettingsView）。
 func settingsFromRows(rows []model.Setting) PublicSettings {
-	out := PublicSettings{EVODomains: []string{}}
+	out := PublicSettings{
+		EVODomains:    []string{},
+		DisabledSkins: []string{},
+	}
 	for _, row := range rows {
 		switch row.Key {
 		case SettingEVODomains:
 			out.EVODomains = parseEVODomains(row.Value)
 		case SettingEVOLock:
 			out.EVOLock = parseEVOLock(row.Value)
+		case SettingThemeDefaultSkin:
+			out.DefaultSkin = strings.TrimSpace(row.Value)
+		case SettingThemeDisabledSkins:
+			out.DisabledSkins = parseSkinList(row.Value)
 		}
 	}
 	return out
@@ -319,3 +335,198 @@ func isValidEVODomain(domain string) bool {
 // 为什么不能复用 normalizeEVODomains：写路径遇到一个非法项要整批 400，
 // 读路径不能因为库里有两条手写错的脏数据就把公开设置整个 500 ——
 // 读要「能用多少用多少」，写要「要么全对要么全不改」。
+
+// ---- 回灌十：设计设置（主题面） ----
+
+// ThemeSettingsView 是「设计设置」的读写投影：主题三件 + EVO 分站两件。
+//
+// 主题与 EVO 域名放同一个视图：后台「设计设置」一页管完门面，
+// 公开接口只投影 DefaultSkin / DisabledSkins 两个前台要用的键。
+type ThemeSettingsView struct {
+	DefaultSkin   string   `json:"defaultSkin"`
+	DisabledSkins []string `json:"disabledSkins"`
+	EVODomains    []string `json:"evoDomains"`
+	EVOLock       bool     `json:"evoLock"`
+}
+
+// ThemeSettingsInput 是 UpdateThemeSettings 的入参。
+// 全指针语义与 SettingsInput 一致：没传 = 不动，传了零值才是真改。
+type ThemeSettingsInput struct {
+	DefaultSkin   *string
+	DisabledSkins *[]string
+	EVODomains    *[]string
+	EVOLock       *bool
+}
+
+// themeSkins 是皮肤白名单：与前端 preferences.ts 的 ALL_SKINS 同一份口径。
+var themeSkins = []string{"apex", "ember", "evo"}
+
+// ThemeSettings 读设计设置（要 theme.manage）。
+func (s *Service) ThemeSettings(actor *model.User) (ThemeSettingsView, error) {
+	empty := ThemeSettingsView{DisabledSkins: []string{}, EVODomains: []string{}}
+	if err := s.RequirePermissionForUser(actor, PermThemeManage); err != nil {
+		return empty, err
+	}
+	return s.themeSettings()
+}
+
+// themeSettings 是 ThemeSettings 的无闸门版（供写路径复用）。
+func (s *Service) themeSettings() (ThemeSettingsView, error) {
+	empty := ThemeSettingsView{DisabledSkins: []string{}, EVODomains: []string{}}
+	if s == nil || s.DB == nil {
+		return empty, databaseUnavailable()
+	}
+	var rows []model.Setting
+	if err := s.DB.Where("key IN ?", []string{
+		SettingEVODomains, SettingEVOLock, SettingThemeDefaultSkin, SettingThemeDisabledSkins,
+	}).Find(&rows).Error; err != nil {
+		return empty, ErrFromDB(err, "读取设计设置失败")
+	}
+	pub := settingsFromRows(rows)
+	return ThemeSettingsView{
+		DefaultSkin:   pub.DefaultSkin,
+		DisabledSkins: pub.DisabledSkins,
+		EVODomains:    pub.EVODomains,
+		EVOLock:       pub.EVOLock,
+	}, nil
+}
+
+// UpdateThemeSettings 保存设计设置（要 theme.manage）。
+//
+// 校验顺序：空输入 → 权限 → 各字段格式 → 库。写路径「要么全对要么全不改」：
+// 屏蔽列表里出现默认主题属于自相矛盾，整笔 400，不做静默取舍。
+func (s *Service) UpdateThemeSettings(actor *model.User, in ThemeSettingsInput) (ThemeSettingsView, error) {
+	empty := ThemeSettingsView{DisabledSkins: []string{}, EVODomains: []string{}}
+	if in.DefaultSkin == nil && in.DisabledSkins == nil && in.EVODomains == nil && in.EVOLock == nil {
+		return empty, BadRequest("没有要更新的设计设置")
+	}
+	if err := s.RequirePermissionForUser(actor, PermThemeManage); err != nil {
+		return empty, err
+	}
+
+	current, err := s.themeSettings()
+	if err != nil {
+		return empty, err
+	}
+
+	now := time.Now().UTC()
+	rows := make([]*model.Setting, 0, 4)
+	detail := make([]string, 0, 4)
+
+	if in.DefaultSkin != nil {
+		skin := strings.ToLower(strings.TrimSpace(*in.DefaultSkin))
+		if !isThemeSkin(skin) {
+			return empty, BadRequest("默认主题必须是 apex / ember / evo 之一")
+		}
+		current.DefaultSkin = skin
+		rows = append(rows, &model.Setting{Key: SettingThemeDefaultSkin, Value: skin, UpdatedBy: actor.ID, UpdatedAt: now})
+		detail = append(detail, "defaultSkin="+skin)
+	}
+	if in.DisabledSkins != nil {
+		list, err2 := normalizeThemeSkinList(*in.DisabledSkins)
+		if err2 != nil {
+			return empty, err2
+		}
+		for _, sk := range list {
+			if sk == current.DefaultSkin && current.DefaultSkin != "" {
+				return empty, BadRequest("默认主题 %s 不能同时被屏蔽", sk)
+			}
+		}
+		current.DisabledSkins = list
+		rows = append(rows, &model.Setting{Key: SettingThemeDisabledSkins, Value: strings.Join(list, ","), UpdatedBy: actor.ID, UpdatedAt: now})
+		detail = append(detail, "disabledSkins=["+strings.Join(list, ",")+"]")
+	}
+	if in.EVODomains != nil {
+		list := make([]string, 0, len(*in.EVODomains))
+		for _, raw := range *in.EVODomains {
+			domain := strings.ToLower(strings.TrimSpace(raw))
+			if domain == "" {
+				continue
+			}
+			if len(domain) > evoDomainMaxLen || !isValidEVODomain(domain) {
+				return empty, BadRequest("EVO 域名格式不合法：%s", domain)
+			}
+			if len(list) >= evoDomainMaxCount {
+				return empty, BadRequest("EVO 域名最多 %d 条", evoDomainMaxCount)
+			}
+			list = append(list, domain)
+		}
+		current.EVODomains = list
+		rows = append(rows, &model.Setting{Key: SettingEVODomains, Value: strings.Join(list, ","), UpdatedBy: actor.ID, UpdatedAt: now})
+		detail = append(detail, "evoDomains=["+strings.Join(list, ",")+"]")
+	}
+	if in.EVOLock != nil {
+		current.EVOLock = *in.EVOLock
+		rows = append(rows, &model.Setting{Key: SettingEVOLock, Value: strconv.FormatBool(*in.EVOLock), UpdatedBy: actor.ID, UpdatedAt: now})
+		detail = append(detail, "evoLock="+strconv.FormatBool(*in.EVOLock))
+	}
+
+	if s.DB == nil {
+		return empty, databaseUnavailable()
+	}
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		for _, row := range rows {
+			if err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "key"}},
+				DoUpdates: clause.AssignmentColumns([]string{"value", "updated_by", "updated_at"}),
+			}).Create(row).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return empty, ErrFromDB(err, "保存设计设置失败")
+	}
+
+	s.RecordAudit(actor, "settings.theme", "setting", "", strings.Join(detail, " "))
+	return current, nil
+}
+
+// isThemeSkin 是皮肤白名单判定。
+func isThemeSkin(value string) bool {
+	for _, sk := range themeSkins {
+		if sk == value {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeThemeSkinList 把屏蔽列表归一：去空、去重、白名单外整批 400。
+func normalizeThemeSkinList(raw []string) ([]string, error) {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		sk := strings.ToLower(strings.TrimSpace(item))
+		if sk == "" {
+			continue
+		}
+		if !isThemeSkin(sk) {
+			return nil, BadRequest("未知主题：%s", sk)
+		}
+		if seen[sk] {
+			continue
+		}
+		seen[sk] = true
+		out = append(out, sk)
+	}
+	return out, nil
+}
+
+// parseSkinList 是读路径的屏蔽列表解析：逗号 / 空白分隔，脏项跳过不炸。
+func parseSkinList(value string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, item := range strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\n'
+	}) {
+		sk := strings.ToLower(strings.TrimSpace(item))
+		if sk == "" || !isThemeSkin(sk) || seen[sk] {
+			continue
+		}
+		seen[sk] = true
+		out = append(out, sk)
+	}
+	return out
+}

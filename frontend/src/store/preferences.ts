@@ -32,7 +32,7 @@ export interface SkinOption {
  * 切换器渲染的是下面按站点过滤过的 SKINS；这里保留全量，是因为「校验本地存储」必须认得出
  * 每一套皮肤——EVO 分站上的老用户可能存的是 apex，不能把他的选择当成脏数据丢掉。
  */
-const ALL_SKINS: SkinOption[] = [
+export const ALL_SKINS: SkinOption[] = [
   { value: "apex", label: "ALGS 全球系列", hint: "红橙黑撞色 · 转播 HUD" },
   { value: "ember", label: "余烬缎带", hint: "暖黑舞台 · 鎏金紫红" },
   { value: "evo", label: "EVO 三平面", hint: "黑白蓝 · 0 圆角斜切" },
@@ -97,9 +97,10 @@ interface StoredPreferences {
 
 function readStored(): StoredPreferences {
   const fallback: StoredPreferences = {
-    // 站点设置还没拉到 / 拉失败时一律按主站起步；命中 EVO 域名由 applySiteSettings()
-    // 在首屏渲染前改掉，见下面的调用顺序说明。
-    skin: "apex",
+    // 站点设置还没拉到 / 拉失败时一律按 EVO 起步：爸爸定的默认主题；
+    // 命中屏蔽或后台默认主题由 applySiteSettings() 在首屏渲染前修正，
+    // 见下面的调用顺序说明。
+    skin: "evo",
     mode: "system",
     language: "zh-CN",
     hasSkin: false,
@@ -170,17 +171,26 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => {
  * 把站点设置落到偏好里：main.tsx 在首屏渲染前调用一次（在 loadSiteSettings() 之后）。
  *
  * 顺序有意义：
- *  1) 先算可见皮肤 SKINS —— 锁定状态下切换器只剩 evo；
+ *  1) 先算可见皮肤 SKINS —— 锁定只剩 evo；未锁定按后台屏蔽列表收窄；
  *  2) 锁定：直接把皮肤钉成 evo，且刻意不写 localStorage。后台以后解锁时，
  *     用户浏览器里存的还是他自己选过的皮肤，而不是被强制期偷偷改过的 evo；
- *  3) 未锁定：域名只决定首开默认 —— 本地已经存过皮肤的人一律不动，
- *     只有首次访问且命中 EVO 域名才落 evo（走 setSkin，同时写本地存储与应用 data-skin）。
+ *  3) 未锁定：
+ *     - 首访（本地没存过皮肤）走后台默认主题，后台没设置时 EVO 域名落 evo、
+ *       否则落存储回落（evo）——走 setSkin，同时写本地存储与应用 data-skin；
+ *     - 已选过皮肤但被后台屏蔽：换到默认主题或切换器第一个可用项，
+ *       不留「存储里是 evo、切换器里没 evo」的半死状态。
  */
 export function applySiteSettings(): void {
   if (typeof window === "undefined") return;
 
+  const settings = getSiteSettings();
+  const disabled = new Set(
+    settings.disabledSkins.filter((skin) => ALL_SKINS.some((item) => item.value === skin)),
+  );
   const locked = isSkinLocked();
-  SKINS = locked ? ALL_SKINS.filter((item) => item.value === "evo") : ALL_SKINS;
+  SKINS = locked
+    ? ALL_SKINS.filter((item) => item.value === "evo")
+    : ALL_SKINS.filter((item) => !disabled.has(item.value));
 
   const state = usePreferencesStore.getState();
   if (locked) {
@@ -191,8 +201,24 @@ export function applySiteSettings(): void {
     return;
   }
 
-  if (!initial.hasSkin && isEvoHost()) {
-    state.setSkin("evo");
+  const usableSkin = (skin: string): skin is Skin =>
+    ALL_SKINS.some((item) => item.value === skin) && !disabled.has(skin);
+
+  if (!initial.hasSkin) {
+    const wanted: Skin = usableSkin(settings.defaultSkin)
+      ? settings.defaultSkin
+      : isEvoHost()
+        ? "evo"
+        : initial.skin;
+    if (wanted !== state.skin) state.setSkin(wanted);
+    return;
+  }
+
+  if (disabled.has(state.skin)) {
+    const fallback: Skin = usableSkin(settings.defaultSkin)
+      ? settings.defaultSkin
+      : (SKINS[0]?.value ?? "evo");
+    state.setSkin(fallback);
   }
 }
 

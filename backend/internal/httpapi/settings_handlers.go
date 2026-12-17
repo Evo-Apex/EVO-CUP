@@ -81,8 +81,48 @@ func (h *settingsHandler) public(c *gin.Context) {
 	respondOK(c, http.StatusOK, out)
 }
 
-// admin 读后台设置：GET /api/admin/settings → {evoDomains, evoLock, backupDaily, backupKeep}
+// ---- 回灌十：设计设置（主题面） ----
+
+// theme 读设计设置：GET /api/admin/settings/theme → {defaultSkin, disabledSkins, evoDomains, evoLock}
 //
-// 比公开接口多两个备份字段：后台页要把当前的「每日备份开关 / 保留天数」
-// 填进表单；公开接口对匿名开放，绝不透出备份配置。
-// 读口只要 theme.manage：前端把备份卡按「读得到、改不了」处理。
+// 闸门是 theme.manage 而不是 settings.manage：备份与主题分开授权——
+// 矩阵里可以只给超管「换皮」而不给「站点设置」，反之亦然。
+func (h *settingsHandler) theme(c *gin.Context) {
+	out, err := h.svc.ThemeSettings(currentUser(c))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, out)
+}
+
+// themeSettingsInput 是 PATCH /api/admin/settings/theme 的入参。
+// 全指针：没传 = 不动，传了零值才是真改（与备份面同一套语义）。
+type themeSettingsInput struct {
+	DefaultSkin   *string   `json:"defaultSkin"`
+	DisabledSkins *[]string `json:"disabledSkins"`
+	EVODomains    *[]string `json:"evoDomains"`
+	EVOLock       *bool     `json:"evoLock"`
+}
+
+// updateTheme 保存设计设置：PATCH /api/admin/settings/theme。
+//
+// 回包是保存后的完整视图：前端保存完立刻重绘，不再补一次 GET。
+// 校验（皮肤白名单 / 屏蔽子集 / 默认主题不自屏蔽 / 域名格式）全在服务层。
+func (h *settingsHandler) updateTheme(c *gin.Context) {
+	var in themeSettingsInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	out, err := h.svc.UpdateThemeSettings(currentUser(c), service.ThemeSettingsInput{
+		DefaultSkin:   in.DefaultSkin,
+		DisabledSkins: in.DisabledSkins,
+		EVODomains:    in.EVODomains,
+		EVOLock:       in.EVOLock,
+	})
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, out)
+}

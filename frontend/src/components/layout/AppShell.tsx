@@ -25,6 +25,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { isAdmin, useAuthStore } from "@/store/auth";
+import { usePreferencesStore } from "@/store/preferences";
+import { useSkinIcon } from "@/lib/skinIcon";
 import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 
@@ -214,6 +216,10 @@ export function AppShell() {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // 页签图标跟皮肤走：切到 evo 换三平面图标，切回 apex / ember 换品牌 favicon。
+  const skin = usePreferencesStore((state) => state.skin);
+  useSkinIcon(skin);
 
   useEffect(() => {
     setMenuOpen(false);

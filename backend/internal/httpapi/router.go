@@ -314,6 +314,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.PATCH("/users/:id/password", adminMgr.setPassword)
 	admin.GET("/settings", siteSettings.admin)
 	admin.PATCH("/settings", siteSettings.update)
+	admin.GET("/settings/theme", siteSettings.theme)
+	admin.PATCH("/settings/theme", siteSettings.updateTheme)
 
 	// 角色定义只读：内置五级 + 运营自建（用户页的角色选项靠它）
 	admin.GET("/roles", roles.list)

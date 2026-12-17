@@ -13,10 +13,14 @@ export interface SiteSettings {
   evoDomains: string[];
   /** 命中 EVO 域名时是否锁死 evo 皮肤：true = 只能 evo；false = 允许切回主皮肤。 */
   evoLock: boolean;
+  /** 首访默认皮肤（后台设计设置下发）；空串 = 未设置，前端回落 evo。 */
+  defaultSkin: string;
+  /** 被后台屏蔽的皮肤子集：切换器不再出现，已选中的会被换走。 */
+  disabledSkins: string[];
 }
 
-/** 回落值必须永远是「最保守」的那套：不认域名、不锁皮肤。 */
-const EMPTY_SETTINGS: SiteSettings = { evoDomains: [], evoLock: false };
+/** 回落值必须永远是「最保守」的那套：不认域名、不锁皮肤、不屏蔽、默认交给前端。 */
+const EMPTY_SETTINGS: SiteSettings = { evoDomains: [], evoLock: false, defaultSkin: "", disabledSkins: [] };
 
 /** 全站请求都走 /api 前缀（见 lib/api.ts）。这是公开接口，不带登录态。 */
 const SETTINGS_PATH = "/api/public/settings";
@@ -113,6 +117,10 @@ interface RawSiteSettings {
   evo_domains?: unknown;
   evoLock?: unknown;
   evo_lock?: unknown;
+  defaultSkin?: unknown;
+  default_skin?: unknown;
+  disabledSkins?: unknown;
+  disabled_skins?: unknown;
   /** 统一响应信封 {data: ...}（见后端 respond.go）。 */
   data?: unknown;
 }
@@ -132,7 +140,32 @@ function readSiteSettings(payload: unknown): SiteSettings {
     evoDomains: readDomains(inner.evoDomains ?? inner.evo_domains),
     // 锁开关只认明确的 true：缺失 / 写错一律按「不锁」处理，宁可让用户能切，也不能误锁。
     evoLock: readLock(inner.evoLock ?? inner.evo_lock),
+    defaultSkin: readSkin(inner.defaultSkin ?? inner.default_skin),
+    disabledSkins: readSkinList(inner.disabledSkins ?? inner.disabled_skins),
   };
+}
+
+/** 皮肤名：小写去空；认不出的值原样返回，由 preferences 的白名单再挡一层。 */
+function readSkin(value: unknown): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+/**
+ * 屏蔽列表：数组或逗号串都认；脏项（非字符串）跳过，白名单校验留给 preferences。
+ */
+function readSkinList(value: unknown): string[] {
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(/[\s,]+/)
+      : [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const skin = item.trim().toLowerCase();
+    if (skin && !out.includes(skin)) out.push(skin);
+  }
+  return out;
 }
 
 /**

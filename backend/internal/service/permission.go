@@ -57,7 +57,7 @@ const (
 	// PermTournamentsManage 是旧版粗粒度赛事管理键，保留为别名。
 	PermTournamentsManage = "tournaments.manage"
 	// PermEloManage 允许导入 Overstat 赛果、绑定选手账号、手动改 ELO。
-	PermEloManage = "elo.manage"
+	PermEloManage          = "elo.manage"
 	PermApplicationsReview = "applications.review"
 	// PermNewsPublish 允许发布 / 下架资讯（含草稿流转）。
 	PermNewsPublish = "news.publish"
@@ -79,6 +79,10 @@ const (
 	PermAnalyticsRead = "analytics.read"
 	// PermSettingsManage 允许改站点通用设置（站点级配置）。
 	PermSettingsManage = "settings.manage"
+	// PermThemeManage 是「设计设置」的闸门：默认主题 / 屏蔽主题 / EVO 分站域名。
+	// 维护员默认拿不到（见 maintainerPermissions 的有意排除清单），只有超管与
+	// 矩阵里单独勾过的角色能改 —— 主题决定全站玩家看到什么门面。
+	PermThemeManage = "theme.manage"
 	// PermPermissionsManage 允许改角色权限矩阵本身。
 	PermPermissionsManage = "permissions.manage"
 )
@@ -137,6 +141,7 @@ var permissionCatalog = []PermissionInfo{
 	// 放最后：这些是低频的「配置权限」，日常运营不该先看到它们。
 	{Key: PermRolesManage, Label: "角色管理", Group: permissionGroupSite},
 	{Key: PermPermissionsManage, Label: "权限管理", Group: permissionGroupSite},
+	{Key: PermThemeManage, Label: "主题设置", Group: permissionGroupSite},
 	{Key: PermSettingsManage, Label: "站点设置", Group: permissionGroupSite},
 	{Key: PermAnalyticsRead, Label: "站点分析", Group: permissionGroupSite},
 }

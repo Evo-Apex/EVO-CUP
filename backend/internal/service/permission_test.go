@@ -73,7 +73,7 @@ func TestPermissionCatalogShape(t *testing.T) {
 		PermTeamsMembers, PermNewsPublish, PermFeedbackRead,
 		PermAppealsRead, PermAppealsReview, PermRolesManage,
 		PermBackupRead, PermBackupRestore, PermAuditRead, PermAuditExport,
-		PermSettingsManage, PermPermissionsManage,
+		PermSettingsManage, PermPermissionsManage, PermThemeManage,
 		PermAnalyticsRead, PermUsersManage, PermTeamsManage, PermTournamentsManage, PermEloManage,
 		PermNewsManage, PermFeedbackManage, PermAppealsManage,
 	}
