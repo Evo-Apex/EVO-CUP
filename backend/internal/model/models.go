@@ -423,10 +423,10 @@ func (s *IntList) Scan(src any) error {
 type RosterEntry struct {
 	// UserID 是这位上场队员的账号（2026-12-15 起报名时队长从队员里选 3～4 人，记下是谁）。
 	// 旧报名和手填的阵容没有它：那时一队最多 4 人、阵容就是整队。
-	UserID            string   `json:"userId,omitempty" gorm:"size:36"`
-	Nickname          string   `json:"nickname" gorm:"size:64"`
-	EAID              string   `json:"eaId" gorm:"size:64"`
-	RankTier          RankTier `json:"rankTier" gorm:"size:16"`
+	UserID   string   `json:"userId,omitempty" gorm:"size:36"`
+	Nickname string   `json:"nickname" gorm:"size:64"`
+	EAID     string   `json:"eaId" gorm:"size:64"`
+	RankTier RankTier `json:"rankTier" gorm:"size:16"`
 	// BestRankTier 是最高段位：历史上到过的最高一档。空串表示老用户没补填，
 	// 前端与赛事组按 rankTier 兜底；历史段位的视觉证据是 HistoryRankScreenshotURL
 	// （勋章界面截图，需包含全部段位勋章），两者口径分开写，防止互相误导。
@@ -546,16 +546,16 @@ type TeamInvite struct {
 }
 
 type Tournament struct {
-	ID          string    `gorm:"type:uuid;primaryKey" json:"id"`
-	Slug        string    `gorm:"size:80;uniqueIndex;not null" json:"slug"`
-	Title       string    `gorm:"size:120;not null" json:"title"`
-	Description string    `gorm:"type:text" json:"description"`
-	CoverURL    string    `gorm:"size:512" json:"coverUrl"`
+	ID          string `gorm:"type:uuid;primaryKey" json:"id"`
+	Slug        string `gorm:"size:80;uniqueIndex;not null" json:"slug"`
+	Title       string `gorm:"size:120;not null" json:"title"`
+	Description string `gorm:"type:text" json:"description"`
+	CoverURL    string `gorm:"size:512" json:"coverUrl"`
 	// Brand 是赛事的品牌主题：apexnexus = 站点默认（我们自己的品牌），
 	// evo-cup = EVO CUP 专门主题。前端按它挑品牌档案（名称/logo/文案）渲染
 	// 赛事页与 SEO；站点其余页面一律用站点默认品牌。
-	Brand     string    `gorm:"size:32;not null;default:apexnexus;index" json:"brand"`
-	StartsAt  time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
+	Brand    string    `gorm:"size:32;not null;default:apexnexus;index" json:"brand"`
+	StartsAt time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
 	// 两个旧列名沿用签到时代的叫法（2026-12-15 取消签到）：现在 CheckinOpensAt 存报名截止时间
 	// （开赛前 3 小时），CheckinClosesAt 存房间码解锁时间（开赛前 5 分钟）。只为数据好查，
 	// 程序里一律按 StartsAt 现算（registrationCloseTime / roomCodeLead），不读这两列。
@@ -563,14 +563,14 @@ type Tournament struct {
 	CheckinClosesAt time.Time `json:"checkinClosesAt"`
 	MaxTeams        int       `gorm:"not null;default:20" json:"maxTeams"`
 	// Kind / Mode / TeamSize：官方或社区、大逃杀或竞技场、每队人数。
-	Kind     TournamentKind `gorm:"size:16;not null;default:official;index" json:"kind"`
-	Mode     TournamentMode `gorm:"size:16;not null;default:battle_royale;index" json:"mode"`
+	Kind TournamentKind `gorm:"size:16;not null;default:official;index" json:"kind"`
+	Mode TournamentMode `gorm:"size:16;not null;default:battle_royale;index" json:"mode"`
 	// DropMap / DropOrder 是「跳点板」：地图槽位与按模式抽出的选点顺序（teamID 列表）。
-	DropMap string `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
-	DropOrder      StringList       `gorm:"type:jsonb" json:"dropOrder"`
+	DropMap   string     `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
+	DropOrder StringList `gorm:"type:jsonb" json:"dropOrder"`
 	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
-	DropMode       DropMode         `gorm:"size:16;not null;default:random" json:"dropMode"`
-	TeamSize int            `gorm:"not null;default:3" json:"teamSize"`
+	DropMode DropMode `gorm:"size:16;not null;default:random" json:"dropMode"`
+	TeamSize int      `gorm:"not null;default:3" json:"teamSize"`
 	// MercenaryEnabled 是否允许雇佣兵临时补位（每队首发最多 2 名雇佣兵）。
 	MercenaryEnabled bool   `gorm:"not null;default:false" json:"mercenaryEnabled"`
 	Format           Format `gorm:"size:16;not null;default:points" json:"format"`
@@ -1131,7 +1131,6 @@ func (SpectatorApplication) TableName() string { return "spectator_applications"
 
 var ErrNotFound = errors.New("not found")
 
-
 // ---- 回灌：EVO 剪掉的 chat / drop 模型块（大版本功能保留） ----
 
 // ChatRoomType 是聊天频道类型。
@@ -1156,10 +1155,10 @@ type DropPick struct {
 
 type ChatReportStatus string
 
-func (DropPick) TableName() string       { return "drop_picks" }
-func (ChatMessage) TableName() string          { return "chat_messages" }
-func (ChatMute) TableName() string             { return "chat_mutes" }
-func (ChatModerationEvent) TableName() string  { return "chat_moderation_events" }
+func (DropPick) TableName() string            { return "drop_picks" }
+func (ChatMessage) TableName() string         { return "chat_messages" }
+func (ChatMute) TableName() string            { return "chat_mutes" }
+func (ChatModerationEvent) TableName() string { return "chat_moderation_events" }
 
 // ---- 回灌二：chat/drop 家族块补齐 ----
 
@@ -1296,5 +1295,64 @@ func (m DropMode) Valid() bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// ---- 回灌(2026-12-17):Division 组别类型(EVO 重写时整块摘掉,积分/赛事汇总仍用) ----
+// Division 是赛事组别：同一个赛季内按水平分层的三条赛道。
+type Division string
+
+const (
+	DivisionAll        Division = "all"        // 全组别（筛选用；不是可报名的组别）
+	DivisionElite      Division = "elite"      // 精英组
+	DivisionChallenger Division = "challenger" // 挑战者组（默认组别）
+	DivisionRookie     Division = "rookie"     // 新人组
+)
+
+// Valid 判断组别取值是否合法。
+//
+// 除三个内置组别外，允许运营自定义组别（如 major / open-qualifier）：
+// 规则是 2-24 位小写字母、数字或中划线，且不能以符号开头。
+// 数据库列本来就是字符串，自定义组别不需要迁移。
+func (d Division) Valid() bool {
+	if d == DivisionElite || d == DivisionChallenger || d == DivisionRookie || d == DivisionAll {
+		return true
+	}
+	raw := string(d)
+	if len(raw) < 2 || len(raw) > 24 {
+		return false
+	}
+	for i, r := range raw {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case r == '-':
+			if i == 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// Divisions 返回内置组别（不含 all：它是筛选值，不是可创建的组别）。
+func Divisions() []Division {
+	return []Division{DivisionElite, DivisionChallenger, DivisionRookie}
+}
+
+// Label 返回组别中文名；自定义组别原样返回。
+func (d Division) Label() string {
+	switch d {
+	case DivisionAll:
+		return "全组别"
+	case DivisionElite:
+		return "精英组"
+	case DivisionChallenger:
+		return "挑战者组"
+	case DivisionRookie:
+		return "新人组"
+	default:
+		return string(d)
 	}
 }

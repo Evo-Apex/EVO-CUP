@@ -100,6 +100,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/calendar.ics", authOptional(svc), calendar.ics)
 	api.GET("/lft", lft.list)
 	api.GET("/invite-codes/:code", teams.lookup)
+	// 回灌(2026-12-17)：组别汇总(公开只读,列表页组别筛选用)。
+	api.GET("/tournaments/divisions", tournaments.divisions)
 	// 选手卡片：公开只读（只暴露公开资料，邮箱/Steam/密码一律不出网）。
 	// 站点设置公开投影：EVO 域名与锁定开关，前端首开据此决定皮肤
 	api.GET("/public/settings", siteSettings.public)
@@ -122,6 +124,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 
 	// 公开：积分中心（跨赛事聚合，空组别返回空数组）
 	api.GET("/points/teams", points.teams)
+	// 回灌(2026-12-17)：积分中心总览与总榜(前端 PointsOverview/StandingsBoard 在用)。
+	api.GET("/points/overview", points.overview)
+	api.GET("/points/standings", points.standings)
 	api.GET("/points/players", points.players)
 
 	// 公开：首页「赛事统计」三个数字（战队、选手、已举办的比赛）
@@ -317,6 +322,13 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/settings/theme", siteSettings.theme)
 	admin.PATCH("/settings/theme", siteSettings.updateTheme)
 
+	// 回灌(2026-12-17)：站点设置别名组——合作方/主播只拿 theme.manage 时
+	// 也要能改域名与主题：/api/admin 组仍是 staff 门禁,这里单独开一条
+	// 「登录即可进、权限在 handler 里判」的别名。
+	site := api.Group("", authRequired(svc))
+	site.GET("/site/settings", siteSettings.admin)
+	site.PATCH("/site/settings", siteSettings.update)
+
 	// 角色定义只读：内置五级 + 运营自建（用户页的角色选项靠它）
 	admin.GET("/roles", roles.list)
 	// 回灌(2026-12-17)：93ca3e8 合并丢的四条——权限页角色抽屉靠 GET/:key 拿
@@ -349,6 +361,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 判罚总账
 	admin.GET("/penalties", penalties.list)
 	admin.POST("/penalties/:id/revoke", penalties.revoke)
+	// 回灌(2026-12-17)：举报账本与处置(聊天治理页在用)。
+	admin.GET("/chat/reports", penalties.reports)
+	admin.POST("/chat/reports/:id/actions", penalties.resolveReport)
 
 	// 管理员：资讯增删改（含草稿）
 	admin.GET("/news", news.adminList)

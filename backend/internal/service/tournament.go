@@ -43,12 +43,12 @@ func registrationCloseTime(startsAt time.Time) time.Time {
 }
 
 type CreateTournamentInput struct {
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	CoverURL    string    `json:"coverUrl"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	CoverURL    string `json:"coverUrl"`
 	// Brand 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。缺省 apexnexus。
-	Brand     string    `json:"brand"`
-	StartsAt  time.Time `json:"startsAt"`
+	Brand    string    `json:"brand"`
+	StartsAt time.Time `json:"startsAt"`
 	// Kind / Mode / TeamSize：赛事来源、比赛模式与每队人数。
 	// 三个字段都可缺省：official / battle_royale / 3 人，与模型默认值一致。
 	Kind     string `json:"kind"`
@@ -86,12 +86,12 @@ type CreateTournamentInput struct {
 
 // TournamentPatch 是后台 PATCH 赛事的入参：全部字段可选，只改传了的。
 type TournamentPatch struct {
-	Title       *string    `json:"title"`
-	Description *string    `json:"description"`
-	CoverURL    *string    `json:"coverUrl"`
+	Title       *string `json:"title"`
+	Description *string `json:"description"`
+	CoverURL    *string `json:"coverUrl"`
 	// Brand 品牌主题：传了才改，取值同 CreateTournamentInput.Brand。
-	Brand     *string    `json:"brand"`
-	StartsAt  *time.Time `json:"startsAt"`
+	Brand    *string    `json:"brand"`
+	StartsAt *time.Time `json:"startsAt"`
 	// Kind 只有 staff 能改：服务层拿不到 actor 角色，因此由 handler 按角色拦截。
 	Kind     *string `json:"kind"`
 	Mode     *string `json:"mode"`
@@ -2829,4 +2829,76 @@ func (s *Service) ZeroTeamMatchResult(actor *model.User, matchID, teamID string)
 		Reason:       fmt.Sprintf("第 %d 局成绩被判负置零", match.MatchNumber),
 	})
 	return standings, nil
+}
+
+// ---- 回灌(2026-12-17):组别汇总 divisionOrDefault/DivisionCountView/TournamentDivisions ----
+func divisionOrDefault(d model.Division) string {
+	if d == "" {
+		return string(model.DivisionChallenger)
+	}
+	return string(d)
+}
+
+// DivisionCountView 是「组别汇总」的一行：组别值 + 中文名 + 该组别下的赛事数。
+//
+// 三个字段一起返回而不是让前端自己映射 Label：
+// 自定义组别（major / open-qualifier）没有中文名，前端得留一份「内置组别 → 中文」
+// 的映射表，两处映射迟早会漂移（后端改了中文名，前端还显示旧名）。
+type DivisionCountView struct {
+	Division string `json:"division"`
+	Label    string `json:"label"`
+	Count    int64  `json:"count"`
+}
+
+// TournamentDivisions 统计各赛事组别的赛事数量，供列表页的组别筛选与首页汇总使用。
+//
+// 口径与 ListTournaments 的默认列表完全一致：draft（还没发布）与 cancelled
+// 不计数 —— 组别汇总展示的是「观众能在列表里点进去的赛事」，
+// 把草稿和取消的场次算进去，会出现「汇总说精英组 5 场、点进去只有 2 场」。
+//
+// 历史行的 division 可能是空串：按 divisionOrDefault 归到挑战者组，
+// 否则会多出一个没有中文名、筛选也点不到的「空组别」。
+func (s *Service) TournamentDivisions() ([]*DivisionCountView, error) {
+	type divisionRow struct {
+		Division string
+		Total    int64
+	}
+	var rows []divisionRow
+	err := s.DB.Model(&model.Tournament{}).
+		Select("division, COUNT(*) AS total").
+		Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled}).
+		Group("division").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	// 归并空串与显式 challenger：两者是同一组，不归并会在汇总里出现两行「挑战者组」。
+	counts := make(map[model.Division]int64, len(rows))
+	for _, row := range rows {
+		if row.Total <= 0 {
+			continue
+		}
+		counts[model.Division(divisionOrDefault(model.Division(row.Division)))] += row.Total
+	}
+	views := make([]*DivisionCountView, 0, len(counts))
+	for division, total := range counts {
+		if total <= 0 {
+			continue
+		}
+		views = append(views, &DivisionCountView{
+			Division: string(division),
+			Label:    division.Label(),
+			Count:    total,
+		})
+	}
+	// 按中文名排序：前端直接渲染成筛选列表，按 label 排才符合中文界面的阅读顺序；
+	// 同名的两行（理论上不该出现）再按组别值兜底，保证每次响应顺序稳定。
+	sort.SliceStable(views, func(i, j int) bool {
+		if views[i].Label != views[j].Label {
+			return views[i].Label < views[j].Label
+		}
+		return views[i].Division < views[j].Division
+	})
+	return views, nil
 }

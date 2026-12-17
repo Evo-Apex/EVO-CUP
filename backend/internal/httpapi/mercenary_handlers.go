@@ -154,3 +154,22 @@ func (h *tournamentHandler) mercenaries(c *gin.Context) {
 	}
 	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
 }
+
+// ---- 回灌(2026-12-17):divisions 组别汇总(公开只读) ----
+// divisions 处理 GET /api/tournaments/divisions：组别汇总（公开只读）。
+//
+// 为什么这个 handler 挂在本文件而不是 tournament_handlers.go：
+// 本轮改动里那份文件归 lead 接线，为避免两个 agent 同时改同一文件，
+// 方法定义在本文件、仍然落在 tournamentHandler 上；
+// router.go 里按 tournaments.divisions 挂即可（不需要新的 handler 实例）。
+//
+// 用 respondPublicJSON 而不是 respondOK：汇总结果与登录态无关、
+// 对所有访客都一致，才能安全地做 ETag + 304。
+func (h *tournamentHandler) divisions(c *gin.Context) {
+	items, err := h.svc.TournamentDivisions()
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
+}

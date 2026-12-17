@@ -33,3 +33,25 @@ func (h *pointsHandler) players(c *gin.Context) {
 	}
 	respondPublicJSON(c, http.StatusOK, res)
 }
+
+// ---- 回灌(2026-12-17):overview/standings 两接口(前端积分中心在用) ----
+
+// overview 返回总览与两个榜首。
+func (h *pointsHandler) overview(c *gin.Context) {
+	res, err := h.svc.PointsOverview(c.Query("division"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondPublicJSON(c, http.StatusOK, res)
+}
+
+// standings 返回团队总榜。
+func (h *pointsHandler) standings(c *gin.Context) {
+	res, err := h.svc.PointsStandings(c.Query("division"), queryInt(c, "limit", 50))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondPublicJSON(c, http.StatusOK, res)
+}
