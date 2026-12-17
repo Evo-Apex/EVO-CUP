@@ -17,6 +17,7 @@ import { toast } from "sonner";
 
 import { EmptyState, PageHeader } from "@/components/hud";
 import { Seo } from "@/components/Seo";
+import { useBrand } from "@/lib/brand";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -57,7 +58,7 @@ interface TransferPoolItem {
   teamName: string;
   /** 个人 ELO，没打过比赛的是起评分 2400。 */
   eloRating: number;
-  /** 打过至少一局的 EVO CUP 赛事数。 */
+  /** 打过至少一局的 ApexNexus 赛事数。 */
   tournamentsPlayed: number;
 }
 
@@ -262,13 +263,14 @@ export default function Transfers() {
   });
 
   const offerBlockedReason = !user ? "请先登录" : !captainTeam ? "仅队长可发起转会邀请" : "";
+  const brand = useBrand();
   const busy = offerMutation.isPending || acceptMutation.isPending || declineMutation.isPending;
 
   return (
     <div className="space-y-6">
       <Seo
         title="转会大厅 · 自由选手市场与转会收件箱"
-        description="EVO CUP 转会大厅：公开的转会流水、队长可挖角的自由选手市场，以及选手处理转会邀请的收件箱。"
+        description={`${brand.name} 转会大厅：公开的转会流水、队长可挖角的自由选手市场，以及选手处理转会邀请的收件箱。`}
         canonicalPath="/transfers"
       />
 

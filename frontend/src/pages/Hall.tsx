@@ -207,8 +207,8 @@ export default function Hall() {
               variant="secondary"
               onClick={() =>
                 void shareLink({
-                  title: "EVO CUP 组队大厅",
-                  text: "EVO CUP 组队大厅：招募帖、求组帖与素材帖。",
+                  title: "ApexNexus 组队大厅",
+                  text: "ApexNexus 组队大厅：招募帖、求组帖与素材帖。",
                   url: hallBoardUrl(),
                 })
               }

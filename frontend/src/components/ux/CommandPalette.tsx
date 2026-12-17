@@ -255,7 +255,7 @@ export function CommandPalette() {
       <CommandDialog
         open={open}
         onOpenChange={setOpen}
-        label={`${t("common.search")} · EVO CUP`}
+        label={`${t("common.search")} · ApexNexus`}
         filter={filter}
         vimBindings={false}
         overlayClassName="fixed inset-0 z-[110] bg-void/80 backdrop-blur-sm"

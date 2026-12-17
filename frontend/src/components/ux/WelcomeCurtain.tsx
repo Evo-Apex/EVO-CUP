@@ -17,17 +17,17 @@ const FADE_SECONDS = 0.42;
 const LETTER_STAGGER = 0.05;
 
 /**
- * 开场幕布的品牌：EVO CUP（站点唯一皮肤）。
+ * 开场幕布的品牌：ApexNexus（站点唯一皮肤）。
  */
 const BRAND = {
   /** 逐字入场的品牌词；空格字母会被渲染成不换行空格，否则 inline-block 会把空格吃掉。 */
-  word: "EVO CUP",
+  word: "ApexNexus",
   /** 从第几个字符开始用强调色：「CUP」单独用强调色，与页头 / 页脚字标同一套读法。 */
   accentFrom: 4,
   /** 品牌展示名：左上角固件行与加载行都读它。 */
-  label: "EVO CUP",
+  label: "ApexNexus",
   /** 加载行文案。 */
-  bootLine: "initializing evo cup",
+  bootLine: "initializing ApexNexus",
   /** 品牌图标：三平面图标。 */
   mark: "/assets/evo/evo.svg",
 };
@@ -73,7 +73,7 @@ function markPlayed() {
 export function WelcomeCurtain() {
   const [visible, setVisible] = useState<boolean>(() => shouldPlayCurtain());
   const brand = BRAND;
-  // 空格渲染成不换行空格：inline-block 会把普通空格折叠掉，"EVO CUP" 会变成 "EVOCUP"
+  // 空格渲染成不换行空格：inline-block 会把普通空格折叠掉，"ApexNexus" 会变成 "EVOCUP"
   const letters = brand.word.split("").map((letter) => (letter === " " ? "\u00A0" : letter));
 
   // 入场节奏：0.8s 后整体淡出。

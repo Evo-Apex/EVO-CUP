@@ -165,7 +165,7 @@ export const TOURNAMENT_KINDS: readonly TournamentKindMeta[] = [
     value: "official",
     label: "官方赛事",
     tone: "ember",
-    hint: "EVO CUP 官方自办，积分与奖励由官方结算",
+    hint: "ApexNexus 官方自办，积分与奖励由官方结算",
   },
   {
     value: "community",

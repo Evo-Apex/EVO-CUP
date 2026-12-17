@@ -15,6 +15,7 @@ import {
   withSiteSuffix,
   type JsonLdNode,
 } from "@/lib/seo";
+import { brandById, type BrandId } from "@/lib/brand";
 
 export interface SeoProps {
   /** 页面标题；不传则用路由默认值。 */
@@ -29,6 +30,8 @@ export interface SeoProps {
   jsonLd?: JsonLdNode | JsonLdNode[] | null;
   /** 强制 noindex（后台、个人中心、登录注册会按路径自动判定，一般不用手动传）。 */
   noIndex?: boolean;
+  /** 品牌主题：专门品牌的赛事页传它的 id，标题后缀 / 分享图 / JSON-LD 站点节点自动切。 */
+  brand?: BrandId;
 }
 
 function upsertMeta(attr: "name" | "property", key: string, content: string) {
@@ -71,17 +74,19 @@ export function Seo({
   canonicalPath,
   jsonLd,
   noIndex,
+  brand,
 }: SeoProps) {
   const location = useLocation();
   const pathname = normalizePath(location.pathname);
   const routeMeta = useMemo(() => resolveRouteMeta(pathname), [pathname]);
+  const brandProfile = brandById(brand);
 
-  const rawTitle = (title ?? routeMeta?.title ?? SITE.defaultTitle).trim() || SITE.defaultTitle;
-  const fullTitle = withSiteSuffix(rawTitle);
-  const rawDescription = (description ?? routeMeta?.description ?? SITE.defaultDescription).trim();
-  const metaDescription = clampText(rawDescription || SITE.defaultDescription, 160);
-  const shareDescription = clampText(rawDescription || SITE.defaultDescription, 200);
-  const imageUrl = absoluteUrl(image ?? routeMeta?.image ?? SITE.defaultImage);
+  const rawTitle = (title ?? routeMeta?.title ?? brandProfile.defaultTitle).trim() || brandProfile.defaultTitle;
+  const fullTitle = withSiteSuffix(rawTitle, brand);
+  const rawDescription = (description ?? routeMeta?.description ?? brandProfile.defaultDescription).trim();
+  const metaDescription = clampText(rawDescription || brandProfile.defaultDescription, 160);
+  const shareDescription = clampText(rawDescription || brandProfile.defaultDescription, 200);
+  const imageUrl = absoluteUrl(image ?? routeMeta?.image ?? brandProfile.defaultImage);
   const ogType = type ?? routeMeta?.type ?? "website";
   const canonical = canonicalUrl(canonicalPath ?? pathname);
   const shouldNoIndex = Boolean(noIndex) || Boolean(routeMeta?.noIndex) || isPrivatePath(pathname);
@@ -89,8 +94,8 @@ export function Seo({
   // 页面常把 jsonLd 写成内联对象（每次渲染都是新引用），这里先序列化成字符串当依赖，
   // 保证内容没变就不重复写 DOM。
   const jsonLdText = useMemo(
-    () => JSON.stringify(buildSiteGraph(jsonLd, canonical)),
-    [jsonLd, canonical],
+    () => JSON.stringify(buildSiteGraph(jsonLd, canonical, brand)),
+    [jsonLd, canonical, brand],
   );
 
   useEffect(() => {
@@ -103,7 +108,7 @@ export function Seo({
     upsertMeta("property", "og:title", fullTitle);
     upsertMeta("property", "og:description", shareDescription);
     upsertMeta("property", "og:type", ogType);
-    upsertMeta("property", "og:site_name", SITE.name);
+    upsertMeta("property", "og:site_name", brandProfile.name);
     upsertMeta("property", "og:locale", SITE.locale);
     upsertMeta("property", "og:url", canonical);
     upsertMeta("property", "og:image", imageUrl);
@@ -113,8 +118,8 @@ export function Seo({
     if (mime) upsertMeta("property", "og:image:type", mime);
     else removeMeta("property", "og:image:type");
     if (hasKnownImageSize(imageUrl)) {
-      upsertMeta("property", "og:image:width", String(SITE.defaultImageWidth));
-      upsertMeta("property", "og:image:height", String(SITE.defaultImageHeight));
+      upsertMeta("property", "og:image:width", String(brandProfile.defaultImageWidth));
+      upsertMeta("property", "og:image:height", String(brandProfile.defaultImageHeight));
     } else {
       // 后端图床尺寸未知，宁可不说，也别声明错
       removeMeta("property", "og:image:width");
