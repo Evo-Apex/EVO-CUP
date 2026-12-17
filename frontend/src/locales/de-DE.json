@@ -42,6 +42,7 @@
                },
     "theme":  {
                   "title":  "Darstellung und Sprache",
+                  "skin":  "Theme",
                   "mode":  "Anzeigemodus",
                   "dark":  "Dunkel",
                   "light":  "Hell",

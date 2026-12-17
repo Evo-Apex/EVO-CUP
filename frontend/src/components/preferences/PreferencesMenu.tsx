@@ -1,13 +1,93 @@
 import { useEffect, useRef, useState } from "react";
-import { Languages, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { Check, Languages, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { cn } from "@/lib/utils";
-import { LANGUAGES, usePreferencesStore } from "@/store/preferences";
+import { LANGUAGES, SKINS, markSkinPicked, usePreferencesStore, type Skin } from "@/store/preferences";
+
+/** 皮肤预览色板的明暗两态字段（与 index.css 色板一一对应）。 */
+interface PreviewPalette {
+  bg: string;
+  panel: string;
+  panel2: string;
+  fg: string;
+  muted: string;
+  accent: string;
+  onAccent: string;
+}
+
+/**
+ * 三皮肤 × 明暗 = 六套主题。这里保存的是与 index.css 一一对应的真实色板，
+ * 皮肤卡直接按真实层级渲染（bg 作底、panel / panel2 / muted / fg / accent 作色块）。
+ */
+const SKIN_PREVIEW: Record<Skin, { dark: PreviewPalette; light: PreviewPalette }> = {
+  apex: {
+    dark: {
+      bg: "#0b0c0e",
+      panel: "#14161a",
+      panel2: "#1d2026",
+      fg: "#f4f5f7",
+      muted: "#9ca3af",
+      accent: "#da292a",
+      onAccent: "#ffffff",
+    },
+    light: {
+      bg: "#f2e6d8",
+      panel: "#fbf1e5",
+      panel2: "#ead8c6",
+      fg: "#111318",
+      muted: "#4b5563",
+      accent: "#da292a",
+      onAccent: "#ffffff",
+    },
+  },
+  ember: {
+    dark: {
+      bg: "#17110f",
+      panel: "#211815",
+      panel2: "#2b1f1a",
+      fg: "#f5e8d8",
+      muted: "#b7a293",
+      accent: "#ff8a3d",
+      onAccent: "#1b100a",
+    },
+    light: {
+      bg: "#f6ecdd",
+      panel: "#fff8ee",
+      panel2: "#ede0ce",
+      fg: "#2a1a14",
+      muted: "#6c574b",
+      accent: "#c25a1e",
+      onAccent: "#0b0603",
+    },
+  },
+  evo: {
+    dark: {
+      bg: "#0f141b",
+      panel: "#161d26",
+      panel2: "#1e2733",
+      fg: "#e8eef6",
+      muted: "#94a3b6",
+      accent: "#2f7bff",
+      onAccent: "#08111c",
+    },
+    light: {
+      bg: "#e9edf2",
+      panel: "#f8fafc",
+      panel2: "#dde4ec",
+      fg: "#111820",
+      muted: "#566274",
+      accent: "#1d5fd1",
+      onAccent: "#f8fbff",
+    },
+  },
+};
 
 
 export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" }) {
   const { t } = useTranslation();
+  const skin = usePreferencesStore((s) => s.skin);
+  const setSkin = usePreferencesStore((s) => s.setSkin);
   const mode = usePreferencesStore((s) => s.mode);
   const resolvedMode = usePreferencesStore((s) => s.resolvedMode);
   const language = usePreferencesStore((s) => s.language);
@@ -91,6 +171,109 @@ export function PreferencesMenu({ align = "right" }: { align?: "left" | "right" 
                   {item.label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <div className="mb-2 flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
+              <span className="flex items-center gap-1.5">
+                <Palette className="h-3 w-3" /> {t("theme.skin")}
+              </span>
+              <span className="text-[11px] tracking-[0.18em]">3 × 2 = 6 THEMES</span>
+            </div>
+            <div className="space-y-2">
+              {SKINS.map((item) => {
+                const selected = skin === item.value;
+                const palettes = SKIN_PREVIEW[item.value];
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => {
+                      setSkin(item.value);
+                      markSkinPicked();
+                    }}
+                    aria-pressed={selected}
+                    className={cn(
+                      "flex w-full flex-col gap-2 border px-2.5 py-2.5 text-left transition-colors",
+                      selected
+                        ? "border-ember/60 bg-ember/[0.06]"
+                        : "border-line/70 bg-panel/40 hover:border-line-strong hover:bg-panel-2/50",
+                    )}
+                  >
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span className="font-display text-sm font-semibold text-ink">{item.label}</span>
+                          <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                            {item.value}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 block truncate text-[12px] text-muted">{item.hint}</span>
+                      </span>
+                      <span
+                        className={cn(
+                          "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border",
+                          selected
+                            ? "border-ember bg-ember text-[color:var(--on-accent)]"
+                            : "border-line/70 text-transparent",
+                        )}
+                        aria-hidden="true"
+                      >
+                        <Check className="h-3 w-3" />
+                      </span>
+                    </span>
+
+                    <span className="grid grid-cols-2 gap-1.5">
+                      {(["dark", "light"] as const).map((themeMode) => {
+                        const palette = palettes[themeMode];
+                        return (
+                          <span
+                            key={themeMode}
+                            className="block border p-1.5"
+                            style={{ backgroundColor: palette.bg, borderColor: palette.panel2 }}
+                          >
+                            <span
+                              className="flex items-center justify-between gap-1 font-mono text-[11px] uppercase tracking-[0.12em]"
+                              style={{ color: palette.muted }}
+                            >
+                              <span>{themeMode === "dark" ? t("theme.dark") : t("theme.light")}</span>
+                              <span style={{ color: palette.fg }}>{palette.accent.toUpperCase()}</span>
+                            </span>
+                            <span className="mt-1.5 flex h-3 items-stretch gap-px" aria-hidden="true">
+                              <span
+                                className="flex-1"
+                                style={{ backgroundColor: palette.panel }}
+                                title={`panel ${palette.panel}`}
+                              />
+                              <span
+                                className="w-3"
+                                style={{ backgroundColor: palette.panel2 }}
+                                title={`panel2 ${palette.panel2}`}
+                              />
+                              <span
+                                className="w-3"
+                                style={{ backgroundColor: palette.muted }}
+                                title={`muted ${palette.muted}`}
+                              />
+                              <span
+                                className="w-3"
+                                style={{ backgroundColor: palette.fg }}
+                                title={`fg ${palette.fg}`}
+                              />
+                              <span
+                                className="w-4"
+                                style={{ backgroundColor: palette.accent }}
+                                title={`accent ${palette.accent} / on ${palette.onAccent}`}
+                              />
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

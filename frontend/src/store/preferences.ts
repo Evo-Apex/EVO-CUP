@@ -8,6 +8,8 @@ export type ResolvedMode = "dark" | "light";
 export type Language = "zh-CN" | "en-US" | "ja-JP" | "ko-KR" | "es-ES" | "pt-BR" | "fr-FR" | "de-DE";
 
 const STORAGE_KEY = "apexnexus.preferences";
+/** 用户「亲手选过皮肤」的意图标记：菜单皮肤行 / ThemeEntry 入口才写。 */
+const PICKED_KEY = "apexnexus.skinPicked";
 
 export const LANGUAGES: { value: Language; label: string; short: string }[] = [
   { value: "zh-CN", label: "简体中文", short: "中" },
@@ -93,6 +95,8 @@ interface StoredPreferences {
   language: Language;
   /** 本地有没有一份「用户自己选过」的皮肤。首次访问时 EVO 分站可以替用户选，之后就不动。 */
   hasSkin: boolean;
+  /** 用户是否亲手选过皮肤（PICKED_KEY）。首屏默认写入不算。 */
+  picked: boolean;
 }
 
 function readStored(): StoredPreferences {
@@ -104,6 +108,7 @@ function readStored(): StoredPreferences {
     mode: "dark",
     language: "zh-CN",
     hasSkin: false,
+    picked: false,
   };
   if (typeof window === "undefined") return fallback;
   try {
@@ -116,6 +121,7 @@ function readStored(): StoredPreferences {
       mode: parsed.mode === "light" || parsed.mode === "dark" || parsed.mode === "system" ? parsed.mode : fallback.mode,
       language: LANGUAGES.some((l) => l.value === parsed.language) ? (parsed.language as Language) : fallback.language,
       hasSkin,
+      picked: window.localStorage.getItem(PICKED_KEY) === "true",
     };
   } catch {
     return fallback;
@@ -150,6 +156,16 @@ export function setSkinRole(role: string | null | undefined): void {
   if (skinRole === next) return;
   skinRole = next;
   applySiteSettings();
+}
+
+/**
+ * 用户亲手选皮肤（菜单皮肤行 / ThemeEntry 路由入口）：写意图标记。
+ * 之后 applySiteSettings() 不再拿后台默认主题盖他；没写过标记的存量存储
+ * （旧版菜单缺皮肤行、或首屏默认写入）视同「没选过」，默认主题仍可接管。
+ */
+export function markSkinPicked(): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(PICKED_KEY, "true");
 }
 
 export function applyPreferences(skin: Skin, mode: ThemeMode, language: Language) {
@@ -233,6 +249,13 @@ export function applySiteSettings(): void {
 
   const usableSkin = (skin: string): skin is Skin =>
     ALL_SKINS.some((item) => item.value === skin) && !disabled.has(skin) && skinAccessible(skin);
+
+  // 有存储皮肤但用户没亲手选过（旧菜单缺皮肤行 / 首屏默认写入的存量）：
+  // 视同没选，后台默认主题接管——否则老域名被污染一次，默认主题永远追不上。
+  if (!initial.picked && usableSkin(settings.defaultSkin)) {
+    if (settings.defaultSkin !== state.skin) state.setSkin(settings.defaultSkin);
+    return;
+  }
 
   if (!initial.hasSkin) {
     const wanted: Skin = usableSkin(settings.defaultSkin)

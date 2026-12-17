@@ -42,6 +42,7 @@
                },
     "theme":  {
                   "title":  "Apariencia e idioma",
+                  "skin":  "Tema",
                   "mode":  "Modo de visualización",
                   "dark":  "Oscuro",
                   "light":  "Claro",

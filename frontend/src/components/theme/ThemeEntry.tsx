@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
-import { usePreferencesStore, type Skin } from "@/store/preferences";
+import { usePreferencesStore, markSkinPicked, type Skin } from "@/store/preferences";
 
 /**
  * 主题分发入口：
@@ -15,6 +15,8 @@ export function ThemeEntry({ skin }: { skin: Skin }) {
 
   useEffect(() => {
     setSkin(skin);
+    // 路由入口也是用户意图：从 /evo/* 进来就标记「选过」，默认主题不再接管。
+    markSkinPicked();
   }, [skin, setSkin]);
 
   const rest = location.pathname.replace(/^\/(evo|ember|apex)\/?/, "");

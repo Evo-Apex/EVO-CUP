@@ -42,6 +42,7 @@
                },
     "theme":  {
                   "title":  "Appearance \u0026 language",
+                  "skin":  "Skin",
                   "mode":  "Display mode",
                   "dark":  "Dark",
                   "light":  "Light",

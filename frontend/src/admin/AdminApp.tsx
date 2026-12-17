@@ -161,6 +161,10 @@ function visibleGroups(role: AdminRole, perms: Set<string> | null): NavGroup[] {
       if (perms === null) {
         return !item.perm && !item.perms;
       }
+      // 页面级减权键：矩阵 / 个人抽屉关掉这页时侧栏同步收起。少了这一条，
+      // 入口还挂着、gate() 弹回 lastAllowed——而 lastAllowed 末项正是这页自己，
+      // 自弹自就是黑屏（2026-12-17 Papa 实锤）。
+      if (item.page && !perms.has(item.page)) return false;
       return item.perms
         ? item.perms.some((key) => perms.has(key))
         : !item.perm || perms.has(item.perm);

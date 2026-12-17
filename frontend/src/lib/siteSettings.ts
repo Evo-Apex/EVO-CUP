@@ -285,5 +285,15 @@ function hostMatches(host: string, pattern: string): boolean {
     return host.length > prefix.length && host.startsWith(prefix);
   }
 
+  // 裸星号：后台输入框里「全部域名」的最直觉写法。上面三种通配都带点，
+  //  lone "*" 会掉进精确比较永远不命中——特判成命中一切。
+  if (pattern === "*") return true;
+
+  // 单标签模式（www / evo / apexcup）：标签精确等于、或作为 host 的前缀标签时命中
+  // （www.apexcup.xyz、evo.apexcup.xyz）。只看标签边界，"apex" 不会误命中 apexcup.xyz。
+  if (!pattern.includes(".")) {
+    return host === pattern || host.startsWith(`${pattern}.`);
+  }
+
   return host === pattern;
 }
