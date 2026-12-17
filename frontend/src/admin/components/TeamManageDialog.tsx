@@ -29,7 +29,6 @@ import {
   TR,
   TableWrap,
 } from "../components/AdminKit";
-import { Pager } from "./Pager";
 import { TeamDossierDialog } from "./TeamDossierDialog";
 
 /**
@@ -73,9 +72,8 @@ export function TeamManagePanel({
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [dossierTeamId, setDossierTeamId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  // 添加区自己的状态：分页 + 多选 + 只看可添加。
+  // 添加区自己的状态：分页 + 多选 + 只看可添加。报名列表不分页——
+  // 单场赛事最多 20 支队（Papa 2026-12-18 口径），一屏放得下。
   const [pickerPage, setPickerPage] = useState(1);
   const [pickerSelected, setPickerSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTaken, setHideTaken] = useState(false);
@@ -93,17 +91,11 @@ export function TeamManagePanel({
       setConfirmId(null);
       setSelectedIds(new Set());
       setDossierTeamId(null);
-      setPage(1);
       setPickerPage(1);
       setPickerSelected(new Set());
       setHideTaken(false);
     }
   }, [open]);
-
-  // 换赛事 / 换过滤 / 换条数都回到第一页，免得停在空页上。
-  useEffect(() => {
-    setPage(1);
-  }, [tournamentId, teamFilter, pageSize]);
 
   useEffect(() => {
     setPickerPage(1);
@@ -185,12 +177,7 @@ export function TeamManagePanel({
     });
   }, [rows, teamFilter]);
 
-  const pagedRows = useMemo(
-    () => filteredRows.slice((page - 1) * pageSize, page * pageSize),
-    [filteredRows, page, pageSize],
-  );
-
-  const pageIds = useMemo(() => pagedRows.map((row) => row.id), [pagedRows]);
+  const pageIds = useMemo(() => filteredRows.map((row) => row.id), [filteredRows]);
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
   const togglePage = () => {
     setSelectedIds((prev) => {
@@ -493,7 +480,7 @@ export function TeamManagePanel({
                     <p className="py-3 text-[12px] text-muted">加载报名…</p>
                   </TD>
                 </TR>
-              ) : pagedRows.length === 0 ? (
+              ) : filteredRows.length === 0 ? (
                 <TR>
                   <TD colSpan={7}>
                     <EmptyBlock
@@ -503,7 +490,7 @@ export function TeamManagePanel({
                   </TD>
                 </TR>
               ) : (
-                pagedRows.map((row) => (
+                filteredRows.map((row) => (
                   <TR key={row.id}>
                     <TD>
                       <input
@@ -596,15 +583,6 @@ export function TeamManagePanel({
             </tbody>
           </table>
         </TableWrap>
-
-        <Pager
-          total={filteredRows.length}
-          page={page}
-          pageSize={pageSize}
-          onPage={setPage}
-          onPageSize={setPageSize}
-          sizes={[10, 25, 50]}
-        />
       </div>
 
       <TeamDossierDialog
