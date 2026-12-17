@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   BarChart3,
   ClipboardCheck,
+  ClipboardList,
   FileText,
   DatabaseBackup,
   Gauge,
@@ -12,11 +13,14 @@ import {
   Inbox,
   LayoutDashboard,
   Menu,
+  MessagesSquare,
   Palette,
   ScrollText,
   Settings,
+  ShieldCheck,
   ShieldHalf,
   Trophy,
+  UserCog,
   Users,
   UsersRound,
   X,
@@ -41,6 +45,10 @@ import DesignPage from "./pages/Design";
 import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
 import Registrations from "./pages/Registrations";
+import Applications from "./pages/Applications";
+import Chat from "./pages/Chat";
+import PermissionsPage from "./pages/Permissions";
+import Admins from "./pages/Admins";
 import UsersPage from "./pages/Users";
 import { STAFF_ROLES, isStaffRole, isSuperAdmin, normalizeRole, roleLabel, type AdminRole } from "./components/roles";
 
@@ -59,6 +67,8 @@ interface NavItem {
   perm?: string;
   /** 任一权限命中即可（用于「设置」这种多权限共用的页面）。 */
   perms?: string[];
+  /** 页面级减权键：超管在别人的个人权限抽屉里按人开关这个页面（如 page.admins）。 */
+  page?: string;
 }
 
 interface NavGroup {
@@ -88,6 +98,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
       { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage"] },
       { to: "/admin/registrations", label: "报名", hint: "reg", icon: ClipboardCheck, perms: ["registrations.manage", "tournaments.manage"] },
+      { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList, perms: ["applications.review"] },
       { to: "/admin/elo", label: "ELO 和赛果", hint: "elo", icon: Gauge, perm: "elo.manage" },
       { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read" },
     ],
@@ -102,6 +113,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "社区",
     items: [
       { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound, perms: ["teams.members", "teams.manage"] },
+      { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare, perms: ["chat.delete", "chat.manage"] },
       { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES, perms: ["users.manage", "users.password"] },
       { to: "/admin/feedback", label: "反馈队列", hint: "inbox", icon: Inbox, perms: ["feedback.read", "feedback.manage"] },
       { to: "/admin/appeals", label: "申诉队列", hint: "appeal", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage"] },
@@ -113,8 +125,12 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText, perm: "audit.read" },
       // 判罚记录是「谁被怎么处理过」的时间线，跟审计同属系统组：都是留痕类页面。
       // 判罚列表接口只挂 adminOnly，页面入口对齐「能读申诉 / 能禁言」这两类实际闸门。
-      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage"] },
+      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage", "chat.delete"] },
       { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read" },
+      { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage" },
+      // 管理员页挂 page.admins：超管在别人的个人权限抽屉里按人开关这个页面。
+      // users.manage/roles.manage 给资格（谁能进后台管人），page.admins 做减法
+      { to: "/admin/admins", label: "管理员", hint: "staff", icon: UserCog, allow: ["admin"], perms: ["users.manage", "roles.manage"], page: "page.admins" },
       // 设计设置与权限矩阵同属「站点」组：主题键 theme.manage 只给超管与矩阵里勾过的角色。
       { to: "/admin/design", label: "设计设置", hint: "theme", icon: Palette, perm: "theme.manage" },
       // 设置页读写同一把键：GET/PATCH /api/admin/settings 都认 settings.manage。
@@ -431,6 +447,10 @@ export function AdminApp() {
   const gate = (path: string, element: ReactNode): ReactNode => {
     const item = NAV_BY_PATH.get(path);
     if (!item || permissions === null) return element;
+    // 页面级减权键：矩阵里有资格键、但个人抽屉里 page 键被关掉时同样弹回。
+    if (item.page && !permissions.has(item.page)) {
+      return <Navigate to={lastAllowed?.to ?? "/admin"} replace />;
+    }
     const ok = item.perms
       ? item.perms.some((key) => permissions.has(key))
       : !item.perm || permissions.has(item.perm);
@@ -514,8 +534,10 @@ export function AdminApp() {
             <Route path="news" element={gate("/admin/news", <News />)} />
             <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
             <Route path="registrations" element={gate("/admin/registrations", <Registrations />)} />
+            <Route path="applications" element={gate("/admin/applications", <Applications />)} />
             <Route path="elo" element={gate("/admin/elo", <EloPage />)} />
             <Route path="teams" element={gate("/admin/teams", <Teams />)} />
+            <Route path="chat" element={gate("/admin/chat", <Chat />)} />
             {/* 维护员能看用户表，但页面内角色列 / 删除按钮按权限只读 */}
             <Route path="users" element={gate("/admin/users", <UsersPage />)} />
             <Route path="analytics" element={gate("/admin/analytics", <Analytics />)} />
@@ -523,6 +545,8 @@ export function AdminApp() {
             <Route path="feedback" element={gate("/admin/feedback", <FeedbackQueue />)} />
             <Route path="appeals" element={gate("/admin/appeals", <Appeals />)} />
             <Route path="backup" element={gate("/admin/backup", <Backup />)} />
+            <Route path="permissions" element={gate("/admin/permissions", <PermissionsPage />)} />
+            <Route path="admins" element={gate("/admin/admins", <Admins />)} />
             {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 禁言的统一时间线，可撤销 */}
             <Route path="penalties" element={gate("/admin/penalties", <Penalties />)} />
             <Route path="design" element={gate("/admin/design", <DesignPage />)} />

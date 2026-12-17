@@ -461,9 +461,11 @@ type pageAccessDef struct {
 // pageAccessDefs 页面开关登记表：新页面要按人开关时在这里加一行，
 // 解析 / 差集 / 抽屉块 / 闸门全部自动跟上（唯一要手工同步的是前端
 // AdminApp 的 PAGE_ACCESS 与 NAV item.page）。
-// 分离批次摘掉了「管理员名单页」，登记表随之清空；基建留在原处，
-// 下一个要按人开关的页面加一行就能用。
-var pageAccessDefs = []pageAccessDef{}
+// 2026-12-17 回灌：93ca3e8 合并冲突解决把大版本侧「管理员页」整条摘掉
+// （nav + route + 本登记行），父提交 93ca3e8^ 仍有——按原样加回。
+var pageAccessDefs = []pageAccessDef{
+	{Key: "page.admins", Label: "管理员页", Path: "/admin/admins"},
+}
 
 func isPageAccessKey(key string) bool {
 	for _, def := range pageAccessDefs {
