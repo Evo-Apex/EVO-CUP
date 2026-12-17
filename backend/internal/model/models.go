@@ -248,7 +248,7 @@ func TournamentModes() []TournamentMode {
 // ScoringMode 是赛事的计分模式：积分榜按哪套规则滚动。
 //
 //	algs  ALGS 名次分 + 击杀分（默认，与历史行为一致）
-//	elo   Evo Evaluator 的零和 Elo（名次分位，逐局结算）
+//	elo   Evo Evaluator 的零和 Elo（名次分位，整场结算一次）
 //
 // 为什么是赛事级而不是赛制（Format）的一部分：同一个赛点制赛事也可能用 ELO
 // 结算，两者是正交的两件事 —— 赛制决定「什么时候结束」，计分模式决定「分怎么算」。
@@ -300,48 +300,6 @@ const (
 	FormatPoints     Format = "points"
 	FormatMatchPoint Format = "match_point"
 )
-
-// DropMode 是跳点板选点顺序的生成模式。
-//
-//   - random：完全随机（默认，适合赛前娱乐局）
-//   - algs：按上一局名次升序，没打完的按当前排名（贴近 ALGS 的“上局名次优先”）
-//   - weak：按当前总积分升序（弱者先选，照顾弱队）
-type DropMode string
-
-const (
-	DropModeRandom DropMode = "random"
-	DropModeALGS   DropMode = "algs"
-	DropModeWeak   DropMode = "weak"
-)
-
-// Valid 判断选点模式取值是否合法。
-func (m DropMode) Valid() bool {
-	switch m {
-	case DropModeRandom, DropModeALGS, DropModeWeak:
-		return true
-	default:
-		return false
-	}
-}
-
-// DropModes 返回全部合法选点模式，供校验与文档使用。
-func DropModes() []DropMode {
-	return []DropMode{DropModeRandom, DropModeALGS, DropModeWeak}
-}
-
-// DropModeLabel 是模式的中文名。
-func (m DropMode) Label() string {
-	switch m {
-	case DropModeALGS:
-		return "上局名次优先"
-	case DropModeWeak:
-		return "弱者优先"
-	case DropModeRandom:
-		return "随机"
-	default:
-		return string(m)
-	}
-}
 
 // NewsStatus 是资讯的发布状态。
 type NewsStatus string
@@ -505,7 +463,7 @@ type User struct {
 	// LivePlatform 是可选直播平台（douyin / bilibili / douyu）；LiveURL 是直播间或视频链接。
 	LivePlatform string `gorm:"size:16" json:"livePlatform"`
 	LiveURL      string `gorm:"size:512" json:"liveUrl"`
-	// EloRating 是 EVO 计分模式的个人 Elo；EloGames 用于取 K 因子；
+	// EloRating 是个人 ELO，由 service/elo_replay.go 重算后写回，不要在别处改；EloGames 用于取 K 因子；
 	// EloEverTop 表示到过 2400（到过就不再回调大 K）。
 	EloRating  float64 `gorm:"not null;default:2400" json:"eloRating"`
 	EloGames   int     `gorm:"not null;default:0" json:"eloGames"`
@@ -607,7 +565,10 @@ type Tournament struct {
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。
 	ScoringMode ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`
 	// MinAverageElo 参赛门槛：上场名单的平均 ELO 至少多少才能报名，0 = 无限制（2026-12-16 起代替组别）。
-	MinAverageElo       int     `gorm:"not null;default:0" json:"minAverageElo"`
+	MinAverageElo int `gorm:"not null;default:0" json:"minAverageElo"`
+	// EloEnabled 这场计不计入 ELO；EloWeight 是系数，重要的比赛可以高一点（2026-12-16 维护者定的）。
+	EloEnabled          bool    `gorm:"not null;default:false" json:"eloEnabled"`
+	EloWeight           float64 `gorm:"not null;default:1" json:"eloWeight"`
 	MatchPointThreshold int     `gorm:"not null;default:50" json:"matchPointThreshold"`
 	KillsCapPerMatch    int     `gorm:"not null;default:0" json:"killsCapPerMatch"`
 	TotalMatches        int     `gorm:"not null;default:6" json:"totalMatches"`
@@ -616,11 +577,12 @@ type Tournament struct {
 	RewardType RewardType `gorm:"size:16;not null;default:none" json:"rewardType"`
 	Rewards    RewardList `gorm:"type:jsonb" json:"rewards"`
 	RoomCode   string     `gorm:"size:64" json:"roomCode"`
-	// DropMap / DropOrder 是「跳点板」：地图槽位与按模式抽出的选点顺序（teamID 列表）。
-	DropMap string `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
-	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
-	DropMode       DropMode         `gorm:"size:16;not null;default:random" json:"dropMode"`
-	DropOrder      StringList       `gorm:"type:jsonb" json:"dropOrder"`
+	// 落点：方式、打哪几张图、选点顺序、开赛前几分钟开始选、每队几秒。见 landing.go。
+	LandingMode    string           `gorm:"size:16;not null;default:ship" json:"landingMode"`
+	LandingMaps    StringList       `gorm:"type:jsonb" json:"landingMaps"`
+	LandingOrder   string           `gorm:"size:16;not null;default:snake" json:"landingOrder"`
+	LandingLead    int              `gorm:"not null;default:60" json:"landingLead"`
+	LandingSeconds int              `gorm:"not null;default:60" json:"landingSeconds"`
 	Status         TournamentStatus `gorm:"size:16;not null;default:draft;index;index:idx_tournaments_status_starts_at,priority:1" json:"status"`
 	ChampionTeamID string           `gorm:"type:text" json:"championTeamId"`
 	CreatedBy      string           `gorm:"type:uuid" json:"createdBy"`
@@ -784,16 +746,6 @@ type Feedback struct {
 	Status    string    `gorm:"size:16;not null;default:new;index" json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-// DropPick 是跳点板上的一条选点：每支队每场赛事只能选一个点位。
-type DropPick struct {
-	ID           string    `gorm:"type:uuid;primaryKey" json:"id"`
-	TournamentID string    `gorm:"type:uuid;uniqueIndex:idx_drop_pick_team;not null" json:"tournamentId"`
-	TeamID       string    `gorm:"type:uuid;uniqueIndex:idx_drop_pick_team;not null" json:"teamId"`
-	POI          string    `gorm:"column:poi;size:64;not null" json:"poi"`
-	PickOrder    int       `gorm:"not null;default:0" json:"pickOrder"`
-	PickedAt     time.Time `json:"pickedAt"`
 }
 
 // AnalyticsEvent 是匿名/登录都可上报的浏览事件，用于后台流量看板。
@@ -1044,12 +996,21 @@ type Appeal struct {
 	User        *User        `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
 
-// EloHistory 是一次大厅结算里某位选手的 Elo 变化（只增不改）。
+// EloHistory 是一名选手的一次 ELO 变化：打完一场比赛，或管理员手动改分。
+//
+// 这张表是算出来的：每次导入、撤销、改分、绑定账号，都按时间顺序把全部比赛重算一遍再整表重写
+// （见 service/elo_replay.go），不要手改。原始数据在 overstat_imports 和 elo_adjustments。
 type EloHistory struct {
-	ID               string    `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID           string    `gorm:"type:uuid;index;not null" json:"userId"`
-	TournamentID     string    `gorm:"type:uuid;index;not null" json:"tournamentId"`
-	MatchID          string    `gorm:"type:uuid;index" json:"matchId"`
+	ID     string `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID string `gorm:"type:uuid;index;not null" json:"userId"`
+	// Kind：match（比赛）/ adjust（手动改分）；空的是 2026-12-16 以前按局结算的旧记录，启动时会清掉。
+	Kind string `gorm:"size:16;not null;default:''" json:"kind"`
+	// ImportID 指向 overstat_imports；TournamentID 只有网站上有的赛事才有。
+	ImportID     string `gorm:"type:uuid;index;default:null" json:"importId"`
+	TournamentID string `gorm:"type:uuid;index;default:null" json:"tournamentId"`
+	// MatchID 是按局结算时代的字段，现在整场结算一次，不再写。
+	MatchID          string    `gorm:"type:uuid;index;default:null" json:"matchId"`
+	Title            string    `gorm:"size:240" json:"title"`
 	RatingBefore     float64   `json:"ratingBefore"`
 	RatingAfter      float64   `json:"ratingAfter"`
 	Delta            float64   `json:"delta"`
@@ -1139,7 +1100,6 @@ func (HallPost) TableName() string       { return "hall_posts" }
 func (HallLike) TableName() string       { return "hall_likes" }
 func (HallComment) TableName() string    { return "hall_comments" }
 func (Feedback) TableName() string       { return "feedbacks" }
-func (DropPick) TableName() string       { return "drop_picks" }
 func (AnalyticsEvent) TableName() string { return "analytics_events" }
 
 func (TournamentApplication) TableName() string { return "tournament_applications" }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { AnalyticsTracker } from "@/components/analytics/AnalyticsTracker";
@@ -12,7 +12,6 @@ import { useAuthStore } from "@/store/auth";
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
-const DropMap = lazy(() => import("@/pages/DropMap"));
 const Feedback = lazy(() => import("@/pages/Feedback"));
 const Hall = lazy(() => import("@/pages/Hall"));
 const Home = lazy(() => import("@/pages/Home"));
@@ -42,6 +41,12 @@ function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adm
   return <>{children}</>;
 }
 
+/** 原来单独的跳点板页面并进了赛事页，旧链接跳过去。 */
+function LandingRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/tournaments/${id}#landing`} replace />;
+}
+
 export default function App() {
   return (
     <>
@@ -58,7 +63,7 @@ export default function App() {
           <Route element={<AppShell />}>
             <Route index element={<Home />} />
             <Route path="tournaments" element={<Tournaments />} />
-            <Route path="tournaments/:id/drop" element={<DropMap />} />
+            <Route path="tournaments/:id/drop" element={<LandingRedirect />} />
             <Route path="tournaments/:id" element={<TournamentDetail />} />
             <Route path="calendar" element={<CalendarPage />} />
             <Route path="news" element={<News />} />

@@ -48,11 +48,12 @@ import {
 import { TeamMercenaries } from "@/features/mercenary/TeamMercenaries";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
-import { MemberAvatar, PositionBadge, RoleBadge } from "@/features/team/shared";
+import { TeamRecord } from "@/features/team/TeamRecord";
+import { EloCell, MemberAvatar, PositionBadge, RoleBadge } from "@/features/team/shared";
 import { ApiError, api, qk } from "@/lib/api";
 import { formatDateTime, formatFullDateTime, fromNow } from "@/lib/format";
 import type { MercenaryContractView, MercenaryLoanView, TeamMemberView, TeamView } from "@/lib/types";
-import { useAuthStore } from "@/store/auth";
+import { isAdmin, useAuthStore } from "@/store/auth";
 
 type MemberRole = "captain" | "member" | "sub";
 
@@ -473,9 +474,11 @@ export default function TeamDetail() {
   const team = teamQuery.data;
   const isCaptain = Boolean(user && team && team.captainId === user.id);
   const isMember = Boolean(user && team && team.members.some((item) => item.userId === user.id));
+  // 网站管理员能看所有战队的全部信息，但不能替队长操作（按钮仍然只看 isCaptain）
+  const isStaff = isAdmin(user);
 
   /*
-   * 本队雇佣兵租借：只有队长能看（后端 TeamMercenaryLoans 对非队长回 403）。
+   * 本队雇佣兵租借：队长和网站管理员能看（后端 TeamMercenaryLoans 对其他人回 403）。
    * 行类型直接用 lib/types 的 MercenaryLoanView（与后端同口径），
    * 「还在借」只由 releasedAt 判定 —— 后端的 status 也是这么推导的。
    * 查询键挂在 myTeams 前缀下，refresh() 刷战队时这片租借会跟着一起刷。
@@ -489,7 +492,7 @@ export default function TeamDetail() {
   const mercenaryLoansQuery = useQuery({
     queryKey: [...qk.myTeams(), "team", id ?? "", "mercenary-loans"],
     queryFn: () => api.get<{ items: MercenaryLoanView[] }>(`/teams/${id}/mercenary-loans`),
-    enabled: Boolean(id) && isCaptain,
+    enabled: Boolean(id) && (isCaptain || isStaff),
   });
 
   // 只留「还在借」的租借（releasedAt 为空）：已归还的历史回答不了「本队现在挂了几个雇佣兵」。
@@ -808,6 +811,27 @@ export default function TeamDetail() {
                 <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">名雇佣兵</span>
               </div>
             ) : null}
+            {team.elo ? (
+              <>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-display text-3xl font-bold leading-none text-ember tabular-nums">
+                    {Math.round(team.elo.average)}
+                  </span>
+                  <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">平均 ELO</span>
+                </div>
+                <div
+                  className="flex items-baseline gap-2"
+                  title="满 3 名队员、有人打过计入 ELO 的比赛才有排名"
+                >
+                  <span className="font-display text-3xl font-bold leading-none text-ink tabular-nums">
+                    {team.elo.rank > 0 ? `#${team.elo.rank}` : "—"}
+                  </span>
+                  <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
+                    {team.elo.rank > 0 ? `社区排名 · 共 ${team.elo.teams} 队` : "暂无社区排名"}
+                  </span>
+                </div>
+              </>
+            ) : null}
             <span className="text-[13px] text-muted">满 3 人就能报名，雇佣兵最多算 2 人；报名时选 3～4 人上场</span>
           </div>
         </div>
@@ -901,6 +925,7 @@ export default function TeamDetail() {
                             </span>
                           </span>
                         </button>
+                        <EloCell rating={member.eloRating} games={member.eloGames} />
                       </div>
 
                       {isCaptain && !isTeamCaptain ? (
@@ -932,18 +957,31 @@ export default function TeamDetail() {
             )}
           </section>
 
-          {/* 雇佣兵关系（2026-12-15）：队长邀请、选手同意，一人最多 3 支队，双方都能解除 */}
-          <TeamMercenaries teamId={team.id} isCaptain={isCaptain} viewerId={user?.id} />
+          <TeamRecord teamId={team.id} />
 
-          {/* 队长专属：雇佣兵在各场赛事的上场记录。2026-12-15 起没有记录时整节不出现，
+          {/* 雇佣兵关系（2026-12-15）：队长邀请、选手同意，一人最多 3 支队，双方都能解除 */}
+          <TeamMercenaries
+            teamId={team.id}
+            isCaptain={isCaptain}
+            viewerId={user?.id}
+            onOpenPlayer={(item) =>
+              playerCard.openPlayer(item.userId, {
+                username: item.username,
+                avatarUrl: item.avatarUrl,
+                teamName: item.homeTeam?.name,
+              })
+            }
+          />
+
+          {/* 队长和网站管理员能看：雇佣兵在各场赛事的上场记录。2026-12-15 起没有记录时整节不出现，
               免得和上面「雇佣兵」一节出现两个「暂无」。 */}
-          {isCaptain && (activeMercenaries.length > 0 || releasedMercenaries.length > 0) ? (
+          {(isCaptain || isStaff) && (activeMercenaries.length > 0 || releasedMercenaries.length > 0) ? (
             <section>
               <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-[12px] tracking-[0.3em] text-ember/80">
-                      03 / LOANS
+                      04 / LOANS
                     </span>
                     <span className="h-px w-8 bg-gradient-to-r from-ember to-transparent" />
                   </div>
@@ -1129,7 +1167,7 @@ export default function TeamDetail() {
             </section>
           ) : null}
 
-          {!isMember && user ? (
+          {!isMember && !isStaff && user ? (
             <div className="flex flex-wrap items-center justify-between gap-3 border border-line/80 bg-white/[0.03] px-4 py-3">
               <span className="flex items-start gap-2 text-xs leading-relaxed text-muted">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-flare" />
@@ -1171,23 +1209,10 @@ export default function TeamDetail() {
 
               <div className="mt-4 space-y-3">
                 <div className="flex items-center justify-between gap-3 border-b border-line/60 pb-2.5">
-                  <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">入队方式</span>
-                  <span className="text-[12px] text-muted">转会邀请 · 选手同意</span>
-                </div>
-
-                <div className="flex items-center justify-between gap-3 border-b border-line/60 pb-2.5">
                   <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">队长</span>
                   <span className="inline-flex items-center gap-1.5 text-xs text-ink">
                     <Crown className="h-3 w-3 text-ember" />
                     {captain ? captain.username : "待指定"}
-                  </span>
-                </div>
-
-                {/* 队徽现在队长能自己换：PATCH /teams/:id 收 logoUrl，入口在页头的「编辑战队」 */}
-                <div className="flex items-start justify-between gap-3 border-b border-line/60 pb-2.5">
-                  <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.22em] text-muted">队徽</span>
-                  <span className="text-right text-[12px] leading-relaxed text-muted">
-                    {isCaptain ? "可在「编辑战队」里更换" : "建队时设置"}
                   </span>
                 </div>
 
@@ -1274,7 +1299,7 @@ export default function TeamDetail() {
             <div className="min-w-0">
               <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.28em] text-red-400 [[data-mode=light]_&]:text-red-700">
                 <ShieldAlert className="h-3.5 w-3.5" />
-                03 / DANGER ZONE
+                05 / DANGER ZONE
               </div>
               <h2
                 id="team-danger-title"

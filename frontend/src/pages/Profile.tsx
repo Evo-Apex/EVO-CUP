@@ -45,6 +45,7 @@ import {
 } from "@/features/profile/schema";
 // 判罚与申诉：挂在「赛事组审核」下方，独立成卡（见本文件 ProfileForm 内的顺序说明）
 import { MyMercenaryCard } from "@/features/mercenary/MyMercenaryCard";
+import { MyOverstatCard } from "@/features/overstat/MyOverstatCard";
 import { MyPenaltiesCard } from "@/features/profile/penalties";
 // 账号安全（改密码）：独立成卡 + 独立 mutation，不并进资料表单
 import { AccountSecurityCard } from "@/features/profile/security";
@@ -62,7 +63,7 @@ import { isAdmin, useAuthStore } from "@/store/auth";
 
 const QUICK_LINKS: { to: string; title: string; text: string; icon: typeof Users }[] = [
   { to: "/teams", title: "我的战队", text: "建队、成员管理与报名", icon: ShieldHalf },
-  { to: "/transfers?tab=pool", title: "转会选人", text: "选人池、转会邀请与收件箱", icon: ShieldCheck },
+  { to: "/transfers?tab=pool", title: "自由选手市场", text: "找选手、转会邀请与收件箱", icon: ShieldCheck },
   { to: "/lft", title: "自由人市场", text: "挂牌求组队或招募队员", icon: Megaphone },
   { to: "/tournaments", title: "赛事大厅", text: "报名与实时积分", icon: Trophy },
 ];
@@ -566,7 +567,7 @@ function ProfileForm({ user }: { user: User }) {
               render={({ field }) => (
                 <ToggleSetting
                   label="接受转会"
-                  hint="开启后你会出现在队长的转会选人池，其他队长可以邀请你转会；真正换队仍需你本人同意。"
+                  hint="开启后你会出现在队长的自由选手市场，其他队长可以邀请你转会；真正换队仍需你本人同意。"
                   checked={field.value}
                   onChange={field.onChange}
                   disabled={mutation.isPending}
@@ -799,7 +800,7 @@ export default function Profile() {
                       {elo.scoreText}
                     </span>
                     <span className="truncate font-mono text-[11px] text-muted">
-                      {elo.hasData ? `${elo.games} 局已结算` : "还没打过 ELO 赛事"}
+                      {elo.games > 0 ? `${elo.games} 局已结算` : "还没打过 ELO 赛事"}
                     </span>
                   </div>
                 </div>
@@ -846,6 +847,7 @@ export default function Profile() {
 
         <div className="space-y-6 lg:col-span-8">
           <ProfileForm user={user} />
+          <MyOverstatCard />
           <MyMercenaryCard available={Boolean(user.mercenaryAvailable)} />
         </div>
       </div>

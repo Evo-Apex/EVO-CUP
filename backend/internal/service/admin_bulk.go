@@ -528,7 +528,7 @@ func (s *Service) AdminDeleteRegistration(actor *model.User, registrationID stri
 		// 不删的话，跳点板上会留下一个「没有报名」的占位，下一支补位进来的队伍
 		// 反而会看到点位已被选走。
 		if err := tx.Where("tournament_id = ? AND team_id = ?", t.ID, reg.TeamID).
-			Delete(&model.DropPick{}).Error; err != nil {
+			Delete(&model.LandingPick{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("tournament_id = ? AND team_id = ?", t.ID, reg.TeamID).

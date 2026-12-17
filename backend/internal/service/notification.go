@@ -22,6 +22,11 @@ const (
 	// 选手资料审核结果：赛事组通过 / 驳回后各发一条，玩家从通知中心点进个人资料页。
 	NotifyPlayerVerified       = "player_verified"        // 选手资料审核通过
 	NotifyPlayerVerifyRejected = "player_verify_rejected" // 选手资料审核未通过
+	// 选手自己填的 Overstat 账号：管理员确认 / 驳回后各发一条。
+	NotifyOverstatBound    = "overstat_bound"
+	NotifyOverstatRejected = "overstat_rejected"
+	// 落点抽好了（随机跳点的结果，或选点的顺序），发给队长。
+	NotifyLanding = "landing"
 )
 
 const (

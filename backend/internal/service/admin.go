@@ -518,7 +518,7 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.Registration{}).Error; err != nil {
 				return err
 			}
-			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.DropPick{}).Error; err != nil {
+			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.LandingPick{}).Error; err != nil {
 				return err
 			}
 			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.MatchResult{}).Error; err != nil {
@@ -574,6 +574,19 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 			return err
 		}
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.MercenaryContract{}).Error; err != nil {
+			return err
+		}
+		// ELO 记在 Overstat 编号上：账号没了只解绑，分数还在，以后能绑到新账号。
+		if err := tx.Model(&model.OverstatPlayer{}).Where("user_id = ?", user.ID).Update("user_id", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.OverstatClaim{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.EloAdjustment{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.EloHistory{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.Transfer{}).Error; err != nil {
@@ -765,13 +778,18 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			MercenaryEnabled:    t.MercenaryEnabled,
 			Format:              string(t.Format),
 			MinAverageElo:       t.MinAverageElo,
+			EloEnabled:          t.EloEnabled,
+			EloWeight:           eloWeightOrDefault(t.EloWeight),
 			MatchPointThreshold: t.MatchPointThreshold,
 			KillsCapPerMatch:    t.KillsCapPerMatch,
 			TotalMatches:        t.TotalMatches,
 			RewardType:          string(rewardTypeOrDefault(t.RewardType)),
 			Rewards:             rewardsOrEmpty(t.Rewards),
-			DropMap:             dropMapKey(t.DropMap),
-			DropMode:            string(dropModeOrDefault(t.DropMode)),
+			LandingMode:         landingOf(t).Mode,
+			LandingMaps:         landingOf(t).Maps,
+			LandingOrder:        landingOf(t).Order,
+			LandingLead:         landingOf(t).Lead,
+			LandingSeconds:      landingOf(t).Seconds,
 			Status:              string(t.Status),
 			ConfirmedCount:      c[0],
 			WaitlistCount:       c[1],

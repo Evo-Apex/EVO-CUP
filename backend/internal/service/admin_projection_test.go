@@ -51,12 +51,9 @@ func TestBuildAdminTournamentViewsDraftOnly(t *testing.T) {
 	if !view.StartsAt.Equal(start) || !view.CreatedAt.Equal(created) {
 		t.Fatalf("时间字段应在投影中原样透传，got startsAt=%v createdAt=%v", view.StartsAt, view.CreatedAt)
 	}
-	// 与 TournamentDetail 一致的历史空值兜底：dropMap / dropMode 不能是空串。
-	if view.DropMap != defaultDropMap {
-		t.Fatalf("空 dropMap 应回落 %q，got %q", defaultDropMap, view.DropMap)
-	}
-	if view.DropMode != string(model.DropModeRandom) {
-		t.Fatalf("空 dropMode 应回落 random，got %q", view.DropMode)
+	// 以前建的赛事没有落点设置，按跳伞显示。
+	if view.LandingMode != model.LandingShip || view.LandingMaps == nil {
+		t.Fatalf("空的落点设置应按跳伞，got %q %v", view.LandingMode, view.LandingMaps)
 	}
 	if view.ConfirmedCount != 0 || view.WaitlistCount != 0 || view.RegisteredCount != 0 || view.RoundsPlayed != 0 {
 		t.Fatalf("无聚合数据时计数应全为 0：%+v", view)

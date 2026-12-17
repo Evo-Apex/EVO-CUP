@@ -452,7 +452,7 @@ func (s *Service) sweepEndedMercenaryLoans() {
 	}
 }
 
-// TeamMercenaryLoans 返回某支队的雇佣兵租借（在借在前），仅该队队长可看。
+// TeamMercenaryLoans 返回某支队的雇佣兵租借（在借在前），该队队长和后台工作人员可看。
 //
 // 为什么只有队长能看：租借记录里有「谁在你的队里临时补位」，
 // 这条信息本身是战术安排（哪支队缺人、缺多久），队员看到只会去追问自己的位置。
@@ -469,7 +469,7 @@ func (s *Service) TeamMercenaryLoans(actor *model.User, teamID string) ([]*Merce
 	if err := s.DB.Select("id, captain_id").First(&team, "id = ?", teamID).Error; err != nil {
 		return nil, NotFound("战队不存在")
 	}
-	if !isTeamCaptain(&team, actor.ID) {
+	if !isTeamCaptain(&team, actor.ID) && !IsStaff(actor) {
 		return nil, Forbidden("仅队长可查看本队的雇佣兵租借")
 	}
 	s.sweepEndedMercenaryLoans()

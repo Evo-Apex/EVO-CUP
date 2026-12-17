@@ -47,7 +47,7 @@ func AuthorizeTournamentManage(actor *model.User, t *model.Tournament) error {
 //
 // 这几类字段不能下放给组织者：
 //   - status：报名 / 报名截止 / 进行中 / 完赛的切换会影响全站列表与报名时序；
-//   - minAverageElo：参赛门槛决定谁能报名，由后台统一设定；
+//   - minAverageElo / eloEnabled / eloWeight：谁能报名、算不算 ELO、系数多少，由后台统一设定；
 //   - kind：官方 / 社区来源决定列表分组与筛选口径，组织者只能办社区赛，
 //     放开就等于允许自助「转正」成官方赛事；
 //   - matchPointThreshold / killsCapPerMatch：计分口径必须全站统一，不能由单场主办人自定；
@@ -70,6 +70,12 @@ func staffOnlyPatchFields(patch TournamentPatch) []string {
 	}
 	if patch.KillsCapPerMatch != nil {
 		fields = append(fields, "killsCapPerMatch")
+	}
+	if patch.EloEnabled != nil {
+		fields = append(fields, "eloEnabled")
+	}
+	if patch.EloWeight != nil {
+		fields = append(fields, "eloWeight")
 	}
 	if patch.RewardType != nil {
 		fields = append(fields, "rewardType")

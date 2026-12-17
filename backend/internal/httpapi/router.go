@@ -56,13 +56,14 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	feedback := &feedbackHandler{svc: svc}
 	analytics := &analyticsHandler{svc: svc}
 	spectators := &spectatorHandler{svc: svc}
-	drops := &dropHandler{svc: svc}
+	landing := &landingHandler{svc: svc}
 	players := &playerHandler{svc: svc}
 	organizers := &organizerHandler{svc: svc}
 	adminExtra := &adminExtraHandler{svc: svc}
 	adminTeam := &adminTeamHandler{svc: svc}
 	adminVerify := &adminVerifyHandler{svc: svc}
 	transfers := &transferHandler{svc: svc}
+	elo := &eloHandler{svc: svc}
 	merc := &mercenaryHandler{svc: svc}
 	adminBulk := &adminBulkHandler{svc: svc}
 	appeals := &appealHandler{svc: svc}
@@ -115,8 +116,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/news/:slug", news.detail)
 
 	// 公开：积分中心（跨赛事聚合，空组别返回空数组）
-	api.GET("/points/overview", points.overview)
-	api.GET("/points/standings", points.standings)
+	api.GET("/points/teams", points.teams)
 	api.GET("/points/players", points.players)
 
 	// 公开：首页「赛事统计」三个数字（战队、选手、已举办的比赛）
@@ -140,8 +140,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/analytics/track", authOptional(svc), analytics.track)
 
 	// 跳点板：查看公开，选点需队长登录，重置属管理员写操作（挂在下方 /admin 组）
-	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
-	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
+	api.GET("/tournaments/:id/landing", authOptional(svc), landing.show)
+	api.POST("/tournaments/:id/landing/pick", authRequired(svc), landing.pick)
+	api.POST("/tournaments/:id/landing/return", authRequired(svc), landing.comeBack)
+	api.POST("/tournaments/:id/landing/reset", authRequired(svc), landing.reset)
 
 	// 图片上传：写接口需登录，读走下面的静态目录（生产由 nginx 直接反代 /uploads/）
 	api.POST("/uploads", authRequired(svc), uploads.create)
@@ -166,6 +168,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.DELETE("/lft", lft.close)
 	me.GET("/invites", lft.invites)
 	me.POST("/verify", adminVerify.submit)
+	me.GET("/overstat", elo.myOverstat)
+	me.POST("/overstat", elo.addOverstat)
+	me.DELETE("/overstat/:id", elo.removeOverstat)
 	me.GET("/transfers", transfers.mine)
 	me.GET("/mercenary-loans", merc.mine)
 	me.GET("/mercenary-contracts", merc.myContracts)
@@ -180,6 +185,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/teams", teams.list)
 	api.POST("/teams", authRequired(svc), teams.create)
 	api.GET("/teams/:id", authOptional(svc), teams.detail)
+	api.GET("/teams/:id/record", teams.record)
 	// /teams/join（凭邀请码入队）2026-12-15 关掉：入队只走队长发的邀请（转会邀请、战队页邀请）。
 	api.PATCH("/teams/:id/members/:userId", authRequired(svc), teams.updateMemberRole)
 	api.DELETE("/teams/:id/members/:userId", authRequired(svc), teams.removeMember)
@@ -226,7 +232,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	org := api.Group("/organizer", authRequired(svc))
 	org.GET("/tournaments", organizers.list)
 	org.PATCH("/tournaments/:id", organizers.update)
-	org.POST("/tournaments/:id/drop-board/reset", organizers.resetDrop)
 
 	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
 	admin := api.Group("/admin", authRequired(svc), adminOnly(svc))
@@ -235,7 +240,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.DELETE("/tournaments/:id", tournaments.remove)
 	admin.POST("/tournaments/:id/clone", tournaments.clone)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
-	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
 	admin.GET("/matches/:id/legends", tournaments.matchLegends)
 	admin.DELETE("/matches/:id", tournaments.deleteMatch)
@@ -243,6 +247,21 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/tournaments/:id/matches/:matchId/results.csv", tournaments.exportMatchResultsCSV)
 	admin.POST("/tournaments/:id/matches/:matchId/results/import", tournaments.importMatchResults)
 	admin.POST("/matches/:id/results/:teamId/zero", tournaments.zeroTeamResult)
+
+	// ELO：导入 Overstat 的 CSV（赛果、积分榜、ELO 都从这里来）、绑定账号、手动改分
+	admin.GET("/elo/imports", elo.imports)
+	admin.POST("/elo/imports/preview", elo.preview)
+	admin.POST("/elo/imports", elo.confirm)
+	admin.GET("/elo/imports/:id", elo.detail)
+	admin.DELETE("/elo/imports/:id", elo.undo)
+	admin.GET("/elo/ledger.csv", elo.ledger)
+	admin.GET("/elo/players", elo.players)
+	admin.PATCH("/elo/players/:id", elo.bind)
+	admin.GET("/elo/adjustments", elo.adjustments)
+	admin.POST("/elo/adjustments", elo.adjust)
+	admin.DELETE("/elo/adjustments/:id", elo.undoAdjust)
+	admin.GET("/elo/claims", elo.claims)
+	admin.PATCH("/elo/claims/:id", elo.reviewClaim)
 
 	// 管理员：后台联动
 	admin.GET("/tournaments", adminMgr.tournaments)

@@ -1,4 +1,4 @@
-import type { DropBoard, DropMode, PlayerProfile, TournamentView } from "@/lib/types";
+import type { PlayerProfile, TournamentView } from "@/lib/types";
 
 let authToken: string | null = null;
 
@@ -132,39 +132,9 @@ export const api = {
     }),
   del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 
-  /**
-   * 跳点板：读公开、可带登录态（登录后返回 myTeamId / canPick）。
-   * mode 仅在「还没有任何选点」时生效：后端会把它落库并重排顺位；
-   * 一旦有队伍已选点，后端忽略 mode（防止换参数洗掉别人的顺序）。
-   * :idOrSlug 与后端 pathID 一致，slug 也能取到同一块板子。
-   */
-  dropBoard: (idOrSlug: string, mode?: DropMode) =>
-    request<DropBoard>(
-      `/tournaments/${encodeURIComponent(idOrSlug)}/drop-board${
-        mode ? `?mode=${encodeURIComponent(mode)}` : ""
-      }`,
-    ),
-
-  /** 当前顺位队伍的队长提交点位；POI 不可重复，重复会返回 409。 */
-  pickDropPOI: (idOrSlug: string, poi: string) =>
-    request<DropBoard>(`/tournaments/${encodeURIComponent(idOrSlug)}/drop-board/pick`, {
-      method: "POST",
-      body: JSON.stringify({ poi }),
-    }),
-
   /** 选手卡片。后端暂时没有这个接口时，调用方用公开数据兜底（见 features/player）。 */
   playerProfile: (userId: string) =>
     request<PlayerProfile>(`/players/${encodeURIComponent(userId)}`),
-
-  /** 管理端重置跳点板：清空选点与顺位，可选换地图 / 换模式（staff 或主办人）。 */
-  resetDropBoard: (
-    idOrSlug: string,
-    body: { map?: string; mode?: DropMode } = {},
-  ) =>
-    request<DropBoard>(
-      `/admin/tournaments/${encodeURIComponent(idOrSlug)}/drop-board/reset`,
-      { method: "POST", body: JSON.stringify(body) },
-    ),
 
   /** 组织者（主播/爱好者）自己办的赛事列表。 */
   organizerTournaments: () =>
@@ -176,16 +146,6 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
-
-  /** 组织者重置自己赛事的跳点板。 */
-  resetOrganizerDropBoard: (
-    idOrSlug: string,
-    body: { map?: string; mode?: DropMode } = {},
-  ) =>
-    request<DropBoard>(
-      `/organizer/tournaments/${encodeURIComponent(idOrSlug)}/drop-board/reset`,
-      { method: "POST", body: JSON.stringify(body) },
-    ),
 };
 
 export const qk = {
@@ -202,7 +162,6 @@ export const qk = {
   calendar: (from?: string, to?: string) => ["calendar", from ?? "", to ?? ""] as const,
   news: (tag?: string) => ["news", tag ?? "all"] as const,
   newsDetail: (slug: string) => ["news", "detail", slug] as const,
-  points: (division: string, tab: string) => ["points", division, tab] as const,
   admin: (resource: string, params?: string) => ["admin", resource, params ?? ""] as const,
   hall: (type?: string) => ["hall", type ?? "all"] as const,
   hallDetail: (id: string) => ["hall", "detail", id] as const,
@@ -210,8 +169,6 @@ export const qk = {
   adminAnalytics: (days: number) => ["admin", "analytics", String(days)] as const,
   notifications: () => ["notifications"] as const,
   adminAudit: (limit?: number) => ["admin", "audit", String(limit ?? 50)] as const,
-  /** 跳点板：以赛事 id 为键，pick 成功后直接失效同一把键。 */
-  dropBoard: (idOrSlug: string) => ["drop-board", idOrSlug] as const,
   /** 选手卡片。 */
   player: (userId: string) => ["player", userId] as const,
   /** 组织者自己的赛事列表。 */

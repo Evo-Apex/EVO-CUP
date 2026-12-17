@@ -22,10 +22,4 @@ func TestMapDisplayName(t *testing.T) {
 			t.Errorf("mapDisplayName(%q) = %q，want %q", in, got, want)
 		}
 	}
-	// 跳点板的每张地图都要有中文名。
-	for key := range dropMapNames {
-		if mapDisplayName(key) == key {
-			t.Errorf("跳点板地图 %q 没有中文名", key)
-		}
-	}
 }

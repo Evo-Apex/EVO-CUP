@@ -572,6 +572,9 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	if in.MatchPointThreshold != nil {
 		parts = append(parts, fmt.Sprintf("赛点门槛→%d", *in.MatchPointThreshold))
 	}
+	if in.EloEnabled != nil || in.EloWeight != nil {
+		parts = append(parts, "ELO 设置已更新")
+	}
 	if in.RewardType != nil || in.Rewards != nil {
 		parts = append(parts, "奖励已更新")
 	}

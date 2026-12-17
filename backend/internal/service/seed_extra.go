@@ -262,8 +262,6 @@ func SeedExtraDemo(svc *Service) error {
 				Format:              model.FormatPoints,
 				MatchPointThreshold: 50,
 				TotalMatches:        4,
-				DropMap:             "broken-moon",
-				DropMode:            model.DropModeRandom,
 				Status:              model.TStatusRegistering,
 				CreatedBy:           caster.ID,
 			}

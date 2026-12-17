@@ -284,8 +284,10 @@ type PlayerVerificationView struct {
 	VerifiedAt               *time.Time `json:"verifiedAt"`
 	VerifiedBy               string     `json:"verifiedBy"`
 	MissingFields            []string   `json:"missingFields"`
-	CreatedAt                time.Time  `json:"createdAt"`
-	UpdatedAt                time.Time  `json:"updatedAt"`
+	// OverstatProblems：通过资料时一起通过他填的 Overstat 账号，绑不上的原因写在这里（只有审核那一次的回包带）。
+	OverstatProblems []string  `json:"overstatProblems,omitempty"`
+	CreatedAt        time.Time `json:"createdAt"`
+	UpdatedAt        time.Time `json:"updatedAt"`
 }
 
 func buildPlayerVerificationView(user *model.User) *PlayerVerificationView {
@@ -493,7 +495,11 @@ func (s *Service) AdminReviewPlayerVerification(
 	if action == playerVerifyActionRequestInfo {
 		return s.RequestPlayerVerificationInfo(actor, userID, in.Note)
 	}
-	return s.ReviewPlayerVerification(actor, userID, in.Status, in.Note)
+	view, err := s.ReviewPlayerVerification(actor, userID, in.Status, in.Note)
+	if err == nil && view.VerifyStatus == string(model.VerifyApproved) {
+		view.OverstatProblems = s.approveOverstatClaimsOf(actor, view.ID)
+	}
+	return view, err
 }
 
 // RequestPlayerVerificationInfo 要求选手补充资料（不通过、也不驳回）。
