@@ -57,7 +57,7 @@ jobs:
         run: |
           cd frontend
           set +e
-          API_BASE=http://127.0.0.1:48880/api node scripts/api-smoke.mjs --json > ../smoke.json
+          API_BASE=http://127.0.0.1:48880/api node scripts/api-smoke.mjs --json > smoke.json
           status=$?
           set -e
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
