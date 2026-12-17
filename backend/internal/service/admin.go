@@ -130,14 +130,18 @@ type AdminUserView struct {
 	RoleLabel string `json:"roleLabel"`
 	// Rank 是角色等级分（v33 · C9，与等级闸门同一张表）：
 	// 由 service 层填充（buildAdminUserView 是纯函数，解析不到自定义角色的 base）。
-	Rank            int      `json:"rank"`
-	EAID            string   `json:"eaId"`
-	RankTier        string   `json:"rankTier"`
-	RankTierLabel   string   `json:"rankTierLabel"`
-	PreferredRoles  []string `json:"preferredRoles"`
-	FavoriteLegends []string `json:"favoriteLegends"`
-	AvatarURL       string   `json:"avatarUrl"`
-	Bio             string   `json:"bio"`
+	Rank          int    `json:"rank"`
+	EAID          string `json:"eaId"`
+	RankTier      string `json:"rankTier"`
+	RankTierLabel string `json:"rankTierLabel"`
+	// BestRankTier 是历史上到过的最高段位（勋章墙口径）：
+	// 后台 dossier 弹窗跟当前段位并排展示，空串 = 老用户没补填。
+	BestRankTier      string   `json:"bestRankTier"`
+	BestRankTierLabel string   `json:"bestRankTierLabel"`
+	PreferredRoles    []string `json:"preferredRoles"`
+	FavoriteLegends   []string `json:"favoriteLegends"`
+	AvatarURL         string   `json:"avatarUrl"`
+	Bio               string   `json:"bio"`
 	// LastLoginAt / Status / SuspendedAt 是 v33 · C9 的账号状态三件套：
 	// 管理员页、Users 页列与前台「账号与安全」卡片都读它们。
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
@@ -182,6 +186,32 @@ func buildAdminUserView(user *model.User) *AdminUserView {
 	}
 }
 
+// bestRankByUser 现算每人最高段位：RosterEntry.BestRankTier 散在各场报名的
+// 阵容 jsonb 里，User 表上没有这一列；报名表不大，一次捞全在 Go 里取最大。
+func (s *Service) bestRankByUser() map[string]model.RankTier {
+	out := make(map[string]model.RankTier)
+	order := make(map[model.RankTier]int, 8)
+	for i, tier := range model.RankTiers() {
+		order[tier] = i
+	}
+	regs := make([]model.Registration, 0, 64)
+	if err := s.DB.Model(&model.Registration{}).Select("roster").Find(&regs).Error; err != nil {
+		return out
+	}
+	for _, reg := range regs {
+		for _, entry := range reg.Roster {
+			if entry.UserID == "" || entry.BestRankTier == "" {
+				continue
+			}
+			cur := out[entry.UserID]
+			if cur == "" || order[entry.BestRankTier] > order[cur] {
+				out[entry.UserID] = entry.BestRankTier
+			}
+		}
+	}
+	return out
+}
+
 // AdminUsers 返回用户列表；q 同时匹配用户名、邮箱与 EA ID。
 func (s *Service) AdminUsers(q string, limit int) ([]*AdminUserView, error) {
 	query := s.DB.Model(&model.User{})
@@ -194,9 +224,14 @@ func (s *Service) AdminUsers(q string, limit int) ([]*AdminUserView, error) {
 		return nil, err
 	}
 	out := make([]*AdminUserView, 0, len(users))
+	bests := s.bestRankByUser()
 	for i := range users {
 		view := buildAdminUserView(&users[i])
 		view.Rank = s.RoleRank(view.Role)
+		if tier, ok := bests[view.ID]; ok && tier != "" {
+			view.BestRankTier = string(tier)
+			view.BestRankTierLabel = tier.Label()
+		}
 		out = append(out, view)
 	}
 	return out, nil

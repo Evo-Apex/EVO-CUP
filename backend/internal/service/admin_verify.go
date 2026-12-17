@@ -372,7 +372,7 @@ func (s *Service) SubmitPlayerVerification(userID, note string) (*model.User, er
 //
 // 默认顺序是「待审优先，其次最近更新」：审核员打开队列第一眼要处理的是
 // pending；刚处理完的条目排在上面便于复核是否点错。
-func (s *Service) AdminPlayerVerifications(status string, limit, offset int) ([]*PlayerVerificationView, int64, error) {
+func (s *Service) AdminPlayerVerifications(status, userID string, limit, offset int) ([]*PlayerVerificationView, int64, error) {
 	filter, hasFilter, err := playerVerifyStatusFilter(status)
 	if err != nil {
 		return nil, 0, err
@@ -386,6 +386,10 @@ func (s *Service) AdminPlayerVerifications(status string, limit, offset int) ([]
 		db = db.Model(&model.User{})
 		if hasFilter {
 			db = db.Where("verify_status = ?", string(filter))
+		}
+		// dossier 弹窗按用户点名单查：userId 命中就只回这一条。
+		if uid := strings.TrimSpace(userID); uid != "" {
+			db = db.Where("id = ?", uid)
 		}
 		return db
 	}

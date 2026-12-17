@@ -86,6 +86,9 @@ interface AdminUserRow {
   eaId: string;
   rankTier: RankTier | "";
   rankTierLabel?: string;
+  /** 最高段位（勋章墙口径）：dossier 弹窗展示；空 = 老用户没补填。 */
+  bestRankTier?: string;
+  bestRankTierLabel?: string;
   preferredRoles?: string[] | null;
   avatarUrl?: string;
   bio?: string;
@@ -1435,6 +1438,158 @@ function ScreenshotCompare({
   );
 }
 
+/**
+ * 用户名点开的快捷 dossier：头像 + 行内全字段 + 最高段位 + 两张上传截图。
+ *
+ * 截图按 userId 现拉审核队列（view 的 id 就是 userId），复核的人不用
+ * 再去审核面板翻页找人；点图放大走现成的 ScreenshotZoom。
+ */
+function UserQuickDialog({
+  user,
+  open,
+  onOpenChange,
+  onEdit,
+}: {
+  user: AdminUserRow | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onEdit: (user: AdminUserRow) => void;
+}) {
+  const [zoom, setZoom] = useState<ShotPreview | null>(null);
+  const verifyQuery = useQuery({
+    queryKey: qk.admin("player-verifications", `quick|${user?.id ?? ""}`),
+    queryFn: () =>
+      api.get<{ items: PlayerVerificationRow[] }>(
+        `/admin/player-verifications?userId=${encodeURIComponent(user?.id ?? "")}&limit=1`,
+      ),
+    enabled: open && Boolean(user?.id),
+  });
+  const verify = verifyQuery.data?.items?.[0] ?? null;
+
+  const shots: { src: string; title: string; label: string }[] = [
+    {
+      src: (verify?.rankScreenshotUrl ?? "").trim(),
+      title: `${user?.username ?? ""} · 上赛季排位截图`,
+      label: "上赛季排位",
+    },
+    {
+      src: (verify?.historyRankScreenshotUrl ?? "").trim(),
+      title: `${user?.username ?? ""} · 历史段位截图`,
+      label: "历史段位",
+    },
+  ];
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="用户档案"
+      description={user ? `${user.username} · ${user.id.slice(0, 8)}` : undefined}
+      className="max-w-2xl"
+      footer={
+        <Button type="button" variant="ghost" size="sm" disabled={!user} onClick={() => user && onEdit(user)}>
+          编辑资料
+        </Button>
+      }
+    >
+      {user ? (
+        <div className="space-y-4">
+          <div className="flex items-start gap-4 border border-line/70 bg-void/30 p-3">
+            <TeamLogo src={user.avatarUrl} name={user.username} size="lg" />
+            <dl className="grid min-w-0 flex-1 gap-x-4 gap-y-1 text-[12px]">
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-muted">邮箱</dt>
+                <dd className="min-w-0 truncate text-ink">{user.email || "——"}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-muted">EA ID</dt>
+                <dd className="min-w-0 truncate text-ink">{user.eaId || "——"}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-muted">战队</dt>
+                <dd className="min-w-0 truncate text-ink">
+                  {user.teamName ? `${user.teamName}${user.teamTag ? ` · ${user.teamTag}` : ""}` : "自由人"}
+                </dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-muted">当前段位</dt>
+                <dd className="min-w-0 truncate text-ink">{user.rankTierLabel || user.rankTier || "——"}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-muted">最高段位</dt>
+                <dd className="min-w-0 truncate text-ink">{user.bestRankTierLabel || user.bestRankTier || "——"}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-muted">注册</dt>
+                <dd className="min-w-0 truncate text-ink">{user.createdAt?.slice(0, 10) || "——"}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-muted">最近登录</dt>
+                <dd className="min-w-0 truncate text-ink">
+                  {user.lastLoginAt ? String(user.lastLoginAt).slice(0, 10) : "——"}
+                </dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-muted">状态</dt>
+                <dd className="min-w-0 truncate text-ink">{user.status === "suspended" ? "停用" : "正常"}</dd>
+              </div>
+            </dl>
+          </div>
+          {user.bio ? (
+            <p className="border border-line/60 bg-void/20 p-3 text-[12px] leading-relaxed text-muted">{user.bio}</p>
+          ) : null}
+          <div className="grid gap-2 sm:grid-cols-2">
+            {shots.map((shot) => (
+              <figure key={shot.label} className="border border-line bg-void/40">
+                <div className="flex items-center justify-between gap-2 border-b border-line/60 px-2.5 py-1.5">
+                  <figcaption className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                    {shot.label}
+                  </figcaption>
+                  {shot.src ? (
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted/60">点击放大</span>
+                  ) : null}
+                </div>
+                {shot.src ? (
+                  <button
+                    type="button"
+                    onClick={() => setZoom({ src: shot.src, title: shot.title })}
+                    aria-label={`放大${shot.label}截图`}
+                    className="group block w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40"
+                  >
+                    <img
+                      src={shot.src}
+                      alt={shot.title}
+                      loading="lazy"
+                      className="h-44 w-full bg-void/60 object-contain transition-opacity group-hover:opacity-90 sm:h-52"
+                    />
+                  </button>
+                ) : (
+                  <div className="flex h-44 w-full flex-col items-center justify-center gap-1 text-[11px] text-muted/70 sm:h-52">
+                    <ImageOff className="h-4 w-4" />
+                    未上传
+                  </div>
+                )}
+              </figure>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+            <span className="font-mono uppercase tracking-[0.16em]">资料审核</span>
+            {verify ? (
+              <span className="border border-line px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink">
+                {verify.verifyStatus || "——"}
+              </span>
+            ) : (
+              <span className="text-muted/70">未提交 / 无记录</span>
+            )}
+            {verify?.verifyNote ? <span className="min-w-0 truncate">· {verify.verifyNote}</span> : null}
+          </div>
+        </div>
+      ) : null}
+      <ScreenshotZoom image={zoom} onClose={() => setZoom(null)} />
+    </Dialog>
+  );
+}
+
 /** 通过 / 驳回一名选手的资料：驳回必须写理由（会原样进站内通知）。 */
 function ReviewPlayerDialog({
   row,
@@ -2144,6 +2299,8 @@ export default function Users() {
   const [keyword, setKeyword] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [editing, setEditing] = useState<AdminUserRow | null>(null);
+  /** 用户名点开的快捷 dossier；「编辑资料」从它转进 EditUserDialog。 */
+  const [quickUser, setQuickUser] = useState<AdminUserRow | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminUserRow | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -2549,7 +2706,14 @@ export default function Users() {
                         <TD>
                           <div className="flex items-center gap-2">
                             <TeamLogo src={user.avatarUrl} name={user.username} size="xs" />
-                            <span className="truncate font-medium text-ink">{user.username}</span>
+                            <button
+                              type="button"
+                              onClick={() => setQuickUser(user)}
+                              title="点开用户档案"
+                              className="truncate font-medium text-ink underline-offset-4 transition-colors hover:text-ember hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40"
+                            >
+                              {user.username}
+                            </button>
                             {isSelf ? <Badge tone="ion">本人</Badge> : null}
                           </div>
                         </TD>
@@ -2717,6 +2881,19 @@ export default function Users() {
             onOpenChange={(open) => {
               setEditOpen(open);
               if (!open) setEditing(null);
+            }}
+          />
+
+          <UserQuickDialog
+            user={quickUser}
+            open={Boolean(quickUser)}
+            onOpenChange={(open) => {
+              if (!open) setQuickUser(null);
+            }}
+            onEdit={(row) => {
+              setQuickUser(null);
+              setEditing(row);
+              setEditOpen(true);
             }}
           />
 
