@@ -319,6 +319,12 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 
 	// 角色定义只读：内置五级 + 运营自建（用户页的角色选项靠它）
 	admin.GET("/roles", roles.list)
+	// 回灌(2026-12-17)：93ca3e8 合并丢的四条——权限页角色抽屉靠 GET/:key 拿
+	// RoleDetailView（404 案根），建/改/删是自建角色的写面。
+	admin.POST("/roles", roles.create)
+	admin.GET("/roles/:key", roles.detail)
+	admin.PATCH("/roles/:key", roles.update)
+	admin.DELETE("/roles/:key", roles.remove)
 
 	admin.GET("/appeals", appeals.adminList)
 	admin.PATCH("/appeals/:id", appeals.review)

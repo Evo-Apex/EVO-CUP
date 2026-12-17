@@ -63,6 +63,10 @@ const (
 	PermNewsPublish = "news.publish"
 	// PermNewsManage 是旧版粗粒度资讯管理键，保留为别名。
 	PermNewsManage = "news.manage"
+	// PermChatDelete 允许撤回任意聊天消息。
+	PermChatDelete = "chat.delete"
+	// PermChatManage 是旧版粗粒度聊天治理键，保留为别名。
+	PermChatManage = "chat.manage"
 	// PermFeedbackRead 允许查看反馈详情（只读）。
 	PermFeedbackRead = "feedback.read"
 	// PermFeedbackManage 允许推进反馈状态（处置）。
@@ -137,6 +141,8 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermEloManage, Label: "ELO 和赛果导入", Group: permissionGroupOps},
 	{Key: PermNewsPublish, Label: "发布资讯", Group: permissionGroupOps},
 	{Key: PermNewsManage, Label: "资讯管理（旧版）", Group: permissionGroupOps},
+	{Key: PermChatDelete, Label: "撤回消息", Group: permissionGroupCommunity},
+	{Key: PermChatManage, Label: "聊天治理（旧版）", Group: permissionGroupCommunity},
 	// 站点级元权限：谁能改「谁有什么能力」、谁能改站点行为、谁能换皮。
 	// 放最后：这些是低频的「配置权限」，日常运营不该先看到它们。
 	{Key: PermRolesManage, Label: "角色管理", Group: permissionGroupSite},
@@ -180,6 +186,7 @@ var permissionAliases = []permissionAlias{
 	{PermUsersManage, []string{PermUsersPassword}},
 	{PermTeamsManage, []string{PermTeamsMembers}},
 	{PermNewsManage, []string{PermNewsPublish}},
+	{PermChatManage, []string{PermChatDelete}},
 	// 处置类能力天然包含「看」：给 manage 就等于给 read，但反过来不成立。
 	{PermFeedbackManage, []string{PermFeedbackRead}},
 	{PermAppealsManage, []string{PermAppealsRead, PermAppealsReview}},
@@ -230,6 +237,8 @@ var maintainerPermissions = []string{
 	PermEloManage,
 	PermNewsPublish,
 	PermNewsManage,
+	PermChatDelete,
+	PermChatManage,
 	PermFeedbackRead,
 	PermFeedbackManage,
 	PermAppealsRead,

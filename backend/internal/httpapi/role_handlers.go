@@ -130,3 +130,76 @@ type rolePermissionsInput struct {
 // setPermissions 整矩阵保存某角色覆盖：PUT /api/admin/roles/:key/permissions
 //
 // 回包与 detail 同形状：抽屉保存完直接重绘，不用再拉一次。
+
+// ---- 回灌(2026-12-17):93ca3e8 合并丢的 create/update/remove 三件套 ----
+// roleCreateInput 是 POST /api/admin/roles 的入参。
+type roleCreateInput struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Base        string `json:"base"`
+	Description string `json:"description"`
+}
+
+// create 新建自建角色：POST /api/admin/roles
+//
+// 校验与唯一性检查全在服务层：handler 只负责转参数，
+// 内部脚本直接调 CreateRole 时走同一套「key 2-32、base 五级、label 2-32」。
+func (h *roleHandler) create(c *gin.Context) {
+	var in roleCreateInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	role, err := h.svc.CreateRole(currentUser(c), in.Key, in.Label, in.Base, in.Description)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusCreated, role)
+}
+
+// roleUpdateInput 是 PATCH /api/admin/roles/:key 的入参。
+//
+// 三个字段都是指针：只改传了的。「没传 base」不能被解释成
+// 「把继承改成空 → 默认 player」，否则一次改名就会把角色权限悄悄砍到底。
+type roleUpdateInput struct {
+	Label       *string `json:"label"`
+	Base        *string `json:"base"`
+	Description *string `json:"description"`
+}
+
+// update 修改自建角色的名称 / 继承 / 说明：PATCH /api/admin/roles/:key
+//
+// 内置角色由服务层回 400：它们的名称与能力边界是代码里的产品口径，
+// 允许改名会出现「后台显示管理维护员、代码按 admin 判定」的分裂。
+func (h *roleHandler) update(c *gin.Context) {
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	var in roleUpdateInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	role, err := h.svc.UpdateRole(currentUser(c), key, in.Label, in.Base, in.Description)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, role)
+}
+
+// remove 删除自建角色：DELETE /api/admin/roles/:key → 204
+//
+// 内置角色 400、仍有用户使用时 409：这两条在服务层判定，
+// handler 不重复实现「角色能不能删」的规则。
+func (h *roleHandler) remove(c *gin.Context) {
+	key, ok := pathID(c, "key")
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteRole(currentUser(c), key); err != nil {
+		respondError(c, err)
+		return
+	}
+	noContent(c)
+}
