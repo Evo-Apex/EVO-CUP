@@ -27,6 +27,11 @@ export const RANK_TIERS: readonly RankMeta[] = [
 ];
 
 /** 把任意值（后端枚举 / 中文名 / 旧文本）收敛成段位枚举；识别不了返回空串。 */
+export const RANK_VALUES = RANK_TIERS.map((item) => item.value) as [
+  RankTier,
+  ...RankTier[],
+];
+
 export function normalizeRank(raw: unknown): RankTier | "" {
   const value = String(raw ?? "").trim();
   if (!value) return "";

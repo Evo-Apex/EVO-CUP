@@ -8,10 +8,14 @@ import { CommandPalette } from "@/components/ux/CommandPalette";
 import { PageSkeleton } from "@/components/ux/PageSkeleton";
 import { WelcomeCurtain } from "@/components/ux/WelcomeCurtain";
 import { useAuthStore } from "@/store/auth";
+import { ThemeEntry } from "@/components/theme/ThemeEntry";
+import { BrandContext, brandForSkin } from "@/lib/brand";
+import { usePreferencesStore } from "@/store/preferences";
 
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
+const ChatPage = lazy(() => import("@/pages/Chat"));
 const Feedback = lazy(() => import("@/pages/Feedback"));
 const Hall = lazy(() => import("@/pages/Hall"));
 const Home = lazy(() => import("@/pages/Home"));
@@ -26,6 +30,7 @@ const Teams = lazy(() => import("@/pages/Teams"));
 const Transfers = lazy(() => import("@/pages/Transfers"));
 const TournamentDetail = lazy(() => import("@/pages/TournamentDetail"));
 const Tournaments = lazy(() => import("@/pages/Tournaments"));
+const Tools = lazy(() => import("@/pages/Tools"));
 
 function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adminOnly?: boolean }) {
   const location = useLocation();
@@ -48,8 +53,11 @@ function LandingRedirect() {
 }
 
 export default function App() {
+  const skin = usePreferencesStore((state) => state.skin);
+  const brand = brandForSkin(skin);
   return (
-    <>
+    <BrandContext.Provider value={brand}>
+      <>
       {/* 开场幕布：只在本次会话第一次访问、且未关闭动效时播放 */}
       <WelcomeCurtain />
       <AuthBootstrap />
@@ -75,6 +83,8 @@ export default function App() {
             <Route path="lft" element={<Navigate to="/hall?type=lfg" replace />} />
             <Route path="hall" element={<Hall />} />
             <Route path="feedback" element={<Feedback />} />
+            <Route path="chat" element={<ChatPage />} />
+            <Route path="tools" element={<Tools />} />
             <Route
               path="profile"
               element={
@@ -104,12 +114,16 @@ export default function App() {
           />
         <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
+          <Route path="/evo/*" element={<ThemeEntry skin="evo" />} />
+          <Route path="/ember/*" element={<ThemeEntry skin="ember" />} />
+          <Route path="/apex/*" element={<ThemeEntry skin="apex" />} />
         </Routes>
       </Suspense>
 
       {/* ⌘K 命令面板：用到 useNavigate，必须挂在 Router 内部 */}
       <AnalyticsTracker />
       <CommandPalette />
-    </>
+      </>
+    </BrandContext.Provider>
   );
 }
