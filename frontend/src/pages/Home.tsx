@@ -577,18 +577,27 @@ export default function Home() {
   };
 
   /*
-    首页 meta：<Seo /> 会自动补「 · ApexNexus」后缀，这里只传品牌名前半段。
+    首页 meta：EVO 分站的品牌是 EVO CUP，页签与分享卡不能继续写「20 队 / 指挥中枢」。
+    <Seo /> 会自动补「 · ApexNexus」后缀，这里只传品牌名前半段。
   */
+  const skin = usePreferencesStore((state) => state.skin);
   const seo = (
     <Seo
-      title="ApexNexus 玩家社区"
-      description="Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录与积分榜。"
+      title={skin === "evo" ? "EVO CUP 玩家社区" : "ApexNexus · 20 队社区赛指挥中枢"}
+      description={
+        skin === "evo"
+          ? "Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录与积分榜。"
+          : "三人小队集结、20 队名额锁定、自动签到递补、ALGS 实时计分与赛点夺冠判定。"
+      }
       canonicalPath="/"
       jsonLd={{
         "@context": "https://schema.org",
         "@type": "WebSite",
-        name: "ApexNexus",
-        description: "ApexNexus 玩家社区：Apex 英雄社区赛事、战队与积分",
+        name: skin === "evo" ? "EVO CUP" : "ApexNexus",
+        description:
+          skin === "evo"
+            ? "EVO CUP 玩家社区：Apex 英雄社区赛事、战队与积分"
+            : "Apex 英雄社区赛报名、战队管理与 ALGS 实时积分平台",
         inLanguage: "zh-CN",
       }}
     />

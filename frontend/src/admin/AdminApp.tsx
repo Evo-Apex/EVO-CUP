@@ -45,6 +45,7 @@ import DesignPage from "./pages/Design";
 import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
 import Registrations from "./pages/Registrations";
+import { Seo } from "@/components/Seo";
 import Applications from "./pages/Applications";
 import Chat from "./pages/Chat";
 import PermissionsPage from "./pages/Permissions";
@@ -469,6 +470,7 @@ export function AdminApp() {
       data-skin="evo"
       data-mode="dark"
     >
+      <Seo />
       {/* 桌面固定侧栏 260px（1280 宽度下给内容区留 1020px，表格不挤） */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] flex-col border-r border-line bg-panel lg:flex">
         <SidebarBrand />

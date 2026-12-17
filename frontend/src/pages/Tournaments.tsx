@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   CalendarDays,
+  FilePlus2,
   Filter,
   Radio,
   RefreshCw,
@@ -23,6 +25,7 @@ import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
+import { ApplicationFormDialog } from "@/features/applications/ApplicationFormDialog";
 import { TOURNAMENT_KINDS } from "@/features/applications/meta";
 import { api, qk } from "@/lib/api";
 import { TOURNAMENT_STATUS_LABELS, statusLabel } from "@/lib/format";
@@ -64,6 +67,8 @@ export default function Tournaments() {
   const [kind, setKind] = useState<TournamentKind | "">(() => readKindParam(searchParams.get("kind")));
   const [keyword, setKeyword] = useState("");
   const token = useAuthStore((state) => state.token);
+  const navigate = useNavigate();
+  const [applyOpen, setApplyOpen] = useState(false);
 
   useEffect(() => {
     setStatus(searchParams.get("status") ?? "");
@@ -90,6 +95,16 @@ export default function Tournaments() {
       else next.delete("kind");
       return next;
     }, { replace: true });
+  };
+
+  // 未登录先引导去登录，登录后才弹办赛申请表。
+  const openApply = () => {
+    if (!token) {
+      toast.info("登录后才能提交办赛申请");
+      navigate("/login");
+      return;
+    }
+    setApplyOpen(true);
   };
 
   const listQuery = [
@@ -191,6 +206,10 @@ export default function Tournaments() {
               </div>
 
               <div className="mt-5 flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={openApply}>
+                  <FilePlus2 className="h-3.5 w-3.5" />
+                  申请办赛
+                </Button>
                 <Button
                   size="sm"
                   variant="outline"
@@ -435,6 +454,7 @@ export default function Tournaments() {
         </div>
       </div>
 
+      <ApplicationFormDialog open={applyOpen} onOpenChange={setApplyOpen} />
     </div>
   );
 }

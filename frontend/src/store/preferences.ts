@@ -101,7 +101,7 @@ function readStored(): StoredPreferences {
     // 命中屏蔽或后台默认主题由 applySiteSettings() 在首屏渲染前修正，
     // 见下面的调用顺序说明。
     skin: "evo",
-    mode: "system",
+    mode: "dark",
     language: "zh-CN",
     hasSkin: false,
   };
