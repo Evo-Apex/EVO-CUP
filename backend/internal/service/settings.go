@@ -1,7 +1,9 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"time"
 
@@ -29,37 +31,43 @@ import (
 // BackupDaily / BackupKeep 永远带上（false / 7 是默认值）：
 // 后台页要把「关闭」「保留 7 天」直接渲染出来，缺键会让那一格显示空白。
 type AdminSettingsView struct {
+	PublicSettings
 	BackupDaily bool `json:"backupDaily"`
 	BackupKeep  int  `json:"backupKeep"`
 }
 
 // SettingsInput 是 UpdateSettings 的入参。
 //
-// 两个字段都用指针：「没传」和「传了零值」必须能区分开 ——
-// 没传 backupDaily 表示不动开关，传 false 才是「关掉每日备份」。
+// EVODomains 用 nil 表示「这次不改」，非 nil（含空切片）表示「整体替换」；
+// EVOLock 用指针同理：false 是有意义的取值。备份两个字段同语义。
+//
+// 两组字段的权限不同：EVO 要 theme.manage，备份要 settings.manage。
 type SettingsInput struct {
+	EVODomains  *[]string
+	EVOLock     *bool
 	BackupDaily *bool
 	BackupKeep  *int
 }
 
 // AdminSettings 读取后台设置（要 settings.manage）。
 func (s *Service) AdminSettings(actor *model.User) (AdminSettingsView, error) {
-	empty := AdminSettingsView{BackupKeep: backupKeepDefault}
+	empty := AdminSettingsView{PublicSettings: PublicSettings{EVODomains: []string{}}, BackupKeep: backupKeepDefault}
 	if err := s.RequirePermissionForUser(actor, PermSettingsManage); err != nil {
 		return empty, err
 	}
 	return s.adminSettings()
 }
 
-// adminSettings 读出备份两个键（不含权限闸门，供 AdminSettings 与 UpdateSettings 复用）。
+// adminSettings 读出站点设置四键 + 公开投影（不含权限闸门，供 AdminSettings 与 UpdateSettings 复用）。
 func (s *Service) adminSettings() (AdminSettingsView, error) {
-	empty := AdminSettingsView{BackupKeep: backupKeepDefault}
+	empty := AdminSettingsView{PublicSettings: PublicSettings{EVODomains: []string{}}, BackupKeep: backupKeepDefault}
 	if s == nil || s.DB == nil {
 		return empty, databaseUnavailable()
 	}
 	var rows []model.Setting
-	if err := s.DB.Where("key IN ?", []string{SettingBackupDaily, SettingBackupKeep}).
-		Find(&rows).Error; err != nil {
+	if err := s.DB.Where("key IN ?", []string{
+		SettingEVODomains, SettingEVOLock, SettingBackupDaily, SettingBackupKeep,
+	}).Find(&rows).Error; err != nil {
 		return empty, ErrFromDB(err, "读取站点设置失败")
 	}
 	return adminSettingsFromRows(rows), nil
@@ -74,14 +82,36 @@ func (s *Service) adminSettings() (AdminSettingsView, error) {
 // backupDaily 缺省不改：PATCH 的语义是「只改我传的字段」，
 // 用零值 false 覆盖会把「只想改保留天数」的一次保存顺手把备份关掉。
 func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (AdminSettingsView, error) {
-	empty := AdminSettingsView{BackupKeep: backupKeepDefault}
-	if in.BackupDaily == nil && in.BackupKeep == nil {
+	empty := AdminSettingsView{
+		PublicSettings: PublicSettings{EVODomains: []string{}},
+		BackupKeep:     backupKeepDefault,
+	}
+	// 按字段分组鉴权：换肤的运营不必能打开「每天往卷里写整库快照」，
+	// 管备份的运维也不必能改「玩家从哪个域名进来」。
+	wantsTheme := in.EVODomains != nil || in.EVOLock != nil
+	wantsBackup := in.BackupDaily != nil || in.BackupKeep != nil
+	if !wantsTheme && !wantsBackup {
 		return empty, BadRequest("没有要更新的设置")
 	}
-	if err := s.RequirePermissionForUser(actor, PermSettingsManage); err != nil {
-		return empty, err
+	if wantsTheme {
+		if err := s.RequirePermissionForUser(actor, PermThemeManage); err != nil {
+			return empty, err
+		}
+	}
+	if wantsBackup {
+		if err := s.RequirePermissionForUser(actor, PermSettingsManage); err != nil {
+			return empty, err
+		}
 	}
 
+	var domains []string
+	if in.EVODomains != nil {
+		normalized, err := normalizeEVODomains(*in.EVODomains)
+		if err != nil {
+			return empty, err
+		}
+		domains = normalized
+	}
 	keep := 0
 	if in.BackupKeep != nil {
 		normalized, err := normalizeBackupKeep(*in.BackupKeep)
@@ -100,7 +130,25 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (AdminSett
 	}
 
 	now := time.Now().UTC()
-	rows := make([]*model.Setting, 0, 2)
+	rows := make([]*model.Setting, 0, 4)
+	if domains != nil {
+		current.EVODomains = domains
+		rows = append(rows, &model.Setting{
+			Key:       SettingEVODomains,
+			Value:     strings.Join(domains, ","),
+			UpdatedBy: actor.ID,
+			UpdatedAt: now,
+		})
+	}
+	if in.EVOLock != nil {
+		current.EVOLock = *in.EVOLock
+		rows = append(rows, &model.Setting{
+			Key:       SettingEVOLock,
+			Value:     strconv.FormatBool(*in.EVOLock),
+			UpdatedBy: actor.ID,
+			UpdatedAt: now,
+		})
+	}
 	if in.BackupDaily != nil {
 		current.BackupDaily = *in.BackupDaily
 		rows = append(rows, &model.Setting{
@@ -148,7 +196,10 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (AdminSett
 // 首次部署库里一行都没有，后台页要直接显示「关闭 / 保留 7 天」，
 // 而不是让前端自己猜一个默认值。
 func adminSettingsFromRows(rows []model.Setting) AdminSettingsView {
-	out := AdminSettingsView{BackupKeep: backupKeepDefault}
+	out := AdminSettingsView{
+		PublicSettings: settingsFromRows(rows),
+		BackupKeep:     backupKeepDefault,
+	}
 	for _, row := range rows {
 		switch row.Key {
 		case SettingBackupDaily:
@@ -158,6 +209,44 @@ func adminSettingsFromRows(rows []model.Setting) AdminSettingsView {
 		}
 	}
 	return out
+}
+
+// normalizeEVODomains 校验并归一「写入」的域名列表（写路径要报错，读路径静默跳过）。
+func normalizeEVODomains(domains []string) ([]string, error) {
+	out := make([]string, 0, len(domains))
+	seen := make(map[string]bool, len(domains))
+	for _, raw := range domains {
+		domain := strings.ToLower(strings.TrimSpace(raw))
+		if domain == "" {
+			continue
+		}
+		if err := validateEVODomain(domain); err != nil {
+			return nil, err
+		}
+		if seen[domain] {
+			continue
+		}
+		seen[domain] = true
+		out = append(out, domain)
+	}
+	// 去重之后再数一次：前端重复贴同一批域名不该被「数量上限」误伤。
+	if len(out) > evoDomainMaxCount {
+		return nil, BadRequest("EVO 域名最多 %d 个", evoDomainMaxCount)
+	}
+	return out, nil
+}
+
+// validateEVODomain 校验单个已归一的域名。
+func validateEVODomain(domain string) error {
+	if utf8.RuneCountInString(domain) > evoDomainMaxLen {
+		return BadRequest("EVO 域名「%s」太长（最多 %d 个字符）",
+			clipRunes(domain, 32), evoDomainMaxLen)
+	}
+	if !isValidEVODomain(domain) {
+		return BadRequest("EVO 域名「%s」只能包含小写字母、数字、点、中划线，通配符只能是 *. 前缀",
+			clipRunes(domain, 32))
+	}
+	return nil
 }
 
 // describeSettings 把一次设置更新写成一句人话（审计 detail）。
@@ -183,7 +272,7 @@ func (s *Service) PublicSettings() (PublicSettings, error) {
 		return PublicSettings{EVODomains: []string{}}, databaseUnavailable()
 	}
 	var rows []model.Setting
-	if err := s.DB.Where("key IN ?", []string{SettingEVODomains, SettingEVOLock, SettingThemeDefaultSkin, SettingThemeDisabledSkins}).
+	if err := s.DB.Where("key IN ?", []string{SettingEVODomains, SettingEVOLock, SettingThemeDefaultSkin, SettingThemeDisabledSkins, SettingThemeRoleAccess}).
 		Find(&rows).Error; err != nil {
 		return PublicSettings{EVODomains: []string{}}, ErrFromDB(err, "读取站点设置失败")
 	}
@@ -206,6 +295,9 @@ type PublicSettings struct {
 	DefaultSkin string `json:"defaultSkin"`
 	// DisabledSkins 是被后台屏蔽的皮肤：切换器里不再出现，已选中的会被换走。
 	DisabledSkins []string `json:"disabledSkins"`
+	// RoleAccess 是「主题 × 角色」矩阵：皮肤 → 允许使用该皮肤的角色键列表。
+	// 缺键 = 全员开放；有键 = 白名单（空列表 = 谁都用不了，默认主题除外）。
+	RoleAccess map[string][]string `json:"roleAccess"`
 }
 
 const (
@@ -218,6 +310,8 @@ const (
 	SettingThemeDefaultSkin = "theme.defaultSkin"
 	// SettingThemeDisabledSkins 是被屏蔽的皮肤键（逗号分隔子集）。
 	SettingThemeDisabledSkins = "theme.disabledSkins"
+	// SettingThemeRoleAccess 是主题×角色矩阵键（JSON：皮肤 → 角色键列表）。
+	SettingThemeRoleAccess = "theme.roleAccess"
 
 	// evoDomainMaxCount 是域名列表上限。
 	//
@@ -237,6 +331,7 @@ func settingsFromRows(rows []model.Setting) PublicSettings {
 	out := PublicSettings{
 		EVODomains:    []string{},
 		DisabledSkins: []string{},
+		RoleAccess:    map[string][]string{},
 	}
 	for _, row := range rows {
 		switch row.Key {
@@ -248,6 +343,8 @@ func settingsFromRows(rows []model.Setting) PublicSettings {
 			out.DefaultSkin = strings.TrimSpace(row.Value)
 		case SettingThemeDisabledSkins:
 			out.DisabledSkins = parseSkinList(row.Value)
+		case SettingThemeRoleAccess:
+			out.RoleAccess = parseRoleAccess(row.Value)
 		}
 	}
 	return out
@@ -347,6 +444,8 @@ type ThemeSettingsView struct {
 	DisabledSkins []string `json:"disabledSkins"`
 	EVODomains    []string `json:"evoDomains"`
 	EVOLock       bool     `json:"evoLock"`
+	// RoleAccess 是主题×角色矩阵（与 PublicSettings 同形状，设计设置页直接编辑）。
+	RoleAccess map[string][]string `json:"roleAccess"`
 }
 
 // ThemeSettingsInput 是 UpdateThemeSettings 的入参。
@@ -356,6 +455,7 @@ type ThemeSettingsInput struct {
 	DisabledSkins *[]string
 	EVODomains    *[]string
 	EVOLock       *bool
+	RoleAccess    *map[string][]string
 }
 
 // themeSkins 是皮肤白名单：与前端 preferences.ts 的 ALL_SKINS 同一份口径。
@@ -363,7 +463,7 @@ var themeSkins = []string{"apex", "ember", "evo"}
 
 // ThemeSettings 读设计设置（要 theme.manage）。
 func (s *Service) ThemeSettings(actor *model.User) (ThemeSettingsView, error) {
-	empty := ThemeSettingsView{DisabledSkins: []string{}, EVODomains: []string{}}
+	empty := ThemeSettingsView{DisabledSkins: []string{}, EVODomains: []string{}, RoleAccess: map[string][]string{}}
 	if err := s.RequirePermissionForUser(actor, PermThemeManage); err != nil {
 		return empty, err
 	}
@@ -372,13 +472,13 @@ func (s *Service) ThemeSettings(actor *model.User) (ThemeSettingsView, error) {
 
 // themeSettings 是 ThemeSettings 的无闸门版（供写路径复用）。
 func (s *Service) themeSettings() (ThemeSettingsView, error) {
-	empty := ThemeSettingsView{DisabledSkins: []string{}, EVODomains: []string{}}
+	empty := ThemeSettingsView{DisabledSkins: []string{}, EVODomains: []string{}, RoleAccess: map[string][]string{}}
 	if s == nil || s.DB == nil {
 		return empty, databaseUnavailable()
 	}
 	var rows []model.Setting
 	if err := s.DB.Where("key IN ?", []string{
-		SettingEVODomains, SettingEVOLock, SettingThemeDefaultSkin, SettingThemeDisabledSkins,
+		SettingEVODomains, SettingEVOLock, SettingThemeDefaultSkin, SettingThemeDisabledSkins, SettingThemeRoleAccess,
 	}).Find(&rows).Error; err != nil {
 		return empty, ErrFromDB(err, "读取设计设置失败")
 	}
@@ -388,6 +488,7 @@ func (s *Service) themeSettings() (ThemeSettingsView, error) {
 		DisabledSkins: pub.DisabledSkins,
 		EVODomains:    pub.EVODomains,
 		EVOLock:       pub.EVOLock,
+		RoleAccess:    pub.RoleAccess,
 	}, nil
 }
 
@@ -396,8 +497,8 @@ func (s *Service) themeSettings() (ThemeSettingsView, error) {
 // 校验顺序：空输入 → 权限 → 各字段格式 → 库。写路径「要么全对要么全不改」：
 // 屏蔽列表里出现默认主题属于自相矛盾，整笔 400，不做静默取舍。
 func (s *Service) UpdateThemeSettings(actor *model.User, in ThemeSettingsInput) (ThemeSettingsView, error) {
-	empty := ThemeSettingsView{DisabledSkins: []string{}, EVODomains: []string{}}
-	if in.DefaultSkin == nil && in.DisabledSkins == nil && in.EVODomains == nil && in.EVOLock == nil {
+	empty := ThemeSettingsView{DisabledSkins: []string{}, EVODomains: []string{}, RoleAccess: map[string][]string{}}
+	if in.DefaultSkin == nil && in.DisabledSkins == nil && in.EVODomains == nil && in.EVOLock == nil && in.RoleAccess == nil {
 		return empty, BadRequest("没有要更新的设计设置")
 	}
 	if err := s.RequirePermissionForUser(actor, PermThemeManage); err != nil {
@@ -459,6 +560,19 @@ func (s *Service) UpdateThemeSettings(actor *model.User, in ThemeSettingsInput) 
 		current.EVOLock = *in.EVOLock
 		rows = append(rows, &model.Setting{Key: SettingEVOLock, Value: strconv.FormatBool(*in.EVOLock), UpdatedBy: actor.ID, UpdatedAt: now})
 		detail = append(detail, "evoLock="+strconv.FormatBool(*in.EVOLock))
+	}
+	if in.RoleAccess != nil {
+		normalized, err2 := normalizeThemeRoleAccess(*in.RoleAccess)
+		if err2 != nil {
+			return empty, err2
+		}
+		current.RoleAccess = normalized
+		encoded, err2 := json.Marshal(normalized)
+		if err2 != nil {
+			return empty, ErrFromDB(err2, "序列化主题矩阵失败")
+		}
+		rows = append(rows, &model.Setting{Key: SettingThemeRoleAccess, Value: string(encoded), UpdatedBy: actor.ID, UpdatedAt: now})
+		detail = append(detail, "roleAccess="+string(encoded))
 	}
 
 	if s.DB == nil {
@@ -527,6 +641,77 @@ func parseSkinList(value string) []string {
 		}
 		seen[sk] = true
 		out = append(out, sk)
+	}
+	return out
+}
+
+// themeRoleKeys 是矩阵的合法角色列：与 model.Roles() 同一份口径。
+var themeRoleKeys = func() map[string]bool {
+	out := make(map[string]bool, 8)
+	for _, role := range model.Roles() {
+		out[string(role)] = true
+	}
+	return out
+}()
+
+// normalizeThemeRoleAccess 是写路径的矩阵校验：皮肤键必须在 themeSkins 白名单里，
+// 角色键必须在 model.Roles() 里，列表去重排序；脏键直接 400 而不是静默丢
+// （矩阵只有三行五列，运营看得见每一格，静默取舍会把错配藏起来）。
+func normalizeThemeRoleAccess(in map[string][]string) (map[string][]string, error) {
+	out := make(map[string][]string, len(in))
+	keys := make([]string, 0, len(in))
+	for skin := range in {
+		keys = append(keys, skin)
+	}
+	sort.Strings(keys)
+	for _, skin := range keys {
+		sk := strings.ToLower(strings.TrimSpace(skin))
+		if !isThemeSkin(sk) {
+			return nil, BadRequest("主题矩阵的皮肤键不合法：%s", skin)
+		}
+		seen := make(map[string]bool, 8)
+		list := make([]string, 0, 8)
+		for _, raw := range in[skin] {
+			role := strings.ToLower(strings.TrimSpace(raw))
+			if role == "" || !themeRoleKeys[role] || seen[role] {
+				continue
+			}
+			seen[role] = true
+			list = append(list, role)
+		}
+		sort.Strings(list)
+		out[sk] = list
+	}
+	return out, nil
+}
+
+// parseRoleAccess 是读路径的矩阵解析：脏 JSON 回空 map 不炸公开接口，
+// 脏皮肤键 / 脏角色键跳过（与 parseSkinList 同脾气：读路径容忍脏值）。
+func parseRoleAccess(value string) map[string][]string {
+	out := map[string][]string{}
+	if strings.TrimSpace(value) == "" {
+		return out
+	}
+	var raw map[string][]string
+	if err := json.Unmarshal([]byte(value), &raw); err != nil {
+		return out
+	}
+	for skin, roles := range raw {
+		sk := strings.ToLower(strings.TrimSpace(skin))
+		if !isThemeSkin(sk) {
+			continue
+		}
+		seen := make(map[string]bool, 8)
+		list := make([]string, 0, len(roles))
+		for _, item := range roles {
+			role := strings.ToLower(strings.TrimSpace(item))
+			if role == "" || !themeRoleKeys[role] || seen[role] {
+				continue
+			}
+			seen[role] = true
+			list = append(list, role)
+		}
+		out[sk] = list
 	}
 	return out
 }

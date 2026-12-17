@@ -1,7 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -29,32 +33,66 @@ func (h *settingsHandler) admin(c *gin.Context) {
 	respondOK(c, http.StatusOK, out)
 }
 
-// settingsUpdateInput 是 PATCH /api/admin/settings 的入参。
+// domainListInput 让 evoDomains 同时接受 JSON 数组与逗号分隔字符串。
 //
-// 两个字段都用指针：「没传」和「传了零值」必须能区分开 ——
-// 没传 backupDaily 表示不动开关，传 false 才是「关掉每日备份」。
-type settingsUpdateInput struct {
-	BackupDaily *bool `json:"backupDaily"`
-	BackupKeep  *int  `json:"backupKeep"`
+// 为什么要兼容两种：这是唯一一个「多值」设置 —— 后台既可能用 chip 输入
+// （数组），也可能用一行输入框（字符串）；两种都收，前端换控件不需要改接口。
+// 空字符串按「清空列表」处理（[]），而不是按「没传」处理（nil）。
+type domainListInput []string
+
+func (d *domainListInput) UnmarshalJSON(raw []byte) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		*d = nil
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(trimmed, &list); err == nil {
+		*d = list
+		return nil
+	}
+	var single string
+	if err := json.Unmarshal(trimmed, &single); err != nil {
+		return fmt.Errorf("evoDomains 只能是字符串数组或逗号分隔的字符串")
+	}
+	if strings.TrimSpace(single) == "" {
+		*d = []string{}
+		return nil
+	}
+	*d = strings.Split(single, ",")
+	return nil
 }
 
-// update 保存站点设置：PATCH /api/admin/settings → {backupDaily, backupKeep}
+// settingsUpdateInput 是 PATCH /api/admin/settings 的入参。
 //
-// 回包是「保存后的完整设置」而不是 204：
-// 前端保存完要立刻重绘（保留天数可能被服务端归一过），
-// 回 204 会让它再发一次 GET，而两次请求之间还可能被别人改掉。
+// 两组字段都用指针 / 可空类型：「没传」和「传了零值」必须能区分开。
+// 两组字段的权限不同：EVO 要 theme.manage，备份要 settings.manage。
+type settingsUpdateInput struct {
+	EVODomains  *domainListInput `json:"evoDomains"`
+	EVOLock     *bool            `json:"evoLock"`
+	BackupDaily *bool            `json:"backupDaily"`
+	BackupKeep  *int             `json:"backupKeep"`
+}
+
+// update 保存站点设置：PATCH /api/admin/settings → {evoDomains, evoLock, backupDaily, backupKeep}
 //
-// 权限（settings.manage）、天数校验、审计都在服务层：
-// handler 只做「JSON 形状 → SettingsInput」的翻译。
+// 回包是「保存后的完整设置」而不是 204：前端保存完立刻重绘两张卡。
+// 权限（EVO 要 theme.manage、备份要 settings.manage）、域名 / 天数校验、审计全在服务层。
 func (h *settingsHandler) update(c *gin.Context) {
 	var in settingsUpdateInput
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := h.svc.UpdateSettings(currentUser(c), service.SettingsInput{
+	input := service.SettingsInput{
+		EVOLock:     in.EVOLock,
 		BackupDaily: in.BackupDaily,
 		BackupKeep:  in.BackupKeep,
-	})
+	}
+	if in.EVODomains != nil {
+		list := []string(*in.EVODomains)
+		input.EVODomains = &list
+	}
+	out, err := h.svc.UpdateSettings(currentUser(c), input)
 	if err != nil {
 		respondError(c, err)
 		return
@@ -99,10 +137,11 @@ func (h *settingsHandler) theme(c *gin.Context) {
 // themeSettingsInput 是 PATCH /api/admin/settings/theme 的入参。
 // 全指针：没传 = 不动，传了零值才是真改（与备份面同一套语义）。
 type themeSettingsInput struct {
-	DefaultSkin   *string   `json:"defaultSkin"`
-	DisabledSkins *[]string `json:"disabledSkins"`
-	EVODomains    *[]string `json:"evoDomains"`
-	EVOLock       *bool     `json:"evoLock"`
+	DefaultSkin   *string              `json:"defaultSkin"`
+	DisabledSkins *[]string            `json:"disabledSkins"`
+	EVODomains    *[]string            `json:"evoDomains"`
+	EVOLock       *bool                `json:"evoLock"`
+	RoleAccess    *map[string][]string `json:"roleAccess"`
 }
 
 // updateTheme 保存设计设置：PATCH /api/admin/settings/theme。
@@ -119,6 +158,7 @@ func (h *settingsHandler) updateTheme(c *gin.Context) {
 		DisabledSkins: in.DisabledSkins,
 		EVODomains:    in.EVODomains,
 		EVOLock:       in.EVOLock,
+		RoleAccess:    in.RoleAccess,
 	})
 	if err != nil {
 		respondError(c, err)

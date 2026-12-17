@@ -124,6 +124,34 @@ function readStored(): StoredPreferences {
 
 const initial = readStored();
 
+/**
+ * 当前登录角色（主题×角色矩阵闸用）：null = 未登录。
+ * 由 AppShell 在 user 落地时喂进来（setSkinRole），变化时重算 SKINS 并弹走越权皮肤。
+ */
+let skinRole: string | null = null;
+
+/**
+ * 矩阵闸：这套皮肤当前角色能不能用。
+ * 缺键 = 全员开放；有键 = 白名单（空列表 = 谁都不行）；默认主题恒开放。
+ * 未登录不按白名单收窄（访客只有首访默认主题一条路，切换入口在登录后）。
+ */
+export function skinAccessible(skin: string): boolean {
+  const settings = getSiteSettings();
+  if (settings.defaultSkin && settings.defaultSkin === skin) return true;
+  const allowed = settings.roleAccess[skin];
+  if (!allowed) return true;
+  if (!skinRole) return true;
+  return allowed.includes(skinRole);
+}
+
+/** 登录态变化时喂角色并重算（值没变就什么都不做，避免 render 循环）。 */
+export function setSkinRole(role: string | null | undefined): void {
+  const next = typeof role === "string" && role !== "" ? role : null;
+  if (skinRole === next) return;
+  skinRole = next;
+  applySiteSettings();
+}
+
 export function applyPreferences(skin: Skin, mode: ThemeMode, language: Language) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -153,6 +181,8 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => {
       // 和旧书签，免得出现「域名是 EVO、主题却是 ALGS」的半吊子状态。
       // 锁定期的强制 evo 不走 setSkin，见 applySiteSettings() —— 它不写本地存储。
       if (isSkinLocked() && skin !== "evo") return;
+      // 主题×角色矩阵闸：白名单里没有当前角色的皮肤切不进去（直达链接同挡）。
+      if (!skinAccessible(skin)) return;
       set({ skin });
       persist();
     },
@@ -190,7 +220,7 @@ export function applySiteSettings(): void {
   const locked = isSkinLocked();
   SKINS = locked
     ? ALL_SKINS.filter((item) => item.value === "evo")
-    : ALL_SKINS.filter((item) => !disabled.has(item.value));
+    : ALL_SKINS.filter((item) => !disabled.has(item.value) && skinAccessible(item.value));
 
   const state = usePreferencesStore.getState();
   if (locked) {
@@ -202,7 +232,7 @@ export function applySiteSettings(): void {
   }
 
   const usableSkin = (skin: string): skin is Skin =>
-    ALL_SKINS.some((item) => item.value === skin) && !disabled.has(skin);
+    ALL_SKINS.some((item) => item.value === skin) && !disabled.has(skin) && skinAccessible(skin);
 
   if (!initial.hasSkin) {
     const wanted: Skin = usableSkin(settings.defaultSkin)
@@ -214,7 +244,7 @@ export function applySiteSettings(): void {
     return;
   }
 
-  if (disabled.has(state.skin)) {
+  if (disabled.has(state.skin) || !skinAccessible(state.skin)) {
     const fallback: Skin = usableSkin(settings.defaultSkin)
       ? settings.defaultSkin
       : (SKINS[0]?.value ?? "evo");

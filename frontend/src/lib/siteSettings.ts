@@ -17,10 +17,21 @@ export interface SiteSettings {
   defaultSkin: string;
   /** 被后台屏蔽的皮肤子集：切换器不再出现，已选中的会被换走。 */
   disabledSkins: string[];
+  /**
+   * 主题×角色矩阵：皮肤 → 允许使用该皮肤的角色键列表。
+   * 缺键 = 全员开放；有键 = 白名单。默认主题由 preferences 侧恒开放。
+   */
+  roleAccess: Record<string, string[]>;
 }
 
 /** 回落值必须永远是「最保守」的那套：不认域名、不锁皮肤、不屏蔽、默认交给前端。 */
-const EMPTY_SETTINGS: SiteSettings = { evoDomains: [], evoLock: false, defaultSkin: "", disabledSkins: [] };
+const EMPTY_SETTINGS: SiteSettings = {
+  evoDomains: [],
+  evoLock: false,
+  defaultSkin: "",
+  disabledSkins: [],
+  roleAccess: {},
+};
 
 /** 全站请求都走 /api 前缀（见 lib/api.ts）。这是公开接口，不带登录态。 */
 const SETTINGS_PATH = "/api/public/settings";
@@ -121,6 +132,8 @@ interface RawSiteSettings {
   default_skin?: unknown;
   disabledSkins?: unknown;
   disabled_skins?: unknown;
+  roleAccess?: unknown;
+  role_access?: unknown;
   /** 统一响应信封 {data: ...}（见后端 respond.go）。 */
   data?: unknown;
 }
@@ -142,6 +155,7 @@ function readSiteSettings(payload: unknown): SiteSettings {
     evoLock: readLock(inner.evoLock ?? inner.evo_lock),
     defaultSkin: readSkin(inner.defaultSkin ?? inner.default_skin),
     disabledSkins: readSkinList(inner.disabledSkins ?? inner.disabled_skins),
+    roleAccess: readRoleAccess(inner.roleAccess ?? inner.role_access),
   };
 }
 
@@ -164,6 +178,27 @@ function readSkinList(value: unknown): string[] {
     if (typeof item !== "string") continue;
     const skin = item.trim().toLowerCase();
     if (skin && !out.includes(skin)) out.push(skin);
+  }
+  return out;
+}
+
+/**
+ * 矩阵解析：对象{皮肤: 角色串数组}；脏皮肤键跳过、脏角色项跳过。
+ * 读路径容忍脏值（与 readSkinList 同脾气），白名单严格校验在写路径后端。
+ */
+function readRoleAccess(value: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [skinRaw, rolesRaw] of Object.entries(value)) {
+    const skin = skinRaw.trim().toLowerCase();
+    if (!skin || !Array.isArray(rolesRaw)) continue;
+    const roles: string[] = [];
+    for (const item of rolesRaw) {
+      if (typeof item !== "string") continue;
+      const role = item.trim().toLowerCase();
+      if (role && !roles.includes(role)) roles.push(role);
+    }
+    out[skin] = roles;
   }
   return out;
 }

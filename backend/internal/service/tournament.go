@@ -2863,6 +2863,29 @@ func (s *Service) TournamentDivisions() ([]*DivisionCountView, error) {
 		Division string
 		Total    int64
 	}
+	// 缺列容错：EVO 0021 把 tournaments.division 整列删了（改用参赛门槛），
+	// 新 schema 上 group by division 会直接 500。没有这一列时组别只有
+	// 「挑战者组」一个隐含值：同一条状态过滤数总数，归成一行返回。
+	var hasDivisionColumn bool
+	if err := s.DB.Raw(`SELECT EXISTS (
+		SELECT 1 FROM information_schema.columns
+		WHERE table_name = 'tournaments' AND column_name = 'division'
+	)`).Scan(&hasDivisionColumn).Error; err != nil {
+		return nil, err
+	}
+	if !hasDivisionColumn {
+		var total int64
+		if err := s.DB.Model(&model.Tournament{}).
+			Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled}).
+			Count(&total).Error; err != nil {
+			return nil, err
+		}
+		if total <= 0 {
+			return []*DivisionCountView{}, nil
+		}
+		division := model.DivisionChallenger
+		return []*DivisionCountView{{Division: string(division), Label: division.Label(), Count: total}}, nil
+	}
 	var rows []divisionRow
 	err := s.DB.Model(&model.Tournament{}).
 		Select("division, COUNT(*) AS total").

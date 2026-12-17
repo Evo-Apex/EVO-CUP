@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { isAdmin, useAuthStore } from "@/store/auth";
-import { usePreferencesStore } from "@/store/preferences";
+import { setSkinRole, usePreferencesStore } from "@/store/preferences";
 import { useSkinIcon } from "@/lib/skinIcon";
 import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
@@ -215,6 +215,11 @@ export function AppShell() {
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
+  // 主题×角色矩阵闸：登录态变化时把角色喂进偏好模块，重算 SKINS 并弹走越权皮肤。
+  const skinRole = user?.role ?? null;
+  useEffect(() => {
+    setSkinRole(skinRole);
+  }, [skinRole]);
   const [menuOpen, setMenuOpen] = useState(false);
 
   // 页签图标跟皮肤走：切到 evo 换三平面图标，切回 apex / ember 换品牌 favicon。

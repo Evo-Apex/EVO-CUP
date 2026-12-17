@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Lock, Palette, Save, ShieldOff } from "lucide-react";
+import { Grid3x3, Loader2, Lock, Palette, Save, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import {
 } from "../components/AdminKit";
 
 /**
- * 设计设置：默认主题 / 屏蔽主题 / EVO 分站。
+ * 设计设置：默认主题 / 主题×角色矩阵 / EVO 分站。
  *
  * 权限键 theme.manage（权限矩阵「站点」组）：导航入口与接口闸门同一把锁，
  * 没给的角色侧栏看不见、手输 URL 被 gate 弹回；维护员默认不在清单里，
@@ -31,14 +31,43 @@ interface ThemeSettingsPayload {
   disabledSkins: string[];
   evoDomains: string[];
   evoLock: boolean;
+  /** 主题×角色矩阵：皮肤 → 允许的角色键列表；缺键 = 全员开放。 */
+  roleAccess: Record<string, string[]>;
 }
+
+/** 矩阵列：与后端 model.Roles() 同一份口径，顺序按权限从高到低。 */
+const MATRIX_ROLES = [
+  { key: "admin", label: "超管" },
+  { key: "maintainer", label: "维护员" },
+  { key: "organizer", label: "组织者" },
+  { key: "captain", label: "队长" },
+  { key: "player", label: "玩家" },
+] as const;
+
+const ALL_ROLE_KEYS = MATRIX_ROLES.map((item) => item.key) as string[];
 
 const THEME_QUERY_KEY = ["admin", "settings", "theme"] as const;
 
-const EMPTY: ThemeSettingsPayload = { defaultSkin: "", disabledSkins: [], evoDomains: [], evoLock: false };
+const EMPTY: ThemeSettingsPayload = {
+  defaultSkin: "",
+  disabledSkins: [],
+  evoDomains: [],
+  evoLock: false,
+  roleAccess: {},
+};
 
 function isSkin(value: string): value is Skin {
   return ALL_SKINS.some((item) => item.value === value);
+}
+
+/** 读路径归一：缺键的皮肤按「全员勾选」起步（与后端「缺键=开放」同语义）。 */
+function normalizeRoleAccess(raw: Record<string, string[]> | undefined): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const item of ALL_SKINS) {
+    const allowed = raw?.[item.value];
+    out[item.value] = allowed ? allowed.filter((role) => ALL_ROLE_KEYS.includes(role)) : [...ALL_ROLE_KEYS];
+  }
+  return out;
 }
 
 export default function DesignPage() {
@@ -50,6 +79,7 @@ export default function DesignPage() {
 
   const [defaultSkin, setDefaultSkin] = useState<Skin>("evo");
   const [disabled, setDisabled] = useState<Skin[]>([]);
+  const [roleAccess, setRoleAccess] = useState<Record<string, string[]>>({});
   const [domainsText, setDomainsText] = useState("");
   const [evoLock, setEvoLock] = useState(false);
 
@@ -59,6 +89,7 @@ export default function DesignPage() {
     if (!data) return;
     setDefaultSkin(isSkin(data.defaultSkin) ? data.defaultSkin : "evo");
     setDisabled(data.disabledSkins.filter(isSkin));
+    setRoleAccess(normalizeRoleAccess(data.roleAccess));
     setDomainsText(data.evoDomains.join("\n"));
     setEvoLock(data.evoLock);
   }, [query.data]);
@@ -85,10 +116,19 @@ export default function DesignPage() {
     setDisabled((prev) => (prev.includes(skin) ? prev.filter((item) => item !== skin) : [...prev, skin]));
   };
 
+  const toggleRole = (skin: Skin, role: string) => {
+    setRoleAccess((prev) => {
+      const list = prev[skin] ?? [...ALL_ROLE_KEYS];
+      const next = list.includes(role) ? list.filter((item) => item !== role) : [...list, role];
+      return { ...prev, [skin]: next };
+    });
+  };
+
   const save = () => {
     mutation.mutate({
       defaultSkin,
       disabledSkins: disabled,
+      roleAccess,
       evoDomains: domainsText
         .split(/[\n,]+/)
         .map((item) => item.trim())
@@ -169,40 +209,63 @@ export default function DesignPage() {
           </Panel>
 
           <Panel className="lg:col-span-5">
-            <PanelHead title="屏蔽主题" hint="hidden skins" icon={ShieldOff} />
+            <PanelHead title="主题 × 角色矩阵" hint="skin access" icon={Grid3x3} />
             <div className="space-y-2 px-4 py-3">
-              {ALL_SKINS.map((item) => {
-                const checked = disabled.includes(item.value);
-                const isDefault = defaultSkin === item.value;
-                return (
-                  <label
-                    key={item.value}
-                    className={cn(
-                      "flex items-center gap-3 border px-3 py-2.5 transition-colors",
-                      checked ? "border-ember/40 bg-panel-2" : "border-line",
-                      isDefault && !checked ? "opacity-60" : "cursor-pointer hover:border-ember/40",
-                      isDefault ? "cursor-not-allowed" : "",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={isDefault}
-                      onChange={() => toggleDisabled(item.value)}
-                      className="h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-medium text-ink">{item.label}</span>
-                      <span className="block font-mono text-[11px] text-muted">
-                        {isDefault ? "默认主题 · 不可屏蔽" : item.value}
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
               <Meta>
-                被屏蔽的皮肤从切换器消失；本地已选中的会被换到默认主题。全部屏蔽时切换器为空，首访落默认主题。
+                哪些角色能用哪套皮肤，和权限矩阵同一张脸：默认主题恒对全员开放，其余按行勾选；
+                被收走的皮肤从切换器消失，已选中的弹回默认主题。未登录访客只走首访默认主题，不受矩阵约束。
               </Meta>
+              <div className="min-w-0 overflow-x-auto border border-line">
+                <div
+                  className="grid min-w-[420px]"
+                  style={{ gridTemplateColumns: `96px repeat(${MATRIX_ROLES.length}, minmax(52px, 1fr))` }}
+                >
+                  <div className="border-b border-line bg-panel-2 px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+                    皮肤
+                  </div>
+                  {MATRIX_ROLES.map((role) => (
+                    <div
+                      key={role.key}
+                      className="border-b border-l border-line bg-panel-2 px-1 py-1.5 text-center font-mono text-[10px] uppercase tracking-[0.1em] text-muted"
+                    >
+                      {role.label}
+                    </div>
+                  ))}
+                  {ALL_SKINS.map((item) => {
+                    const isDefault = defaultSkin === item.value;
+                    const list = roleAccess[item.value] ?? ALL_ROLE_KEYS;
+                    return (
+                      <div key={item.value} className="contents">
+                        <div className="flex items-center gap-1 border-b border-line px-2 py-2">
+                          <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink">{item.value}</span>
+                          {isDefault ? <span className="font-mono text-[9px] text-muted">默认</span> : null}
+                        </div>
+                        {MATRIX_ROLES.map((role) => {
+                          const checked = isDefault || list.includes(role.key);
+                          return (
+                            <label
+                              key={role.key}
+                              className={cn(
+                                "flex items-center justify-center border-b border-l border-line px-1 py-2",
+                                isDefault ? "cursor-not-allowed opacity-60" : "cursor-pointer transition-colors hover:bg-panel-2",
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={isDefault}
+                                onChange={() => toggleRole(item.value, role.key)}
+                                className="h-3.5 w-3.5 accent-[var(--accent)]"
+                                aria-label={`${item.value} × ${role.label}`}
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </Panel>
 
