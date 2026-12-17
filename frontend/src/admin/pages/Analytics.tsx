@@ -465,7 +465,7 @@ function TrafficChart({ daily, mode }: TrafficChartProps) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 分布面板：地区 / 设备 / 来源 host / 脱敏 IP                                   */
+/* 分布面板：地区 / 设备 / 来源 host                                   */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -580,7 +580,7 @@ interface DistributionRow {
 }
 
 /**
- * 分布块：一套表格同时给地区 / 设备 / 来源 host / 脱敏 IP 用。
+ * 分布块：一套表格同时给地区 / 设备 / 来源 host 用。
  * 为什么不各写一份：四块的列、占比条与空态口径必须完全一致，
  * 复制四遍后只要有人改了一处，看板就会出现四种「占比」算法。
  */
@@ -602,7 +602,7 @@ function DistributionPanel({
   rows: DistributionRow[];
   tone: AdminTone;
   loading: boolean;
-  /** IP / host 这类标识走等宽字体，中文地区名不走。 */
+  /** host 这类标识走等宽字体，中文地区名不走。 */
   mono?: boolean;
   emptyHint: string;
 }) {
@@ -746,14 +746,6 @@ export default function Analytics() {
     [summary],
   );
 
-  const ipRows = useMemo<DistributionRow[]>(
-    () =>
-      (summary?.ips ?? []).map((row, index) => {
-        const ip = (row.ip ?? "").trim();
-        return { id: `ip:${index}:${ip}`, label: ip || "——", count: row.count };
-      }),
-    [summary],
-  );
 
   const loading = analyticsQuery.isLoading;
 
@@ -810,8 +802,8 @@ export default function Analytics() {
         {
           key: "uv",
           label: "UV",
-          // 按原始 IP 去重；ip_raw 只活 90 天（保留任务），90 天窗口最早几天会偏小。
-          hint: "独立 IP（按原始地址去重）",
+          // 按脱敏段去重（1.2.*.*），同段算同一位访客。
+          hint: "独立 IP（按脱敏段去重）",
           value: summary.totals.uniqueVisitors ?? 0,
           icon: Fingerprint,
           accent: "text-flare",
@@ -1295,7 +1287,7 @@ export default function Analytics() {
         </Panel>
       </div>
 
-      {/* v23 新增的分布块：地区 / 设备 / 来源 host / 脱敏 IP 全来自同一个 /admin/analytics 回包 */}
+      {/* v23 新增的分布块：地区 / 设备 / 来源 host 全来自同一个 /admin/analytics 回包 */}
       <div className="grid gap-2.5 lg:grid-cols-2">
         <DistributionPanel
           title="地区分布"
@@ -1331,21 +1323,7 @@ export default function Analytics() {
           loading={loading}
           emptyHint="从外链进来的访问才会记下 host；直接访问不会出现在这里。"
         />
-        {/* IP 榜超管专属（v33 部署修补）：非超管回包不再带 IP 数据，
-            脱敏段对维护员没有排查价值，整块删掉——这里直接不渲染面板。 */}
-        {summary?.ipRawVisible ? (
-          <DistributionPanel
-            title="来访 IP（完整）"
-            hint={`ip_raw · ${ipRows.length} 个来源 · 超管可见 · 90 天保留`}
-            column="IP（完整）"
-            icon={Fingerprint}
-            rows={ipRows}
-            tone="ember"
-            mono
-            loading={loading}
-            emptyHint="原始 IP 只保留最近 90 天（保留任务收缩）；面板超管专属，维护员不再下发脱敏段。"
-          />
-        ) : null}
+
       </div>
     </div>
   );

@@ -1,13 +1,11 @@
 import {
   AlertTriangle,
-  Crosshair,
   History,
   IdCard,
   Loader2,
   RefreshCw,
   ShieldHalf,
   Skull,
-  Target,
   Trophy,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -16,7 +14,7 @@ import { TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { MemberAvatar, PositionBadge, RoleBadge } from "@/features/team/shared";
+import { MemberAvatar, RoleBadge } from "@/features/team/shared";
 import { LegendIcon } from "@/components/LegendIcon";
 import { ApiError } from "@/lib/api";
 import { formatFullDateTime } from "@/lib/format";
@@ -148,7 +146,15 @@ function CardSkeleton() {
   );
 }
 
-/** 战绩表：赛事 / 局 / 地图 / 名次 / 击杀 / 积分，窄屏横向滚动而不是挤压换行。 */
+/** 涨绿跌红；没有变动记录的置灰。 */
+function eloDeltaTone(delta: number | null): string {
+  if (delta === null) return "text-muted/40";
+  if (delta > 0) return "text-success";
+  if (delta < 0) return "text-red-400 [[data-mode=light]_&]:text-red-700";
+  return "text-muted";
+}
+
+/** 战绩表：一场比赛一行（局数 / 总名次 / 击杀 / 积分 / ELO 变动），窄屏横向滚动而不是挤压换行。 */
 function RecentMatches({ matches }: { matches: PlayerCardView["recentMatches"] }) {
   if (matches === null) {
     return <Hint>选手战绩接口暂不可用，恢复后这里会显示最近 10 场比赛。</Hint>;
@@ -167,11 +173,11 @@ function RecentMatches({ matches }: { matches: PlayerCardView["recentMatches"] }
         <thead>
           <tr className="border-b border-line/70 bg-black/20 text-left font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
             <th className="px-1.5 py-1.5 font-medium">赛事</th>
-            <th className="w-12 px-1.5 py-1.5 text-center font-medium">局</th>
-            <th className="w-20 px-1.5 py-1.5 font-medium">地图</th>
+            <th className="w-14 px-1.5 py-1.5 text-right font-medium">局数</th>
             <th className="w-14 px-1.5 py-1.5 text-right font-medium">名次</th>
-            <th className="w-14 px-1.5 py-1.5 text-right font-medium">击杀</th>
+            <th className="w-20 px-1.5 py-1.5 text-right font-medium">队伍击杀</th>
             <th className="w-14 px-1.5 py-1.5 text-right font-medium">积分</th>
+            <th className="w-20 px-1.5 py-1.5 text-right font-medium">ELO 变动</th>
           </tr>
         </thead>
         <tbody>
@@ -198,12 +204,7 @@ function RecentMatches({ matches }: { matches: PlayerCardView["recentMatches"] }
                   </span>
                 ) : null}
               </td>
-              <td className="px-1.5 py-2 text-center font-mono tabular-nums text-muted">
-                M{match.matchNumber}
-              </td>
-              <td className="truncate px-1.5 py-2 font-mono text-muted" title={match.mapName}>
-                {match.mapName || "—"}
-              </td>
+              <td className="px-1.5 py-2 text-right font-mono tabular-nums text-muted">{match.games}</td>
               <td className="px-1.5 py-2 text-right font-mono tabular-nums">
                 {match.placement > 0 ? (
                   <span className={match.placement === 1 ? "text-[#ffd166]" : "text-ink"}>
@@ -216,6 +217,9 @@ function RecentMatches({ matches }: { matches: PlayerCardView["recentMatches"] }
               <td className="px-1.5 py-2 text-right font-mono tabular-nums text-flare">{match.kills}</td>
               <td className="px-1.5 py-2 text-right font-display font-bold tabular-nums text-ember">
                 {match.points}
+              </td>
+              <td className={cn("px-1.5 py-2 text-right font-mono tabular-nums", eloDeltaTone(match.eloDelta))}>
+                {match.eloDelta === null ? "—" : formatEloDelta(match.eloDelta)}
               </td>
             </tr>
           ))}
@@ -259,11 +263,13 @@ function TeamHistoryTimeline({ items }: { items: PlayerCardView["teamHistory"] }
   );
 }
 
-function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
+function PlayerCardBody({ data, degradedReason, retry, isFetching, onNavigate }: {
   data: PlayerCardView;
   degradedReason: Error | null;
   retry: () => void;
   isFetching: boolean;
+  /** 点卡片里的战队链接时关掉弹窗，不然会盖在新打开的战队页上。 */
+  onNavigate: () => void;
 }) {
   const stats = data.stats;
   const matchCount = data.recentMatches?.length ?? 0;
@@ -284,12 +290,11 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
             <h3 className="truncate font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
               {data.username}
             </h3>
-            {stats && stats.rank > 0 ? <Badge tone="ember">榜单 #{stats.rank}</Badge> : null}
-            {/* ELO 归选手个人（EVO 计分模式）；没结算过任何一局时明确写「暂无」，不留空格 */}
+            {/* ELO 归选手个人（EVO 计分模式）；没结算过时明确写「暂无」，不留空格 */}
             <div className="flex flex-col items-start gap-1">
               <Badge
                 tone={data.elo.hasData ? "flare" : "muted"}
-                title="个人 ELO：按 EVO 计分模式逐局结算，归选手个人，不归赛事"
+                title="个人 ELO：每场比赛结算一次"
               >
                 ELO {data.elo.text}
               </Badge>
@@ -329,51 +334,33 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        {/* 比赛常用传奇：裁判录分时记的，按局数从多到少（2026-12-14 替换掉自己填的「本命传奇」） */}
-        <section>
-          <SectionHeading index="01" label="比赛常用传奇" />
-          {data.matchLegends === null ? (
-            <Hint>暂不可用</Hint>
-          ) : data.matchLegends.length > 0 ? (
-            <ul className="flex flex-wrap gap-2">
-              {data.matchLegends.map((legend) => (
-                <li
-                  key={legend.legend}
-                  className="clip-notch-sm flex items-center gap-2 border border-line/80 bg-void/50 py-1 pl-1 pr-2.5"
-                >
-                  <LegendIcon icon={legend.icon} className="h-6 w-6 text-ink" />
-                  <span className="text-[13px] text-ink">{legend.name}</span>
-                  <span className="font-mono text-[12px] tabular-nums text-muted">{legend.games} 局</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Hint>比赛里还没有记录</Hint>
-          )}
-        </section>
-
-        {/* 常用定位 */}
-        <section>
-          <SectionHeading index="02" label="常用定位" />
-          {data.degraded ? (
-            <Hint>暂不可用</Hint>
-          ) : data.preferredRoles.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {data.preferredRoles.map((role) => (
-                <PositionBadge key={role} role={role} />
-              ))}
-            </div>
-          ) : (
-            <Hint>未填写常用定位</Hint>
-          )}
-        </section>
-      </div>
+      {/* 比赛常用传奇：裁判录分时记的，按局数从多到少（2026-12-14 替换掉自己填的「本命传奇」） */}
+      <section>
+        <SectionHeading index="01" label="比赛常用传奇" />
+        {data.matchLegends === null ? (
+          <Hint>暂不可用</Hint>
+        ) : data.matchLegends.length > 0 ? (
+          <ul className="flex flex-wrap gap-2">
+            {data.matchLegends.map((legend) => (
+              <li
+                key={legend.legend}
+                className="clip-notch-sm flex items-center gap-2 border border-line/80 bg-void/50 py-1 pl-1 pr-2.5"
+              >
+                <LegendIcon icon={legend.icon} className="h-6 w-6 text-ink" />
+                <span className="text-[13px] text-ink">{legend.name}</span>
+                <span className="font-mono text-[12px] tabular-nums text-muted">{legend.games} 局</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Hint>比赛里还没有记录</Hint>
+        )}
+      </section>
 
       {/* 当前战队 + 队伍历史 */}
       <section>
         <SectionHeading
-          index="03"
+          index="02"
           label="战队归属"
           hint={data.teamHistory.length > 0 && !data.degraded ? `${data.teamHistory.length} 段经历` : undefined}
         />
@@ -395,6 +382,7 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
             {data.team.teamId ? (
               <Link
                 to={`/teams/${data.team.teamId}`}
+                onClick={onNavigate}
                 className="shrink-0 font-mono text-[11px] uppercase tracking-[0.18em] text-muted transition-colors hover:text-ember"
               >
                 战队主页
@@ -404,6 +392,22 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
         ) : (
           <Hint>{data.degraded ? "暂不可用" : "当前没有加入任何战队"}</Hint>
         )}
+        {data.mercenaryTeams.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-[12px] text-muted">正在当雇佣兵</span>
+            {data.mercenaryTeams.map((team) => (
+              <Link
+                key={team.id}
+                to={`/teams/${team.id}`}
+                onClick={onNavigate}
+                className="inline-flex items-center gap-2 border border-line/80 bg-void/50 py-1 pl-1 pr-2.5 text-[13px] text-ink transition-colors hover:border-ember/50 hover:text-ember focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40"
+              >
+                <TeamLogo src={team.logoUrl} name={team.name} size="sm" />
+                {team.name}
+              </Link>
+            ))}
+          </div>
+        ) : null}
         {data.degraded ? (
           <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/60">
             <History className="mr-1 inline h-3 w-3" />
@@ -414,43 +418,37 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching }: {
         )}
       </section>
 
-      {/* 统计四宫格 + 最好名次 */}
+      {/* 个人数据，来自导入的比赛；和积分中心的选手榜是同一份 */}
       <section>
-        <SectionHeading
-          index="04"
-          label="生涯统计"
-          hint={stats && stats.rank > 0 ? `榜单 #${stats.rank}` : undefined}
-        />
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <StatCell label="击杀" value={stats ? String(stats.kills) : "—"} tone="text-flare" />
-          <StatCell label="场次" value={stats ? String(stats.matches) : "—"} />
-          <StatCell label="总积分" value={stats ? String(stats.points) : "—"} tone="text-ember" />
-          <StatCell label="胜场" value={stats ? String(stats.wins) : "—"} tone="text-success" />
-        </div>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <Trophy className="h-3 w-3 text-[#ffd166]" />
-            最好名次 {stats && stats.bestPlacement > 0 ? `#${stats.bestPlacement}` : "—"}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Skull className="h-3 w-3 text-flare" />
-            场均击杀 {stats && stats.matches > 0 ? (stats.kills / stats.matches).toFixed(2) : "—"}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Crosshair className="h-3 w-3 text-ion" />
-            数据口径：按所在战队赛事战绩归属
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Target className="h-3 w-3 text-flare" />
-            ELO 归个人 · 逐局结算
-          </span>
-        </div>
+        <SectionHeading index="03" label="生涯统计" />
+        {stats && stats.games > 0 ? (
+          <>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <StatCell label="局数" value={String(stats.games)} />
+              <StatCell label="局均击杀" value={(stats.kills / stats.games).toFixed(2)} tone="text-ember" />
+              <StatCell label="局均助攻" value={(stats.assists / stats.games).toFixed(2)} />
+              <StatCell label="局均伤害" value={String(Math.round(stats.damage / stats.games))} />
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line/60 pt-2 text-[12px] text-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <Trophy className="h-3 w-3 text-[#ffd166]" aria-hidden />
+                参赛 {stats.events} 场
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Skull className="h-3 w-3 text-flare" aria-hidden />
+                单局最高 {stats.bestKills > 0 ? `${stats.bestKills} 杀` : "—"}
+              </span>
+            </div>
+          </>
+        ) : (
+          <Hint>{data.degraded ? "暂不可用" : "还没有个人数据"}</Hint>
+        )}
       </section>
 
       {/* 最近 10 场战绩 */}
       <section>
         <SectionHeading
-          index="05"
+          index="04"
           label="最近战绩"
           hint={!data.degraded && matchCount > 0 ? `最近 ${matchCount} 场` : undefined}
         />
@@ -505,7 +503,7 @@ export function PlayerCardDialog({
           </Button>
         </div>
       ) : data ? (
-        <PlayerCardBody data={data} degradedReason={degradedReason} retry={retry} isFetching={isFetching} />
+        <PlayerCardBody data={data} degradedReason={degradedReason} retry={retry} isFetching={isFetching} onNavigate={() => onOpenChange(false)} />
       ) : (
         <div className="flex flex-col items-center justify-center border border-dashed border-line/80 bg-void/40 px-6 py-12 text-center">
           <ShieldHalf className="h-7 w-7 text-muted/60" />

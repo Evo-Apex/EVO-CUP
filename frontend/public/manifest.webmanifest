@@ -1,11 +1,10 @@
 {
-  "id": "/",
-  "name": "ApexNexus · Apex 社区赛指挥中枢",
-  "short_name": "ApexNexus",
-  "description": "社区赛报名、三人小队集结、赛程日历与 ALGS 实时积分榜。",
+  "name": "EVO CUP 玩家社区",
+  "short_name": "EVO CUP",
+  "description": "Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录与积分榜。",
   "lang": "zh-CN",
   "dir": "ltr",
-  "start_url": "/?source=pwa",
+  "start_url": "/?utm_source=pwa",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
@@ -15,20 +14,14 @@
   "categories": ["sports", "games", "entertainment"],
   "icons": [
     {
-      "src": "/assets/brand/favicon.svg",
+      "src": "/assets/evo/evo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "/assets/brand/favicon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/assets/brand/apexnexus.png",
-      "sizes": "1024x1024",
+      "src": "/assets/evo/evo.png",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     }
@@ -51,12 +44,6 @@
       "short_name": "积分",
       "description": "ALGS 积分榜与选手数据",
       "url": "/points"
-    },
-    {
-      "name": "集结大厅",
-      "short_name": "大厅",
-      "description": "招募、求组与素材",
-      "url": "/hall"
     }
   ]
 }

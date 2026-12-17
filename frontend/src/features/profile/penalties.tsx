@@ -28,7 +28,7 @@ import { useAuthStore } from "@/store/auth";
  */
 export interface MyPenaltyRow {
   id: string;
-  /** 英文枚举（disqualify / withdraw / zero_result / chat_mute），用于配色与兜底文案。 */
+  /** 英文枚举（disqualify / withdraw / zero_result），用于配色与兜底文案。 */
   type: string;
   /** 后端给的中文名；缺省时用本地表兜底，别把英文枚举直接丢给玩家看。 */
   typeLabel?: string | null;
@@ -82,7 +82,6 @@ const PENALTY_TYPES = [
   { value: "disqualify", label: "取消资格", tone: "ember" },
   { value: "withdraw", label: "移出报名", tone: "flare" },
   { value: "zero_result", label: "单局置零", tone: "warning" },
-  { value: "chat_mute", label: "聊天禁言", tone: "ion" },
 ] as const;
 
 type PenaltyTone = (typeof PENALTY_TYPES)[number]["tone"];

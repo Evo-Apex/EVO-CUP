@@ -33,7 +33,6 @@ import { fromNow, positionLabel } from "@/lib/format";
 import type { InviteView, LFTView, Position, TeamView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import { useBrand } from "@/lib/brand";
 
 function RoleFilterButton({
   active,
@@ -136,7 +135,6 @@ function LftCard({
 }
 
 export default function Lft() {
-  const brand = useBrand();
   const token = useAuthStore((state) => state.token);
   const user = useAuthStore((state) => state.user);
   const navigate = useNavigate();
@@ -297,7 +295,7 @@ export default function Lft() {
                         我的战队
                       </Button>
                     </Link>
-                    <ShareMenu title={`${brand.name} 自由人市场`} text={`${brand.name} 自由人市场：正在找队的自由人列表`} />
+                    <ShareMenu title="EVO CUP 自由人市场" text="EVO CUP 自由人市场：正在找队的自由人列表" />
                   </>
                 ) : (
                   <Link to="/login">

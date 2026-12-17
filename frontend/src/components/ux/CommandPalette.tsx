@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -14,8 +14,6 @@ import {
   ShieldHalf,
   MessageSquare,
   Swords,
-  UsersRound,
-  Wrench,
   Trophy,
   Users,
   type LucideIcon,
@@ -35,7 +33,6 @@ import { api, qk } from "@/lib/api";
 import { fromNow, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { NewsPost, TeamView, TournamentView } from "@/lib/types";
-import { useBrand } from "@/lib/brand";
 
 /** 与 cmdk 的 CommandFilter 同签名。 */
 type PaletteFilter = (value: string, search: string, keywords?: string[]) => number;
@@ -56,8 +53,6 @@ const PAGES: PageEntry[] = [
   { to: "/news", labelKey: "nav.news", icon: Newspaper, extra: "news posts 资讯 新闻 公告" },
   { to: "/points", labelKey: "nav.points", icon: BarChart3, extra: "points standings ranking 积分 排名 榜单" },
   { to: "/teams", labelKey: "nav.teams", icon: Users, extra: "teams squad 战队 小队 队伍" },
-  { to: "/hall", labelKey: "nav.hall", icon: UsersRound, extra: "hall squad lfg 组队 大厅 自由人 招募 求组" },
-  { to: "/tools", labelKey: "nav.tools", icon: Wrench, extra: "tools loadout config weapon 工具箱 武器 画质 启动项" },
   { to: "/feedback", labelKey: "nav.feedback", icon: MessageSquare, extra: "feedback bug feature 反馈 建议 bug" },
   { to: "/admin", labelKey: "nav.admin", icon: ShieldHalf, extra: "admin dashboard backend 后台 管理 运营" },
 ];
@@ -173,7 +168,6 @@ function PaletteFooter({ isMac }: { isMac: boolean }) {
  * 必须挂在 Router 内部（用 useNavigate）。
  */
 export function CommandPalette() {
-  const brand = useBrand();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -261,7 +255,7 @@ export function CommandPalette() {
       <CommandDialog
         open={open}
         onOpenChange={setOpen}
-        label={`${t("common.search")} · ${brand.name}`}
+        label={`${t("common.search")} · EVO CUP`}
         filter={filter}
         vimBindings={false}
         overlayClassName="fixed inset-0 z-[110] bg-void/80 backdrop-blur-sm"

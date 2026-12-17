@@ -25,15 +25,13 @@ const TYPE_LABELS: Record<string, string> = {
   mercenary_invite: "雇佣兵邀请",
   mercenary_contract: "雇佣兵",
   match_settled: "已结算",
-  // 频道里有人 @ 了你：后端 type=chat_mention，正文带消息摘要，link 指向对应频道。
-  chat_mention: "有人@你",
 };
 
 function typeLabel(type: string): string {
   return TYPE_LABELS[type] ?? type;
 }
 
-/** 按通知类型给一个轻量标记色，三皮肤下都只借 token，不写死颜色。 */
+/** 按通知类型给一个轻量标记色，只借 token，不写死颜色。 */
 function typeAccent(type: string): string {
   switch (type) {
     case "registration_promoted":
@@ -43,7 +41,7 @@ function typeAccent(type: string): string {
     case "match_settled":
       return "text-ion";
     default:
-      // chat_mention 等新类型故意不单列：默认就是 ember 强调色，和「未读」的红点同一套语义。
+      // 新类型故意不单列：默认就是 ember 强调色，和「未读」的红点同一套语义。
       return "text-ember";
   }
 }

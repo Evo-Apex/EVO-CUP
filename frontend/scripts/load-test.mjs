@@ -28,7 +28,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");
 const requireHere = createRequire(import.meta.url);
 
-const DEFAULT_PATHS = ["/api/health", "/api/tournaments", "/api/points/standings"];
+const DEFAULT_PATHS = ["/api/health", "/api/tournaments", "/api/points/teams"];
 
 function loadDep(name) {
   try {

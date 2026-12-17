@@ -17,11 +17,10 @@ export const SENSITIVE_ACTION_KEYS: readonly string[] = [
   "settings.update",
   "tournaments.delete",
   "registration.bulk_action",
-  "chat.mute",
 ];
 
-/** 前缀匹配的敏感动作族：角色定义/覆盖、权限矩阵、主题换肤。 */
-export const SENSITIVE_ACTION_PREFIXES: readonly string[] = ["role.", "permission.", "theme."];
+/** 前缀匹配的敏感动作族：角色定义/覆盖、权限矩阵。 */
+export const SENSITIVE_ACTION_PREFIXES: readonly string[] = ["role.", "permission."];
 
 /**
  * 判一个动作是否敏感：精确集合 → 前缀族 → user.update 且 detail 含 role。

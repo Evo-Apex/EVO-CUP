@@ -1122,7 +1122,7 @@ func (assertExportFailure) Error() string { return "export failed" }
 // 这两张表的对象列（tournament_id / team_id / user_id / created_by /
 // handled_by）都是可空 uuid 且没有默认值：把 Go 的零值 "" 写进去会被
 // Postgres 以 22P02 顶回来（invalid input syntax for type uuid），
-// 而「一次聊天禁言只罚了人、没有队」正是这张表的常态。
+// 而「一次判罚只罚了人、没有队」正是这张表的常态。
 // 纯函数先钉住 map 的形状，真正落库那一句才不需要为 NULL 再做判断。
 func TestRestorePayloadSkipsBlankUUIDs(t *testing.T) {
 	penaltyID := uuid.NewString()
@@ -1131,7 +1131,7 @@ func TestRestorePayloadSkipsBlankUUIDs(t *testing.T) {
 
 	mute := &model.Penalty{
 		ID:        penaltyID,
-		Type:      model.PenaltyChatMute,
+		Type:      model.PenaltyDisqualify,
 		Reason:    "刷屏",
 		UserID:    userID,
 		CreatedAt: createdAt,
@@ -1145,7 +1145,7 @@ func TestRestorePayloadSkipsBlankUUIDs(t *testing.T) {
 	if payload["user_id"] != userID || payload["id"] != penaltyID {
 		t.Fatalf("有值的关系列丢了：%+v", payload)
 	}
-	if payload["type"] != model.PenaltyChatMute {
+	if payload["type"] != model.PenaltyDisqualify {
 		t.Fatalf("判罚类型丢了：%+v", payload)
 	}
 

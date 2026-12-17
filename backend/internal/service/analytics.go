@@ -100,7 +100,7 @@ type AnalyticsTotals struct {
 	HallPosts     int64 `json:"hallPosts"`
 	Feedback      int64 `json:"feedback"`
 	// UniqueVisitors 是「独立 IP」口径的 UV（v33 · C10）：
-	// COUNT(DISTINCT ip_raw)，与 Visitors（账号/会话口径）并存、各答各的问题。
+	// COUNT(DISTINCT 脱敏段)，与 Visitors（账号/会话口径）并存、各答各的问题。
 	UniqueVisitors int64 `json:"uniqueVisitors"`
 	// BotCount 是窗口内被 bot = false 挡掉的行数，前端挂角标。
 	BotCount int64 `json:"botCount"`
@@ -152,12 +152,6 @@ type AnalyticsReferrerHostCount struct {
 type AnalyticsSourceCount struct {
 	Source string `json:"source"`
 	Count  int64  `json:"count"`
-}
-
-// AnalyticsIPCount 是来访 IP 段的一行：ip 已脱敏（1.2.*.* / 前 4 组::），不是原地址。
-type AnalyticsIPCount struct {
-	IP    string `json:"ip"`
-	Count int64  `json:"count"`
 }
 
 // AnalyticsFunnel 是「浏览 → 会话 → 注册」三段转化漏斗。
@@ -215,7 +209,7 @@ type AnalyticsRegionRetention struct {
 
 // AnalyticsReport 是后台流量看板的完整响应。
 //
-// 新增的 Regions / Devices / Referrers / IPs / Funnel / RegionPages 是
+// 新增的 Regions / Devices / Referrers / Funnel / RegionPages 是
 // 「在原汇总上追加的榜单与漏斗」，原有的 Totals / Daily / TopPages / TopReferrers
 // 一个字段都没动：老前端的图表读的还是旧字段，新增的只是多出来给新卡片用。
 //
@@ -232,16 +226,12 @@ type AnalyticsReport struct {
 	Referrers    []AnalyticsReferrerHostCount `json:"referrers"`
 	// Sources 是来源五桶（会话入口口径，v33 · C4）；新增字段，老前端不读它。
 	Sources []AnalyticsSourceCount `json:"sources"`
-	IPs          []AnalyticsIPCount           `json:"ips"`
-	Funnel       AnalyticsFunnel              `json:"funnel"`
-	RegionPages  []AnalyticsRegionPage        `json:"regionPages"`
+
+	Funnel      AnalyticsFunnel       `json:"funnel"`
+	RegionPages []AnalyticsRegionPage `json:"regionPages"`
 	// Retention 是全站两格留存；RegionRetention 是同一口径按首日地区的 top 8。
 	Retention       AnalyticsRetention         `json:"retention"`
 	RegionRetention []AnalyticsRegionRetention `json:"regionRetention"`
-	// IpRawVisible 是「IP 榜超管专属」的开关（v33 部署修补，此前是 C10 双口径）：
-	// true = 超管，随包下发原始 IP 榜（ip_raw 分组），前端渲染面板；
-	// false = 回包不带 IP 数据——脱敏段对维护员没有排查价值，不再下发兜底榜。
-	IpRawVisible bool `json:"ipRawVisible"`
 }
 
 // TrackAnalytics 记录一次浏览事件；user 为 nil 表示匿名。
@@ -266,7 +256,7 @@ func (s *Service) TrackAnalytics(user *model.User, in AnalyticsTrackInput, meta 
 		Referrer:  clipRunes(referrer, analyticsReferrerMax),
 		SessionID: clipRunes(strings.TrimSpace(in.SessionID), analyticsSessionMax),
 		IP:        maskIP(meta.IP),
-		IPRaw:     rawIPFromMeta(meta.IP),
+
 		Region:    clipRunes(regionFromRequest(meta.Country, meta.AcceptLanguage), analyticsRegionMax),
 		UserAgent: clipRunes(strings.TrimSpace(meta.UserAgent), analyticsUAMax),
 		Device:    deviceFromUA(meta.UserAgent),
@@ -283,8 +273,8 @@ func (s *Service) TrackAnalytics(user *model.User, in AnalyticsTrackInput, meta 
 	// 短窗去重（v33 · C10）：同 (ip, path) 30 秒内的重复上报只记第一条——
 	// 刷页脚本与双击造成的 PV 洪峰直接消掉。爬虫不去重：它们的量要全部
 	// 走 botCount 角标可见，滤掉了就看不见「被滤掉多少」了。
-	if !event.Bot && event.IPRaw != "" {
-		if analyticsDedupHit(event.IPRaw+"|"+event.Path, time.Now().UTC()) {
+	if !event.Bot && event.IP != "" {
+		if analyticsDedupHit(event.IP+"|"+event.Path, time.Now().UTC()) {
 			return nil
 		}
 	}
@@ -322,40 +312,6 @@ func isBotUA(ua string) bool {
 		}
 	}
 	return false
-}
-
-// rawIPFromMeta 从 XFF 列表 / RemoteAddr 里取出原始客户端 IP。
-//
-// 口径与 maskIP 相同（第一跳、去端口、v4/v6 都收），区别是过完 net.ParseIP
-// 校验后原样返回、不再折网段：ip_raw 列只有超管看板能看，90 天保留任务
-// 把过期行置空，PII 的暴露面是「最近 90 天 × 超管」。
-func rawIPFromMeta(raw string) string {
-	value := strings.TrimSpace(raw)
-	if value == "" {
-		return ""
-	}
-	// XFF 是逗号列表，第一跳才是客户端。
-	if idx := strings.Index(value, ","); idx >= 0 {
-		value = strings.TrimSpace(value[:idx])
-	}
-	if value == "" {
-		return ""
-	}
-	// IPv6 带端口时是 [::1]:8080；先剥方括号。
-	if strings.HasPrefix(value, "[") {
-		if end := strings.Index(value, "]"); end > 0 {
-			value = value[1:end]
-		}
-	} else if strings.Count(value, ":") == 1 {
-		// v4:port；v6 冒号远多于 1 个，走上面的方括号分支或原样。
-		if idx := strings.LastIndex(value, ":"); idx > 0 {
-			value = value[:idx]
-		}
-	}
-	if net.ParseIP(value) == nil {
-		return ""
-	}
-	return value
 }
 
 // analyticsDedup 是短窗去重的进程内表：key = ip|path → 最近一次命中时间。
@@ -627,10 +583,7 @@ func referrerHostOf(raw string) string {
 }
 
 // AnalyticsReport 汇总最近 days 天的流量（默认 14 天，上限 90 天）。
-//
-// actor 决定 IP 榜口径（v33 · C10）：超管拿原始 ip_raw 分组，
-// 其余维持脱敏段。传 nil 等价于非超管（老调用点与单测）。
-func (s *Service) AnalyticsReport(days int, actor *model.User) (*AnalyticsReport, error) {
+func (s *Service) AnalyticsReport(days int) (*AnalyticsReport, error) {
 	if days <= 0 {
 		days = analyticsDaysDefault
 	}
@@ -652,7 +605,6 @@ func (s *Service) AnalyticsReport(days int, actor *model.User) (*AnalyticsReport
 		RegionPages:     make([]AnalyticsRegionPage, 0, analyticsTopLimit),
 		RegionRetention: make([]AnalyticsRegionRetention, 0, analyticsRegionRetentionLimit),
 	}
-	report.IpRawVisible = actor != nil && IsSuperAdmin(actor)
 
 	// 报表默认 WHERE bot = false（v33 · C10）：爬虫与脚本的量不进人看的榜，
 	// 只进 botCount 角标——滤掉多少必须可见，不然「昨天 UV 掉一半」没法解释。
@@ -676,10 +628,9 @@ func (s *Service) AnalyticsReport(days int, actor *model.User) (*AnalyticsReport
 		return nil, err
 	}
 	report.Totals.Visitors = visitors
-	// UV（按 IP）：ip_raw 只活在最近 90 天（保留任务置空过期行），
-	// 窗口拉满 90 天时最早那几天的 UV 会偏小——口径写进卡片 hint。
+	// UV（独立 IP）：按脱敏段去重，同段算同一位访客。
 	uniqueVisitors, err := s.analyticsDistinctCount(start,
-		"COUNT(DISTINCT NULLIF(ip_raw, ''))", "bot = false")
+		"COUNT(DISTINCT NULLIF(ip, ''))", "bot = false")
 	if err != nil {
 		return nil, err
 	}
@@ -758,19 +709,6 @@ func (s *Service) AnalyticsReport(days int, actor *model.User) (*AnalyticsReport
 	}
 	report.Sources = sources
 
-	// IP 榜超管专属（v33 部署修补）：脱敏段对维护员没有排查价值，
-	// 整块删掉 else 分支——非超管回包不带任何 IP 数据，IPs 保持 nil；
-	// IpRawVisible 同时驱动前端面板显隐，超管这半边按 ip_raw 分组原样保留。
-	if report.IpRawVisible {
-		rawIPs, err := s.analyticsTopGroups(start, "ip_raw")
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range rawIPs {
-			report.IPs = append(report.IPs, AnalyticsIPCount{IP: row.Key, Count: row.Count})
-		}
-	}
-
 	regionPages, err := s.analyticsTopRegionPages(start)
 	if err != nil {
 		return nil, err
@@ -821,7 +759,7 @@ func (s *Service) analyticsDaily(since time.Time) ([]AnalyticsDaily, error) {
 	const dayExpr = "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')"
 	var rows []dailyRow
 	if err := s.DB.Model(&model.AnalyticsEvent{}).
-		Select(dayExpr+" AS date, COUNT(*) AS pageviews, COUNT(DISTINCT NULLIF(session_id, '')) AS sessions, COUNT(DISTINCT NULLIF(ip_raw, '')) AS uv").
+		Select(dayExpr+" AS date, COUNT(*) AS pageviews, COUNT(DISTINCT NULLIF(session_id, '')) AS sessions, COUNT(DISTINCT NULLIF(ip, '')) AS uv").
 		Where("created_at >= ? AND bot = false", since).
 		Group(dayExpr).
 		Order("date ASC").

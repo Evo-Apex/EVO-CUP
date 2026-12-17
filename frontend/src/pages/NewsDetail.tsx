@@ -32,10 +32,8 @@ import {
 } from "@/features/news/NewsCard";
 import { ApiError, api, qk } from "@/lib/api";
 import type { NewsPost } from "@/lib/types";
-import { useBrand } from "@/lib/brand";
 
 export default function NewsDetail() {
-  const brand = useBrand();
   const { slug = "" } = useParams<{ slug: string }>();
   const { t } = useTranslation();
 
@@ -110,14 +108,14 @@ export default function NewsDetail() {
       keywords: tags.join(", ") || undefined,
       author: {
         "@type": "Person",
-        name: post.authorName || `${brand.name} 编辑部`,
+        name: post.authorName || "EVO CUP 编辑部",
       },
       publisher: {
         "@type": "Organization",
-        name: brand.name,
+        name: "EVO CUP",
         logo: {
           "@type": "ImageObject",
-          url: `${origin}/assets/brand/apexnexus.png`,
+          url: `${origin}/assets/evo/evo.png`,
         },
       },
       mainEntityOfPage: {

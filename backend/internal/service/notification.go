@@ -18,11 +18,15 @@ const (
 	NotifyPromoted            = "registration_promoted" // 候补转正
 	NotifyCheckinDisqualified = "checkin_disqualified"  // 未签到判负（2026-12-15 取消签到后不再发，只认以前的通知）
 	NotifyMatchSettled        = "match_settled"         // 单局结算
-	NotifyTeamInvite          = "team_invite"           // 战队邀请（聊天 / 战队页直接邀请）
-	NotifyChatMention         = "chat_mention"          // 聊天里被人 @ 到
+	NotifyTeamInvite          = "team_invite"           // 战队邀请（战队页直接邀请）
 	// 选手资料审核结果：赛事组通过 / 驳回后各发一条，玩家从通知中心点进个人资料页。
 	NotifyPlayerVerified       = "player_verified"        // 选手资料审核通过
 	NotifyPlayerVerifyRejected = "player_verify_rejected" // 选手资料审核未通过
+	// 选手自己填的 Overstat 账号：管理员确认 / 驳回后各发一条。
+	NotifyOverstatBound    = "overstat_bound"
+	NotifyOverstatRejected = "overstat_rejected"
+	// 落点抽好了（随机跳点的结果，或选点的顺序），发给队长。
+	NotifyLanding = "landing"
 )
 
 const (

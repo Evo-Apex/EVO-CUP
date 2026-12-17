@@ -62,6 +62,20 @@ func (h *teamHandler) detail(c *gin.Context) {
 	respondOK(c, http.StatusOK, team)
 }
 
+// record 处理 GET /api/teams/:id/record：战队打过的比赛，谁都能看。
+func (h *teamHandler) record(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	record, err := h.svc.TeamRecord(id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, record)
+}
+
 func (h *teamHandler) lookup(c *gin.Context) {
 	// 路由是 /api/invite-codes/:code，邀请码在路径参数里；
 	// 同时兼容旧的 ?code= 写法（早期前端与文档里出现过）。

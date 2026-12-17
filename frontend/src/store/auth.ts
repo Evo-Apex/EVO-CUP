@@ -9,8 +9,7 @@ const STORAGE_KEY = "apexnexus.auth";
  * 换号广播（v33 · C3）。
  *
  * setAuth 检测到 user.id 变化（登录 / 切号 / 登出）时派发；
- * 监听方各清各的身份态：AuthBootstrap 取消在途请求 + 清身份缓存，
- * useUnread 清零红点计数，聊天 SSE 重订阅。
+ * 监听方各清各的身份态：AuthBootstrap 取消在途请求 + 清身份缓存。
  * detail 是新账号 id（登出为 null），纯通知不带数据。
  */
 export const AUTH_CHANGED_EVENT = "apexnexus:auth-changed";

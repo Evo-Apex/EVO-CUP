@@ -175,24 +175,6 @@ func TestRegistrationCloseTime(t *testing.T) {
 	}
 }
 
-// TestOnlyCaptainCanPickPOI 覆盖「非队长不能选点」。
-func TestOnlyCaptainCanPickPOI(t *testing.T) {
-	team := testTeam()
-
-	wantStatus(t, "当前顺位队长选点",
-		AuthorizeDropPick(dropPhasePicking, "team-1", "team-1", "user-captain", team), 0)
-	wantStatus(t, "当前顺位普通队员选点",
-		AuthorizeDropPick(dropPhasePicking, "team-1", "team-1", "user-member", team), http.StatusForbidden)
-	wantStatus(t, "不是我队顺位",
-		AuthorizeDropPick(dropPhasePicking, "team-2", "team-1", "user-captain", team), http.StatusForbidden)
-	wantStatus(t, "选点已结束",
-		AuthorizeDropPick(dropPhaseComplete, "", "team-1", "user-captain", team), http.StatusConflict)
-	wantStatus(t, "没有顺位队伍",
-		AuthorizeDropPick(dropPhasePicking, "", "", "user-captain", team), http.StatusConflict)
-	wantStatus(t, "未登录选点",
-		AuthorizeDropPick(dropPhasePicking, "team-1", "team-1", "", team), http.StatusUnauthorized)
-}
-
 // TestSpectatorAndParticipantMutuallyExclusive 覆盖「观战参赛互斥」的双向闸门。
 func TestSpectatorAndParticipantMutuallyExclusive(t *testing.T) {
 	// 正向：已通过观战的队伍成员不能再报名参赛。

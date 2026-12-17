@@ -26,15 +26,12 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Seo } from "@/components/Seo";
 import { Field, FieldError, Input, Label } from "@/components/ui/form";
 import { Skeleton, Spinner } from "@/components/ui/misc";
 import { api, qk } from "@/lib/api";
-import { brandForSkin } from "@/lib/brand";
 import type { AuthResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import { usePreferencesStore } from "@/store/preferences";
 
 export type AuthMode = "login" | "register";
 
@@ -148,8 +145,6 @@ function useAuthenticated() {
 }
 
 function LogoMark({ className }: { className?: string }) {
-  const skin = usePreferencesStore((state) => state.skin);
-  const brand = brandForSkin(skin);
   const [broken, setBroken] = useState(false);
 
   if (broken) {
@@ -167,8 +162,8 @@ function LogoMark({ className }: { className?: string }) {
 
   return (
     <img
-      src={brand.logo}
-      alt={brand.name}
+      src="/assets/evo/evo.svg"
+      alt="EVO CUP"
       className={cn("object-contain", className)}
       onError={() => setBroken(true)}
     />
@@ -176,10 +171,6 @@ function LogoMark({ className }: { className?: string }) {
 }
 
 function Wordmark({ compact = false }: { compact?: boolean }) {
-  const skin = usePreferencesStore((state) => state.skin);
-  const brand = brandForSkin(skin);
-  const first = brand.id === "evo-cup" ? "EVO" : "Apex";
-  const second = brand.id === "evo-cup" ? "CUP" : "NEXUS";
   return (
     <div className="leading-none">
       <div
@@ -188,8 +179,7 @@ function Wordmark({ compact = false }: { compact?: boolean }) {
           compact ? "text-lg" : "text-2xl",
         )}
       >
-        {first}
-        <span className="text-ember">{second}</span>
+        EVO<span className="text-ember">CUP</span>
       </div>
       <div
         className={cn(
@@ -677,13 +667,9 @@ function RegisterForm() {
 export default function AuthPage({ mode }: AuthPageProps) {
   const location = useLocation();
   const parentState = location.state;
-  const skin = usePreferencesStore((state) => state.skin);
-  const brand = brandForSkin(skin);
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-void">
-      {/* evo 皮肤：标题就是品牌主标题；其余皮肤落回 /login·/register 路由默认标题 */}
-      <Seo title={brand.id === "evo-cup" ? "EVO CUP 玩家社区" : undefined} />
       <div className="hud-grid animate-drift pointer-events-none absolute inset-0 opacity-30 [mask-image:radial-gradient(78%_60%_at_50%_18%,black,transparent)]" />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(50rem_36rem_at_14%_-8%,color-mix(in_srgb,var(--accent)_18%,transparent),transparent_60%),radial-gradient(44rem_30rem_at_92%_4%,color-mix(in_srgb,var(--accent-2)_10%,transparent),transparent_58%),radial-gradient(38rem_28rem_at_58%_112%,color-mix(in_srgb,var(--accent-3)_7%,transparent),transparent_60%)]" />
       <div className="scanline pointer-events-none absolute inset-0" />
@@ -769,7 +755,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-4 font-mono text-[12px] uppercase tracking-[0.22em] text-muted/60">
-            <span>© 2026 {brand.name} · 社区驱动</span>
+            <span>© 2026 EVO CUP · 社区驱动</span>
             <span>与 EA / Respawn 无隶属关系</span>
           </div>
         </section>

@@ -1,11 +1,9 @@
 /*
- * 后台中性深色底：比前台舞台亮一档，只在 .admin-shell 作用域内覆盖 token。
- * apex / ember 皮肤吃这套红青双强调；evo 皮肤不写覆盖，落 index.css 的
- * [data-skin="evo"] 蓝色 token——EVO 主题进后台整套跟皮肤走。
- * 层级：页面 #0f1218 → 面板 #141922 → 抬升面 #1a212c；细线 #252d3b。
+ * 后台单皮肤：中性深色，比前台舞台亮一档。
+ * 只在 .admin-shell 作用域内覆盖 token，不污染 data-skin="evo" 的前台。
+ * 层级：页面 #0f1218 → 面板 #141922 → 抬升面 #1a212c；细线 #252d3b；红/青双强调。
  */
-.admin-shell[data-skin="apex"],
-.admin-shell[data-skin="ember"] {
+.admin-shell[data-skin="evo"] {
   --bg: #0f1218;
   --panel: #141922;
   --panel2: #1a212c;

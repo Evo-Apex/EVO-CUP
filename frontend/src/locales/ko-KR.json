@@ -1,7 +1,6 @@
-﻿{
+{
     "nav":  {
     "transfers": "이적",
-    "chat": "채팅",
                 "home":  "지휘 센터",
                 "tournaments":  "토너먼트",
                 "calendar":  "캘린더",
@@ -15,7 +14,6 @@
                 "register":  "회원가입",
                 "logout":  "로그아웃",
                 "hall":  "스쿼드 홀",
-                "tools":  "도구",
                 "feedback":  "피드백"
             },
     "common":  {
@@ -44,18 +42,11 @@
                },
     "theme":  {
                   "title":  "화면과 언어",
-                  "skin":  "인터페이스 스킨",
                   "mode":  "표시 모드",
                   "dark":  "다크",
                   "light":  "라이트",
                   "language":  "언어",
-                  "skinApexHint":  "다크 메카 · 레드/오렌지 HUD",
-                  "skinEmber":  "엠버 리본",
-                  "skinEmberHint":  "웜 블랙 · 골드/마젠타 리본",
-                  "skinEvo":  "EVO 플레인",
-                  "skinEvoHint":  "블랙/화이트/코발트 · 라운드 없음",
-                  "system":  "시스템",
-                  "skinApex":  "ALGS 글로벌 시리즈"
+                  "system":  "시스템"
               },
     "status":  {
                    "draft":  "준비 중",
@@ -109,11 +100,6 @@
                    "overview":  "개요",
                    "standings":  "순위표",
                    "players":  "선수 스탯",
-                   "division":  "디비전",
-                   "allDivisions":  "전체 디비전",
-                   "elite":  "엘리트",
-                   "challenger":  "챌린저",
-                   "rookie":  "루키",
                    "tournaments":  "대회",
                    "teams":  "팀",
                    "playersCount":  "선수",
@@ -158,7 +144,6 @@
                   "unpublish":  "초안으로 되돌리기",
                   "draft":  "초안",
                   "published":  "게시됨",
-                  "division":  "디비전",
                   "role":  "역할",
                   "player":  "플레이어",
                   "adminRole":  "관리자",

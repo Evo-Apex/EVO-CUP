@@ -1,7 +1,6 @@
-﻿{
+{
     "nav":  {
     "transfers": "Transferências",
-    "chat": "Chat",
                 "home":  "Central de comando",
                 "tournaments":  "Torneios",
                 "calendar":  "Calendário",
@@ -15,7 +14,6 @@
                 "register":  "Cadastrar",
                 "logout":  "Sair",
                 "hall":  "Sala de esquadras",
-                "tools":  "Ferramentas",
                 "feedback":  "Feedback"
             },
     "common":  {
@@ -44,18 +42,11 @@
                },
     "theme":  {
                   "title":  "Aparência e idioma",
-                  "skin":  "Tema da interface",
                   "mode":  "Modo de exibição",
                   "dark":  "Escuro",
                   "light":  "Claro",
                   "language":  "Idioma",
-                  "skinApexHint":  "Mecha escuro · HUD vermelho/laranja",
-                  "skinEmber":  "Fita de brasas",
-                  "skinEmberHint":  "Preto quente · fitas dourado/magenta",
-                  "skinEvo":  "EVO Planos",
-                  "skinEvoHint":  "Preto/branco/cobalto · sem cantos arredondados",
-                  "system":  "Sistema",
-                  "skinApex":  "ALGS Global Series"
+                  "system":  "Sistema"
               },
     "status":  {
                    "draft":  "Em preparação",
@@ -109,11 +100,6 @@
                    "overview":  "Visão geral",
                    "standings":  "Ranking",
                    "players":  "Estatísticas de jogadores",
-                   "division":  "Divisão",
-                   "allDivisions":  "Todas as divisões",
-                   "elite":  "Elite",
-                   "challenger":  "Challenger",
-                   "rookie":  "Novatos",
                    "tournaments":  "Torneios",
                    "teams":  "Equipes",
                    "playersCount":  "Jogadores",
@@ -158,7 +144,6 @@
                   "unpublish":  "Voltar para rascunho",
                   "draft":  "Rascunho",
                   "published":  "Publicado",
-                  "division":  "Divisão",
                   "role":  "Função",
                   "player":  "Jogador",
                   "adminRole":  "Administrador",

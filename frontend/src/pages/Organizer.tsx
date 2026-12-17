@@ -3,7 +3,6 @@ import {
   CalendarClock,
   Edit3,
   MapPin,
-  RotateCcw,
   ShieldAlert,
   Trophy,
   Users,
@@ -13,40 +12,37 @@ import { Link, Navigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Seo } from "@/components/Seo";
+import { StartTimePicker } from "@/components/StartTimePicker";
 import { EmptyState, PageHeader, TournamentStatusBadge } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
+import { Field, Input, Label, Textarea } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
-import { DROP_MODES, dropModeMeta } from "@/features/drop/modes";
+import {
+  LandingSettingField,
+  landingChanges,
+  landingError,
+  landingSettingOf,
+  type LandingSetting,
+} from "@/features/landing/LandingSettingField";
+import { landingModeLabel } from "@/features/landing/meta";
 import { api, qk } from "@/lib/api";
-import { formatDateTime, statusLabel } from "@/lib/format";
-import { APEX_MAPS, mapLabel } from "@/lib/maps";
-import type { DropMode, TournamentView } from "@/lib/types";
+import { formatDateTime } from "@/lib/format";
+import { mapLabel } from "@/lib/maps";
+import type { TournamentView } from "@/lib/types";
 import { isAdmin, useAuthStore } from "@/store/auth";
-
-/**
- * 组织者工作台：主播 / 爱好者（organizer）自己办的赛事都在这里。
- *
- * 权限口径：能进来的只有 organizer 与 staff（admin / maintainer）。
- * 但「能改哪一场」由后端判定（created_by = 我），前端只负责把不合规的操作藏起来 ——
- * 真正的闸门在 service.AuthorizeTournamentManage，越权 PATCH 会被 403。
- */
-const DROP_MAP_OPTIONS = APEX_MAPS.map((map) => ({ value: map.id, label: map.name }));
 
 interface EditValues {
   title: string;
   description: string;
   startsAt: string;
-  maxTeams: string;
   totalMatches: string;
   roomCode: string;
-  dropMap: string;
-  dropMode: DropMode;
+  landing: LandingSetting;
 }
 
-/** 后端存 UTC，datetime-local 要的是本地时间串。 */
+/** 后端存 UTC，开赛时间选择器要的是本地时间串。 */
 function toLocalInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -59,11 +55,9 @@ function buildDefaults(tournament: TournamentView): EditValues {
     title: tournament.title,
     description: tournament.description,
     startsAt: toLocalInput(tournament.startsAt),
-    maxTeams: String(tournament.maxTeams),
     totalMatches: String(tournament.totalMatches),
     roomCode: "",
-    dropMap: tournament.dropMap,
-    dropMode: (tournament.dropMode as DropMode) ?? "random",
+    landing: landingSettingOf(tournament),
   };
 }
 
@@ -78,12 +72,9 @@ function buildPatch(initial: EditValues, next: EditValues): Record<string, unkno
     const parsed = new Date(next.startsAt);
     if (!Number.isNaN(parsed.getTime())) patch.startsAt = parsed.toISOString();
   }
-  if (next.maxTeams !== initial.maxTeams) patch.maxTeams = Number(next.maxTeams);
   if (next.totalMatches !== initial.totalMatches) patch.totalMatches = Number(next.totalMatches);
   if (next.roomCode.trim().length > 0) patch.roomCode = next.roomCode.trim();
-  if (next.dropMap !== initial.dropMap) patch.dropMap = next.dropMap;
-  if (next.dropMode !== initial.dropMode) patch.dropMode = next.dropMode;
-  return patch;
+  return { ...patch, ...landingChanges(initial.landing, next.landing) };
 }
 
 function EditTournamentDialog({
@@ -99,6 +90,9 @@ function EditTournamentDialog({
   const [initial] = useState<EditValues | null>(() => (tournament ? buildDefaults(tournament) : null));
   const [values, setValues] = useState<EditValues | null>(() => (tournament ? buildDefaults(tournament) : null));
   const [error, setError] = useState<string | null>(null);
+  const landingOpen =
+    tournament?.status === "draft" ||
+    (tournament?.status === "registering" && Date.parse(tournament.startsAt) - Date.now() > 3 * 3600_000);
 
   const mutation = useMutation({
     mutationFn: (patch: Record<string, unknown>) =>
@@ -124,11 +118,6 @@ function EditTournamentDialog({
     setError(null);
     if (values.title.trim().length < 4) {
       setError("赛事标题至少 4 个字符");
-      return;
-    }
-    const maxTeams = Number(values.maxTeams);
-    if (!Number.isFinite(maxTeams) || maxTeams < 2 || maxTeams > 20) {
-      setError("队伍上限需在 2-20 之间");
       return;
     }
     if (Object.keys(patch).length === 0) {
@@ -180,11 +169,10 @@ function EditTournamentDialog({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field>
             <Label htmlFor="org-starts">开赛时间</Label>
-            <Input
+            <StartTimePicker
               id="org-starts"
-              type="datetime-local"
               value={values.startsAt}
-              onChange={(event) => setValues({ ...values, startsAt: event.target.value })}
+              onChange={(startsAt) => setValues({ ...values, startsAt })}
             />
           </Field>
           <Field>
@@ -198,17 +186,6 @@ function EditTournamentDialog({
             />
           </Field>
           <Field>
-            <Label htmlFor="org-max">队伍上限（2-20）</Label>
-            <Input
-              id="org-max"
-              type="number"
-              min={2}
-              max={20}
-              value={values.maxTeams}
-              onChange={(event) => setValues({ ...values, maxTeams: event.target.value })}
-            />
-          </Field>
-          <Field>
             <Label htmlFor="org-total">总局数（1-20）</Label>
             <Input
               id="org-total"
@@ -219,36 +196,15 @@ function EditTournamentDialog({
               onChange={(event) => setValues({ ...values, totalMatches: event.target.value })}
             />
           </Field>
-          <Field>
-            <Label htmlFor="org-map">跳点地图</Label>
-            <Select
-              id="org-map"
-              value={values.dropMap}
-              onChange={(event) => setValues({ ...values, dropMap: event.target.value })}
-            >
-              {DROP_MAP_OPTIONS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field>
-            <Label htmlFor="org-mode">选点模式</Label>
-            <Select
-              id="org-mode"
-              value={values.dropMode}
-              onChange={(event) => setValues({ ...values, dropMode: event.target.value as DropMode })}
-            >
-              {DROP_MODES.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {item.label}
-                </option>
-              ))}
-            </Select>
-            <FieldError>{dropModeMeta(values.dropMode).rule}</FieldError>
-          </Field>
         </div>
+        <LandingSettingField
+          id="org-landing"
+          value={values.landing}
+          teams={tournament?.maxTeams}
+          locked={!landingOpen}
+          error={landingError(values.landing)}
+          onChange={(landing) => setValues({ ...values, landing })}
+        />
 
         {error ? (
           <p className="border border-ember/40 bg-ember/10 px-3 py-2 text-[13px] leading-relaxed text-ember">
@@ -267,27 +223,12 @@ function TournamentCard({
   tournament: TournamentView;
   onEdit: (tournament: TournamentView) => void;
 }) {
-  const queryClient = useQueryClient();
-  const mapName = mapLabel(tournament.dropMap);
-  const mode = (tournament.dropMode as DropMode) ?? "random";
-
-  const resetMutation = useMutation({
-    mutationFn: () => api.resetOrganizerDropBoard(tournament.id, { map: tournament.dropMap, mode }),
-    onSuccess: () => {
-      // 跳点板按 ["drop-board", id, mode] 分键，这里用前缀一次失效全部模式视角。
-      void queryClient.invalidateQueries({ queryKey: ["drop-board"] });
-      toast.success("跳点板已重置，顺位会按当前模式重新生成");
-    },
-    onError: (error) => toast.error((error as Error).message || "重置失败"),
-  });
-
   return (
     <article className="hud-frame clip-notch-sm relative overflow-hidden border border-line/70 bg-panel/60 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <TournamentStatusBadge status={tournament.status} />
-            <Badge tone="muted">{statusLabel(tournament.division)}</Badge>
             <Badge tone="ion">
               <Users className="h-3 w-3" aria-hidden />
               {tournament.confirmedCount}/{tournament.maxTeams}
@@ -305,16 +246,6 @@ function TournamentCard({
             <Edit3 className="h-3.5 w-3.5" />
             编辑
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => resetMutation.mutate()}
-            disabled={resetMutation.isPending}
-            title="清空所有已选点位并重排顺位"
-          >
-            <RotateCcw className={resetMutation.isPending ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
-            重置跳点
-          </Button>
         </div>
       </div>
 
@@ -327,12 +258,12 @@ function TournamentCard({
           <dt className="text-[11px] uppercase tracking-[0.2em] text-muted/70">地图</dt>
           <dd className="mt-0.5 inline-flex items-center gap-1 text-ink">
             <MapPin className="h-3 w-3 text-ember" aria-hidden />
-            {mapName}
+            {tournament.landingMaps.map(mapLabel).join("、") || "—"}
           </dd>
         </div>
         <div>
-          <dt className="text-[11px] uppercase tracking-[0.2em] text-muted/70">选点模式</dt>
-          <dd className="mt-0.5 text-ink">{dropModeMeta(mode).label}</dd>
+          <dt className="text-[11px] uppercase tracking-[0.2em] text-muted/70">落点</dt>
+          <dd className="mt-0.5 text-ink">{landingModeLabel(tournament.landingMode)}</dd>
         </div>
         <div>
           <dt className="text-[11px] uppercase tracking-[0.2em] text-muted/70">已打局数</dt>
@@ -350,11 +281,11 @@ function TournamentCard({
           赛事详情
         </Link>
         <Link
-          to={`/tournaments/${tournament.id}/drop`}
+          to={`/tournaments/${tournament.id}#landing`}
           className="inline-flex items-center gap-1.5 border border-line/70 px-2.5 py-1.5 font-mono text-[12px] uppercase tracking-[0.14em] text-ink transition-colors hover:border-ember hover:text-ember"
         >
           <MapPin className="h-3 w-3" aria-hidden />
-          跳点板
+          落点
         </Link>
       </div>
     </article>
@@ -455,7 +386,7 @@ export default function Organizer() {
       <section className="flex flex-wrap items-center gap-3 border border-line/60 bg-panel/40 px-4 py-3 font-mono text-[11px] uppercase leading-relaxed tracking-[0.14em] text-muted">
         <CalendarClock className="h-3.5 w-3.5 shrink-0 text-ion" aria-hidden />
         改开赛时间会同步改报名截止时间（开赛前 3 小时截止报名，房间码开赛前 5 分钟解锁）；
-        换选点模式会清空旧顺位，下次打开跳点板按新模式重排。
+        落点方式在报名截止后不能再改。
       </section>
 
       {editing ? (

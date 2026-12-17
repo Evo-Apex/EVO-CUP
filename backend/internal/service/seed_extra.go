@@ -260,11 +260,8 @@ func SeedExtraDemo(svc *Service) error {
 				Mode:                model.ModeCasual,
 				TeamSize:            3,
 				Format:              model.FormatPoints,
-				Division:            model.DivisionRookie,
 				MatchPointThreshold: 50,
 				TotalMatches:        4,
-				DropMap:             "broken-moon",
-				DropMode:            model.DropModeRandom,
 				Status:              model.TStatusRegistering,
 				CreatedBy:           caster.ID,
 			}

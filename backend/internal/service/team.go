@@ -59,6 +59,8 @@ type TeamMemberView struct {
 	RankTier       string    `json:"rankTier"`
 	RankTierLabel  string    `json:"rankTierLabel"`
 	PreferredRoles []string  `json:"preferredRoles"`
+	EloRating      float64   `json:"eloRating"` // 和选手卡片同一个读数，报名时算平均 ELO 用
+	EloGames       int       `json:"eloGames"`
 	Role           string    `json:"role"`
 	JoinedAt       time.Time `json:"joinedAt"`
 }
@@ -75,6 +77,8 @@ type TeamView struct {
 	Members     []TeamMemberView `json:"members"`
 	// MercenaryCount 是本队生效中的雇佣兵人数（2026-12-15 起报名时最多算 2 人进人数）。
 	MercenaryCount int `json:"mercenaryCount"`
+	// Elo 是平均 ELO 和社区排名，只有战队详情带。
+	Elo *TeamEloView `json:"elo,omitempty"`
 	// VerifyStatus / VerifyNote 是赛事组对战队资料（队名/缩写/队徽）的审核结论。
 	// 前端据此决定「能不能报名」以及给队长显示哪一句驳回理由。
 	VerifyStatus model.VerifyStatus `json:"verifyStatus"`
@@ -120,6 +124,7 @@ func buildTeamView(team *model.Team, includeInvite bool) *TeamView {
 			item.RankTier = string(member.User.RankTier)
 			item.RankTierLabel = member.User.RankTier.Label()
 			item.PreferredRoles = member.User.PreferredRoles
+			item.EloRating, item.EloGames = playerEloSnapshot(member.User)
 		}
 		view.Members = append(view.Members, item)
 	}
@@ -313,6 +318,11 @@ func (s *Service) TeamDetail(teamID, viewerID string) (*TeamView, error) {
 		return nil, NotFound("战队不存在")
 	}
 	view := buildTeamView(&team, isTeamMember(&team, viewerID))
+	elo, err := s.teamElo(&team)
+	if err != nil {
+		return nil, err
+	}
+	view.Elo = elo
 	return view, s.fillMercenaryCounts([]*TeamView{view})
 }
 
@@ -545,7 +555,7 @@ func (s *Service) RemoveTeamMember(actorID, teamID, targetUserID string) error {
 // registrationStatusOpen 判断一条报名是否「还没结束」。
 //
 // pending / confirmed / waitlist 是「还在这场比赛里」的三种状态
-// （与 chat.go 里「是不是参赛成员」的口径一致）；withdrawn / disqualified
+// （与报名状态机同款口径）；withdrawn / disqualified
 // 已经出局，只剩一条历史记录，不再挡注销。
 func registrationStatusOpen(status model.RegistrationStatus) bool {
 	switch status {
@@ -769,7 +779,7 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 			{"战队成员", &model.TeamMember{}, "team_id = ?", []any{locked.ID}},
 			{"入队申请", &model.TeamApplication{}, "team_id = ?", []any{locked.ID}},
 			{"战队邀请", &model.TeamInvite{}, "team_id = ?", []any{locked.ID}},
-			{"跳点选择", &model.DropPick{}, "team_id = ?", []any{locked.ID}},
+			{"落点", &model.LandingPick{}, "team_id = ?", []any{locked.ID}},
 			{"雇佣兵租借", &model.MercenaryLoan{}, "team_id = ?", []any{locked.ID}},
 			{"雇佣兵关系", &model.MercenaryContract{}, "team_id = ?", []any{locked.ID}},
 			// 转会报价与转会记录同时挂「从哪来」和「到哪去」两列，两个方向都要清。
@@ -1129,10 +1139,10 @@ func (s *Service) UpdateTeam(actor *model.User, teamID string, in UpdateTeamInpu
 	return s.TeamDetail(team.ID, actor.ID)
 }
 
-// InviteToTeam 是「从聊天/战队页直接邀请某人入队」，不要求对方挂着求组队（LFT）。
+// InviteToTeam 是「从战队页直接邀请某人入队」，不要求对方挂着求组队（LFT）。
 //
 // 与 InviteLFT 的区别只有一条：去掉「必须有 open 的 LFT 挂牌」。
-// 聊天里看到一个人打得不错就能拉，这是组队闭环的关键一步；
+// 战队页看到一个人打得不错就能拉，这是组队闭环的关键一步；
 // 反过来说，被邀请方仍然要自己点接受（/api/invites/:id/accept），不存在被动入队。
 func (s *Service) InviteToTeam(actor *model.User, teamID, userID string) (*InviteView, error) {
 	if actor == nil || strings.TrimSpace(actor.ID) == "" {

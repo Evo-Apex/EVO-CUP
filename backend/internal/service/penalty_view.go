@@ -63,7 +63,7 @@ type MyPenaltyView struct {
 
 // myPenaltySelectColumns 是玩家判罚的投影：两张关联表的可空列全部 COALESCE。
 //
-// 与 penaltySelectColumns 同一取舍：chat_mute 没有赛事 / 战队，
+// 与 penaltySelectColumns 同一取舍：人员判罚没有赛事 / 战队，
 // NULL 扫进 string 会让整条请求 500；先在 SQL 层兜平成空串。
 const myPenaltySelectColumns = `penalties.id,
 	penalties.type,
@@ -149,7 +149,7 @@ func latestAppealPerPenalty(rows []myPenaltyAppealRow) map[string]myPenaltyAppea
 // penaltyOwnedBy 判断一条判罚是否属于某个用户（纯函数，便于单测）。
 //
 // 两条资格线，与玩家端契约一一对应：
-//  1. 被判罚本人：penalties.user_id 就是操作人（聊天禁言走这条）；
+//  1. 被判罚本人：penalties.user_id 就是操作人；
 //  2. 被判罚战队队长：判罚挂在战队上时，该队队长能看到全队的历史判罚。
 //
 // 普通队员看不到队伍的判罚：判罚是「队伍被怎么处理过」的记录，

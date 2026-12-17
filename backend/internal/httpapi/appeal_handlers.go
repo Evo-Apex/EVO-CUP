@@ -15,7 +15,7 @@ import (
 //	玩家侧：对一条判罚提交申诉（POST /api/penalties/:id/appeals）、我的申诉（GET /api/me/appeals）
 //	后台侧：申诉队列（GET /api/admin/appeals）、通过 / 驳回（PATCH /api/admin/appeals/:id）
 //
-// 为什么不把这些接口塞进 penaltyHandler：那个类型是「判罚总账 + 聊天举报」的
+// 为什么不把这些接口塞进 penaltyHandler：那个类型是「判罚总账」的
 // 治理入口，只读/写判罚本身；申诉是玩家对判罚发起的另一条流程（提交、排队、审核），
 // 单独一个类型后，路由那一段读起来就是「申诉」四个动作，而不是又长了四行的大杂烩。
 //

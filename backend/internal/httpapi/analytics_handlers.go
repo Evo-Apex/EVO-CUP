@@ -62,9 +62,8 @@ func firstHeader(c *gin.Context, names ...string) string {
 }
 
 // report 返回最近 days 天的流量看板（admin）。
-// actor 决定 IP 榜口径：超管看 ip_raw 完整地址，其余看脱敏段（v33 · C10）。
 func (h *analyticsHandler) report(c *gin.Context) {
-	res, err := h.svc.AnalyticsReport(queryInt(c, "days", 14), currentUser(c))
+	res, err := h.svc.AnalyticsReport(queryInt(c, "days", 14))
 	if err != nil {
 		respondError(c, err)
 		return

@@ -20,8 +20,6 @@ import (
 
 // AdminTodo 是后台今日待办看板。
 type AdminTodo struct {
-	// PendingApplications 是待审核的社区办赛申请总数（不限今天，积压就该看见）。
-	PendingApplications int64 `json:"pendingApplications"`
 	// TodayTournaments 是今天（UTC 当天）开赛的赛事数，与 Tournaments 的长度一致。
 	TodayTournaments int64 `json:"todayTournaments"`
 	// MatchesWithoutResults 是仍是 scheduled 的单局数（见 summarizeTodo 里的口径说明）。
@@ -111,12 +109,10 @@ func summarizeTodo(
 	tours []model.Tournament,
 	regs []todoRegCount,
 	matches []todoMatchCount,
-	pending int64,
 	dayStart, dayEnd time.Time,
 ) AdminTodo {
 	todo := AdminTodo{
-		PendingApplications: pending,
-		Tournaments:         make([]AdminTodoTournament, 0, len(tours)),
+		Tournaments: make([]AdminTodoTournament, 0, len(tours)),
 	}
 	for i := range tours {
 		t := &tours[i]
@@ -158,12 +154,6 @@ func (s *Service) AdminTodos(actor *model.User) (*AdminTodo, error) {
 	}
 	dayStart, dayEnd := todoDayBounds(time.Now())
 
-	var pending int64
-	if err := s.DB.Model(&model.TournamentApplication{}).
-		Where("status = ?", model.ApplicationPending).Count(&pending).Error; err != nil {
-		return nil, ErrFromDB(err, "统计待审核申请失败")
-	}
-
 	var tours []model.Tournament
 	if err := s.DB.Where("starts_at >= ? AND starts_at < ?", dayStart, dayEnd).
 		Order("starts_at ASC").Find(&tours).Error; err != nil {
@@ -193,6 +183,6 @@ func (s *Service) AdminTodos(actor *model.User) (*AdminTodo, error) {
 		return nil, ErrFromDB(err, "统计单局状态失败")
 	}
 
-	todo := summarizeTodo(tours, regs, matches, pending, dayStart, dayEnd)
+	todo := summarizeTodo(tours, regs, matches, dayStart, dayEnd)
 	return &todo, nil
 }

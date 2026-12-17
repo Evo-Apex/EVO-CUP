@@ -35,8 +35,6 @@ const (
 	PermAuditRead = "audit.read"
 	// PermAuditExport 允许导出审计 CSV。
 	PermAuditExport = "audit.export"
-	// PermApplicationsReview 允许审核社区办赛申请（通过即自动建 draft 赛事）。
-	PermApplicationsReview = "applications.review"
 	// PermRegistrationsManage 允许在后台管理报名记录（审核 / 递补 / 移出 / 恢复）。
 	PermRegistrationsManage = "registrations.manage"
 	// PermUsersPassword 允许给用户重置 / 修改登录密码。
@@ -52,20 +50,18 @@ const (
 	PermTeamsManage = "teams.manage"
 	// PermTournamentsCreate 允许创建赛事（含复刻）。
 	PermTournamentsCreate = "tournaments.create"
-	// PermTournamentsUpdate 允许编辑赛事（状态 / 组别 / 局数 / 计分参数）。
+	// PermTournamentsUpdate 允许编辑赛事（状态 / 参赛门槛 / 局数 / 计分参数）。
 	PermTournamentsUpdate = "tournaments.update"
 	// PermTournamentsDelete 允许硬删除赛事。
 	PermTournamentsDelete = "tournaments.delete"
 	// PermTournamentsManage 是旧版粗粒度赛事管理键，保留为别名。
 	PermTournamentsManage = "tournaments.manage"
+	// PermEloManage 允许导入 Overstat 赛果、绑定选手账号、手动改 ELO。
+	PermEloManage = "elo.manage"
 	// PermNewsPublish 允许发布 / 下架资讯（含草稿流转）。
 	PermNewsPublish = "news.publish"
 	// PermNewsManage 是旧版粗粒度资讯管理键，保留为别名。
 	PermNewsManage = "news.manage"
-	// PermChatDelete 允许撤回任意聊天消息。
-	PermChatDelete = "chat.delete"
-	// PermChatManage 是旧版粗粒度聊天治理键，保留为别名。
-	PermChatManage = "chat.manage"
 	// PermFeedbackRead 允许查看反馈详情（只读）。
 	PermFeedbackRead = "feedback.read"
 	// PermFeedbackManage 允许推进反馈状态（处置）。
@@ -80,12 +76,6 @@ const (
 	PermRolesManage = "roles.manage"
 	// PermAnalyticsRead 允许查看站点分析看板。
 	PermAnalyticsRead = "analytics.read"
-	// PermThemeManage 允许改站点外观：EVO 域名与皮肤 / 主题。
-	//
-	// 域名与皮肤是「玩家看到什么」的外观权限，不该和站点通用设置（SMTP、
-	// 第三方对接这类会影响整站行为的配置）共用一格 —— 换皮的运营不必同时拿到
-	// 「改邮件服务器」的能力，反之亦然。
-	PermThemeManage = "theme.manage"
 	// PermSettingsManage 允许改站点通用设置（站点级配置）。
 	PermSettingsManage = "settings.manage"
 	// PermPermissionsManage 允许改角色权限矩阵本身。
@@ -123,15 +113,12 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermBackupRestore, Label: "备份恢复", Group: permissionGroupBackup},
 	{Key: PermAuditRead, Label: "审计查看", Group: permissionGroupAudit},
 	{Key: PermAuditExport, Label: "审计导出", Group: permissionGroupAudit},
-	// 社区治理：申请 / 反馈 / 申诉 / 聊天。
-	{Key: PermApplicationsReview, Label: "办赛申请审核", Group: permissionGroupCommunity},
+	// 社区治理：反馈 / 申诉。
 	{Key: PermFeedbackRead, Label: "查看反馈", Group: permissionGroupCommunity},
 	{Key: PermFeedbackManage, Label: "反馈处置", Group: permissionGroupCommunity},
 	{Key: PermAppealsRead, Label: "查看申诉", Group: permissionGroupCommunity},
 	{Key: PermAppealsReview, Label: "申诉复核", Group: permissionGroupCommunity},
 	{Key: PermAppealsManage, Label: "申诉处置（旧版）", Group: permissionGroupCommunity},
-	{Key: PermChatDelete, Label: "撤回消息", Group: permissionGroupCommunity},
-	{Key: PermChatManage, Label: "聊天治理（旧版）", Group: permissionGroupCommunity},
 	// 运营：用户 / 战队 / 赛事 / 报名 / 资讯。
 	{Key: PermUsersPassword, Label: "修改用户密码", Group: permissionGroupOps},
 	{Key: PermUsersManage, Label: "用户管理（旧版）", Group: permissionGroupOps},
@@ -142,6 +129,7 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermTournamentsDelete, Label: "删除赛事", Group: permissionGroupOps},
 	{Key: PermTournamentsManage, Label: "赛事管理（旧版）", Group: permissionGroupOps},
 	{Key: PermRegistrationsManage, Label: "报名管理", Group: permissionGroupOps},
+	{Key: PermEloManage, Label: "ELO 和赛果导入", Group: permissionGroupOps},
 	{Key: PermNewsPublish, Label: "发布资讯", Group: permissionGroupOps},
 	{Key: PermNewsManage, Label: "资讯管理（旧版）", Group: permissionGroupOps},
 	// 站点级元权限：谁能改「谁有什么能力」、谁能改站点行为、谁能换皮。
@@ -149,7 +137,6 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermRolesManage, Label: "角色管理", Group: permissionGroupSite},
 	{Key: PermPermissionsManage, Label: "权限管理", Group: permissionGroupSite},
 	{Key: PermSettingsManage, Label: "站点设置", Group: permissionGroupSite},
-	{Key: PermThemeManage, Label: "域名与主题", Group: permissionGroupSite},
 	{Key: PermAnalyticsRead, Label: "站点分析", Group: permissionGroupSite},
 }
 
@@ -187,7 +174,6 @@ var permissionAliases = []permissionAlias{
 	{PermUsersManage, []string{PermUsersPassword}},
 	{PermTeamsManage, []string{PermTeamsMembers}},
 	{PermNewsManage, []string{PermNewsPublish}},
-	{PermChatManage, []string{PermChatDelete}},
 	// 处置类能力天然包含「看」：给 manage 就等于给 read，但反过来不成立。
 	{PermFeedbackManage, []string{PermFeedbackRead}},
 	{PermAppealsManage, []string{PermAppealsRead, PermAppealsReview}},
@@ -217,7 +203,7 @@ func resolvePermissionAliases(permissions map[string]bool, explicit map[string]b
 
 // maintainerPermissions 是管理维护员默认拿到的能力。
 //
-// 有意排除的七项：备份下载 / 备份恢复 / 审计导出 / 主题 / 站点设置 /
+// 有意排除的六项：备份下载 / 备份恢复 / 审计导出 / 主题 / 站点设置 /
 // 权限矩阵 / 角色管理。它们要么一次动作就能把整库带走（备份），要么能改
 // 「谁有什么能力」（权限矩阵、角色管理），要么能改「玩家看到什么」
 // （域名与主题）或整站行为（站点设置），超出「维护日常内容」的职责边界。
@@ -226,7 +212,6 @@ func resolvePermissionAliases(permissions map[string]bool, explicit map[string]b
 // 它们仍是 BulkManagePermission 与历史 handler 的闸门，维护员此前的批量
 // 删除 / 报名处理能力不能因为细分而凭空消失。
 var maintainerPermissions = []string{
-	PermApplicationsReview,
 	PermRegistrationsManage,
 	PermUsersPassword,
 	PermUsersManage,
@@ -236,10 +221,9 @@ var maintainerPermissions = []string{
 	PermTournamentsUpdate,
 	PermTournamentsDelete,
 	PermTournamentsManage,
+	PermEloManage,
 	PermNewsPublish,
 	PermNewsManage,
-	PermChatDelete,
-	PermChatManage,
 	PermFeedbackRead,
 	PermFeedbackManage,
 	PermAppealsRead,

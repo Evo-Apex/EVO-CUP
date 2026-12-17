@@ -1,5 +1,3 @@
-import { BRAND_APEXNEXUS, brandById, type BrandId } from "./brand";
-
 /**
  * SEO 基础设施：站点常量 / 路由默认 meta / 绝对 URL / 站点级结构化数据。
  *
@@ -9,22 +7,26 @@ import { BRAND_APEXNEXUS, brandById, type BrandId } from "./brand";
  * 3. Organization + WebSite 两份全站 JSON-LD 只在这里定义一次，任何页面挂 <Seo /> 都自动带上。
  */
 
-/**
- * 站点级常量。品牌可见值（名称 / 标语 / logo / 分享图）来自品牌注册表的
- * **站点默认品牌**（ApexNexus）；evo 皮肤的品牌档案见 lib/brand.ts，
- * <Seo /> 按当前皮肤取档案覆盖。换正式域名只改 placeholderOrigin。
- */
+/** 站点级常量。换正式域名只改 placeholderOrigin，或构建时注入 VITE_SITE_URL。 */
 export const SITE = {
-  ...BRAND_APEXNEXUS,
+  name: "EVO CUP",
+  shortName: "EVO CUP",
+  tagline: "Apex 社区赛指挥中枢",
+  defaultTitle: "EVO CUP · Apex 社区赛指挥中枢",
+  defaultDescription:
+    "EVO CUP 是面向 Apex 英雄玩家的社区赛平台：战队集结、20 队名额锁定、候补自动递补、赛程日历与 ALGS 实时积分榜。",
+  /** 默认分享图：EVO 图标（1024×1024，方图）。补一张 1200×630 的专用 OG 图后改这里即可。 */
+  defaultImage: "/assets/evo/evo.png",
+  defaultImageWidth: 1024,
+  defaultImageHeight: 1024,
   /** 已知尺寸的站内图片前缀：只有这些才敢声明 og:image:width / height。 */
-  knownImagePrefixes: [
-    "/assets/hero-arena.webp",
-    "/assets/covers/",
-    "/assets/brand/apexnexus.png",
-    "/assets/evo/evo.png",
-  ],
+  knownImagePrefixes: ["/assets/evo/evo.png"],
+  logo: "/assets/evo/evo.png",
+  logoWidth: 1024,
+  logoHeight: 1024,
   locale: "zh_CN",
   lang: "zh-CN",
+  themeColor: "#06070a",
   contactEmail: "ops@apexnexus.example",
   /**
    * 占位域名：robots.txt / sitemap.xml / index.html 里写死的都是它。
@@ -102,13 +104,12 @@ export function clampText(text: string, max = 160): string {
   return `${(lastStop > max * 0.6 ? cut.slice(0, lastStop) : cut).trim()}…`;
 }
 
-/** 标题补站点后缀；已经带站点名的（首页那种）不重复加。brandId 缺省站点默认品牌。 */
-export function withSiteSuffix(title: string, brandId?: BrandId): string {
-  const brand = brandById(brandId);
+/** 标题补站点后缀；已经带站点名的（首页那种）不重复加。 */
+export function withSiteSuffix(title: string): string {
   const clean = (title ?? "").trim();
-  if (!clean) return brand.defaultTitle;
-  if (clean.includes(brand.name)) return clean;
-  return `${clean} · ${brand.name}`;
+  if (!clean) return SITE.defaultTitle;
+  if (clean.includes(SITE.name)) return clean;
+  return `${clean} · ${SITE.name}`;
 }
 
 /** 私密路由：后台、个人中心、登录注册。这些路径一律 noindex。 */
@@ -128,53 +129,48 @@ const ROUTE_META: Record<string, RouteMeta> = {
   "/tournaments": {
     title: "赛事矩阵 · 社区赛报名",
     description:
-      "浏览 ApexNexus 全部社区赛事：20 队名额锁定、候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。",
+      "浏览 EVO CUP 全部社区赛事：20 队名额锁定、候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。",
   },
   "/calendar": {
     title: "赛程日历 · 赛季时间轴",
     description:
-      "按天查看 ApexNexus 全部社区赛事与官方赛程：报名截止、开赛时间与比赛轮次，支持按月切换与筛选。",
+      "按天查看 EVO CUP 全部社区赛事与官方赛程：报名截止、开赛时间与比赛轮次，支持按月切换与筛选。",
   },
   "/news": {
     title: "作战资讯 · 赛事预告与规则",
     description: "赛事预告、版本动态与社区规则，由官方裁判组发布；每篇资讯带封面、标签与全文阅读。",
   },
   "/points": {
-    title: "赛事积分中心 · ALGS 积分榜",
-    description: "按组别汇总整个赛季的战队积分、排名与选手数据，赛点制夺冠判定与积分榜冻结状态实时同步。",
+    title: "赛事积分中心 · 战队和选手 ELO 排名",
+    description: "EVO CUP 社区的战队和选手 ELO 排名，以及击杀、助攻、伤害等数据之最。",
   },
   "/teams": {
     title: "我的战队",
     description:
-      "创建或加入 ApexNexus 战队：人数不限，满 3 人就能报名 20 队社区赛事；入队走转会邀请。",
+      "创建或加入 EVO CUP 战队：人数不限，满 3 人就能报名 20 队社区赛事；入队走转会邀请。",
   },
   "/hall": {
     title: "集结大厅 · 招募 / 求组 / 素材",
     description: "战队招募、自由人求组与高光素材集中发布的大厅，按位置与类型筛选，找到下一支战队。",
   },
-  "/tools": {
-    title: "工具箱 · 画质 / 启动项 / 武器库",
-    description:
-      "Apex 工具箱：画质配置生成 videoconfig.txt 参考文本、启动项命令行、20 把武器数据库、封禁申诉入口与地图服务器参考，全部本地计算。",
-  },
   "/feedback": {
     title: "反馈中心 · SIGNAL CHANNEL",
     description:
-      "ApexNexus 反馈中心：功能建议、Bug 与体验问题都收，无需登录即可提交，页面路径自动带入，按「提交 → 分诊 → 处理」推进。",
+      "EVO CUP 反馈中心：功能建议、Bug 与体验问题都收，无需登录即可提交，页面路径自动带入，按「提交 → 分诊 → 处理」推进。",
   },
   "/login": {
     title: "登录 · 接入指挥网",
-    description: "登录 ApexNexus，管理战队、赛事报名与积分战绩。",
+    description: "登录 EVO CUP，管理战队、赛事报名与积分战绩。",
     noIndex: true,
   },
   "/register": {
     title: "注册 · 建立作战档案",
-    description: "注册 ApexNexus 账号，创建或加入战队，报名社区赛事并同步 ALGS 积分。",
+    description: "注册 EVO CUP 账号，创建或加入战队，报名社区赛事并同步 ALGS 积分。",
     noIndex: true,
   },
   "/profile": {
     title: "个人中心",
-    description: "管理 ApexNexus 账号资料、段位截图与所属战队。",
+    description: "管理 EVO CUP 账号资料、段位截图与所属战队。",
     noIndex: true,
   },
 };
@@ -193,7 +189,7 @@ const DYNAMIC_ROUTES: Array<{ test: RegExp; meta: RouteMeta }> = [
     test: /^\/news\/[^/]+$/,
     meta: {
       title: "资讯详情",
-      description: "ApexNexus 官方裁判组发布的赛事预告、版本动态与社区规则。",
+      description: "EVO CUP 官方裁判组发布的赛事预告、版本动态与社区规则。",
       type: "article",
     },
   },
@@ -209,7 +205,7 @@ const DYNAMIC_ROUTES: Array<{ test: RegExp; meta: RouteMeta }> = [
     test: /^\/admin(\/.*)?$/,
     meta: {
       title: "后台管理",
-      description: "ApexNexus 赛事后台。",
+      description: "EVO CUP 赛事后台。",
       noIndex: true,
     },
   },
@@ -226,24 +222,23 @@ export function resolveRouteMeta(input: string): RouteMeta | null {
   return null;
 }
 
-/** 站点级 Organization 节点：全站共用一份，页面节点用 @id 引用它。brandId 缺省站点默认品牌。 */
-export function organizationNode(brandId?: BrandId): JsonLdNode {
+/** 站点级 Organization 节点：全站共用一份，页面节点用 @id 引用它。 */
+export function organizationNode(): JsonLdNode {
   const origin = siteOrigin();
-  const brand = brandById(brandId);
   return {
     "@type": "Organization",
     "@id": `${origin}/#organization`,
-    name: brand.name,
-    alternateName: brand.tagline,
+    name: SITE.name,
+    alternateName: SITE.tagline,
     url: `${origin}/`,
-    description: brand.defaultDescription,
+    description: SITE.defaultDescription,
     logo: {
       "@type": "ImageObject",
       "@id": `${origin}/#logo`,
-      url: absoluteUrl(brand.logo),
-      width: brand.logoWidth,
-      height: brand.logoHeight,
-      caption: brand.name,
+      url: absoluteUrl(SITE.logo),
+      width: SITE.logoWidth,
+      height: SITE.logoHeight,
+      caption: SITE.name,
     },
     image: { "@id": `${origin}/#logo` },
     contactPoint: [
@@ -258,16 +253,15 @@ export function organizationNode(brandId?: BrandId): JsonLdNode {
 }
 
 /** 站点级 WebSite 节点。没做站内搜索 URL，所以不写 SearchAction（写了也走不通）。 */
-export function websiteNode(brandId?: BrandId): JsonLdNode {
+export function websiteNode(): JsonLdNode {
   const origin = siteOrigin();
-  const brand = brandById(brandId);
   return {
     "@type": "WebSite",
     "@id": `${origin}/#website`,
     url: `${origin}/`,
-    name: brand.name,
-    alternateName: brand.tagline,
-    description: brand.defaultDescription,
+    name: SITE.name,
+    alternateName: SITE.tagline,
+    description: SITE.defaultDescription,
     inLanguage: SITE.lang,
     publisher: { "@id": `${origin}/#organization` },
   };
@@ -317,12 +311,8 @@ function sanitizeNode(raw: JsonLdNode): JsonLdNode | null {
  * 组装一个页面的完整 @graph：Organization + WebSite + 页面自己的节点。
  * 页面传 WebSite / Organization 时会被丢掉（站点级已经覆盖），其余节点按 @type+name 去重。
  */
-export function buildSiteGraph(
-  page?: JsonLdNode | JsonLdNode[] | null,
-  pageUrl?: string,
-  brandId?: BrandId,
-): JsonLdNode {
-  const nodes: JsonLdNode[] = [organizationNode(brandId), websiteNode(brandId)];
+export function buildSiteGraph(page?: JsonLdNode | JsonLdNode[] | null, pageUrl?: string): JsonLdNode {
+  const nodes: JsonLdNode[] = [organizationNode(), websiteNode()];
   const incoming = Array.isArray(page) ? page : page ? [page] : [];
   const seen = new Set<string>(nodes.map((node) => `${node["@type"]}|${node["@id"] ?? ""}`));
 

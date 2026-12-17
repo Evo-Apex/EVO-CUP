@@ -391,7 +391,7 @@ func (s *Service) DeleteTeamByAdmin(actor *model.User, teamID string) error {
 			{"转会报价", &model.TransferOffer{}, "from_team_id = ? OR to_team_id = ?", []any{team.ID, team.ID}},
 			{"转会记录", &model.Transfer{}, "from_team_id = ? OR to_team_id = ?", []any{team.ID, team.ID}},
 			{"赛事报名", &model.Registration{}, "team_id = ?", []any{team.ID}},
-			{"跳点选择", &model.DropPick{}, "team_id = ?", []any{team.ID}},
+			{"落点", &model.LandingPick{}, "team_id = ?", []any{team.ID}},
 			{"单局成绩", &model.MatchResult{}, "team_id = ?", []any{team.ID}},
 			{"雇佣兵关系", &model.MercenaryContract{}, "team_id = ?", []any{team.ID}},
 		}

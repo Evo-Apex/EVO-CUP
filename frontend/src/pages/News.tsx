@@ -23,7 +23,6 @@ import {
 import { api, qk } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { NewsPost } from "@/lib/types";
-import { useBrand } from "@/lib/brand";
 
 /** 后端 limit 上限 50，资讯列表一次取满，关键词在本地过滤（接口不支持 q）。 */
 const LIST_LIMIT = 50;
@@ -134,7 +133,6 @@ function NewsRail({
 }
 
 export default function News() {
-  const brand = useBrand();
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   // 标签与关键词都能从 /news?tag=xxx&q=yyy 恢复，分享/刷新不丢筛选。
@@ -215,7 +213,7 @@ export default function News() {
     () => ({
       "@context": "https://schema.org",
       "@type": "Blog",
-      name: `${brand.name} ${t("news.title", "作战资讯")}`,
+      name: `EVO CUP ${t("news.title", "作战资讯")}`,
       description: t("news.subtitle", "赛事预告、版本动态与社区规则，由官方裁判组发布。"),
       inLanguage: "zh-CN",
     }),

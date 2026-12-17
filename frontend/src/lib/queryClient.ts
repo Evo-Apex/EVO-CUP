@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
 /**
- * 全局查询默认值（性能相关，改动请同步 docs/PERFORMANCE.md）。
+ * 全局查询默认值（性能相关，改动请实测吞吐）。
  *
  * - staleTime 60s：数据在 1 分钟内视为新鲜，路由来回切换不会重新打接口，
  *   这也是「路由切换不重复请求」的主要开关（默认 0 会在每次 mount 时重取）。

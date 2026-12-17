@@ -222,16 +222,14 @@ TRUSTED_PROXIES=127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00
 | 退赛 | `POST /api/tournaments/:id/withdraw` | ❌ 401 | ❌ 403 | ✅ | ❌ 403 |
 | 签到 | `POST /api/tournaments/:id/checkin` | ❌ 401 | ❌ 403 | ✅（需 confirmed + 窗口内） | ❌ 403 |
 | 取房间码 | `GET /api/tournaments/:id/room-code` | ❌ 401 | 需 confirmed + 已签到 + 已解锁 | 同左 | ✅ 直通（裁判排障） |
-| 选点 | `POST /api/tournaments/:id/drop-board/pick` | ❌ 401 | ❌ 403（队员不可代选） | ✅（须轮到本队） | ❌ 403 |
-| 重置跳点板 | `POST /api/admin/tournaments/:id/drop-board/reset` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ + 审计 |
+| 选点 | `POST /api/tournaments/:id/landing/pick` | ❌ 401 | ❌ 403（队员不可代选） | ✅（须轮到本队） | ❌ 403 |
+| 重新抽落点 | `POST /api/tournaments/:id/landing/reset` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ + 审计 |
 | 申请观战 | `POST /api/tournaments/:id/spectate` | ❌ 401 | ✅（未参赛、名额未满） | ✅ | ✅ |
 | 撤回观战 | `DELETE /api/tournaments/:id/spectate` | ❌ 401 | 仅自己 | 同左 | 同左 |
 | 查观战名单 | `GET /api/admin/tournaments/:id/spectators` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ |
 | 发大厅帖 | `POST /api/hall` | ❌ 401 | ✅（挂战队须是队内成员） | ✅ | ✅（可挂任意战队） |
 | 删大厅帖 | `DELETE /api/hall/:id` | ❌ 401 | 仅自己的 | 仅自己的 | ✅ + 审计 |
 | 评论 / 点赞 | `POST /api/hall/:id/comments`、`/like` | ❌ 401 | ✅ | ✅ | ✅ |
-| 提交办赛申请 | `POST /api/tournament-applications` | ❌ 401 | ✅（最多 3 条待审） | ✅ | ✅ |
-| 审核办赛申请 | `PATCH /api/admin/tournament-applications/:id` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ + 审计 |
 | 改用户角色 | `PATCH /api/admin/users/:id` | ❌ 401 | ❌ 403 | ❌ 403 | ✅（不能给自己降级） |
 | 建 / 改赛、建单局、录成绩、删单局 | `/api/admin/tournaments*`、`/api/admin/matches*` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ + 审计 |
 | 读后台列表 | `/api/admin/{stats,users,teams,registrations,audit,analytics,news,feedback}` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ |
@@ -328,7 +326,7 @@ TRUSTED_PROXIES=127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00
 ### 6.5 公开列表的 ETag / 缓存
 
 - 只有**与登录态无关**的公开列表走 `respondPublicJSON`（赛事列表 / 报名名单 /
-  单赛事积分榜 / 组别榜 / 资讯 / 求组队 / 战队名册）。
+  单赛事积分榜 / 积分中心 / 资讯 / 求组队 / 战队名册）。
 - 这些响应里的敏感字段本来就是空值：公开报名名单的 `contactQq`、`lastRankScreenshotUrl`、
   `seasonBadges`、`roster` 恒为空；战队名册不含 `inviteCode`。
 - **新增接口时注意**：任何带 `myRegistration` / `liked` / 个人资料的响应**禁止**
@@ -348,7 +346,7 @@ TRUSTED_PROXIES=127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00
 ## 7. 已知限制与后续
 
 1. **限流是单机内存**：多实例要全局精确限流得换 Redis（`INCR` + `EXPIRE` 或 Lua），
-   代价是每个请求多一次 Redis 往返（见 `docs/PERFORMANCE.md` v8.5 的往返实测）。
+   代价是每个请求多一次 Redis 往返。
 2. **没有账号级锁定**：撞库只受 IP 限流约束，分布式 IP 仍然可以慢速试密码；
    下一步可加"同账号连续失败 N 次锁 15 分钟"。
 3. **JWT 无法吊销**：`TokenTTL = 72h`，改密码 / 封号都不会让旧 token 立刻失效。

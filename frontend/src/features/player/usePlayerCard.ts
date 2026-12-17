@@ -12,6 +12,7 @@ import type {
   RankTier,
   PlayerTeamRole,
   Position,
+  TeamBrief,
 } from "@/lib/types";
 import {
   ELO_TREND_LIMIT,
@@ -52,6 +53,8 @@ export interface PlayerCardView {
   createdAt: string | null;
   team: PlayerProfile["team"];
   teamHistory: PlayerTeamHistoryItem[];
+  /** 现在当雇佣兵的战队。 */
+  mercenaryTeams: TeamBrief[];
   /** null = 战绩接口不可用（降级）；对象 = 真实数据（可能是全零）。 */
   stats: PlayerStats | null;
   /** null = 战绩接口不可用（降级）；[] = 接口正常但确实没有比赛。 */
@@ -86,12 +89,12 @@ function count(value: unknown): number {
 /** 后端字段可能因版本差异缺失 / 为 null：统一补成 0，别让 UI 出现 NaN。 */
 function normalizeStats(stats: PlayerStats | null | undefined): PlayerStats {
   return {
+    events: count(stats?.events),
+    games: count(stats?.games),
     kills: count(stats?.kills),
-    matches: count(stats?.matches),
-    points: count(stats?.points),
-    wins: count(stats?.wins),
-    bestPlacement: count(stats?.bestPlacement),
-    rank: count(stats?.rank),
+    assists: count(stats?.assists),
+    damage: count(stats?.damage),
+    bestKills: count(stats?.bestKills),
   };
 }
 
@@ -139,11 +142,11 @@ function normalizeMatches(items: unknown): PlayerRecentMatch[] {
       key: text(item.key) || `match-${index}`,
       tournamentId: text(item.tournamentId),
       tournamentTitle: text(item.tournamentTitle),
-      matchNumber: count(item.matchNumber),
-      mapName: text(item.mapName),
+      games: count(item.games),
       placement: count(item.placement),
       kills: count(item.kills),
       points: count(item.points),
+      eloDelta: typeof item.eloDelta === "number" ? item.eloDelta : null,
       playedAt: item.playedAt ?? null,
     }));
 }
@@ -174,6 +177,7 @@ function toView(
     createdAt: profile.createdAt ?? null,
     team: normalizeTeam(profile) ?? fallbackTeam(fallback?.teamName),
     teamHistory: normalizeHistory(profile.teamHistory),
+    mercenaryTeams: Array.isArray(profile.mercenaryTeams) ? profile.mercenaryTeams : [],
     stats: normalizeStats(profile.stats),
     recentMatches: normalizeMatches(profile.recentMatches),
     // eloRating / eloGames 还没进 lib/types 的 PlayerProfile（lead 在接线），
@@ -204,6 +208,7 @@ function degradedView(
     createdAt: null,
     team: fallbackTeam(fallback?.teamName),
     teamHistory: [],
+    mercenaryTeams: [],
     stats: null,
     recentMatches: null,
     // 降级卡片只有列表页的公开字段，没有 ELO 可读：显示「暂无」而不是假分数。

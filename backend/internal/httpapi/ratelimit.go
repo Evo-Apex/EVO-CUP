@@ -16,7 +16,7 @@ import (
 //
 // 为什么放在进程内而不是 Redis：
 //   - 目标是把撞库 / 刷接口 / 爬全部列表的请求在单机就拦掉，不需要跨实例精确一致；
-//   - 每次判定只有一次 map 查找 + 几次浮点运算，P99 开销可以忽略（见 docs/PERFORMANCE.md v10）；
+//   - 每次判定只有一次 map 查找 + 几次浮点运算，P99 开销可以忽略；
 //   - Redis 挂掉时限流不会跟着失效（这是最需要它的时刻）。
 //
 // 每条请求会同时消耗两种桶：
@@ -56,9 +56,6 @@ func defaultRateRules() []rateRule {
 		{name: "auth_register", method: http.MethodPost, path: "/api/auth/register", limit: 5},
 		// 上传：图片重编码是 CPU 活，10/min 够正常换头像，也能挡住「批量传图」打满核。
 		{name: "uploads", method: http.MethodPost, path: "/api/uploads", limit: 10},
-		// 聊天发送：10 条/分钟。服务层还有一层「每人 10 条/分钟 + 重复刷屏」的软限，
-		// 路由层这条主要挡住「同一 IP 开一堆小号刷屏」。
-		{name: "chat_send", method: http.MethodPost, path: "/api/chat/messages", limit: 10},
 		{name: "feedback", method: http.MethodPost, path: "/api/feedback", limit: 10},
 		{name: "analytics_track", method: http.MethodPost, path: "/api/analytics/track", limit: 60},
 	}

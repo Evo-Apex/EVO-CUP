@@ -41,7 +41,6 @@ func TestPenaltyTypeLabel(t *testing.T) {
 		{model.PenaltyDisqualify, "取消资格"},
 		{model.PenaltyWithdraw, "移出报名"},
 		{model.PenaltyZeroResult, "单局置零"},
-		{model.PenaltyChatMute, "聊天禁言"},
 		// 未知类型不能回空串：后台表格里出现一格空白，运营会以为是渲染 bug。
 		{model.PenaltyType("ban"), "未知判罚"},
 		{model.PenaltyType(""), "未知判罚"},
@@ -86,28 +85,28 @@ func TestNormalizePenaltyInput(t *testing.T) {
 		{
 			name: "禁言：只有用户，赛事与战队留空",
 			in: PenaltyInput{
-				Type: model.PenaltyChatMute, UserID: "u1", Reason: "刷屏",
+				Type: model.PenaltyDisqualify, UserID: "u1", Reason: "刷屏",
 			},
 			want: PenaltyInput{
-				Type: model.PenaltyChatMute, UserID: "u1", Reason: "刷屏",
+				Type: model.PenaltyDisqualify, UserID: "u1", Reason: "刷屏",
 			},
 		},
 		{
 			name: "原因恰好 300 字通过",
 			in: PenaltyInput{
-				Type: model.PenaltyChatMute, UserID: "u1", Reason: longReason,
+				Type: model.PenaltyDisqualify, UserID: "u1", Reason: longReason,
 			},
 			want: PenaltyInput{
-				Type: model.PenaltyChatMute, UserID: "u1", Reason: longReason,
+				Type: model.PenaltyDisqualify, UserID: "u1", Reason: longReason,
 			},
 		},
 		{
 			name: "证据链接恰好 512 通过",
 			in: PenaltyInput{
-				Type: model.PenaltyChatMute, UserID: "u1", EvidenceURL: longEvidence,
+				Type: model.PenaltyDisqualify, UserID: "u1", EvidenceURL: longEvidence,
 			},
 			want: PenaltyInput{
-				Type: model.PenaltyChatMute, UserID: "u1", EvidenceURL: longEvidence,
+				Type: model.PenaltyDisqualify, UserID: "u1", EvidenceURL: longEvidence,
 			},
 		},
 		{
@@ -123,7 +122,7 @@ func TestNormalizePenaltyInput(t *testing.T) {
 		{
 			name: "原因超长（301 字）",
 			in: PenaltyInput{
-				Type: model.PenaltyChatMute, UserID: "u1",
+				Type: model.PenaltyDisqualify, UserID: "u1",
 				Reason: strings.Repeat("判", penaltyReasonMax+1),
 			},
 			wantErr: true,
@@ -131,14 +130,14 @@ func TestNormalizePenaltyInput(t *testing.T) {
 		{
 			name: "证据链接超长（513 字节）",
 			in: PenaltyInput{
-				Type: model.PenaltyChatMute, UserID: "u1",
+				Type: model.PenaltyDisqualify, UserID: "u1",
 				EvidenceURL: strings.Repeat("a", penaltyEvidenceMax+1),
 			},
 			wantErr: true,
 		},
 		{
 			name:    "没有任何处罚对象",
-			in:      PenaltyInput{Type: model.PenaltyChatMute, Reason: "刷屏"},
+			in:      PenaltyInput{Type: model.PenaltyDisqualify, Reason: "刷屏"},
 			wantErr: true,
 		},
 	}
@@ -175,7 +174,6 @@ func TestPenaltyTypeFilter(t *testing.T) {
 		{" disqualify ", model.PenaltyDisqualify, false},
 		{"WITHDRAW", model.PenaltyWithdraw, false},
 		{"zero_result", model.PenaltyZeroResult, false},
-		{"chat_mute", model.PenaltyChatMute, false},
 		{"ban", "", true},  // 拼错的类型必须报错，不能静默当「全部」
 		{"判罚", "", true},   // 中文不能当类型
 		{"chat", "", true}, // 前缀不算命中

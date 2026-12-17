@@ -87,7 +87,6 @@ const PENALTY_TYPE_LABELS: Record<string, string> = {
   disqualify: "取消资格",
   withdraw: "移出报名",
   zero_result: "单局置零",
-  chat_mute: "聊天禁言",
 };
 
 function penaltyTypeLabel(type?: string | null, label?: string | null): string {

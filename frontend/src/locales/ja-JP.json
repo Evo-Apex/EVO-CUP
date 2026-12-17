@@ -1,7 +1,6 @@
-﻿{
+{
     "nav":  {
     "transfers": "移籍",
-    "chat": "チャット",
                 "home":  "司令塔",
                 "tournaments":  "トーナメント",
                 "calendar":  "カレンダー",
@@ -15,7 +14,6 @@
                 "register":  "新規登録",
                 "logout":  "ログアウト",
                 "hall":  "スクワッドホール",
-                "tools":  "ツール",
                 "feedback":  "フィードバック"
             },
     "common":  {
@@ -44,18 +42,11 @@
                },
     "theme":  {
                   "title":  "外観と言語",
-                  "skin":  "スキン",
                   "mode":  "表示モード",
                   "dark":  "ダーク",
                   "light":  "ライト",
                   "language":  "言語",
-                  "skinApexHint":  "ダークメカ · レッド／オレンジ HUD",
-                  "skinEmber":  "エンバーリボン",
-                  "skinEmberHint":  "ウォームブラック · ゴールド／マゼンタのリボン",
-                  "skinEvo":  "EVO プレーン",
-                  "skinEvoHint":  "ブラック／ホワイト／コバルト · 角丸なし",
-                  "system":  "システム",
-                  "skinApex":  "ALGS グローバルシリーズ"
+                  "system":  "システム"
               },
     "status":  {
                    "draft":  "準備中",
@@ -109,11 +100,6 @@
                    "overview":  "概要",
                    "standings":  "順位表",
                    "players":  "選手スタッツ",
-                   "division":  "ディビジョン",
-                   "allDivisions":  "すべてのディビジョン",
-                   "elite":  "エリート",
-                   "challenger":  "チャレンジャー",
-                   "rookie":  "ルーキー",
                    "tournaments":  "大会",
                    "teams":  "チーム",
                    "playersCount":  "選手",
@@ -158,7 +144,6 @@
                   "unpublish":  "下書きに戻す",
                   "draft":  "下書き",
                   "published":  "公開済み",
-                  "division":  "ディビジョン",
                   "role":  "ロール",
                   "player":  "プレイヤー",
                   "adminRole":  "管理者",

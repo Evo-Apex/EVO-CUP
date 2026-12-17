@@ -36,7 +36,7 @@ export interface User {
   verifyStatus?: VerifyStatus;
   verifyNote?: string;
   verifiedAt?: string | null;
-  /** 接受转会：开启后出现在队长的转会选人池。 */
+  /** 接受转会：开启后出现在队长的自由选手市场。 */
   openToTransfer?: boolean;
   /** 可接受雇佣兵邀请（临时补位，不改变所属战队）。 */
   mercenaryAvailable?: boolean;
@@ -46,8 +46,6 @@ export interface User {
   rankTier: RankTier | "";
   /** 后端给的中文段位名，前端不自己拼。 */
   rankTierLabel?: string;
-  /** 最高段位：历史上到过的最高一档；空串表示老用户没补填，按 rankTier 兜底。 */
-  bestRankTier?: RankTier | "";
   rankScreenshotUrl: string;
   avatarUrl: string;
   bio: string;
@@ -65,6 +63,9 @@ export interface TeamMemberView {
   rankTier: RankTier | "";
   rankTierLabel?: string;
   preferredRoles: Position[] | null;
+  /** 个人 ELO，没有分数时是起始分 2400。 */
+  eloRating?: number;
+  eloGames?: number;
   role: "captain" | "member" | "sub";
   joinedAt: string;
 }
@@ -78,6 +79,8 @@ export interface TeamView {
   captainId: string;
   /** 本队生效中的雇佣兵人数（2026-12-15 起报名时最多算 2 人进人数）。 */
   mercenaryCount?: number;
+  /** 平均 ELO 和社区排名，只有战队详情带；rank = 0 表示还没有排名，teams 是有排名的战队数。 */
+  elo?: { average: number; rank: number; teams: number };
   /** 已废弃：入队只走转会邀请（2026-12-15 起），前端不再展示邀请码。 */
   inviteCode?: string;
   verifyStatus?: VerifyStatus;
@@ -168,14 +171,29 @@ export interface RegistrationView {
   roster?: RegistrationRosterEntry[];
 }
 
+/** 奖励方式：无 / EVO 积分（不写明细）/ 奖品或现金。 */
+export type RewardType = "none" | "evo_points" | "custom";
+
+/** 奖励明细的一行：名次奖励按每支战队算，MVP 按个人算。 */
+export interface RewardItem {
+  target: "rank" | "mvp";
+  /** 名次范围，含两头；MVP 都是 0。 */
+  rankFrom: number;
+  rankTo: number;
+  kind: "item" | "cash";
+  /** 奖品用：名称和数量。 */
+  name: string;
+  quantity: number;
+  /** 现金用，单位元。 */
+  amount: number;
+}
+
 export interface TournamentView {
   id: string;
   slug: string;
   title: string;
   description: string;
   coverUrl: string;
-  /** 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。 */
-  brand: string;
   startsAt: string;
   /** 报名截止时间：开赛前 3 小时。 */
   registrationClosesAt: string;
@@ -191,13 +209,22 @@ export interface TournamentView {
   /** 计分模式：algs / elo（EVO Evaluator）。 */
   scoringMode?: "algs" | "elo";
   scoringModeLabel?: string;
-  division: Division | string;
+  /** 参赛门槛：上场名单的平均 ELO 至少多少，0 = 无限制。 */
+  minAverageElo?: number;
+  /** 计不计入 ELO，以及系数。 */
+  eloEnabled?: boolean;
+  eloWeight?: number;
   matchPointThreshold: number;
   killsCapPerMatch: number;
   totalMatches: number;
-  /** 跳点板：地图 key 与选点模式（random / algs / weak）。 */
-  dropMap: string;
-  dropMode: string;
+  rewardType?: RewardType;
+  rewards?: RewardItem[];
+  /** 落点方式和设置，见 features/landing。 */
+  landingMode: LandingMode;
+  landingMaps: string[];
+  landingOrder: LandingOrder;
+  landingLead: number;
+  landingSeconds: number;
   status: TournamentStatus;
   confirmedCount: number;
   waitlistCount: number;
@@ -341,8 +368,6 @@ export interface CalendarView {
   counts: Record<string, number>;
 }
 
-export type Division = "elite" | "challenger" | "rookie";
-
 export interface NewsPost {
   id: string;
   slug: string;
@@ -360,58 +385,77 @@ export interface NewsPost {
   updatedAt: string;
 }
 
-export interface PointsOverview {
-  division: string;
-  tournaments: number;
-  teams: number;
-  players: number;
-  matches: number;
-  kills: number;
-  topTeams: {
-    teamId: string;
-    name: string;
-    tag: string;
-    logoUrl: string;
-    points: number;
-    wins: number;
-  }[];
-  topPlayers: {
-    userId: string;
-    username: string;
-    teamName: string;
-    kills: number;
-    matches: number;
-    bestPlacement: number;
-  }[];
+/** 选手自己的一个 Overstat 账号；events / games / lastEvent 是它在网站导入过的比赛里的记录。 */
+export interface OverstatAccountView {
+  /** 申请的 ID，已经绑定的是空。 */
+  id: string;
+  overstatId: string;
+  name: string;
+  status: "bound" | "pending" | "rejected";
+  /** 没通过的原因。 */
+  note: string;
+  events: number;
+  games: number;
+  lastEvent: string;
 }
 
-export interface PointsStandingRow {
+/** 后台待确认的 Overstat 账号。 */
+export interface OverstatClaimView extends OverstatAccountView {
+  userId: string;
+  username: string;
+  nickname: string;
+  eaId: string;
+  verifyStatus: VerifyStatus;
+  /** Overstat 上的名字和 EA ID 一样。 */
+  sameName: boolean;
+  /** 不为空表示这个编号已经绑给了别人。 */
+  boundTo: string;
+  createdAt: string;
+}
+
+/** 积分中心战队榜的一行；rank = 0 表示打过比赛但还没有排名。 */
+export interface PointsTeamRow {
   rank: number;
   teamId: string;
   name: string;
   tag: string;
   logoUrl: string;
-  points: number;
-  tournaments: number;
+  members: number;
+  /** 全部队员的平均 ELO，和战队页是同一个数。 */
+  elo: number;
+  topPlayer?: { userId: string; username: string; elo: number } | null;
+  events: number;
+  championships: number;
+  games: number;
   wins: number;
   kills: number;
-  bestRank: number;
-  lastEventAt?: string | null;
 }
 
-export interface PointsPlayerRow {
+/** 积分中心选手榜的一行；rank = 0 表示有比赛数据但还没有 ELO。 */
+export interface PointsPlayerRow extends PlayerStats {
   rank: number;
   userId: string;
   username: string;
-  teamId: string;
-  teamName: string;
-  tag: string;
-  logoUrl: string;
-  kills: number;
-  matches: number;
-  points: number;
-  wins: number;
-  bestPlacement: number;
+  avatarUrl: string;
+  team?: TeamBrief | null;
+  elo: number;
+  eloGames: number;
+  /** 最近一场的 ELO 变动；没打过是 null。 */
+  lastDelta: number | null;
+  bestDelta: number | null;
+}
+
+/** 一项「数据之最」的前三名。 */
+export interface PointsLeaders {
+  key: string;
+  items: { id: string; name: string; note: string; imageUrl: string; value: number }[];
+}
+
+/** GET /api/points/teams、/api/points/players；total 是榜上一共多少行。 */
+export interface PointsBoard<T> {
+  total: number;
+  rows: T[];
+  leaders: PointsLeaders[];
 }
 
 export interface AdminStats {
@@ -528,73 +572,61 @@ export interface AnalyticsSummary {
   daily: { date: string; pageviews: number; sessions: number; uv?: number }[];
   topPages: { path: string; views: number }[];
   topReferrers: { referrer: string; views: number }[];
-  /** 地区 / 设备 / 来源 host / 脱敏 IP 的分布（v23）。 */
+  /** 地区 / 设备 / 来源 host 的分布（v23）。 */
   regions?: { region: string; count: number }[];
   devices?: { device: string; count: number }[];
   referrers?: { host: string; count: number }[];
-  /** IP 榜超管专属（v33 部署修补）：ip 是完整原始地址；非超管回包不带 IP 数据。 */
-  ips?: { ip: string; count: number }[];
+
   /** 注册转化漏斗（v24 · 四段版 v33 · C10）：UV → PV → 会话 → 报名。 */
   funnel?: { uniqueVisitors?: number; pageviews: number; sessions: number; registrations: number; rate?: number };
   /** 地区 × 页面浏览量（v24）。 */
   regionPages?: { region: string; path: string; count: number }[];
   /** 来源五桶（v33 · C4）：按会话入口归桶，direct/search/social/referral/internal。 */
   sources?: { source: string; count: number }[];
-  /** true = 超管，随包下发原始 IP 榜，前端渲染面板；缺省/false = 回包不带 IP 数据（v33 部署修补）。 */
-  ipRawVisible?: boolean;
+
 }
 
 /* -------------------------------------------------------------------------
- * 跳点板（DROP BOARD）
+ * 落点：跳伞 / 随机跳点 / 选点
  * ---------------------------------------------------------------------- */
 
-/**
- * 跳点板上的一支队伍：第几个选（order）、选了哪个点（poi）。
- * 与后端 service.DropBoardTeam 一一对应，poi 为空表示还没轮到 / 还没选。
- */
-export interface DropTeam {
-  order: number;
+export type LandingMode = "ship" | "random" | "draft";
+export type LandingOrder = "snake" | "elo";
+
+export interface LandingTeamView {
   teamId: string;
   name: string;
   tag: string;
   logoUrl: string;
-  poi: string;
-  pickedAt?: string | null;
+  /** 超时没选，标成离开。 */
+  away: boolean;
+  /** 地图编号 → 落点编号。 */
+  picks: Record<string, string>;
+  /** 网站随机分的是哪几张图。 */
+  random: string[];
 }
 
-/** picking = 还在选点；complete = 全部队伍选完。 */
-export type DropPhase = "picking" | "complete";
-
-/** GET /api/tournaments/:id/drop-board 的响应。 */
-export interface DropBoard {
-  tournamentId: string;
-  /** 地图 key（worlds-edge / broken-moon / storm-point / olympus / kings-canyon / edistrict）。 */
-  map: string;
-  /** 后端给的地图展示名，前端不自己拼。 */
-  mapName: string;
-  /** 当前选点模式（服务端落库值，前端切换只影响排序与下一次生成）。 */
-  mode: DropMode;
-  modeName: string;
-  phase: DropPhase;
-  /** 当前该谁选（1 起，complete 时等于队伍总数）。 */
-  currentOrder: number;
-  /** 当前顺位队伍 id，complete 时为空串。 */
-  currentTeamId: string;
-  /** 当前登录用户所在队伍中、在选点顺序里的那一支；未登录为空串。 */
+/** GET /api/tournaments/:id/landing 的响应。 */
+export interface LandingView {
+  mode: LandingMode;
+  /** open 还在报名 / scheduled 顺序已抽、等开始 / picking 正在选 / done 已经定了；跳伞的是 ship。 */
+  phase: "ship" | "open" | "scheduled" | "picking" | "done";
+  maps: { id: string; name: string; spots: { id: string; name: string; x: number; y: number }[] }[];
+  order: LandingOrder;
+  seconds: number;
+  drawAt: string;
+  startAt: string;
+  now: string;
+  teams: LandingTeamView[];
+  current: string;
+  makeup: boolean;
+  turnEnds: string | null;
+  upcoming: string[];
   myTeamId: string;
-  /** 只有「当前顺位队伍的队长」为 true。 */
   canPick: boolean;
-  teams: DropTeam[];
+  canReturn: boolean;
+  canManage: boolean;
 }
-
-/**
- * 跳点页的展示模式：
- * - random：按后端抽签顺序（真实选点顺位）
- * - algs  ：ALGS 常规赛种子顺位，强队先选
- * - weak  ：弱者优先，名次靠后的先选
- * 只是列表的排序视角，真正能选点的队伍永远以后端 currentTeamId 为准。
- */
-export type DropMode = "random" | "algs" | "weak";
 
 /* -------------------------------------------------------------------------
  * 选手卡片（PLAYER CARD）
@@ -615,28 +647,52 @@ export interface PlayerTeamHistoryItem {
   current: boolean;
 }
 
-/** 最近比赛表格的一行。 */
+/** GET /api/teams/:id/record：战队的参赛记录（总览按全部比赛算，items 是最近 10 场）。 */
+export interface TeamRecordView {
+  events: number;
+  championships: number;
+  games: number;
+  wins: number;
+  kills: number;
+  items: {
+    tournamentId: string;
+    title: string;
+    status: TournamentStatus;
+    startsAt: string;
+    champion: boolean;
+    /** 积分榜上的名次；没打完时是当前名次，0 表示没有。 */
+    rank: number;
+    teams: number;
+    kills: number;
+    points: number;
+    matches: { matchNumber: number; mapName?: string; placement: number; kills: number; points: number }[];
+  }[];
+}
+
+/** 最近比赛表格的一行：一场比赛一行，各局加在一起。 */
 export interface PlayerRecentMatch {
   key: string;
   tournamentId: string;
   tournamentTitle: string;
-  matchNumber: number;
-  mapName: string;
+  games: number;
+  /** 积分榜上的总名次；0 表示没有。 */
   placement: number;
   kills: number;
   points: number;
+  /** 这场的 ELO 变动；不计入 ELO、还没结算的是 null。 */
+  eloDelta: number | null;
   playedAt?: string | null;
 }
 
-/** 选手统计卡：数值来自战队战绩归属到个人。 */
+/** 选手的个人累计，从导入的 Overstat 数据里加总；一场都没导入过时全是 0。 */
 export interface PlayerStats {
+  events: number;
+  games: number;
   kills: number;
-  matches: number;
-  points: number;
-  wins: number;
-  bestPlacement: number;
-  /** 榜单名次，0 表示未上榜。 */
-  rank: number;
+  assists: number;
+  damage: number;
+  /** 单局最高击杀；没有每一局的数据时是 0。 */
+  bestKills: number;
 }
 
 /** GET /api/players/:id 的响应；前端也会用公开数据拼出同结构兜底。 */
@@ -688,6 +744,8 @@ export interface PlayerProfile {
     role: PlayerTeamRole;
   } | null;
   teamHistory: PlayerTeamHistoryItem[];
+  /** 现在当雇佣兵的战队；老后端没有这个字段。 */
+  mercenaryTeams?: TeamBrief[];
   stats: PlayerStats;
   recentMatches: PlayerRecentMatch[];
   /** 比赛里用得最多的传奇（最多 3 个）；老后端没有这个字段。 */
@@ -726,15 +784,8 @@ export interface TransferView {
 }
 
 /* -------------------------------------------------------------------------
- * v23：组别汇总 / 后台批量 / 后台建用户
+ * v23：后台批量 / 后台建用户
  * ---------------------------------------------------------------------- */
-
-/** 赛事列表筛选用：库里出现过的组别及数量（含自定义组别）。 */
-export interface DivisionSummary {
-  division: string;
-  label: string;
-  count: number;
-}
 
 /** 后台批量删除结果（逐项成功/失败，失败项带原因）。 */
 export interface BulkDeleteResult {
@@ -790,7 +841,11 @@ export interface MercenaryContractView {
   username: string;
   nickname: string;
   rankTier: string;
+  avatarUrl?: string;
   eloRating: number;
+  eloGames?: number;
+  /** 他自己所在的战队（不是当雇佣兵的这支），没有战队时为空。 */
+  homeTeam?: TeamBrief | null;
   message?: string;
   createdAt: string;
   respondedAt?: string | null;

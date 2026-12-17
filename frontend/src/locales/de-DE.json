@@ -1,7 +1,6 @@
-﻿{
+{
     "nav":  {
     "transfers": "Transfers",
-    "chat": "Chat",
                 "home":  "Kommandozentrale",
                 "tournaments":  "Turniere",
                 "calendar":  "Kalender",
@@ -15,7 +14,6 @@
                 "register":  "Registrieren",
                 "logout":  "Abmelden",
                 "hall":  "Squad-Halle",
-                "tools":  "Werkzeuge",
                 "feedback":  "Feedback"
             },
     "common":  {
@@ -44,18 +42,11 @@
                },
     "theme":  {
                   "title":  "Darstellung und Sprache",
-                  "skin":  "Oberflächen-Skin",
                   "mode":  "Anzeigemodus",
                   "dark":  "Dunkel",
                   "light":  "Hell",
                   "language":  "Sprache",
-                  "skinApexHint":  "Dunkler Mecha · rot/oranges HUD",
-                  "skinEmber":  "Glutband",
-                  "skinEmberHint":  "Warmes Schwarz · Gold-/Magenta-Bänder",
-                  "skinEvo":  "EVO Planes",
-                  "skinEvoHint":  "Schwarz/Weiß/Kobalt · ohne Rundungen",
-                  "system":  "System",
-                  "skinApex":  "ALGS Global Series"
+                  "system":  "System"
               },
     "status":  {
                    "draft":  "In Vorbereitung",
@@ -109,11 +100,6 @@
                    "overview":  "Übersicht",
                    "standings":  "Rangliste",
                    "players":  "Spielerstatistiken",
-                   "division":  "Division",
-                   "allDivisions":  "Alle Divisionen",
-                   "elite":  "Elite",
-                   "challenger":  "Challenger",
-                   "rookie":  "Rookie",
                    "tournaments":  "Turniere",
                    "teams":  "Teams",
                    "playersCount":  "Spieler",
@@ -158,7 +144,6 @@
                   "unpublish":  "Zurück zu Entwurf",
                   "draft":  "Entwurf",
                   "published":  "Veröffentlicht",
-                  "division":  "Division",
                   "role":  "Rolle",
                   "player":  "Spieler",
                   "adminRole":  "Administrator",

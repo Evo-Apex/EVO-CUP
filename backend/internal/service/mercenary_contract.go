@@ -56,12 +56,16 @@ type MercenaryContractView struct {
 	Username    string     `json:"username"`
 	Nickname    string     `json:"nickname"`
 	RankTier    string     `json:"rankTier"`
+	AvatarURL   string     `json:"avatarUrl"`
 	EloRating   float64    `json:"eloRating"`
+	EloGames    int        `json:"eloGames"`
 	Message     string     `json:"message,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	RespondedAt *time.Time `json:"respondedAt,omitempty"`
 	// LockedBy 不为空时双方都不能解除：雇佣兵在这支队还没结束的赛事上场名单里，值是赛事名。
 	LockedBy string `json:"lockedBy,omitempty"`
+	// HomeTeam 是他自己所在的战队（不是当雇佣兵的这支），没有战队时为空。
+	HomeTeam *TeamBrief `json:"homeTeam,omitempty"`
 }
 
 // MercenaryCandidateView 是队长邀请雇佣兵时能挑的人。
@@ -162,7 +166,8 @@ func mercenaryContractView(c *model.MercenaryContract) *MercenaryContractView {
 		view.Username = user.Username
 		view.Nickname = user.Nickname
 		view.RankTier = string(user.RankTier)
-		view.EloRating, _ = playerEloSnapshot(user)
+		view.AvatarURL = user.AvatarURL
+		view.EloRating, view.EloGames = playerEloSnapshot(user)
 	}
 	return view
 }
@@ -170,8 +175,10 @@ func mercenaryContractView(c *model.MercenaryContract) *MercenaryContractView {
 // mercenaryContractViews 把关系行转成视图，并给生效中的关系标上「正在比赛、不能解除」。
 func (s *Service) mercenaryContractViews(rows []model.MercenaryContract) ([]*MercenaryContractView, error) {
 	teamIDs := make([]string, 0, len(rows))
+	userIDs := make([]string, 0, len(rows))
 	seen := map[string]bool{}
 	for i := range rows {
+		userIDs = append(userIDs, rows[i].UserID)
 		if rows[i].Status == MercenaryContractActive && !seen[rows[i].TeamID] {
 			seen[rows[i].TeamID] = true
 			teamIDs = append(teamIDs, rows[i].TeamID)
@@ -181,9 +188,16 @@ func (s *Service) mercenaryContractViews(rows []model.MercenaryContract) ([]*Mer
 	if err != nil {
 		return nil, err
 	}
+	homes, err := s.teamByUserIDs(userIDs)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*MercenaryContractView, 0, len(rows))
 	for i := range rows {
 		view := mercenaryContractView(&rows[i])
+		if home := homes[rows[i].UserID]; home != nil {
+			view.HomeTeam = briefFromTeam(home)
+		}
 		if rows[i].Status == MercenaryContractActive {
 			view.LockedBy = locks[rows[i].TeamID+"|"+rows[i].UserID]
 		}
@@ -192,14 +206,14 @@ func (s *Service) mercenaryContractViews(rows []model.MercenaryContract) ([]*Mer
 	return out, nil
 }
 
-// TeamMercenaryContracts 列出一支队的雇佣兵：生效中的谁都能看，待回复的邀请只有队长能看。
+// TeamMercenaryContracts 列出一支队的雇佣兵：生效中的谁都能看，待回复的邀请只有队长和后台工作人员能看。
 func (s *Service) TeamMercenaryContracts(actor *model.User, teamID string) ([]*MercenaryContractView, error) {
 	team, err := s.mercenaryTeam(s.DB, teamID)
 	if err != nil {
 		return nil, err
 	}
 	statuses := []string{MercenaryContractActive}
-	if actor != nil && actor.ID == team.CaptainID {
+	if actor != nil && (actor.ID == team.CaptainID || IsStaff(actor)) {
 		statuses = append(statuses, MercenaryContractPending)
 	}
 	var rows []model.MercenaryContract

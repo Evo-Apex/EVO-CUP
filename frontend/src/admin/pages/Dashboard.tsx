@@ -90,7 +90,6 @@ interface AdminTodoTournament {
  * 状态用 string 而不是 TournamentStatus：后端多给一个未知状态时也照常展示徽章。
  */
 interface AdminTodosPayload {
-  pendingApplications: number;
   todayTournaments: number;
   matchesWithoutResults: number;
   tournaments: AdminTodoTournament[];
@@ -455,13 +454,6 @@ export default function Dashboard() {
 
   /* 顶部「今日待办」两格：每个数字都直接对应一个点进去就能处理的入口。 */
   const dutyCells: { key: string; label: string; value: number; hint: string; to: string }[] = [
-    {
-      key: "applications",
-      label: "待审报名",
-      value: todos?.pendingApplications ?? 0,
-      hint: "审核报名申请",
-      to: "/admin/applications",
-    },
     {
       key: "today",
       label: "今日赛事",

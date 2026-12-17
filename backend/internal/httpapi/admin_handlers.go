@@ -34,36 +34,6 @@ func (h *adminHandler) users(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
-// admins 返回管理员名单：AdminAccess 口径过滤 + 等级分降序（v33 · C9）。
-//
-// 顶部计数卡另走 GET /api/admin/admins/stats —— 拆开是因为名单带
-// q / limit 筛选，计数卡必须始终数全量。
-//
-// 两个 handler 都过页面级闸门（RequirePageAccess /admin/admins）：
-// admins 页的「按人开放」开关在这落地——超管在别人的权限抽屉里关掉
-// 这个页面后，那个人即使角色闸门全过，名单与计数卡也 403。
-func (h *adminHandler) admins(c *gin.Context) {
-	if err := h.svc.RequirePageAccess(currentUser(c), "/admin/admins"); err != nil {
-		respondError(c, err)
-		return
-	}
-	items, err := h.svc.AdminAdmins(c.Query("q"), queryInt(c, "limit", 200))
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
-}
-
-// adminsStats 是管理员页四张计数卡（超管/维护员/自建 staff 角色/30 天未登录）。
-func (h *adminHandler) adminsStats(c *gin.Context) {
-	if err := h.svc.RequirePageAccess(currentUser(c), "/admin/admins"); err != nil {
-		respondError(c, err)
-		return
-	}
-	respondOK(c, http.StatusOK, h.svc.AdminAdminsStats())
-}
-
 // suspendUser 停用账号：POST /api/admin/users/:id/suspend（v33 · C9）。
 // 停用即踢出语义：下一次请求 403 account_suspended。
 func (h *adminHandler) suspendUser(c *gin.Context) {

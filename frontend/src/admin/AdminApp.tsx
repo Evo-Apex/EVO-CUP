@@ -5,20 +5,17 @@ import {
   ArrowLeft,
   BarChart3,
   ClipboardCheck,
-  ClipboardList,
   FileText,
   DatabaseBackup,
+  Gauge,
   Gavel,
   Inbox,
-  ShieldCheck,
   LayoutDashboard,
   Menu,
-  MessagesSquare,
   ScrollText,
   Settings,
   ShieldHalf,
   Trophy,
-  UserCog,
   Users,
   UsersRound,
   X,
@@ -27,28 +24,22 @@ import {
 
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import { Seo } from "@/components/Seo";
-import { brandForSkin } from "@/lib/brand";
-import { usePreferencesStore } from "@/store/preferences";
 
 import "./admin.css";
 import Dashboard from "./pages/Dashboard";
-import Applications from "./pages/Applications";
 import News from "./pages/News";
 import Analytics from "./pages/Analytics";
 import Audit from "./pages/Audit";
+import EloPage from "./pages/Elo";
 import FeedbackQueue from "./pages/Feedback";
 import Appeals from "./pages/Appeals";
 import Backup from "./pages/Backup";
-import PermissionsPage from "./pages/Permissions";
-import Chat from "./pages/Chat";
 import Penalties from "./pages/Penalties";
 import SettingsPage from "./pages/Settings";
 import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
 import Registrations from "./pages/Registrations";
 import UsersPage from "./pages/Users";
-import Admins from "./pages/Admins";
 import { STAFF_ROLES, isStaffRole, isSuperAdmin, normalizeRole, roleLabel, type AdminRole } from "./components/roles";
 
 interface NavItem {
@@ -66,12 +57,6 @@ interface NavItem {
   perm?: string;
   /** 任一权限命中即可（用于「设置」这种多权限共用的页面）。 */
   perms?: string[];
-  /**
-   * 页面级开关键（page.*）：超管在别人的个人权限抽屉里逐人开关的页面对象。
-   * 与 perm/perms 是「与」关系——角色键给资格，页面键做减法（个人关掉就
-   * 导航隐藏 + gate 弹回 + 名单接口 403，三层同一判定）。
-   */
-  page?: string;
 }
 
 interface NavGroup {
@@ -101,7 +86,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
       { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage"] },
       { to: "/admin/registrations", label: "报名", hint: "reg", icon: ClipboardCheck, perms: ["registrations.manage", "tournaments.manage"] },
-      { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList, perms: ["applications.review"] },
+      { to: "/admin/elo", label: "ELO 和赛果", hint: "elo", icon: Gauge, perm: "elo.manage" },
       { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read" },
     ],
   },
@@ -115,7 +100,6 @@ const NAV_GROUPS: NavGroup[] = [
     label: "社区",
     items: [
       { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound, perms: ["teams.members", "teams.manage"] },
-      { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare, perms: ["chat.delete", "chat.manage"] },
       { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES, perms: ["users.manage", "users.password"] },
       { to: "/admin/feedback", label: "反馈队列", hint: "inbox", icon: Inbox, perms: ["feedback.read", "feedback.manage"] },
       { to: "/admin/appeals", label: "申诉队列", hint: "appeal", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage"] },
@@ -127,18 +111,10 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText, perm: "audit.read" },
       // 判罚记录是「谁被怎么处理过」的时间线，跟审计同属系统组：都是留痕类页面。
       // 判罚列表接口只挂 adminOnly，页面入口对齐「能读申诉 / 能禁言」这两类实际闸门。
-      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage", "chat.delete"] },
+      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage"] },
       { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read" },
-      { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage" },
-      // 管理员页挂 page.admins：超管在别人的个人权限抽屉里按人开关这个页面。
-      // users.manage/roles.manage 给资格（谁能进后台管人），page.admins 做减法
-      // （这个人被关掉了就没有）——默认开放，覆盖行 allowed=false 才关。
-      { to: "/admin/admins", label: "管理员", hint: "staff", icon: UserCog, allow: ["admin"], perms: ["users.manage", "roles.manage"], page: "page.admins" },
-      // 设置页读闸门是 theme.manage（GET /site/settings 的既有口径）、写按字段
-      // 分组鉴权——导航只挂 settings.manage 时，只有 theme.manage 的角色
-      // （partner 模板改域名主题）进得了页面却首查必 403。两键任一即显示，
-      // 与「一页共用读写两把键」的既有口径一致。
-      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"], perms: ["settings.manage", "theme.manage"] },
+      // 设置页读写同一把键：GET/PATCH /api/admin/settings 都认 settings.manage。
+      { to: "/admin/settings", label: "设置", hint: "conf", icon: Settings, allow: ["admin"], perm: "settings.manage" },
     ],
   },
 ];
@@ -162,10 +138,8 @@ function visibleGroups(role: AdminRole, perms: Set<string> | null): NavGroup[] {
       // 弹出，比「全员闪一遍再收回去」便宜得多。没挂权限键的条目（总览这类
       // 公共页）照常显示。role 不参与这条判定，保留参数给调用方签名对齐。
       if (perms === null) {
-        return !item.perm && !item.perms && !item.page;
+        return !item.perm && !item.perms;
       }
-      // 页面级开关是纯减法：关掉的人连入口都没有，与角色键是「与」关系。
-      if (item.page && !perms.has(item.page)) return false;
       return item.perms
         ? item.perms.some((key) => perms.has(key))
         : !item.perm || perms.has(item.perm);
@@ -178,18 +152,13 @@ function visibleItems(role: AdminRole, perms: Set<string> | null): NavItem[] {
 }
 
 function SidebarBrand({ onClose }: { onClose?: () => void }) {
-  const skin = usePreferencesStore((state) => state.skin);
-  const brand = brandForSkin(skin);
-  const first = brand.id === "evo-cup" ? "EVO" : "Apex";
-  const second = brand.id === "evo-cup" ? "CUP" : "Nexus";
   return (
     <div className="flex h-16 shrink-0 items-center gap-4 border-b border-line px-4">
       <a href="/" className="flex min-w-0 items-center gap-4">
-        <img src={brand.logo} alt={brand.name} className="h-9 w-9 shrink-0" />
+        <img src="/assets/evo/evo.svg" alt="" className="h-9 w-9 shrink-0" />
         <span className="min-w-0">
           <span className="block truncate font-display text-[16px] font-bold uppercase leading-none tracking-[0.12em] text-ink">
-            {first}
-            <span className="text-ember">{second}</span>
+            EVO<span className="text-ember">CUP</span>
           </span>
           <span className="mt-1 block font-mono text-[11px] uppercase tracking-[0.26em] text-muted">
             ops console
@@ -347,7 +316,6 @@ function useAdminDarkMode() {
 
 export function AdminApp() {
   const { t } = useTranslation();
-  const skin = usePreferencesStore((state) => state.skin);
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
   const location = useLocation();
@@ -418,7 +386,7 @@ export function AdminApp() {
   if (!token || !user || !staffGate) {
     const signedIn = Boolean(token && user);
     return (
-      <div className="flex min-h-screen items-center justify-center bg-void px-6" data-skin="apex" data-mode="dark">
+      <div className="flex min-h-screen items-center justify-center bg-void px-6" data-skin="evo" data-mode="dark">
         <div className="w-full max-w-md border border-line bg-panel p-8 text-center">
           <ShieldHalf className="mx-auto h-9 w-9 text-ember" />
           <h1 className="mt-4 font-display text-2xl font-bold uppercase tracking-[0.08em] text-ink">
@@ -459,10 +427,6 @@ export function AdminApp() {
   const gate = (path: string, element: ReactNode): ReactNode => {
     const item = NAV_BY_PATH.get(path);
     if (!item || permissions === null) return element;
-    // 页面级开关与角色键同一张表：个人关掉 page.* 的人手输 URL 也弹回。
-    if (item.page && !permissions.has(item.page)) {
-      return <Navigate to={lastAllowed?.to ?? "/admin"} replace />;
-    }
     const ok = item.perms
       ? item.perms.some((key) => permissions.has(key))
       : !item.perm || permissions.has(item.perm);
@@ -478,11 +442,9 @@ export function AdminApp() {
   return (
     <div
       className="admin-shell min-h-screen bg-void text-ink"
-      data-skin={skin}
+      data-skin="evo"
       data-mode="dark"
     >
-      {/* 标题/OG/JSON-LD/页签图标跟品牌与皮肤走；/admin 在 isPrivatePath 里自动 noindex */}
-      <Seo />
       {/* 桌面固定侧栏 260px（1280 宽度下给内容区留 1020px，表格不挤） */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] flex-col border-r border-line bg-panel lg:flex">
         <SidebarBrand />
@@ -548,10 +510,8 @@ export function AdminApp() {
             <Route path="news" element={gate("/admin/news", <News />)} />
             <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
             <Route path="registrations" element={gate("/admin/registrations", <Registrations />)} />
-            <Route path="applications" element={gate("/admin/applications", <Applications />)} />
+            <Route path="elo" element={gate("/admin/elo", <EloPage />)} />
             <Route path="teams" element={gate("/admin/teams", <Teams />)} />
-            {/* 聊天治理：消息检索 / 禁言 / 屏蔽词拦截记录 */}
-            <Route path="chat" element={gate("/admin/chat", <Chat />)} />
             {/* 维护员能看用户表，但页面内角色列 / 删除按钮按权限只读 */}
             <Route path="users" element={gate("/admin/users", <UsersPage />)} />
             <Route path="analytics" element={gate("/admin/analytics", <Analytics />)} />
@@ -559,10 +519,7 @@ export function AdminApp() {
             <Route path="feedback" element={gate("/admin/feedback", <FeedbackQueue />)} />
             <Route path="appeals" element={gate("/admin/appeals", <Appeals />)} />
             <Route path="backup" element={gate("/admin/backup", <Backup />)} />
-            <Route path="permissions" element={gate("/admin/permissions", <PermissionsPage />)} />
-            {/* 管理员名单 + 停用/恢复（v33 · C9） */}
-            <Route path="admins" element={gate("/admin/admins", <Admins />)} />
-            {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 聊天禁言的统一时间线，可撤销 */}
+            {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 禁言的统一时间线，可撤销 */}
             <Route path="penalties" element={gate("/admin/penalties", <Penalties />)} />
             <Route path="settings" element={gate("/admin/settings", <SettingsPage />)} />
             <Route path="*" element={<Navigate to="/admin" replace />} />

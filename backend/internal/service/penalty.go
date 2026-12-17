@@ -12,7 +12,7 @@ import (
 )
 
 // 本文件是「判罚总账」：把散落在各处的处罚动作（取消资格 / 移出报名 /
-// 单局置零 / 聊天禁言）统一记成一条只增不改的时间线。
+// 单局置零）统一记成一条只增不改的时间线。
 //
 // 为什么单独一张表，而不是各业务表现场反查：
 //   - 判罚是「发生过的事实」，但业务表只存当前状态 —— 恢复报名、重新录分、
@@ -38,7 +38,7 @@ const (
 // PenaltyInput 是一次判罚写入的全部输入。
 //
 // 用结构体而不是长参数列表：判罚类型不同，需要带的字段也不同
-// （聊天禁言只有 UserID，置零有 TournamentID + TeamID），
+// （人员判罚只有 UserID，置零有 TournamentID + TeamID），
 // 位置参数会让「哪个空字符串是队、哪个是用户」在调用点彻底不可读。
 type PenaltyInput struct {
 	Type         model.PenaltyType
@@ -87,8 +87,6 @@ func penaltyTypeLabel(t model.PenaltyType) string {
 		return "移出报名"
 	case model.PenaltyZeroResult:
 		return "单局置零"
-	case model.PenaltyChatMute:
-		return "聊天禁言"
 	default:
 		return "未知判罚"
 	}
@@ -149,7 +147,7 @@ func (s *Service) recordPenalty(actor *model.User, in PenaltyInput) error {
 	}
 
 	// 用 map 而不是直接 Create(penalty)：penalties 的三个对象列是 uuid，
-	// chat_mute 只有 userId、置零没有 userId，"零值字符串" 直接写会被 Postgres
+	// 有的判罚只关联一个对象（移出报名只有 userId、置零只有 team），直接写会被 Postgres
 	// 判成 invalid input syntax for type uuid（500）。map 里缺键即写 NULL，天然正确。
 	payload := map[string]any{
 		"id":         penalty.ID,
@@ -195,7 +193,7 @@ func penaltyTypeFilter(raw string) (model.PenaltyType, error) {
 	}
 	penaltyType := model.PenaltyType(value)
 	if !penaltyType.Valid() {
-		return "", BadRequest("未知的判罚类型：%s（可选 disqualify / withdraw / zero_result / chat_mute）", strings.TrimSpace(raw))
+		return "", BadRequest("未知的判罚类型：%s（可选 disqualify / withdraw / zero_result）", strings.TrimSpace(raw))
 	}
 	return penaltyType, nil
 }

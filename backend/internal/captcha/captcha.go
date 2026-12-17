@@ -7,7 +7,7 @@
 //
 // 为什么存在内存里：
 //   - 单个 API 实例时最简单；TTL 只有 5 分钟，进程重启丢一次验证码是可接受的代价。
-//   - 多实例部署时把 Store 换成 Redis 实现即可（接口保持一致），见 docs/PERF_V12.md。
+//   - 多实例部署时把 Store 换成 Redis 实现即可（接口保持一致），接口保持一致即可。
 package captcha
 
 import (

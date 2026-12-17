@@ -152,9 +152,7 @@ func TestAnalyticsReportJSONContract(t *testing.T) {
 		Referrers: []AnalyticsReferrerHostCount{
 			{Host: "bilibili.com", Count: 12},
 		},
-		IPs: []AnalyticsIPCount{
-			{IP: "1.2.*.*", Count: 9},
-		},
+
 		TopPages:     []AnalyticsTopPage{{Path: "/tournaments", Views: 20}},
 		TopReferrers: []AnalyticsTopReferrer{{Referrer: "https://bilibili.com/x", Views: 7}},
 		Daily:        []AnalyticsDaily{{Date: "2026-01-01", Pageviews: 3, Sessions: 2}},
@@ -173,7 +171,7 @@ func TestAnalyticsReportJSONContract(t *testing.T) {
 	}
 	for _, key := range []string{
 		"days", "totals", "daily", "topPages", "topReferrers",
-		"regions", "devices", "referrers", "ips",
+		"regions", "devices", "referrers",
 		"retention", "regionRetention",
 	} {
 		if _, ok := body[key]; !ok {
@@ -246,16 +244,6 @@ func TestAnalyticsReportJSONContract(t *testing.T) {
 		t.Fatalf("referrers 内容不对：%+v", referrers)
 	}
 
-	var ips []struct {
-		IP    string `json:"ip"`
-		Count int64  `json:"count"`
-	}
-	if err := json.Unmarshal(body["ips"], &ips); err != nil {
-		t.Fatalf("unmarshal ips: %v", err)
-	}
-	if len(ips) != 1 || ips[0].IP != "1.2.*.*" {
-		t.Fatalf("ips 内容不对：%+v", ips)
-	}
 }
 
 // 留存矩阵：D1/D7 是「又出现 / 可观测」，不是「又出现 / 全部访客」。
@@ -384,9 +372,9 @@ func TestClassifySource(t *testing.T) {
 		{"t.co", "apexnexus.example", SourceSocial},
 		{"x.com", "apexnexus.example", SourceSocial},
 		{"m.x.com", "apexnexus.example", SourceSocial},
-		{"fox.com", "apexnexus.example", SourceReferral},         // fox ≠ x：域边界
-		{"notgoogle.com", "apexnexus.example", SourceReferral},   // 子串冒充不命中
-		{"news.qq.com", "apexnexus.example", SourceSocial},       // 子域命中
+		{"fox.com", "apexnexus.example", SourceReferral},       // fox ≠ x：域边界
+		{"notgoogle.com", "apexnexus.example", SourceReferral}, // 子串冒充不命中
+		{"news.qq.com", "apexnexus.example", SourceSocial},     // 子域命中
 		{"apexnexus.example", "apexnexus.example", SourceInternal},
 		{"www.apexnexus.example", "apexnexus.example", SourceInternal},
 		{"sub.apexnexus.example", "apexnexus.example", SourceInternal},
@@ -431,25 +419,6 @@ func TestBotUA(t *testing.T) {
 	}
 }
 
-func TestRawIPFromMeta(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"203.0.113.9", "203.0.113.9"},
-		{"  203.0.113.9  ", "203.0.113.9"},
-		{"203.0.113.9, 10.0.0.1, 172.16.0.2", "203.0.113.9"}, // XFF 只取第一跳
-		{"198.51.100.7:54321", "198.51.100.7"},               // v4:port
-		{"[2001:db8::1]:8080", "2001:db8::1"},                 // [v6]:port
-		{"2001:db8::1", "2001:db8::1"},
-		{"not-an-ip", ""},
-		{"", ""},
-		{", 10.0.0.1", ""}, // 第一跳为空
-	}
-	for _, tc := range cases {
-		if got := rawIPFromMeta(tc.in); got != tc.want {
-			t.Fatalf("rawIPFromMeta(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
 func TestAnalyticsDedupHit(t *testing.T) {
 	analyticsDedup.mu.Lock()
 	analyticsDedup.seen = make(map[string]time.Time)
@@ -472,7 +441,7 @@ func TestAnalyticsDedupHit(t *testing.T) {
 }
 
 func TestAnalyticsReportV33JSONContract(t *testing.T) {
-	// C10 新键钉死：uniqueVisitors / botCount / daily.uv / funnel.uniqueVisitors / ipRawVisible。
+	// C10 新键钉死：uniqueVisitors / botCount / daily.uv / funnel.uniqueVisitors。
 	report := &AnalyticsReport{
 		Days: 7,
 		Totals: AnalyticsTotals{
@@ -483,7 +452,6 @@ func TestAnalyticsReportV33JSONContract(t *testing.T) {
 		Daily: []AnalyticsDaily{
 			{Date: "2026-12-13", Pageviews: 5, Sessions: 2, UV: 3},
 		},
-		IpRawVisible: true,
 	}
 	raw, err := json.Marshal(report)
 	if err != nil {
@@ -493,7 +461,7 @@ func TestAnalyticsReportV33JSONContract(t *testing.T) {
 	if err := json.Unmarshal(raw, &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	for _, key := range []string{"totals", "daily", "funnel", "ips", "ipRawVisible"} {
+	for _, key := range []string{"totals", "daily", "funnel"} {
 		if _, ok := body[key]; !ok {
 			t.Fatalf("回包缺少字段 %q：%s", key, raw)
 		}

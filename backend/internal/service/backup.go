@@ -1889,7 +1889,7 @@ func restoreAll(
 		func() (string, int, int, error) {
 			// 判罚的对象列（tournament_id / team_id / user_id / created_by）
 			// 是可空 uuid 且没有默认值：空串会被 22P02 拒掉，
-			// 而「这条判罚只罚了人、没有队」正是 chat_mute 的常态，
+			// 而「这条判罚只罚了人、没有队」正是人员判罚的常态，
 			// 所以这里用 map 逐行省略「这一行没有值的列」（见 insertRestorePenalties）。
 			inserted, skipped, err := restoreStep(tx, "判罚", plan.Penalties,
 				func(p *model.Penalty) string { return p.ID }, insertRestorePenalties)
@@ -2304,11 +2304,12 @@ type autoBackupOptions struct {
 
 // parseBackupDaily 解析自动备份开关。
 //
-// 复用 parseEVOLock：运维手工 update 一行时常写 "TRUE" / "1"，
-// 两处开关在同一张设置表里，容忍同样的写法才不会「EVO 锁能开、
-// 自动备份却怎么都不跑」；空串与脏值一律 false（默认关闭）。
+// 容忍 "TRUE" / "1" / "t"（strconv.ParseBool 的语法）：
+// 运维手工 update 一行时经常写成大写；
+// 空串与不确定的脏值一律按 false（默认关闭）处理。
 func parseBackupDaily(raw string) bool {
-	return parseEVOLock(raw)
+	enabled, err := strconv.ParseBool(strings.TrimSpace(raw))
+	return err == nil && enabled
 }
 
 // parseBackupKeep 解析保留天数：缺省 / 脏值 / 非正数回默认 7，超过上限截到 30。

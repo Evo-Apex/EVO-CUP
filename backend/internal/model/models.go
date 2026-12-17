@@ -248,7 +248,7 @@ func TournamentModes() []TournamentMode {
 // ScoringMode 是赛事的计分模式：积分榜按哪套规则滚动。
 //
 //	algs  ALGS 名次分 + 击杀分（默认，与历史行为一致）
-//	elo   Evo Evaluator 的零和 Elo（名次分位，逐局结算）
+//	elo   Evo Evaluator 的零和 Elo（名次分位，整场结算一次）
 //
 // 为什么是赛事级而不是赛制（Format）的一部分：同一个赛点制赛事也可能用 ELO
 // 结算，两者是正交的两件事 —— 赛制决定「什么时候结束」，计分模式决定「分怎么算」。
@@ -300,106 +300,6 @@ const (
 	FormatPoints     Format = "points"
 	FormatMatchPoint Format = "match_point"
 )
-
-// Division 是赛事组别：同一个赛季内按水平分层的三条赛道。
-type Division string
-
-const (
-	DivisionAll        Division = "all"        // 全组别（筛选用；不是可报名的组别）
-	DivisionElite      Division = "elite"      // 精英组
-	DivisionChallenger Division = "challenger" // 挑战者组（默认组别）
-	DivisionRookie     Division = "rookie"     // 新人组
-)
-
-// Valid 判断组别取值是否合法。
-//
-// 除三个内置组别外，允许运营自定义组别（如 major / open-qualifier）：
-// 规则是 2-24 位小写字母、数字或中划线，且不能以符号开头。
-// 数据库列本来就是字符串，自定义组别不需要迁移。
-func (d Division) Valid() bool {
-	if d == DivisionElite || d == DivisionChallenger || d == DivisionRookie || d == DivisionAll {
-		return true
-	}
-	raw := string(d)
-	if len(raw) < 2 || len(raw) > 24 {
-		return false
-	}
-	for i, r := range raw {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-		case r == '-':
-			if i == 0 {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// Divisions 返回内置组别（不含 all：它是筛选值，不是可创建的组别）。
-func Divisions() []Division {
-	return []Division{DivisionElite, DivisionChallenger, DivisionRookie}
-}
-
-// Label 返回组别中文名；自定义组别原样返回。
-func (d Division) Label() string {
-	switch d {
-	case DivisionAll:
-		return "全组别"
-	case DivisionElite:
-		return "精英组"
-	case DivisionChallenger:
-		return "挑战者组"
-	case DivisionRookie:
-		return "新人组"
-	default:
-		return string(d)
-	}
-}
-
-// DropMode 是跳点板选点顺序的生成模式。
-//
-//   - random：完全随机（默认，适合赛前娱乐局）
-//   - algs：按上一局名次升序，没打完的按当前排名（贴近 ALGS 的“上局名次优先”）
-//   - weak：按当前总积分升序（弱者先选，照顾弱队）
-type DropMode string
-
-const (
-	DropModeRandom DropMode = "random"
-	DropModeALGS   DropMode = "algs"
-	DropModeWeak   DropMode = "weak"
-)
-
-// Valid 判断选点模式取值是否合法。
-func (m DropMode) Valid() bool {
-	switch m {
-	case DropModeRandom, DropModeALGS, DropModeWeak:
-		return true
-	default:
-		return false
-	}
-}
-
-// DropModes 返回全部合法选点模式，供校验与文档使用。
-func DropModes() []DropMode {
-	return []DropMode{DropModeRandom, DropModeALGS, DropModeWeak}
-}
-
-// DropModeLabel 是模式的中文名。
-func (m DropMode) Label() string {
-	switch m {
-	case DropModeALGS:
-		return "上局名次优先"
-	case DropModeWeak:
-		return "弱者优先"
-	case DropModeRandom:
-		return "随机"
-	default:
-		return string(m)
-	}
-}
 
 // NewsStatus 是资讯的发布状态。
 type NewsStatus string
@@ -546,10 +446,6 @@ type User struct {
 	FavoriteLegends StringList `gorm:"type:jsonb" json:"favoriteLegends"`
 	// RankTier 是 8 档段位枚举（见 RankTier）；RP 已从产品中移除。
 	RankTier          RankTier `gorm:"size:16" json:"rankTier"`
-	// BestRankTier 是最高段位：历史上到过的最高一档。空串表示老用户没补填，
-	// 前端与赛事组按 rankTier 兜底；历史段位的视觉证据是 HistoryRankScreenshotURL
-	// （勋章界面截图，需包含全部段位勋章），两者口径分开写，防止互相误导。
-	BestRankTier      RankTier `gorm:"size:16" json:"bestRankTier"`
 	RankScreenshotURL string   `gorm:"size:512" json:"rankScreenshotUrl"`
 	AvatarURL         string   `gorm:"size:512" json:"avatarUrl"`
 	Bio               string   `gorm:"size:280" json:"bio"`
@@ -567,7 +463,7 @@ type User struct {
 	// LivePlatform 是可选直播平台（douyin / bilibili / douyu）；LiveURL 是直播间或视频链接。
 	LivePlatform string `gorm:"size:16" json:"livePlatform"`
 	LiveURL      string `gorm:"size:512" json:"liveUrl"`
-	// EloRating 是 EVO 计分模式的个人 Elo；EloGames 用于取 K 因子；
+	// EloRating 是个人 ELO，由 service/elo_replay.go 重算后写回，不要在别处改；EloGames 用于取 K 因子；
 	// EloEverTop 表示到过 2400（到过就不再回调大 K）。
 	EloRating  float64 `gorm:"not null;default:2400" json:"eloRating"`
 	EloGames   int     `gorm:"not null;default:0" json:"eloGames"`
@@ -651,11 +547,7 @@ type Tournament struct {
 	Title       string    `gorm:"size:120;not null" json:"title"`
 	Description string    `gorm:"type:text" json:"description"`
 	CoverURL    string    `gorm:"size:512" json:"coverUrl"`
-	// Brand 是赛事的品牌主题：apexnexus = 站点默认（我们自己的品牌），
-	// evo-cup = EVO CUP 专门主题。前端按它挑品牌档案（名称/logo/文案）渲染
-	// 赛事页与 SEO；站点其余页面一律用站点默认品牌。
-	Brand     string    `gorm:"size:32;not null;default:apexnexus;index" json:"brand"`
-	StartsAt  time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
+	StartsAt    time.Time `gorm:"index:idx_tournaments_status_starts_at,priority:2" json:"startsAt"`
 	// 两个旧列名沿用签到时代的叫法（2026-12-15 取消签到）：现在 CheckinOpensAt 存报名截止时间
 	// （开赛前 3 小时），CheckinClosesAt 存房间码解锁时间（开赛前 5 分钟）。只为数据好查，
 	// 程序里一律按 StartsAt 现算（registrationCloseTime / roomCodeLead），不读这两列。
@@ -671,33 +563,32 @@ type Tournament struct {
 	Format           Format `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。
-	ScoringMode         ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`
-	Division            Division    `gorm:"size:16;not null;default:challenger;index" json:"division"`
-	MatchPointThreshold int         `gorm:"not null;default:50" json:"matchPointThreshold"`
-	KillsCapPerMatch    int         `gorm:"not null;default:0" json:"killsCapPerMatch"`
-	TotalMatches        int         `gorm:"not null;default:6" json:"totalMatches"`
-	CustomPoints        IntList     `gorm:"type:jsonb" json:"customPoints"`
-	RoomCode            string      `gorm:"size:64" json:"roomCode"`
-	// DropMap / DropOrder 是「跳点板」：地图槽位与按模式抽出的选点顺序（teamID 列表）。
-	DropMap string `gorm:"size:48;not null;default:worlds-edge" json:"dropMap"`
-	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
-	DropMode       DropMode         `gorm:"size:16;not null;default:random" json:"dropMode"`
-	DropOrder      StringList       `gorm:"type:jsonb" json:"dropOrder"`
+	ScoringMode ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`
+	// MinAverageElo 参赛门槛：上场名单的平均 ELO 至少多少才能报名，0 = 无限制（2026-12-16 起代替组别）。
+	MinAverageElo int `gorm:"not null;default:0" json:"minAverageElo"`
+	// EloEnabled 这场计不计入 ELO；EloWeight 是系数，重要的比赛可以高一点（2026-12-16 维护者定的）。
+	EloEnabled          bool    `gorm:"not null;default:false" json:"eloEnabled"`
+	EloWeight           float64 `gorm:"not null;default:1" json:"eloWeight"`
+	MatchPointThreshold int     `gorm:"not null;default:50" json:"matchPointThreshold"`
+	KillsCapPerMatch    int     `gorm:"not null;default:0" json:"killsCapPerMatch"`
+	TotalMatches        int     `gorm:"not null;default:6" json:"totalMatches"`
+	CustomPoints        IntList `gorm:"type:jsonb" json:"customPoints"`
+	// RewardType / Rewards 是本场奖励（2026-12-16 加的）：明细只有「奖品或现金」才有。
+	RewardType RewardType `gorm:"size:16;not null;default:none" json:"rewardType"`
+	Rewards    RewardList `gorm:"type:jsonb" json:"rewards"`
+	RoomCode   string     `gorm:"size:64" json:"roomCode"`
+	// 落点：方式、打哪几张图、选点顺序、开赛前几分钟开始选、每队几秒。见 landing.go。
+	LandingMode    string           `gorm:"size:16;not null;default:ship" json:"landingMode"`
+	LandingMaps    StringList       `gorm:"type:jsonb" json:"landingMaps"`
+	LandingOrder   string           `gorm:"size:16;not null;default:snake" json:"landingOrder"`
+	LandingLead    int              `gorm:"not null;default:60" json:"landingLead"`
+	LandingSeconds int              `gorm:"not null;default:60" json:"landingSeconds"`
 	Status         TournamentStatus `gorm:"size:16;not null;default:draft;index;index:idx_tournaments_status_starts_at,priority:1" json:"status"`
 	ChampionTeamID string           `gorm:"type:text" json:"championTeamId"`
 	CreatedBy      string           `gorm:"type:uuid" json:"createdBy"`
 	CreatedAt      time.Time        `json:"createdAt"`
 	UpdatedAt      time.Time        `json:"updatedAt"`
 }
-
-// 赛事品牌主题（Tournament.Brand）。
-//
-// 站点级品牌由前端默认（apexnexus，我们自己的）；EVO CUP 是专门主题，
-// 只有挂了 evo-cup 的赛事页面才用 EVO CUP 的名称、logo 与文案。
-const (
-	TBrandApexNexus = "apexnexus"
-	TBrandEvoCup    = "evo-cup"
-)
 
 // NewsPost 是站点资讯/公告。公开接口只暴露 published，草稿仅管理员可见。
 type NewsPost struct {
@@ -857,16 +748,6 @@ type Feedback struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// DropPick 是跳点板上的一条选点：每支队每场赛事只能选一个点位。
-type DropPick struct {
-	ID           string    `gorm:"type:uuid;primaryKey" json:"id"`
-	TournamentID string    `gorm:"type:uuid;uniqueIndex:idx_drop_pick_team;not null" json:"tournamentId"`
-	TeamID       string    `gorm:"type:uuid;uniqueIndex:idx_drop_pick_team;not null" json:"teamId"`
-	POI          string    `gorm:"column:poi;size:64;not null" json:"poi"`
-	PickOrder    int       `gorm:"not null;default:0" json:"pickOrder"`
-	PickedAt     time.Time `json:"pickedAt"`
-}
-
 // AnalyticsEvent 是匿名/登录都可上报的浏览事件，用于后台流量看板。
 type AnalyticsEvent struct {
 	ID        string  `gorm:"type:uuid;primaryKey" json:"id"`
@@ -876,10 +757,7 @@ type AnalyticsEvent struct {
 	UserID    *string `gorm:"type:uuid;index" json:"userId"`
 	// IP 只存脱敏值（1.2.\*.\*），够看地区分布又不至于把完整地址落库。
 	IP string `gorm:"size:48;index" json:"ip"`
-	// IPRaw 是原始客户端 IP（v33 · C10）：XFF 第一跳、去端口、net.ParseIP 校验后原样存。
-	// 45 字符够 IPv6 全写。只有超管的看板能看它；90 天保留任务把过期行的
-	// ip_raw 置空（PII 收缩），脱敏列与聚合数永久保留。
-	IPRaw string `gorm:"size:45;index" json:"ipRaw"`
+
 	// Region 来自 CDN 的 CF-IPCountry / X-Vercel-IP-Country，没有就走语言推断。
 	Region       string `gorm:"size:16;index" json:"region"`
 	ReferrerHost string `gorm:"size:120" json:"referrerHost"`
@@ -964,117 +842,20 @@ type SpectatorApplication struct {
 	User         *User           `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
 
-// ChatRoomType 是聊天频道类型。
-//
-// 为什么只有三种：社区赛的场景就三类 —— 全站大厅、某支战队内部、某场赛事的参赛/观战群。
-// 私聊需要好友关系与更细的权限，等有真实需求再加，不在第一版里挖坑。
-type ChatRoomType string
-
-const (
-	RoomGlobal     ChatRoomType = "global"     // 全站大厅（RoomID 固定为全零 UUID）
-	RoomTeam       ChatRoomType = "team"       // 战队频道（仅队员可读写）
-	RoomTournament ChatRoomType = "tournament" // 赛事频道（参赛 / 观战 / 主办方可读写）
-)
-
-// Valid 判断频道类型是否合法。
-func (r ChatRoomType) Valid() bool {
-	switch r {
-	case RoomGlobal, RoomTeam, RoomTournament:
-		return true
-	default:
-		return false
-	}
-}
-
-// Label 是频道的中文名。
-func (r ChatRoomType) Label() string {
-	switch r {
-	case RoomGlobal:
-		return "世界频道"
-	case RoomTeam:
-		return "战队频道"
-	case RoomTournament:
-		return "赛事频道"
-	default:
-		return string(r)
-	}
-}
-
-// GlobalRoomID 是大厅频道的固定 RoomID。
-//
-// 用固定 UUID 而不是空串：RoomID 是 uuid 列，空串在 Postgres 里会直接
-// 报 invalid input syntax，历史上 team_members 就踩过一次这个坑。
-const GlobalRoomID = "00000000-0000-0000-0000-000000000000"
-
-// ChatMessage 是一条聊天消息。
-type ChatMessage struct {
-	ID        string       `gorm:"type:uuid;primaryKey" json:"id"`
-	RoomType  ChatRoomType `gorm:"size:16;not null;index:idx_chat_room_created,priority:1" json:"roomType"`
-	RoomID    string       `gorm:"type:uuid;not null;index:idx_chat_room_created,priority:2" json:"roomId"`
-	UserID    string       `gorm:"type:uuid;not null;index" json:"userId"`
-	Body      string       `gorm:"size:300;not null" json:"body"`
-	CreatedAt time.Time    `gorm:"index:idx_chat_room_created,priority:3" json:"createdAt"`
-	// 软删除：保留行是为了审计（谁删的、什么时候），查询侧过滤 deleted_at IS NULL。
-	DeletedAt *time.Time `json:"deletedAt,omitempty"`
-	DeletedBy string     `gorm:"type:uuid" json:"deletedBy,omitempty"`
-	User      *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
-}
-
-// ChatMute 是聊天禁言记录：一人一条，续期覆盖。
-type ChatMute struct {
-	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID    string    `gorm:"type:uuid;uniqueIndex;not null" json:"userId"`
-	Reason    string    `gorm:"size:200" json:"reason"`
-	CreatedBy string    `gorm:"type:uuid" json:"createdBy"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	CreatedAt time.Time `json:"createdAt"`
-	User      *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
-}
-
-// ChatModerationEvent 是一次「被拦下的发言」留档，供后台看屏蔽词命中情况。
-//
-// 只存片段与分类，不存完整原文：过滤命中的内容本身往往就是违规文本，
-// 没必要在库里再复制一份；片段足够复盘「为什么拦」。
-type ChatModerationEvent struct {
-	ID       string       `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID   string       `gorm:"type:uuid;index;not null" json:"userId"`
-	RoomType ChatRoomType `gorm:"size:16;not null" json:"roomType"`
-	RoomID   string       `gorm:"type:uuid;not null" json:"roomId"`
-	Category string       `gorm:"size:24;not null;index" json:"category"`
-	Snippet  string       `gorm:"size:120" json:"snippet"`
-	// Matched 是命中的词（逗号分隔，最多 3 个），后台据此统计「该补哪些词」。
-	Matched   string    `gorm:"size:120" json:"matched"`
-	CreatedAt time.Time `gorm:"index" json:"createdAt"`
-	User      *User     `gorm:"foreignKey:UserID" json:"user,omitempty"`
-}
-
-// ChatBlocklist 是后台维护的「追加词库」：静态词表在代码里，运营补的词入库。
-//
-// 为什么不直接改代码里的词表：补词是运营动作，不该要求发版；
-// 静态词表保留为「基线」，后台加的词只增不减地叠加，删错了也不至于把基线弄丢。
-type ChatBlocklist struct {
-	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
-	Word      string    `gorm:"size:64;uniqueIndex;not null" json:"word"`
-	Category  string    `gorm:"size:24;not null" json:"category"`
-	CreatedBy string    `gorm:"type:uuid" json:"createdBy"`
-	CreatedAt time.Time `json:"createdAt"`
-}
-
-// PenaltyType 是判罚类型：把已有的几个动作（取消资格、移出报名、单局置零、
-// 聊天禁言）统一记成一条时间线，后台才能回答「这个人/这支队被怎么处理过」。
+// PenaltyType 是判罚类型：把已有的几个动作（取消资格、移出报名、单局置零）
+// 统一记成一条时间线，后台才能回答「这个人/这支队被怎么处理过」。
 type PenaltyType string
 
 const (
 	PenaltyDisqualify PenaltyType = "disqualify"  // 取消报名资格
 	PenaltyWithdraw   PenaltyType = "withdraw"    // 移出报名
 	PenaltyZeroResult PenaltyType = "zero_result" // 单局成绩置零（判负）
-	PenaltyChatMute   PenaltyType = "chat_mute"   // 聊天禁言
 )
 
 // Valid 判断判罚类型是否合法。
 func (p PenaltyType) Valid() bool {
 	switch p {
-	case PenaltyDisqualify, PenaltyWithdraw, PenaltyZeroResult, PenaltyChatMute:
+	case PenaltyDisqualify, PenaltyWithdraw, PenaltyZeroResult:
 		return true
 	default:
 		return false
@@ -1097,28 +878,6 @@ type Penalty struct {
 	CreatedAt    time.Time   `gorm:"index" json:"createdAt"`
 	RevokedAt    *time.Time  `json:"revokedAt,omitempty"`
 	RevokedBy    string      `gorm:"type:uuid" json:"revokedBy,omitempty"`
-}
-
-// ChatReportStatus 是举报的处理状态。
-type ChatReportStatus string
-
-const (
-	ReportOpen      ChatReportStatus = "open"      // 待处理
-	ReportResolved  ChatReportStatus = "resolved"  // 已处理（删消息 / 禁言）
-	ReportDismissed ChatReportStatus = "dismissed" // 驳回（不违规）
-)
-
-// ChatReport 是一条聊天举报。
-type ChatReport struct {
-	ID         string           `gorm:"type:uuid;primaryKey" json:"id"`
-	MessageID  string           `gorm:"type:uuid;index;not null" json:"messageId"`
-	ReporterID string           `gorm:"type:uuid;index;not null" json:"reporterId"`
-	Reason     string           `gorm:"size:32;not null" json:"reason"`
-	Note       string           `gorm:"size:300" json:"note"`
-	Status     ChatReportStatus `gorm:"size:16;not null;default:open;index" json:"status"`
-	HandledBy  string           `gorm:"type:uuid" json:"handledBy,omitempty"`
-	HandledAt  *time.Time       `json:"handledAt,omitempty"`
-	CreatedAt  time.Time        `json:"createdAt"`
 }
 
 // TeamApplication 是「玩家申请加入战队」，由队长审批。
@@ -1237,12 +996,21 @@ type Appeal struct {
 	User        *User        `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
 
-// EloHistory 是一次大厅结算里某位选手的 Elo 变化（只增不改）。
+// EloHistory 是一名选手的一次 ELO 变化：打完一场比赛，或管理员手动改分。
+//
+// 这张表是算出来的：每次导入、撤销、改分、绑定账号，都按时间顺序把全部比赛重算一遍再整表重写
+// （见 service/elo_replay.go），不要手改。原始数据在 overstat_imports 和 elo_adjustments。
 type EloHistory struct {
-	ID               string    `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID           string    `gorm:"type:uuid;index;not null" json:"userId"`
-	TournamentID     string    `gorm:"type:uuid;index;not null" json:"tournamentId"`
-	MatchID          string    `gorm:"type:uuid;index" json:"matchId"`
+	ID     string `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID string `gorm:"type:uuid;index;not null" json:"userId"`
+	// Kind：match（比赛）/ adjust（手动改分）；空的是 2026-12-16 以前按局结算的旧记录，启动时会清掉。
+	Kind string `gorm:"size:16;not null;default:''" json:"kind"`
+	// ImportID 指向 overstat_imports；TournamentID 只有网站上有的赛事才有。
+	ImportID     string `gorm:"type:uuid;index;default:null" json:"importId"`
+	TournamentID string `gorm:"type:uuid;index;default:null" json:"tournamentId"`
+	// MatchID 是按局结算时代的字段，现在整场结算一次，不再写。
+	MatchID          string    `gorm:"type:uuid;index;default:null" json:"matchId"`
+	Title            string    `gorm:"size:240" json:"title"`
 	RatingBefore     float64   `json:"ratingBefore"`
 	RatingAfter      float64   `json:"ratingAfter"`
 	Delta            float64   `json:"delta"`
@@ -1332,14 +1100,10 @@ func (HallPost) TableName() string       { return "hall_posts" }
 func (HallLike) TableName() string       { return "hall_likes" }
 func (HallComment) TableName() string    { return "hall_comments" }
 func (Feedback) TableName() string       { return "feedbacks" }
-func (DropPick) TableName() string       { return "drop_picks" }
 func (AnalyticsEvent) TableName() string { return "analytics_events" }
 
 func (TournamentApplication) TableName() string { return "tournament_applications" }
 
 func (SpectatorApplication) TableName() string { return "spectator_applications" }
-func (ChatMessage) TableName() string          { return "chat_messages" }
-func (ChatMute) TableName() string             { return "chat_mutes" }
-func (ChatModerationEvent) TableName() string  { return "chat_moderation_events" }
 
 var ErrNotFound = errors.New("not found")

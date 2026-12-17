@@ -83,7 +83,7 @@ export default function NotFound() {
           </p>
           <p className="mt-4 max-w-lg text-center text-sm leading-relaxed text-muted">
             页面可能已下线、战队已解散，或链接地址有误。
-            可从指挥中心重新进入，赛事目录与战队频道正常可用。
+            可从指挥中心重新进入，赛事目录与战队页正常可用。
           </p>
 
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">

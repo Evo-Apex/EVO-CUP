@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 
 import { cn } from "@/lib/utils";
-import { usePreferencesStore, type Skin } from "@/store/preferences";
 
 /** 本次会话已播放过 → 标记写进 sessionStorage。 */
 const SESSION_KEY = "apexnexus.curtain.shown";
@@ -18,50 +17,19 @@ const FADE_SECONDS = 0.42;
 const LETTER_STAGGER = 0.05;
 
 /**
- * 开场幕布的品牌：EVO 分站叫「EVO CUP」，apex / ember 仍是 ApexNexus。
- *
- * 为什么在幕布里按皮肤取，而不是给三个皮肤各做一份：
- * 幕布是 App 根节点上唯一的全屏开场（App.tsx 挂在 Router 外面），
- * 它自己读偏好 store 就够了。文案、图标、加载行必须跟着同一个品牌走 ——
- * 只换其中一半，EVO 域名下会先闪一下主站品牌，再跳成「EVO CUP」。
+ * 开场幕布的品牌：EVO CUP（站点唯一皮肤）。
  */
-const BRANDING: Record<
-  Skin,
-  {
-    /** 逐字入场的品牌词；空格字母会被渲染成不换行空格，否则 inline-block 会把空格吃掉。 */
-    word: string;
-    /** 从第几个字符开始用强调色（与原来「APEX | NEXUS」的分段一致）。 */
-    accentFrom: number;
-    /** 品牌展示名：左上角固件行与加载行都读它。 */
-    label: string;
-    /** 加载行文案。 */
-    bootLine: string;
-    /** 品牌图标：EVO 用三平面图标，apex / ember 用主站标志。 */
-    mark: string;
-  }
-> = {
-  apex: {
-    word: "APEXNEXUS",
-    accentFrom: 4,
-    label: "APEXNEXUS",
-    bootLine: "initializing nexus",
-    mark: "/assets/brand/logo-mark.svg",
-  },
-  ember: {
-    word: "APEXNEXUS",
-    accentFrom: 4,
-    label: "APEXNEXUS",
-    bootLine: "initializing nexus",
-    mark: "/assets/brand/logo-mark.svg",
-  },
-  evo: {
-    // 「CUP」单独用强调色：和 EVO 页头 / 页脚的字标同一套读法
-    word: "EVO CUP",
-    accentFrom: 4,
-    label: "EVO CUP",
-    bootLine: "initializing evo cup",
-    mark: "/assets/evo/evo.svg",
-  },
+const BRAND = {
+  /** 逐字入场的品牌词；空格字母会被渲染成不换行空格，否则 inline-block 会把空格吃掉。 */
+  word: "EVO CUP",
+  /** 从第几个字符开始用强调色：「CUP」单独用强调色，与页头 / 页脚字标同一套读法。 */
+  accentFrom: 4,
+  /** 品牌展示名：左上角固件行与加载行都读它。 */
+  label: "EVO CUP",
+  /** 加载行文案。 */
+  bootLine: "initializing evo cup",
+  /** 品牌图标：三平面图标。 */
+  mark: "/assets/evo/evo.svg",
 };
 
 const FALSEY = new Set(["false", "0", "off", "no"]);
@@ -99,17 +67,12 @@ function markPlayed() {
 
 /**
  * 全屏开场幕布：品牌词逐字 blur(6px) + translateY 入场，0.8s 后整层淡出。
- * 品牌词按皮肤取（EVO 分站是「EVO CUP」，apex / ember 是 APEXNEXUS），见上面的 BRANDING。
+ * 品牌词见上面的 BRAND。
  * 层级压在一切之上（z-[100]），只播一次，Esc / 点击 SKIP 可提前跳过。
  */
 export function WelcomeCurtain() {
   const [visible, setVisible] = useState<boolean>(() => shouldPlayCurtain());
-  /*
-   * 品牌跟着皮肤走：这里直接读偏好 store，不通过 props ——
-   * 幕布挂在 App 根节点上（在 Router 之外），没有页面级上下文可以传皮肤进来。
-   */
-  const skin = usePreferencesStore((state) => state.skin);
-  const brand = BRANDING[skin] ?? BRANDING.apex;
+  const brand = BRAND;
   // 空格渲染成不换行空格：inline-block 会把普通空格折叠掉，"EVO CUP" 会变成 "EVOCUP"
   const letters = brand.word.split("").map((letter) => (letter === " " ? "\u00A0" : letter));
 

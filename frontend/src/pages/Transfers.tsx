@@ -37,11 +37,11 @@ import type {
 import { useAuthStore } from "@/store/auth";
 
 /* -------------------------------------------------------------------------- */
-/* 选人池条目                                                                  */
+/* 自由选手市场条目                                                                  */
 /* -------------------------------------------------------------------------- */
 
 /**
- * 选人池一行。
+ * 自由选手市场一行。
  *
  * 为什么不塞进 lib/types.ts：类型文件由多名 Agent 共写，
  * 这个响应只有本页消费，放本地既避免合并冲突，也能一眼看到「池子里到底有什么」。
@@ -57,7 +57,7 @@ interface TransferPoolItem {
   teamName: string;
   /** 个人 ELO，没打过比赛的是起评分 2400。 */
   eloRating: number;
-  /** 打过至少一局的 ApexNexus 赛事数。 */
+  /** 打过至少一局的 EVO CUP 赛事数。 */
   tournamentsPlayed: number;
 }
 
@@ -267,8 +267,8 @@ export default function Transfers() {
   return (
     <div className="space-y-6">
       <Seo
-        title="转会大厅 · 选人池与转会收件箱"
-        description="ApexNexus 转会大厅：公开的转会流水、队长可挖角的选人池，以及选手处理转会邀请的收件箱。"
+        title="转会大厅 · 自由选手市场与转会收件箱"
+        description="EVO CUP 转会大厅：公开的转会流水、队长可挖角的自由选手市场，以及选手处理转会邀请的收件箱。"
         canonicalPath="/transfers"
       />
 
@@ -298,7 +298,7 @@ export default function Transfers() {
       <Tabs value={tab} defaultValue="hall" onValueChange={setTab}>
         <TabsList className="w-full justify-start sm:w-auto">
           <TabsTrigger value="hall">转会大厅</TabsTrigger>
-          <TabsTrigger value="pool">选人池</TabsTrigger>
+          <TabsTrigger value="pool">自由选手市场</TabsTrigger>
           <TabsTrigger value="inbox">
             我的收件箱
             {pendingOffers > 0 ? (
@@ -385,13 +385,13 @@ export default function Transfers() {
         </TabsContent>
 
         {/* ---------------------------------------------------------------- */}
-        {/* 选人池（需登录）                                                   */}
+        {/* 自由选手市场（需登录）                                                   */}
         {/* ---------------------------------------------------------------- */}
         <TabsContent value="pool" className="mt-4">
           {!token ? (
             <LoginGuide
-              title="登录后可查看选人池"
-              description="选人池里带 EA ID，属于选手资料，需要登录才能浏览。"
+              title="登录后可查看自由选手市场"
+              description="自由选手市场里带 EA ID，属于选手资料，需要登录才能浏览。"
             />
           ) : (
             <div className="space-y-4">
@@ -425,7 +425,7 @@ export default function Transfers() {
                 </div>
               ) : poolQuery.isError ? (
                 <EmptyState
-                  title="选人池读取失败"
+                  title="自由选手市场读取失败"
                   description={(poolQuery.error as Error).message}
                   icon={<Users className="h-6 w-6" />}
                   action={
@@ -436,7 +436,7 @@ export default function Transfers() {
                 />
               ) : pool.length === 0 ? (
                 <EmptyState
-                  title={term ? "没有匹配的选手" : "选人池还是空的"}
+                  title={term ? "没有匹配的选手" : "自由选手市场还是空的"}
                   description={
                     term
                       ? "换个昵称、用户名或 EA ID 再试一次。"
@@ -542,7 +542,7 @@ export default function Transfers() {
           ) : inbox.length === 0 ? (
             <EmptyState
               title="收件箱是空的"
-              description="在个人档案里打开「接受转会」，队长才能在选人池里找到你并发出邀请。"
+              description="在个人档案里打开「接受转会」，队长才能在自由选手市场里找到你并发出邀请。"
               icon={<Inbox className="h-6 w-6" />}
               action={
                 <Link to="/profile">

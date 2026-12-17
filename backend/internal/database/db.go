@@ -35,6 +35,7 @@ func Open(url string) (*gorm.DB, error) {
 
 // Migrate 执行 AutoMigrate；生产环境可替换为独立迁移工具。
 func Migrate(db *gorm.DB) error {
+	hadEloSwitch := db.Migrator().HasTable(&model.Tournament{}) && db.Migrator().HasColumn(&model.Tournament{}, "elo_enabled")
 	if err := db.AutoMigrate(
 		&model.User{},
 		&model.Team{},
@@ -54,16 +55,11 @@ func Migrate(db *gorm.DB) error {
 		&model.HallLike{},
 		&model.HallComment{},
 		&model.Feedback{},
-		&model.DropPick{},
+		&model.LandingPick{},
+		&model.LandingProgress{},
 		&model.AnalyticsEvent{},
-		&model.TournamentApplication{},
 		&model.SpectatorApplication{},
-		&model.ChatMessage{},
-		&model.ChatMute{},
-		&model.ChatModerationEvent{},
-		&model.ChatBlocklist{},
 		&model.Penalty{},
-		&model.ChatReport{},
 		&model.TeamApplication{},
 		&model.TransferOffer{},
 		&model.Transfer{},
@@ -71,6 +67,10 @@ func Migrate(db *gorm.DB) error {
 		&model.MercenaryContract{},
 		&model.Appeal{},
 		&model.EloHistory{},
+		&model.OverstatImport{},
+		&model.OverstatPlayer{},
+		&model.OverstatClaim{},
+		&model.EloAdjustment{},
 		&model.RolePermission{},
 		&model.Setting{},
 		&model.RoleDefinition{},
@@ -81,10 +81,21 @@ func Migrate(db *gorm.DB) error {
 	); err != nil {
 		return err
 	}
+	// 手动改分、网站上没有的比赛没有赛事。旧库的这一列是 NOT NULL，AutoMigrate 不会去掉，
+	// 不去掉的话这两种记录都写不进去。
+	if err := db.Exec(`ALTER TABLE elo_histories ALTER COLUMN tournament_id DROP NOT NULL`).Error; err != nil {
+		return err
+	}
+	// 第一次加上「计入 ELO」时，已有的官方大逃杀默认算；以后由管理员自己勾，不再动。
+	if !hadEloSwitch {
+		if err := db.Exec(`UPDATE tournaments SET elo_enabled = true WHERE kind = 'official' AND mode = 'battle_royale'`).Error; err != nil {
+			return err
+		}
+	}
 	// 赛事列表默认查询是「status NOT IN (draft, cancelled) ORDER BY starts_at LIMIT n」，
 	// 走 (status, starts_at) 复合索引会退化成全表扫 + top-N 排序；部分索引才是它的正解。
 	// GORM 的 index 标签表达不了 WHERE 谓词，所以在这里补一条幂等 DDL。
-	// 200k 行实测：无该索引 22.5ms → 有 0.035ms（见 docs/PERFORMANCE.md v8）。
+	// 200k 行实测：无该索引 22.5ms → 有 0.035ms。
 	if err := db.Exec(
 		`CREATE INDEX IF NOT EXISTS idx_tournaments_active_starts_at
 		 ON tournaments (starts_at) WHERE status NOT IN ('draft', 'cancelled')`,
@@ -119,16 +130,6 @@ func Migrate(db *gorm.DB) error {
 	// 只能全表扫。补 team_id 单列索引后按队伍直接走 index scan。
 	if err := db.Exec(
 		`CREATE INDEX IF NOT EXISTS idx_match_results_team ON match_results (team_id)`,
-	).Error; err != nil {
-		return err
-	}
-
-	// 跳点板整场重置与「清理残留选点」都是 `WHERE tournament_id = ?` 的批量删/全量读
-	// （见 service/drop.go resetDrop / loadDropState）。唯一索引 idx_drop_pick_team
-	// 虽然以 tournament_id 打头，但它服务于「一队一赛事一点」的约束，planner 对它做
-	// 单列前缀过滤的代价估算不稳；补独立单列索引让 tournament_id 条件稳定命中。
-	if err := db.Exec(
-		`CREATE INDEX IF NOT EXISTS idx_drop_picks_tournament ON drop_picks (tournament_id)`,
 	).Error; err != nil {
 		return err
 	}
@@ -200,7 +201,19 @@ func Migrate(db *gorm.DB) error {
 	if err := cleanupLegacyPositions(db); err != nil {
 		return err
 	}
-	return cleanupLegacySubs(db)
+	if err := cleanupLegacySubs(db); err != nil {
+		return err
+	}
+	return dropTournamentDivision(db)
+}
+
+// dropTournamentDivision 删掉 tournaments.division（连同它的索引）。
+//
+// 2026-12-16 起赛事不分组别，改用参赛门槛 min_average_elo（维护者定的，同意直接从数据库删）。
+// 列已经不在时什么也不做，重复执行没有影响。
+// 不跑 AutoMigrate 的生产环境用 migrations/0021_min_average_elo.sql 手工执行同样的改动。
+func dropTournamentDivision(db *gorm.DB) error {
+	return db.Exec(`ALTER TABLE tournaments DROP COLUMN IF EXISTS division`).Error
 }
 
 // cleanupLegacySubs 把旧数据里的替补（role = sub）改成普通队员。

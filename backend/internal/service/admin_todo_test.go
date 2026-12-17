@@ -152,11 +152,8 @@ func TestSummarizeTodo(t *testing.T) {
 		{TournamentID: "prev", Status: model.MatchScheduled, Total: 2},
 	}
 
-	todo := summarizeTodo(tours, regs, matches, 7, dayStart, dayEnd)
+	todo := summarizeTodo(tours, regs, matches, dayStart, dayEnd)
 
-	if todo.PendingApplications != 7 {
-		t.Fatalf("pendingApplications = %d, want 7", todo.PendingApplications)
-	}
 	if todo.TodayTournaments != 3 {
 		t.Fatalf("todayTournaments = %d, want 3", todo.TodayTournaments)
 	}
@@ -191,7 +188,7 @@ func TestSummarizeTodoSameStartsAt(t *testing.T) {
 		todoTestTournament("bbb", "B 场", model.TStatusRegistering, start),
 		todoTestTournament("aaa", "A 场", model.TStatusRegistering, start),
 	}
-	todo := summarizeTodo(tours, nil, nil, 0, dayStart, dayEnd)
+	todo := summarizeTodo(tours, nil, nil, dayStart, dayEnd)
 	if len(todo.Tournaments) != 2 {
 		t.Fatalf("got %d rows", len(todo.Tournaments))
 	}
@@ -204,7 +201,7 @@ func TestSummarizeTodoSameStartsAt(t *testing.T) {
 // nil 会被编码成 JSON null，前端 .map 直接崩，而「今天没有赛事」是完全正常的场景。
 func TestSummarizeTodoEmpty(t *testing.T) {
 	dayStart := time.Date(2026, 3, 14, 0, 0, 0, 0, time.UTC)
-	todo := summarizeTodo(nil, nil, nil, 0, dayStart, dayStart.Add(24*time.Hour))
+	todo := summarizeTodo(nil, nil, nil, dayStart, dayStart.Add(24*time.Hour))
 	if todo.Tournaments == nil {
 		t.Fatal("tournaments should be an empty slice, not nil")
 	}

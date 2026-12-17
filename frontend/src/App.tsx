@@ -1,5 +1,5 @@
-﻿import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { lazy, Suspense, type ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 
 import { AppShell } from "@/components/layout/AppShell";
 import { AnalyticsTracker } from "@/components/analytics/AnalyticsTracker";
@@ -9,19 +9,12 @@ import { PageSkeleton } from "@/components/ux/PageSkeleton";
 import { WelcomeCurtain } from "@/components/ux/WelcomeCurtain";
 import { useAuthStore } from "@/store/auth";
 
-import { ThemeEntry } from "@/components/theme/ThemeEntry";
-import { BrandContext, brandForSkin } from "@/lib/brand";
-import { usePreferencesStore } from "@/store/preferences";
-
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
-const ChatPage = lazy(() => import("@/pages/Chat"));
-const DropMap = lazy(() => import("@/pages/DropMap"));
 const Feedback = lazy(() => import("@/pages/Feedback"));
 const Hall = lazy(() => import("@/pages/Hall"));
 const Home = lazy(() => import("@/pages/Home"));
-const Tools = lazy(() => import("@/pages/Tools"));
 const News = lazy(() => import("@/pages/News"));
 const NewsDetail = lazy(() => import("@/pages/NewsDetail"));
 const Organizer = lazy(() => import("@/pages/Organizer"));
@@ -48,13 +41,15 @@ function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adm
   return <>{children}</>;
 }
 
-export default function App() {
-  const skin = usePreferencesStore((state) => state.skin);
-  const brand = brandForSkin(skin);
+/** 原来单独的跳点板页面并进了赛事页，旧链接跳过去。 */
+function LandingRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/tournaments/${id}#landing`} replace />;
+}
 
+export default function App() {
   return (
-    <BrandContext.Provider value={brand}>
-      <>
+    <>
       {/* 开场幕布：只在本次会话第一次访问、且未关闭动效时播放 */}
       <WelcomeCurtain />
       <AuthBootstrap />
@@ -68,7 +63,7 @@ export default function App() {
           <Route element={<AppShell />}>
             <Route index element={<Home />} />
             <Route path="tournaments" element={<Tournaments />} />
-            <Route path="tournaments/:id/drop" element={<DropMap />} />
+            <Route path="tournaments/:id/drop" element={<LandingRedirect />} />
             <Route path="tournaments/:id" element={<TournamentDetail />} />
             <Route path="calendar" element={<CalendarPage />} />
             <Route path="news" element={<News />} />
@@ -79,8 +74,6 @@ export default function App() {
             <Route path="transfers" element={<Transfers />} />
             <Route path="lft" element={<Navigate to="/hall?type=lfg" replace />} />
             <Route path="hall" element={<Hall />} />
-            <Route path="chat" element={<ChatPage />} />
-            <Route path="tools" element={<Tools />} />
             <Route path="feedback" element={<Feedback />} />
             <Route
               path="profile"
@@ -109,9 +102,6 @@ export default function App() {
               </RequireAuth>
             }
           />
-          <Route path="/evo/*" element={<ThemeEntry skin="evo" />} />
-        <Route path="/ember/*" element={<ThemeEntry skin="ember" />} />
-        <Route path="/apex/*" element={<ThemeEntry skin="apex" />} />
         <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
         </Routes>
@@ -120,7 +110,6 @@ export default function App() {
       {/* ⌘K 命令面板：用到 useNavigate，必须挂在 Router 内部 */}
       <AnalyticsTracker />
       <CommandPalette />
-      </>
-    </BrandContext.Provider>
+    </>
   );
 }

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, FieldError, Input, Label } from "@/components/ui/form";
-import { formatMercenaryElo, mercenaryKeys, mercenaryName } from "@/features/mercenary/shared";
+import { eloOrInitial, formatMercenaryElo, mercenaryKeys, mercenaryName } from "@/features/mercenary/shared";
 import { useFreshMe } from "@/features/profile/useFreshMe";
 import { api } from "@/lib/api";
 import { rankLabel } from "@/lib/ranks";
@@ -23,6 +23,8 @@ import { useAuthStore } from "@/store/auth";
  *   提交时只传勾了谁（playerIds），昵称 / EA ID 由后端从队员资料生成，要改请队员去「个人档案」改。
  *   每局谁真上场，由裁判录分时记的传奇为准，多带的 1 人可以轮换。
  * - 雇佣兵（2026-12-15）：赛事允许雇佣兵时，本队的雇佣兵也列在名单里，最多勾 2 名（和后端一致）。
+ * - 参赛门槛（2026-12-16）：赛事设了平均 ELO 时，按勾上的人（含雇佣兵）现算平均分，不够不能提交；
+ *   后端报名时会再算一次。
  * - 联系 QQ 默认填队长资料里的 QQ，可以换成别的联系人。
  * - 2026-12-15 起不再填赛季徽章、不再传段位截图（维护者定的）：
  *   后端没收到截图时照旧用队长资料里审核过的上赛季排位截图。
@@ -61,6 +63,7 @@ export function RegistrationFormDialog({
   onOpenChange,
   tournamentId,
   mercenaryEnabled = false,
+  minAverageElo = 0,
   team,
   onRegistered,
 }: {
@@ -69,6 +72,8 @@ export function RegistrationFormDialog({
   tournamentId: string;
   /** 赛事允许雇佣兵时，本队的雇佣兵也能勾上场。 */
   mercenaryEnabled?: boolean;
+  /** 参赛门槛：上场名单的平均 ELO 至少多少，0 = 无限制。 */
+  minAverageElo?: number;
   team: TeamView | null;
   onRegistered: () => void;
 }) {
@@ -95,8 +100,17 @@ export function RegistrationFormDialog({
   const [picked, setPicked] = useState<string[]>([]);
   const pickedCount = picked.length;
   const pickedMercenaries = picked.filter((id) => mercenaryIds.has(id)).length;
-  const pickOk =
+  const countOk =
     pickedCount >= MIN_PLAYERS && pickedCount <= MAX_PLAYERS && pickedMercenaries <= MAX_MERCENARIES;
+  const pickedElo = [...members, ...mercenaries]
+    .filter((item) => picked.includes(item.userId))
+    .map((item) => eloOrInitial(item.eloRating));
+  // 和后端一样保留两位小数再比，免得 2499.996 这种边界两边结论不同
+  const averageElo = pickedElo.length
+    ? Math.round((pickedElo.reduce((sum, value) => sum + value, 0) / pickedElo.length) * 100) / 100
+    : 0;
+  const eloOk = minAverageElo <= 0 || averageElo >= minAverageElo;
+  const pickOk = countOk && eloOk;
 
   const togglePick = (userId: string) => {
     setPicked((current) => {
@@ -150,7 +164,11 @@ export function RegistrationFormDialog({
   if (!team) return null;
 
   const submit = form.handleSubmit((values) => {
-    if (!pickOk) {
+    if (!eloOk) {
+      toast.error(`上场名单的平均 ELO 是 ${averageElo}，本场要求至少 ${minAverageElo}`);
+      return;
+    }
+    if (!countOk) {
       toast.error(`请选 ${MIN_PLAYERS}～${MAX_PLAYERS} 名队员上场（当前选了 ${pickedCount} 人）`);
       return;
     }
@@ -220,6 +238,7 @@ export function RegistrationFormDialog({
                       </span>
                       <span className="block truncate font-mono text-[12px] tracking-[0.08em] text-muted">
                         EA ID · {member.eaId || "未填写"}
+                        {minAverageElo > 0 ? ` · ELO ${formatMercenaryElo(member.eloRating)}` : ""}
                       </span>
                     </span>
                   </label>
@@ -262,8 +281,14 @@ export function RegistrationFormDialog({
               );
             })}
           </ul>
-          <p className={"text-xs leading-relaxed " + (pickOk ? "text-muted" : "text-ember")}>
-            {pickOk
+          {minAverageElo > 0 && pickedCount > 0 ? (
+            <p className={"text-[13px] tabular-nums " + (eloOk ? "text-ink" : "text-ember")}>
+              平均 ELO {averageElo}，本场要求至少 {minAverageElo}
+              {eloOk ? "" : "，换人后再报名"}
+            </p>
+          ) : null}
+          <p className={"text-xs leading-relaxed " + (countOk ? "text-muted" : "text-ember")}>
+            {countOk
               ? "多带 1 人可以轮换，每局谁上以裁判录分时记的为准。阵容资料有误，请让对应队员在「个人档案」里修改。"
               : `请选 ${MIN_PLAYERS}～${MAX_PLAYERS} 名队员上场（当前选了 ${pickedCount} 人）。`}
             {mercenaries.length > 0 ? ` 雇佣兵最多带 ${MAX_MERCENARIES} 名。` : null}

@@ -71,7 +71,6 @@ const PENALTY_TYPES = [
   { value: "disqualify", label: "取消资格", tone: "ember" },
   { value: "withdraw", label: "移出报名", tone: "flare" },
   { value: "zero_result", label: "单局置零", tone: "warning" },
-  { value: "chat_mute", label: "聊天禁言", tone: "ion" },
 ] as const;
 
 type PenaltyTone = (typeof PENALTY_TYPES)[number]["tone"];
@@ -257,7 +256,7 @@ export default function Penalties() {
       <PageHeader
         eyebrow="admin / penalties"
         title="判罚记录"
-        description="取消资格、移出报名、单局成绩置零、聊天禁言四类处罚的统一时间线。判罚只增不改：撤销会在原记录上补撤销时间与操作人，方便回查「谁在什么时候收回了什么处罚」。"
+        description="取消资格、移出报名、单局成绩置零三类处罚的统一时间线。判罚只增不改：撤销会在原记录上补撤销时间与操作人，方便回查「谁在什么时候收回了什么处罚」。"
         actions={
           // 申诉是「对判罚的异议」，与判罚是同一条业务链：入口放在判罚页抬头，
           // 运营看完判罚能直接跳到申诉队列，不必回侧栏再找一次。

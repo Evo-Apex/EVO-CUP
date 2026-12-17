@@ -457,20 +457,19 @@ func (s *Service) AdminAuditExportCSV(actor *model.User, days int, sensitiveOnly
 
 // auditSensitiveActions 是精确匹配的敏感动作集合。
 var auditSensitiveActions = map[string]bool{
-	"user.password":               true,
-	"user.delete":                 true,
-	"user.suspend":                true,
-	"user.resume":                 true,
-	"backup.restore":              true,
-	"settings.update":             true,
-	"tournaments.delete":          true,
-	"registration.bulk_action":    true,
-	"chat.mute":                   true,
+	"user.password":            true,
+	"user.delete":              true,
+	"user.suspend":             true,
+	"user.resume":              true,
+	"backup.restore":           true,
+	"settings.update":          true,
+	"tournaments.delete":       true,
+	"registration.bulk_action": true,
 }
 
 // auditSensitiveActionPrefixes 是前缀匹配的敏感动作族：角色定义 / 覆盖、
-// 权限矩阵逐格覆盖、主题与换肤——这三族改动都能改变别人能做什么。
-var auditSensitiveActionPrefixes = []string{"role.", "permission.", "theme."}
+// 权限矩阵逐格覆盖——这两族改动都能改变别人能做什么。
+var auditSensitiveActionPrefixes = []string{"role.", "permission."}
 
 // auditActionSensitive 判一个动作是否敏感（纯函数）。
 // user.update 只有 detail 里带「role」时才算——普通资料修改不算敏感。

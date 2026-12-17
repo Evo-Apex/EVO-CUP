@@ -1,4 +1,4 @@
-ApexNexus — Apex 社区赛指挥中枢
+EVO CUP（ApexNexus）— Apex 社区赛玩家社区
 ============================================================
 
   Copyright 2026 YtMour（沐星）
@@ -22,15 +22,15 @@ ApexNexus — Apex 社区赛指挥中枢
     报名与 20 队原子名额（Redis Lua）、赛前自动化（T-30/T-5/T-0）、
     房间码保险箱、ALGS 计分引擎、SSE 跳分、判罚与申诉、
     权限矩阵（角色层 + 个人层 + page.* 页面级）、自动备份等；
-  - frontend/：React 18 + Vite 前台与 /admin 后台、三皮肤
-    （apex / ember / evo）令牌体系、8 语言 i18n、⌘K 面板；
+  - frontend/：React 18 + Vite 前台与 /admin 后台、EVO 单皮肤
+    令牌体系（data-skin 固定 evo、明暗双模式）、8 语言 i18n、⌘K 面板；
   - 后台运营舱、审计流水、站点分析、备份与恢复管线。
 
-  EVO 皮肤在 ApexNexus 侧的实现（data-skin="evo"、skin-bg-media
-  工具类、evo 令牌组、欢迎幕布、域名锁）为原创代码；其所使用的
+  EVO 皮肤在 ApexNexus 侧的实现（data-skin="evo" 固定皮肤、
+  skin-bg-media 工具类、evo 令牌组、欢迎幕布）为原创代码；其所使用的
   素材的文件级来源见下节与 [UPSTREAM](UPSTREAM.md)。
 
-  3. 第三方素材谱系 —— EVO 主题（上游：Evo-Apex/Evo）
+  3. 第三方素材谱系 —— EVO 皮肤（上游：Evo-Apex/Evo）
   --------------------------------------------------------------
   EVO 主题素材位于 design/EVO_assets/，取自上游项目
   Evo-Apex/Evo（https://github.com/Evo-Apex/Evo，代码许可

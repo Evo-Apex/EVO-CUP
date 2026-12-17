@@ -66,16 +66,16 @@ func TestPermissionCatalogShape(t *testing.T) {
 		}
 	}
 
-	// 28 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
+	// 24 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
 	keys := []string{
-		PermApplicationsReview, PermRegistrationsManage, PermUsersPassword,
+		PermRegistrationsManage, PermUsersPassword,
 		PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete,
-		PermTeamsMembers, PermNewsPublish, PermChatDelete, PermFeedbackRead,
+		PermTeamsMembers, PermNewsPublish, PermFeedbackRead,
 		PermAppealsRead, PermAppealsReview, PermRolesManage,
 		PermBackupRead, PermBackupRestore, PermAuditRead, PermAuditExport,
-		PermThemeManage, PermSettingsManage, PermPermissionsManage,
-		PermAnalyticsRead, PermUsersManage, PermTeamsManage, PermTournamentsManage,
-		PermNewsManage, PermChatManage, PermFeedbackManage, PermAppealsManage,
+		PermSettingsManage, PermPermissionsManage,
+		PermAnalyticsRead, PermUsersManage, PermTeamsManage, PermTournamentsManage, PermEloManage,
+		PermNewsManage, PermFeedbackManage, PermAppealsManage,
 	}
 	for _, key := range keys {
 		if !seen[key] {
@@ -99,13 +99,13 @@ func TestPermissionCatalogShape(t *testing.T) {
 		}
 	}
 
-	// theme.manage 的中文名与分组是前端权限页的展示契约，不能写错。
-	theme, ok := permissionIndex[PermThemeManage]
+	// settings.manage 的中文名与分组是前端权限页的展示契约，不能写错。
+	settings, ok := permissionIndex[PermSettingsManage]
 	if !ok {
-		t.Fatal("theme.manage 没登记进目录")
+		t.Fatal("settings.manage 没登记进目录")
 	}
-	if theme.Label != "域名与主题" || theme.Group != permissionGroupSite {
-		t.Fatalf("theme.manage 的 label / group 不对：%+v", theme)
+	if settings.Label != "站点设置" || settings.Group != permissionGroupSite {
+		t.Fatalf("settings.manage 的 label / group 不对：%+v", settings)
 	}
 
 	// 返回的是副本：调用方改目录不能污染下一次读（handler 会把它序列化出去）。
@@ -130,12 +130,12 @@ func TestDefaultRolePermissions(t *testing.T) {
 	}{
 		{role: string(model.RoleAdmin), trueK: allCatalogKeys},
 		{role: string(model.RoleMaintainer), trueK: []string{
-			PermAuditRead, PermAnalyticsRead, PermApplicationsReview,
+			PermAuditRead, PermAnalyticsRead,
 			PermFeedbackRead, PermFeedbackManage, PermAppealsRead, PermAppealsReview, PermAppealsManage,
-			PermChatDelete, PermChatManage, PermUsersPassword, PermUsersManage,
+			PermUsersPassword, PermUsersManage,
 			PermTeamsMembers, PermTeamsManage,
 			PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete, PermTournamentsManage,
-			PermRegistrationsManage, PermNewsPublish, PermNewsManage,
+			PermRegistrationsManage, PermEloManage, PermNewsPublish, PermNewsManage,
 		}},
 		{role: string(model.RoleOrganizer), trueK: []string{
 			PermAnalyticsRead, PermTournamentsCreate, PermTournamentsUpdate,
@@ -165,11 +165,11 @@ func TestDefaultRolePermissions(t *testing.T) {
 	}
 
 	// 最容易写错的边界，单独再钉一次：
-	// maintainer 无备份 / 审计导出 / 主题 / 设置 / 权限矩阵 / 角色管理。
+	// maintainer 无备份 / 审计导出 / 设置 / 权限矩阵 / 角色管理。
 	maintainer := defaults[string(model.RoleMaintainer)]
 	for _, key := range []string{
 		PermBackupRead, PermBackupRestore, PermAuditExport,
-		PermThemeManage, PermSettingsManage, PermPermissionsManage, PermRolesManage,
+		PermSettingsManage, PermPermissionsManage, PermRolesManage,
 	} {
 		if maintainer[key] {
 			t.Fatalf("maintainer 默认不该有 %s", key)
@@ -187,9 +187,6 @@ func TestDefaultRolePermissions(t *testing.T) {
 	}
 	if defaults[string(model.RoleOrganizer)][PermUsersManage] {
 		t.Fatal("organizer 不该拿到用户管理")
-	}
-	if defaults[string(model.RoleOrganizer)][PermThemeManage] {
-		t.Fatal("organizer 不该拿到域名与主题")
 	}
 	if defaults[string(model.RoleOrganizer)][PermTournamentsDelete] {
 		t.Fatal("organizer 不该拿到删除赛事")
@@ -506,7 +503,7 @@ func TestPermissionKeysForRole(t *testing.T) {
 	if !set[PermUsersManage] {
 		t.Fatal("maintainer 应保留 users.manage（批量删用户）")
 	}
-	if set[PermBackupRead] || set[PermThemeManage] || set[PermRolesManage] {
+	if set[PermBackupRead] || set[PermRolesManage] {
 		t.Fatal("maintainer 不该有备份 / 主题 / 角色管理")
 	}
 }
@@ -532,13 +529,13 @@ func TestPermissionMatrixShape(t *testing.T) {
 	}
 
 	// 矩阵与单角色读取必须一致：一边 true、一边 false 就是两条路径各读一套默认值。
-	if !matrix["admin"][PermSettingsManage] || !matrix["admin"][PermThemeManage] {
+	if !matrix["admin"][PermSettingsManage] {
 		t.Fatal("admin 在矩阵里应有站点设置与域名主题")
 	}
 	if !matrix["admin"][PermRolesManage] {
 		t.Fatal("admin 在矩阵里应有角色管理")
 	}
-	if matrix["maintainer"][PermSettingsManage] || matrix["maintainer"][PermThemeManage] {
+	if matrix["maintainer"][PermSettingsManage] {
 		t.Fatal("maintainer 在矩阵里不该有站点设置 / 域名主题")
 	}
 	if matrix["maintainer"][PermRolesManage] || matrix["maintainer"][PermPermissionsManage] {

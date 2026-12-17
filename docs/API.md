@@ -31,7 +31,8 @@
 | --- | --- | --- | --- |
 | POST | `/api/teams` | 需 | `{name, tag, logoUrl?, description?}` → TeamView |
 | GET | `/api/me/teams` | 需 | `{items: TeamView[]}`（含自己的邀请码） |
-| GET | `/api/teams/:id` | 可选 | TeamView（非队员看不到 inviteCode） |
+| GET | `/api/teams/:id` | 可选 | TeamView（非队员看不到 inviteCode），多带 `elo{average,rank,teams}`：平均 ELO、社区排名（0 = 没有排名）、有排名的战队数 |
+| GET | `/api/teams/:id/record` | 公开 | 参赛记录 `{events,championships,games,wins,kills,items[{tournamentId,title,status,startsAt,champion,rank,teams,kills,points,matches[]}]}`，`items` 是最近 10 场 |
 | GET | `/api/invite-codes/:code` | - | 按邀请码预览战队 |
 | POST | `/api/teams/join` | 需 | `{code}` → TeamView |
 | PATCH | `/api/teams/:id/members/:userId` | 需（队长） | `{role: captain|member|sub}` |
@@ -59,7 +60,7 @@ TeamView：`{id, name, tag, logoUrl, description, captainId, inviteCode?, member
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/tournaments?status=&division=` | - | `{items: TournamentView[]}` |
+| GET | `/api/tournaments?status=&kind=&mode=` | - | `{items: TournamentView[]}` |
 | GET | `/api/tournaments/:id` | 可选 | `{tournament, registrations}` |
 | GET | `/api/tournaments/:id/registrations` | - | `{items: RegistrationView[]}` |
 | GET | `/api/tournaments/:id/standings` | - | StandingsView |
@@ -69,9 +70,9 @@ TeamView：`{id, name, tag, logoUrl, description, captainId, inviteCode?, member
 | POST | `/api/tournaments/:id/withdraw` | 需（队长） | 204，自动递补候补 |
 | GET | `/api/tournaments/:id/room-code` | 需 | `{roomCode}`，仅 CONFIRMED 队员可见，开赛前 5 分钟解锁（2026-12-15 起取消签到，`/checkin` 接口已删除） |
 
-组别 `division`：`elite`（精英）/ `challenger`（挑战者，默认）/ `rookie`（新人）。列表接口的 `division` 传 `all` 或留空表示不筛，传其它值返回 400。
+参赛门槛 `minAverageElo`：报名时上场名单（含雇佣兵）的平均 ELO 至少多少，0-9999 的整数，0 = 无限制；没有分数的选手按起始分 2400 算。2026-12-16 起代替组别 `division`（数据库列已删）。
 
-TournamentView：`{id, slug, title, description, coverUrl, startsAt, registrationClosesAt(开赛前 3 小时), maxTeams, mercenaryEnabled, format(points|match_point), division(elite|challenger|rookie), matchPointThreshold, killsCapPerMatch, totalMatches, status(draft|registering|checkin=报名已截止|ongoing|finished|cancelled), confirmedCount, waitlistCount, registeredCount, roundsPlayed, champion?, roomCodeUnlocked, myRegistration?, createdAt}`
+TournamentView：`{id, slug, title, description, coverUrl, startsAt, registrationClosesAt(开赛前 3 小时), maxTeams, mercenaryEnabled, format(points|match_point), minAverageElo, matchPointThreshold, killsCapPerMatch, totalMatches, status(draft|registering|checkin=报名已截止|ongoing|finished|cancelled), confirmedCount, waitlistCount, registeredCount, roundsPlayed, champion?, roomCodeUnlocked, myRegistration?, createdAt}`
 
 RegistrationView：`{id, status(pending|confirmed|waitlist|disqualified), waitlistPos, isCheckedIn, createdAt, team{id,name,tag,logoUrl}, teamSize, totalPoints, rank}`
 
@@ -112,28 +113,25 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/points/overview?division=all` | - | 概览 + 两个 Top5 |
-| GET | `/api/points/standings?division=&limit=50` | - | 战队榜 |
-| GET | `/api/points/players?division=&limit=50` | - | 选手榜 |
+| GET | `/api/points/teams?limit=50` | - | 战队榜，按全部队员的平均 ELO 排 |
+| GET | `/api/points/players?limit=50` | - | 选手榜，按个人 ELO 排 |
 
-`division`：`all`（默认，不筛组别）/ `elite` / `challenger` / `rookie`；其它值返回 400。`limit` 默认 50、上限 200。
+`limit` 默认 50、上限 200。两个接口都返回 `{total, rows, leaders}`；`leaders` 是「数据之最」：`[{key, items: [{id, name, note, imageUrl, value}]}]`，每项最多三个。
 
-`PointsOverview`：`{division, tournaments, teams, players, matches, kills, topTeams: [{teamId, name, tag, logoUrl, points, wins}], topPlayers: [{userId, username, teamName, kills, matches, bestPlacement}]}`
+战队榜 `rows`：`{rank, teamId, name, tag, logoUrl, members, elo, topPlayer{userId,username,elo}, events, championships, games, wins, kills}`。`rank` 和战队详情的 `elo.rank` 是同一个，0 表示打过比赛但还没有排名（满 3 名队员、有人有过 ELO 变动才排）。
 
-`PointsStandings`：`{division, rows: [{rank, teamId, name, tag, logoUrl, points, tournaments, wins, kills, bestRank, lastEventAt}]}`
-
-`PointsPlayers`：`{division, rows: [{rank, userId, username, teamId, teamName, tag, logoUrl, kills, matches, points, wins, bestPlacement}]}`
+选手榜 `rows`：`{rank, userId, username, avatarUrl, team, elo, eloGames, lastDelta, bestDelta, events, games, kills, assists, damage, bestKills}`。击杀、助攻、伤害是个人数据，从导入的 Overstat 数据里加总；没注册网站的选手不上榜。
 
 计算口径：
 
-- 只统计组别内状态非 `draft` / `cancelled` 的赛事；每场赛事的成绩完全由既有 `ComputeStandings`（`scoring.Compute`）算出后再跨赛事累加，不新增任何计分规则。
-- **队伍**：`points` / `kills` 是组别内各场赛事的求和；`tournaments` = 该队**至少打过一局**的赛事数；`wins` = 在这些赛事里最终名次第 1 的次数；`bestRank` = 历史最佳名次；`lastEventAt` = 最近一场有成绩赛事的开赛时间。
+- 只统计状态非 `draft` / `cancelled` 的赛事；每场赛事的成绩完全由既有 `ComputeStandings`（`scoring.Compute`）算出后再跨赛事累加，不新增任何计分规则。
+- **队伍**：`points` / `kills` 是各场赛事的求和；`tournaments` = 该队**至少打过一局**的赛事数；`wins` = 在这些赛事里最终名次第 1 的次数；`bestRank` = 历史最佳名次；`lastEventAt` = 最近一场有成绩赛事的开赛时间。
 - **选手**：现有数据模型只有队伍级战绩，因此选手数据按“所在战队”归属——`kills` / `matches` / `points` / `wins` / `bestPlacement` 全部等于该选手所在战队的对应累计值，`matches` 即战队打完的总局数（局数之和），同队成员的这几项完全相同。选手若同时属于多支战队，取累计积分更高的那一支。
 - 排序：战队榜按 `points` 降序 → `wins` 降序 → `kills` 降序 → 队名升序；选手榜按 `kills` 降序 → `points` 降序 → `username` 升序。
-- 组别内没有数据时返回空数组（`{"rows": []}`），不报错。
+- 没有数据时返回空数组（`{"rows": []}`），不报错。
 
 
-## 4.6 组队大厅
+## 4.8 组队大厅
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
@@ -146,49 +144,44 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 `HallPostView`：`{id, type(recruit|lfg|clip), title, body, authorId, authorName, authorAvatar, teamId, teamName, teamTag, rankTier, positions[], region, contact, mediaUrl, coverUrl, slots, status, likes, commentCount, liked, createdAt}`
 
-## 4.7 跳点作战板
+## 4.9 跳点作战板
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/api/tournaments/:id/drop-board?mode=` | 可选 | `DropBoard`；`mode` 只在「还没有任何选点」时生效并落库 |
-| POST | `/api/tournaments/:id/drop-board/pick` | 需（当前顺位队长） | `{poi}`；POI 不区分大小写去重，提交后不可撤销 |
-| POST | `/api/admin/tournaments/:id/drop-board/reset` | staff | `{map?, mode?}` 清空选点与顺位，按（可能换过的）模式重排 |
-| POST | `/api/organizer/tournaments/:id/drop-board/reset` | 主办人 / staff | 同上，但只能重置自己名下的赛事 |
+| GET | `/api/tournaments/:id/landing` | 可选 | `LandingView`，谁都能看；登录后带 `myTeamId / canPick / canReturn / canManage` |
+| POST | `/api/tournaments/:id/landing/pick` | 正在选的队的队长 / 主办人 / staff | `{map, spot}`；同一张图一个点只能一支队选 |
+| POST | `/api/tournaments/:id/landing/return` | 被标成离开的队的队长 | 回来，等正在选的队选完就补选 |
+| POST | `/api/tournaments/:id/landing/reset` | 主办人 / staff | 清空并重新抽签，比赛开始后不能用 |
 
-`DropBoard`：`{tournamentId, map, mapName, mode(random|algs|weak), modeName, phase(picking|complete), currentOrder, currentTeamId, myTeamId, canPick, teams:[{order, teamId, name, tag, logoUrl, poi, pickedAt}]}`
+赛事上的设置：`landingMode` = `ship(跳伞，默认) | random(随机跳点) | draft(选点)`；`landingMaps` 按打的先后，可选 `worlds-edge | olympus | edistrict | storm-point`；`landingOrder` = `snake(抽签，下一轮倒过来) | elo(上场名单平均 ELO 高的先选，每轮一样)`；`landingLead` 开赛前几分钟开始选（30/60/90/120）；`landingSeconds` 每队几秒（30/60/90）。报名截止后不能再改（409）。
 
-三种选点模式的生成规则（`service.drop.go:orderDropSeeds`）：
+`LandingView`：`{mode, phase, maps:[{id, name, spots:[{id, name, x, y}]}], order, seconds, drawAt, startAt, now, teams:[{teamId, name, tag, logoUrl, away, picks:{地图: 落点}, random:[地图]}], current, makeup, turnEnds, upcoming, myTeamId, canPick, canReturn, canManage}`。`phase` = `ship | open(还在报名) | scheduled(顺序已抽) | picking | done`。
 
-- `random`：开赛前随机打乱，顺序一旦落库就不再变；
-- `algs`：上一局名次升序（没打上一局的按当前排名），贴近 ALGS 常规赛种子顺位；
-- `weak`：当前总积分升序，弱者先选。
+选点规则照 ALGS 第 6 年规则附录 F（`service/landing_draft.go`）：打几张图选几轮，每轮每队选一个点，先选哪张图自己定；超时标成离开并跳过，回来以后等当前的队选完补选；在场的队都选完、或者离开赛只剩 10 分钟，没选的从剩下的点里随机分。
 
-`mode` 只在 `drop_picks` 为空时可切换；一旦有人选点，后端忽略查询参数，避免换参数洗掉别人的顺序。
-
-## 4.12 选手卡片
+## 4.10 选手卡片
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/players/:id` | 可选 | `PlayerProfile`：公开资料 + 本命传奇 + 队伍历史 + 统计 + 最近战绩 |
 
-`PlayerProfile`：`{userId, username, avatarUrl, eaId, rankTier, rankRp, bio, favoriteLegends, preferredRoles, createdAt, team, teamHistory[{teamId,name,tag,logoUrl,role,joinedAt,current}], stats{kills,matches,points,wins,bestPlacement,rank}, recentMatches[{key,tournamentId,tournamentTitle,matchNumber,mapName,placement,kills,points,playedAt}]}`
+`PlayerProfile`：`{userId, username, avatarUrl, eaId, rankTier, rankRp, bio, favoriteLegends, preferredRoles, createdAt, team, teamHistory[{teamId,name,tag,logoUrl,role,joinedAt,current}], mercenaryTeams[{id,name,tag,logoUrl}], stats{events,games,kills,assists,damage,bestKills}, recentMatches[{key,tournamentId,tournamentTitle,games,placement,kills,points,eloDelta,playedAt}]}`
 
-只暴露公开字段：邮箱、Steam ID、密码哈希、段位截图都不出网。战绩按「当前所在战队的比赛结果」归属到个人。
+只暴露公开字段：邮箱、Steam ID、密码哈希、段位截图都不出网。`stats` 是个人数据，从导入的 Overstat 数据里加总；`recentMatches` 是当前所在战队的成绩。
 
-## 4.13 组织者工作台（主播 / 爱好者）
+## 4.11 组织者工作台（主播 / 爱好者）
 
 `organizer` 角色（以及 staff）可以管理自己申请下来的赛事：审核通过时后台自动建 draft 赛事并把 `created_by` 指向申请人，因此这里只能看到/修改自己名下的场次。
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/organizer/tournaments` | 登录（organizer/staff） | `{items: TournamentView[]}`，只含自己创建的赛事 |
-| PATCH | `/api/organizer/tournaments/:id` | 主办人 / staff | 可改 `title/description/coverUrl/startsAt/maxTeams/totalMatches/roomCode/dropMap/dropMode`；`status/division/matchPointThreshold/killsCapPerMatch` 传了直接 403 |
-| POST | `/api/organizer/tournaments/:id/drop-board/reset` | 主办人 / staff | 重置自己赛事的跳点板 |
+| PATCH | `/api/organizer/tournaments/:id` | 主办人 / staff | 可改 `title/description/coverUrl/startsAt/maxTeams/totalMatches/roomCode/landing*`；`status/minAverageElo/eloEnabled/eloWeight/matchPointThreshold/killsCapPerMatch/rewardType/rewards` 传了直接 403 |
 
 越权判定在 `service.AuthorizeTournamentManage`：staff 放行全部，organizer 只放行 `CreatedBy == 自己` 的赛事，其它角色一律 403。
 
 
-## 4.8 反馈中心
+## 4.12 反馈中心
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
@@ -196,7 +189,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/admin/feedback?status=&limit=100` | 管理员 | `{items: Feedback[]}`（每条含 `adminNote`） |
 | PATCH | `/api/admin/feedback/:id` | feedback.manage | `{status?(new|triaged|resolved), adminNote?(≤500)}`；至少给一个，备注有值才通知提交人 |
 
-## 4.9 站点分析
+## 4.13 站点分析
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
@@ -205,16 +198,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 `AnalyticsSummary`：`{days, totals:{pageviews,sessions,visitors,registrations,users,hallPosts,feedback}, daily:[{date,pageviews,sessions}], topPages:[{path,views}], topReferrers:[{referrer,views}]}`
 
-## 4.10 社区办赛申请
-
-| 方法 | 路径 | 鉴权 | 说明 |
-| --- | --- | --- | --- |
-| POST | `/api/tournament-applications` | 登录 | 提交办赛申请 |
-| GET | `/api/me/tournament-applications` | 登录 | 我的申请与审核备注 |
-| GET | `/api/admin/tournament-applications?status=` | 管理员 | 待审 / 已通过 / 已拒绝 |
-| PATCH | `/api/admin/tournament-applications/:id` | 管理员 | `{status, reviewNote}`；通过时自动创建 draft 赛事 |
-
-## 4.11 观战申请
+## 4.14 观战申请
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
@@ -224,23 +208,6 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/admin/tournaments/:id/spectators` | 管理员 | 观战名单与人数 |
 
 房间码只对 approved 观战者、且 `roomCodeUnlocked` 后返回；非 approved 一律不泄露。
-## 4.14 站内聊天
-
-三个频道：`global`（世界）/ `team`（战队，仅队员可写）/ `tournament`（赛事，报名/观战/主办方可写）。
-
-| 方法 | 路径 | 鉴权 | 说明 |
-| --- | --- | --- | --- |
-| GET | `/api/chat/messages?room=&roomId=&before=&limit=50` | 登录 | `{items:[{id,roomType,roomId,userId,body,createdAt,user}], nextBefore?}` |
-| POST | `/api/chat/messages` | 登录 | `{room, roomId?, body}` → 201 `{message}`；命中屏蔽词 400 `chat_blocked`；禁言 403；频率/重复 429 |
-| DELETE | `/api/chat/messages/:id` | 作者 / staff | 204（软删除，广播 `chat.deleted`） |
-| GET | `/api/chat/state?room=&roomId=` | 登录 | `{muted, mutedUntil, canSend}` |
-| GET | `/api/chat/stream?room=&roomId=` | 登录 | SSE：`ready` / `chat.message` / `chat.deleted`，心跳 25s |
-| GET | `/api/chat/presence?room=&roomId=` | 登录 | `{online}`（当前 SSE 连接数） |
-| GET | `/api/chat/unread?room=&roomId=&since=` | 登录 | `{count}`（since 之后、他人发的未删消息） |
-| POST | `/api/chat/messages/:id/report` | 登录 | `{reason: abuse\|politics\|sexual\|spam\|other, note?}` → 201；不能举报自己、重复举报 409 |
-
-净化规则见 [CHAT.md](CHAT.md)：归一化（全角/零宽/分隔符/leet/重复字）后按「政治 > 色情 > 辱骂 > 广告」优先级匹配词表，命中即拦截并写 `chat_moderation_events`（只存片段与分类）。
-
 ## 5. 管理员
 
 所有 `/api/admin/*` 都需要 `Authorization: Bearer <jwt>`，且角色为 `admin` 或 `maintainer`（未登录 401，其它角色 403）。两种身份的分界线：
@@ -250,22 +217,23 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 | 方法 | 路径 | 请求体 |
 | --- | --- | --- |
-| POST | `/api/admin/tournaments` | `{title, description?, coverUrl?, startsAt(ISO), maxTeams?, format?, division?, matchPointThreshold?, killsCapPerMatch?, totalMatches?, customPoints?[20], roomCode?}` |
-| PATCH | `/api/admin/tournaments/:id` | `{status?, division?, roomCode?, totalMatches?, matchPointThreshold?, dropMap?, dropMode?, title?, description?, startsAt?, maxTeams?, format?, killsCapPerMatch?}` |
-| POST | `/api/admin/tournaments/:id/clone` | `{title, startsAt?}` → 201 新 draft 赛事（复制模式/组别/局数/跳点等，不复制报名与成绩） |
+| POST | `/api/admin/tournaments` | `{title, description?, coverUrl?, startsAt(ISO), maxTeams?, format?, minAverageElo?, eloEnabled?, eloWeight?(1.0-2.0), matchPointThreshold?, killsCapPerMatch?, totalMatches?, customPoints?[20], roomCode?, rewardType?, rewards?}`；奖励见下方说明。创建后是 `draft`（筹备中），用 PATCH `status: registering` 开放报名，离开赛不到 3 小时时返回 400，开放后不能改回 `draft` |
+| PATCH | `/api/admin/tournaments/:id` | `{status?, minAverageElo?, eloEnabled?, eloWeight?, roomCode?, totalMatches?, matchPointThreshold?, landingMode?, landingMaps?, landingOrder?, landingLead?, landingSeconds?, title?, description?, startsAt?, maxTeams?, format?, killsCapPerMatch?, rewardType?, rewards?}`；开赛后改奖励 409 |
+| POST | `/api/admin/tournaments/:id/clone` | `{title, startsAt?}` → 201 新 draft 赛事（复制模式/参赛门槛/奖励/局数/跳点等，不复制报名与成绩） |
 | DELETE | `/api/admin/tournaments/:id` | 204；只有 `draft / registering` 可硬删，其余 409（避免成绩断档，请改用取消） |
 | GET | `/api/admin/tournaments/:id/matches/:matchId/results.csv` | text/csv，表头 `teamId,teamName,placement,kills`；无结果时导出录入模板 |
 | POST | `/api/admin/tournaments/:id/matches/:matchId/results/import` | `{csv}` → StandingsView；整局替换，任一行非法 400 带行号 |
 | POST | `/api/admin/matches/:matchId/results/:teamId/zero` | 判负置零（删除该队该局成绩）→ StandingsView |
 | POST | `/api/admin/tournaments/:id/matches` | `{mapName}` → MatchView |
-| POST | `/api/admin/matches/:id/results` | `{results: [{teamId, placement(1-20), kills}]}` → StandingsView |
+| POST | `/api/admin/matches/:id/results` | `{results: [{teamId, placement(1-20), kills}]}` → StandingsView。手填备用，只更新积分榜，不算 ELO |
 | DELETE | `/api/admin/matches/:id` | 204 |
 
 **段位枚举**：`rookie(菜鸟) / bronze(青铜) / silver(白银) / gold(黄金) / platinum(铂金) / diamond(钻石) / master(大师) / predator(猎杀)`，空串表示未填写；RP 已从接口与数据库中移除。
 
 **赛事来源与模式**：`kind` = `official(官方) | community(社区)`；`mode` = `battle_royale(大逃杀，默认 20 队) | casual(娱乐，默认 4 队) | arena(竞技场，固定 2 队 3v3)`；`teamSize` 默认 3。列表接口支持 `?kind=` 与 `?mode=` 过滤。
 
-`division` 取值 `elite|challenger|rookie`，省略时创建赛事按 `challenger`、PATCH 传空串回落到 `challenger`。改 `dropMode` 会清空已有选点顺位（下次打开跳点板按新模式重排）。
+**赛事奖励**：`rewardType` = `none(无，默认) | evo_points(EVO 积分，不写明细) | custom(奖品或现金)`；`custom` 时 `rewards` 写 1-20 行，其余两种会清空明细。每行 `{target, rankFrom, rankTo, kind, name, quantity, amount}`：`target` = `rank | mvp`；名次从 `rankFrom` 到 `rankTo`，`rankTo` 传 0 表示只有一个名次，不能超过 `maxTeams`；`kind` = `item`（用 `name` + `quantity`）或 `cash`（用 `amount`，单位元）。名次奖励按每支战队算，MVP 按个人算。奖品和现金可以混着写，同一名次可以写几行。网站只展示，不发放。
+
 
 ### 5.1 后台联动
 
@@ -281,19 +249,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | POST | `/api/admin/registrations/:id/actions` | `{action: disqualify\|withdraw\|restore, note?}` → AdminRegistrationView；取消资格/移出会释放名额并递补，恢复按容量转正或进候补 |
 | POST | `/api/admin/registrations/actions` | `{ids:[], action, note?}` → `{items, failed}`；批量动作，单条失败不中断整批 |
 | GET | `/api/admin/audit/filtered?actor=&action=&targetType=&from=&to=&limit=&offset=` | `{items,total,limit,offset}`；action 支持逗号多选与 `news.*` 前缀 |
-| GET | `/api/admin/todos` | `{pendingApplications, todayTournaments, uncheckedTeams, matchesWithoutResults, tournaments}` |
-| GET | `/api/admin/chat/messages?roomType=&q=&limit=&offset=` | `{items,total}`，含已删除（标记 deleted） |
-| DELETE | `/api/admin/chat/messages/:id` | 204 后台撤回 |
-| GET | `/api/admin/chat/mutes` | 禁言名单 |
-| POST | `/api/admin/chat/mutes` | `{userId, minutes(1-10080), reason}` |
-| DELETE | `/api/admin/chat/mutes/:userId` | 解除禁言 |
-| GET | `/api/admin/chat/moderation-events?limit=` | 拦截记录（分类 + 60 字片段 + 命中词） |
-| GET | `/api/admin/chat/blocklist` | 动态词库 |
-| POST | `/api/admin/chat/blocklist` | `{word, category}` → 201 |
-| DELETE | `/api/admin/chat/blocklist/:id` | 204 |
-| GET | `/api/admin/chat/word-suggestions?limit=20` | `{items:[{word,count}]}` |
-| GET | `/api/admin/chat/reports?status=&limit=&offset=` | 举报列表：`{id,messageId,roomType,roomId,messageSnippet,messageDeleted,messageAuthorName,reporterName,reason,reasonLabel,note,status,handledAt,createdAt}` + `total` |
-| POST | `/api/admin/chat/reports/:id/actions` | `{action: dismiss\|delete_message\|mute_user, minutes?}` → 200 |
+| GET | `/api/admin/todos` | `{todayTournaments, uncheckedTeams, matchesWithoutResults, tournaments}` |
 | GET | `/api/admin/penalties?type=&tournamentId=&limit=&offset=` | 判罚总账（取消资格/移出/置零/禁言） |
 | POST | `/api/admin/penalties/:id/revoke` | 撤销判罚（留痕，不删除） |
 
@@ -319,7 +275,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - `status` 切到 `published` 且 `publishedAt` 为空时，服务端自动写入当前时间。
 - `tags` 会去空格、去重并排序，最多 8 个、单个最长 24 字符。
 
-## 5.2 注册防刷（v12）
+## 5.3 注册防刷（v12）
 
 | 机制 | 规则 | 失败表现 |
 | --- | --- | --- |
@@ -344,7 +300,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | --- | --- | --- |
 | `referee` | `apexnexus2026` | 超级管理员（裁判） |
 | `ops` / `ops2` | `apexnexus2026` | 管理维护员（能维护赛事/内容/用户资料，不能改角色、不能删用户） |
-| `caster` | `apexnexus2026` | 主播 / 爱好者（organizer，可提交办赛申请并管理自己名下的赛事） |
+| `caster` | `apexnexus2026` | 主播 / 爱好者（organizer，管理自己名下的赛事） |
 | `wraith_king` | `apexnexus2026` | 玩家（Neon Wraiths 队长） |
 | `catalyst_main` | `apexnexus2026` | 玩家（Iron Protocol 队长） |
 
@@ -375,7 +331,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | POST | `/api/transfers/offers/:id/decline` | 登录 | 拒绝转会 |
 | GET | `/api/admin/transfers?limit=` | staff | 后台转会流水 |
 
-赛事创建/更新：`teamSize` 不再作为可配项（固定 3 人）；`division` 支持自定义（`all` 仅用于列表筛选）；`mercenaryEnabled` 控制雇佣兵。
+赛事创建/更新：`teamSize` 不再作为可配项（固定 3 人）；`mercenaryEnabled` 控制雇佣兵。
 反馈：`type=cheat` 时 `target` 必填。
 
 ---
@@ -385,8 +341,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | PATCH | `/api/me` | 登录 | 新增 `livePlatform`（douyin/bilibili/douyu/空）与 `liveUrl`（http(s)，≤512） |
-| GET | `/api/tournaments/divisions` | 公开 | 库里出现过的组别汇总 `{items:[{division,label,count}]}` |
-| GET | `/api/teams/:id/mercenary-loans` | 队长 | 本队雇佣兵租借记录 |
+| GET | `/api/teams/:id/mercenary-loans` | 队长、staff | 本队雇佣兵租借记录 |
 | GET | `/api/me/mercenary-loans` | 登录 | 我的雇佣兵租借 |
 | GET | `/api/admin/mercenary-loans` | staff | 后台租借流水 |
 | POST | `/api/admin/bulk-delete` | staff | `{resource: users\|teams\|tournaments, ids[]}`（≤100）→ `{results,deleted,failed}` |
@@ -394,7 +349,6 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 - 转会冷却：同一用户 30 天内最多 2 次成功转会，第 3 次 409。
 - 雇佣兵生命周期：报名/签到成功后为「非本队成员的雇佣兵」建租借；赛事 finished/cancelled 时自动释放并通知；租借不写成员表、不占主力名额。
-- 聊天词库：空表启动时写入 20 个默认敏感词（外挂/代练/炸鱼等）。
 - 分析：track 采集脱敏 IP、地区码、设备、来源 host、UA；后台 report 增加 `regions/devices/referrers/ips`。
 
 ## v24 新增
@@ -422,7 +376,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/admin/analytics?days=` | staff | 新增 `retention:{d1,d7}` 与 `regionRetention[{region,d1,d7,visitors}]` |
 
 - 恢复请求体上限单独放宽到 20MB（其它 JSON 仍 1MB）。
-- 备份/恢复不包含审计日志、判罚、通知与聊天/大厅/埋点：这些是事实流水，重放会搞乱「谁撤了什么」。
+- 备份/恢复不包含审计日志、判罚、通知与大厅/埋点：这些是事实流水，重放会搞乱「谁撤了什么」。
 - 「我的办赛申请」入口已从赛事页移除（接口保留）。
 
 ## v26 新增（申诉 / ELO / 备份筛选）
@@ -434,14 +388,14 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/admin/appeals?status=&limit=&offset=` | staff | 申诉队列 |
 | PATCH | `/api/admin/appeals/:id` | staff | `{action: approve\|reject, note?}`；通过会撤销原判罚 |
 | POST | `/api/admin/bulk-approve` | staff | `{resource:"appeals", ids[]}` → `{results,approved,failed}` |
-| GET | `/api/tournaments/:id/elo-standings` | 公开 | ELO 榜（仅 elo 模式，否则 400） |
+| GET | `/api/tournaments/:id/elo-standings` | 公开 | 各队上场名单的平均 ELO |
 | GET/POST | `/api/admin/backup` | staff | 可带 `tables`（逗号分隔、白名单十四张表）；旧的 `tournamentId` / `from` / `to` 保留兼容；裁剪时顶层平铺表数组 |
 | POST | `/api/admin/restore` | 超管 | `dryRun:true` 只报差异（differences），否则 merge |
 | POST/PATCH | `/api/admin/tournaments` | staff | 新增 `scoringMode`（algs/elo） |
 
 - 审计 summary/CSV 用现查用户名（actorUsername），用户已删才回落 ID 前 8 位。
-- ELO 本轮是「名次分」零和结算（P=0.5 中性，λ=0）；选手级八列数据接入后按 λ=0.42 启用表现分。
-- 备份不含审计/判罚/通知/聊天/大厅/埋点与 elo 历史；恢复 merge 只补缺失、恢复用户生成随机密码。
+- ELO 怎么算见「ELO 和赛果导入」一节（2026-12-16 起整场结算一次，数据来自 Overstat 的 CSV）。
+- 备份不含审计/判罚/通知/大厅/埋点与 elo 历史；恢复 merge 只补缺失、恢复用户生成随机密码。
 
 ## v27 新增（权限 / 站点设置）
 
@@ -450,25 +404,19 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | GET | `/api/me/permissions` | 登录 | 当前角色生效权限键（player 返回空数组） |
 | GET | `/api/admin/permissions` | staff | `{roles, permissions:[{key,label,group}], matrix}` |
 | PATCH | `/api/admin/permissions` | permissions.manage | `{role, permission, allowed}`，改一格立即生效（30s 内缓存失效） |
-| GET | `/api/public/settings` | 公开 | `{evoDomains, evoLock}`（无任何密钥，no-store） |
-| GET | `/api/admin/settings` | staff | 同上 |
-| PATCH | `/api/admin/settings` | settings.manage | `{evoDomains?:[], evoLock?:bool}`；域名支持 `*.suffix`，最多 50 |
+| GET | `/api/admin/settings` | settings.manage | `{backupDaily, backupKeep}` |
+| PATCH | `/api/admin/settings` | settings.manage | `{backupDaily?:bool, backupKeep?:int}`；`backupKeep` 1-30 |
 
 - 默认矩阵：admin 全开；maintainer 无 backup.* / audit.export / settings / permissions；organizer 仅赛事+分析；captain/player 无。
 - 权限键：backup.read/restore、audit.read/export、feedback.manage、appeals.manage、users/teams/tournaments/news/chat.manage、analytics.read、settings.manage、permissions.manage。
 - 后端闸门：备份导出/恢复、审计查看/导出、反馈详情、批量操作按权限 403「没有该操作权限」。
-- EVO 域名：后台可配（不再只能靠 evo.* 前缀），lock=false 时用户可切回其它皮肤；lock=true 时 EVO 域名下不可切。
 
-## v28 新增（主题权限 / 玩家判罚 / 自动备份）
+## v28 新增（玩家判罚 / 自动备份）
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/me/penalties` | 登录 | 本人（或本人任队长的战队）判罚 + 最新申诉状态（none/pending/approved/rejected） |
-| GET | `/api/admin/settings` | `theme.manage` | `{evoDomains,evoLock,backupDaily,backupKeep}` |
-| PATCH | `/api/admin/settings` | 按字段 | EVO 字段要 `theme.manage`；备份字段要 `settings.manage`；`backupKeep` 1-30 |
-| GET/POST | `/api/public/settings` | 公开 | 只回 `{evoDomains,evoLock}`，不暴露备份设置 |
 
-- 权限新增 `theme.manage`（默认仅超管）：域名/主题与皮肤锁定由它控制，可单独授予合作伙伴/主播，不必给整站管理员；
 - 后台菜单按 `/api/me/permissions` 显隐：没有对应权限的入口不出现；设置页 staff 可进，缺权限时只读并给出原因；
 - 自动备份：开启后每小时检查，今天未备份才写 `uploads/backup/YYYY-MM-DD.json`（原子 rename），保留 N 天，写系统审计 `backup.auto`；
 - 「我的判罚」在个人中心展示，可对未撤销、未申诉的判罚提交申诉。
@@ -485,7 +433,7 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 - 权限细分：applications.review、registrations.manage、users.password、tournaments.create/update/delete、teams.members、news.publish、chat.delete、feedback.read、appeals.read/review、roles.manage 等；旧键作别名整族展开（旧覆盖不失效）。
 - 全站备份：14 张表、users 含 passwordHash（version 2）；恢复原样写回密码，恢复后可直接登录；旧 v1 备份回落随机密码。
-- ELO 归位：录分即结算，不再作为赛事计分模式；选手卡片与积分选手榜显示 ELO；积分中心忽略 division 合并统计。
+- ELO 归位：不再作为赛事计分模式；选手卡片与积分选手榜显示 ELO；积分中心忽略 division 合并统计。
 - 自建角色：base ∈ 五级内置，key 2-32 小写字母数字下划线；backend admin 准入走 AdminAccess（base=admin/maintainer 可进后台）。
 
 ## v30 新增
@@ -511,3 +459,33 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 - 反馈列表直接回 `model.Feedback`（含 `adminNote`）、详情 `AdminFeedbackView` 也带 `adminNote`：列表与详情各序列化一次，两处都没 `omitempty`（空备注输出 `""`，与「没留过」一致）。
 - 按表备份的恢复 merge 兼容部分文件：文件里出现哪几张表就恢复哪几张，缺的表跳过、`inserted/skipped` 里保持 0；只导报名/成员却没带父表时整份 409 并提示改用完整备份（父表缺失不做逐条重试）。
 - 备份仍默认全站（十四张表），`tables` 只缩小范围、不放大权限：下载仍要 `backup.read`、恢复仍要 `backup.restore`。
+
+## ELO 和赛果导入（2026-12-16）
+
+比赛数据用 Overstat 追踪，管理员把它导出的 CSV 拖进后台「ELO 和赛果」，网站更新积分榜、每局战绩、冠军和选手 ELO。都要 `elo.manage` 权限（默认 admin、maintainer）。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/elo/imports` | 已导入的比赛 |
+| POST | `/api/admin/elo/imports/preview` | 只算不写：核对文件、认队认人、每个人的加减分 |
+| POST | `/api/admin/elo/imports` | 同样的内容再交一次，写入。同一场再导就是覆盖；同一份数据导两次 409 |
+| GET | `/api/admin/elo/imports/:id` | `{import, players}`，每个人的加减分 |
+| DELETE | `/api/admin/elo/imports/:id` | 撤销：ELO 退回，它写的积分榜、战绩、冠军清空 |
+| GET | `/api/admin/elo/ledger.csv?import=&when=before` | 分数表；格式和 `graphics/` 的 `ELO_赛后.csv` 一样，可以当它的 `赛前ELO.csv` |
+| GET | `/api/admin/elo/players?q=&unbound=1` | 选手分数；搜索时也列出没打过比赛的网站账号 |
+| PATCH | `/api/admin/elo/players/:overstatId` | `{userId}` 绑定网站账号，空字符串是解绑 |
+| GET / POST | `/api/admin/elo/adjustments` | 手动改分：`{userId 或 overstatId, delta, reason}` |
+| DELETE | `/api/admin/elo/adjustments/:id` | 撤销一次改分 |
+| GET | `/api/admin/elo/claims` | elo.manage | 选手自己填的、等确认的 Overstat 账号 |
+| PATCH | `/api/admin/elo/claims/:id` | elo.manage | `{approve, note?}`：通过就绑定并重算 ELO，驳回时 `note` 会发给选手 |
+| GET | `/api/me/overstat` | 登录 | 我的 Overstat 账号 `{items[{id,overstatId,name,status,note,events,games,lastEvent}],limit}`，`status` 是 bound / pending / rejected |
+| POST | `/api/me/overstat` | 登录 | `{link}`：主页网址或编号；绑定的和待确认的加起来最多 3 个 |
+| DELETE | `/api/me/overstat/:id` | 登录 | 撤回待确认的、删掉没通过的；已经绑定的不能自己解除 |
+
+导入的 body：`{tournamentId, final, files: [{name, text}], assumeFull, teams: {Overstat 队名: 战队 ID 或 "-"}, players: {Overstat 编号: 账号 ID 或 ""}}`。网站上没有的比赛不传 `tournamentId`，改传 `{title, playedAt, eloWeight, importId?}`，只算 ELO。
+
+- **文件**：Overall 旁边的 Export CSV 选 Team、Player 各一份，每一局旁边的 Export CSV 选 Player 一局一份，所有列都勾上。文件靠表头认，每一局按 `files` 里的先后算第几局。没有每一局的 CSV 时积分榜不更新；有人没打满时必须有，拿不到才传 `assumeFull`。
+- **`final`**：`false` 是边打边导，只更新积分榜；`true` 结算 ELO、定冠军、赛事变成已结束。
+- **算法**：Evo Evaluator v6.0，整场结算一次，和赛果图（`graphics/`）同一套，代码在 `internal/scoring/evaluator.go`，测试拿 Python 参考实现逐人比对。
+- **重算**：选手分数永远是把全部导入和手动改分按时间从头算一遍的结果（`internal/service/elo_replay.go`），所以补导、重导、撤销前面的比赛都不会弄丢后面的。`users.elo_*`、`elo_histories` 不要手改。
+- **认人**：按 Overstat 的选手编号记，第一次按名字对账号（EA ID 优先），管理员确认后记住。没注册的人分数先存着，以后绑定就归到账号上。

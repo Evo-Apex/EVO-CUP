@@ -101,6 +101,10 @@ func main() {
 
 	svc.HydrateFromDB(ctx)
 
+	// 以前按局结算的 ELO 换成从 Overstat 的数据算（只在有旧记录时动一次）。
+	if err := svc.MigrateEloToOverstat(); err != nil {
+		log.Fatalf("elo: %v", err)
+	}
 	if cfg.SeedDemo {
 		if err := service.SeedDemo(svc); err != nil {
 			log.Printf("seed: %v", err)
@@ -113,13 +117,11 @@ func main() {
 	// 初始管理员放在种子之后：seed 只在「users 表为空」时写演示库，
 	// 若先建 owner，seed 会误判「数据库已有数据」而整套跳过。
 	ensureBootstrapAdmin(svc, cfg)
-	// 聊天治理：空词库时写入默认敏感词（外挂/代练/炸鱼等），失败只日志。
-	svc.EnsureDefaultBlocklist()
 
 	svc.StartJobs(ctx, 30*time.Second)
 
-	// 埋点 90 天保留任务（v33 · C12）：每 6 小时收缩一次过期行的 ip_raw
-	// 并分批删除过期事件；失败只日志，不阻断 API。
+	// 埋点 90 天保留任务（v33 · C12）：每 6 小时分批删除过期事件；
+	// 失败只日志，不阻断 API。
 	go func() {
 		ticker := time.NewTicker(6 * time.Hour)
 		defer ticker.Stop()

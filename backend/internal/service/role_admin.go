@@ -105,9 +105,9 @@ var roleTemplateSpecs = []roleTemplateSpec{
 	{
 		Key:         "partner",
 		Label:       "合作方",
-		Description: "外部合作方：可改站点域名与主题、审核社区办赛申请，并查看站点分析。",
+		Description: "外部合作方：查看站点分析。",
 		Base:        "maintainer",
-		Grants:      []string{PermThemeManage, PermApplicationsReview, PermAnalyticsRead},
+		Grants:      []string{PermAnalyticsRead},
 	},
 	{
 		Key:         "caster",

@@ -29,13 +29,11 @@
 
 素材只是死文件，皮肤是本站自己写的：
 
-- **皮肤注册**：`frontend/src/store/preferences.ts` 的 `ALL_SKINS`
-  （`apex` / `ember` / `evo` 三套），`data-skin="evo"` 挂在 `<html>`；
-- **令牌与装饰**：`frontend/src/index.css` 的 evo 令牌组与
-  `skin-bg-media` 工具类（v33 · F 项：卡片装饰背景图全部退场）；
-- **域名联动**：站点设置 `evo.domains`（可配域名清单，支持 `*.` 通配）
-  + `evo.lock`（锁定后切换器只剩 evo）；`lib/siteSettings.ts` 的
-  `matchHostTheme`；后台「设置」页按 `theme.manage` 分组鉴权；
+- **皮肤注册**：`data-skin="evo"` 固定挂在 `<html>` 上（站点唯一
+  皮肤，由 `frontend/src/store/preferences.ts` 的 `applyPreferences` 写入）；
+- **令牌与装饰**：`frontend/src/index.css` 的 evo 令牌组（`:root` 默认
+  深色、`[data-skin="evo"][data-mode="light"]` 亮色变体）与
+  `skin-bg-media` 工具类（卡片装饰背景图全部退场）；
 - **欢迎幕布**：`frontend/src/components/ux/WelcomeCurtain.tsx`
   （EVO 风格 EVO CUP 开场）；
 - **后台钉暗**：`/admin` 一律暗色（`AdminApp` 的 `useAdminDarkMode`），

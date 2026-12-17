@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -10,19 +10,19 @@ import {
   ExternalLink,
   ListChecks,
   Loader2,
-  MapPin,
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   ShieldAlert,
   Swords,
   Trash2,
   TriangleAlert,
   Trophy,
+  Upload,
   X,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -30,6 +30,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
+import { StartTimePicker, ceilToQuarter } from "@/components/StartTimePicker";
 import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
 import {
@@ -40,15 +41,22 @@ import {
   tournamentModeBadge,
   tournamentModeDefaultTeams,
   tournamentModeMeta,
-  tournamentModeTeamCap,
 } from "@/features/applications/meta";
-import { DROP_MODES } from "@/features/drop/modes";
+import {
+  DEFAULT_LANDING,
+  LandingSettingField,
+  landingChanges,
+  landingError,
+  landingSettingOf,
+  type LandingSetting,
+} from "@/features/landing/LandingSettingField";
+import { rewardsLocked } from "@/features/tournament/rewards";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
-import { APEX_MAPS } from "@/lib/maps";
 import type {
   BulkDeleteResult,
-  DropMode,
+  RewardItem,
+  RewardType,
   TournamentKind,
   TournamentMode,
   TournamentStatus,
@@ -71,18 +79,15 @@ import {
   Toolbar,
   ToolbarField,
 } from "../components/AdminKit";
+import { EloSettingField } from "../components/EloSettingField";
+import { EntryEloField, entryEloError, entryEloNumber, entryEloOf } from "../components/EntryEloField";
+import { RewardsEditor, useRewardsForm } from "../components/RewardsEditor";
 
 /**
- * 后端 TournamentView 带 division / mercenaryEnabled，前端 types.ts 还没同步 ——
- * 本地补一层，不改公共类型。
- *
- * 这里不再带 scoringMode：ELO 已归选手数据，赛事只按 ALGS 名次分结算，
+ * 这里不带 scoringMode：ELO 已归选手数据，赛事只按 ALGS 名次分结算，
  * 「计分模式」不再是赛事的可选项（建赛 / 编辑 / 列表都不再出现）。
  */
-type AdminTournament = TournamentView & {
-  division?: string;
-  mercenaryEnabled?: boolean;
-};
+type AdminTournament = TournamentView;
 
 interface TournamentListPayload {
   items?: AdminTournament[];
@@ -93,55 +98,6 @@ async function fetchAdminTournaments(): Promise<AdminTournament[]> {
   const payload = await api.get<TournamentListPayload | AdminTournament[]>("/admin/tournaments");
   if (Array.isArray(payload)) return payload;
   return payload?.items ?? [];
-}
-
-const DIVISION_LABELS: Record<string, string> = {
-  elite: "精英组",
-  challenger: "挑战者组",
-  rookie: "新人组",
-};
-
-const DIVISION_TEXT: Record<string, string> = {
-  elite: "text-ember",
-  challenger: "text-flare",
-  rookie: "text-ion",
-};
-
-/** 三个内置组别：下拉里各占一行；其余值一律走「自定义组别」输入框。 */
-const BUILTIN_DIVISIONS = ["elite", "challenger", "rookie"] as const;
-type BuiltinDivision = (typeof BUILTIN_DIVISIONS)[number];
-
-/**
- * 下拉里的自定义占位值：真实组别取旁边输入框的内容。
- * 为什么不用空串：空串会撞上「没选」的语义，回填时也分不清是漏填还是自定义。
- */
-const CUSTOM_DIVISION_OPTION = "__custom__";
-const DIVISION_SELECT_VALUES = [...BUILTIN_DIVISIONS, CUSTOM_DIVISION_OPTION] as const;
-type DivisionSelectValue = (typeof DIVISION_SELECT_VALUES)[number];
-
-/**
- * 与后端 model.Division.Valid 对齐：2-24 位小写字母 / 数字 / 中划线，
- * 且首字符不能是中划线（否则生成 URL 与筛选参数时会以 - 开头，容易被当成负数或空值）。
- */
-const CUSTOM_DIVISION_PATTERN = /^[a-z0-9][a-z0-9-]{1,23}$/;
-
-function isBuiltinDivision(value: string): value is BuiltinDivision {
-  return (BUILTIN_DIVISIONS as readonly string[]).includes(value);
-}
-
-/** 组别提交值：选「自定义」时取输入值，否则取内置组别。 */
-function resolveDivision(select: DivisionSelectValue, custom: string): string {
-  return select === CUSTOM_DIVISION_OPTION ? custom.trim() : select;
-}
-
-/** 编辑回填：库里的组别不在三个内置值里，就自动切到「自定义」并回填输入框。 */
-function divisionSelectOf(division: string): DivisionSelectValue {
-  return isBuiltinDivision(division) ? division : CUSTOM_DIVISION_OPTION;
-}
-
-function divisionLabel(division?: string | null): string {
-  if (!division) return "未分组";
-  return DIVISION_LABELS[division] ?? division;
 }
 
 /** 后端 PATCH 只接受这几种状态（draft 不在可写集合里）。 */
@@ -195,24 +151,8 @@ const LOCKED_TEAM_SIZE = 3;
 /** 积分制默认总局数：新建与「赛点制切回积分制」都用这个值。 */
 const DEFAULT_TOTAL_MATCHES = 6;
 
-/**
- * 队伍上限还要按模式封顶：竞技场 ≤2、娱乐 ≤4、大逃杀 ≤20。
- * 为什么放 superRefine 而不是 z.number().max()：max 在 schema 构建时就固定，
- * 这里的上限要跟着用户实时选的模式走，只能按值校验，报错挂回 maxTeams 字段。
- */
-function capMaxTeamsByMode(
-  values: { mode: TournamentMode; maxTeams: number },
-  ctx: z.RefinementCtx,
-) {
-  const cap = tournamentModeTeamCap(values.mode);
-  if (values.maxTeams > cap) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["maxTeams"],
-      message: `${tournamentModeMeta(values.mode).label}最多 ${cap} 支队`,
-    });
-  }
-}
+/** 赛点制默认门槛：新建与「积分制切回赛点制」都用这个值，和后端默认一致。 */
+const DEFAULT_MATCH_POINT_THRESHOLD = 50;
 
 /**
  * 总局数只在积分制下存在：赛点制什么时候封盘由赛点门槛决定，
@@ -233,45 +173,50 @@ function requireTotalMatchesWhenPoints(
   }
 }
 
-/** 选了「自定义」就必须给出合法组别，否则提交 400 且报错看不清是哪一项。 */
-function requireCustomDivision(
-  values: { division: DivisionSelectValue; customDivision: string },
+/** 赛点门槛只在赛点制下存在（2026-12-16 维护者定的）：积分制不显示、不提交，也就不校验。 */
+function requireThresholdWhenMatchPoint(
+  values: { format: "points" | "match_point"; matchPointThreshold?: number },
   ctx: z.RefinementCtx,
 ) {
-  if (values.division !== CUSTOM_DIVISION_OPTION) return;
-  if (!CUSTOM_DIVISION_PATTERN.test(values.customDivision.trim())) {
+  if (values.format !== "match_point") return;
+  if (typeof values.matchPointThreshold !== "number" || !Number.isFinite(values.matchPointThreshold)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      path: ["customDivision"],
-      message: "自定义组别需 2-24 位小写字母 / 数字 / 中划线，且不能以中划线开头",
+      path: ["matchPointThreshold"],
+      message: "请填写赛点门槛",
     });
   }
 }
+
+/** 参赛门槛：无限制，或平均 ELO 填 0-9999 的整数。 */
+const entryEloField = z
+  .object({ limited: z.boolean(), value: z.string() })
+  .refine((entry) => !entryEloError(entry), "填 0-9999 的整数");
 
 const createSchema = z
   .object({
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
-    /** 品牌主题：站点默认 ApexNexus 或专门主题 EVO CUP。 */
-    brand: z.enum(["apexnexus", "evo-cup"]),
     startsAt: startsAtField,
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
-    maxTeams: z
-      .number({ invalid_type_error: "请填写队伍上限" })
-      .int("队伍上限必须是整数")
-      .min(2, "至少 2 支队伍")
-      .max(20, "最多 20 支队伍"),
     format: z.enum(["points", "match_point"]),
-    division: z.enum(DIVISION_SELECT_VALUES),
-    customDivision: z.string().trim().max(24, "自定义组别最多 24 个字符"),
+    entryElo: entryEloField,
+    eloEnabled: z.boolean(),
+    eloWeight: z.number(),
+    landing: z.custom<LandingSetting>().superRefine((value, ctx) => {
+      const message = landingError(value);
+      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    }),
     /** 雇佣兵开关：只影响报名校验，建赛时一次定死。 */
     mercenaryEnabled: z.boolean(),
+    /** 只有赛点制才提交；积分制下字段隐藏，必填在 superRefine 里按赛制判断。 */
     matchPointThreshold: z
       .number({ invalid_type_error: "请填写赛点门槛" })
       .int("赛点门槛必须是整数")
       .min(10, "赛点门槛至少 10 分")
-      .max(200, "赛点门槛最多 200 分"),
+      .max(200, "赛点门槛最多 200 分")
+      .optional(),
     /** 只有积分制才提交；赛点制下字段隐藏，必填在 superRefine 里按赛制判断。 */
     totalMatches: z
       .number({ invalid_type_error: "请填写总局数" })
@@ -282,9 +227,8 @@ const createSchema = z
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
   })
   .superRefine((values, ctx) => {
-    capMaxTeamsByMode(values, ctx);
     requireTotalMatchesWhenPoints(values, ctx);
-    requireCustomDivision(values, ctx);
+    requireThresholdWhenMatchPoint(values, ctx);
   });
 
 type CreateValues = z.infer<typeof createSchema>;
@@ -293,18 +237,17 @@ const editSchema = z
   .object({
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
-    brand: z.enum(["apexnexus", "evo-cup"]),
     format: z.enum(["points", "match_point"]),
-    division: z.enum(DIVISION_SELECT_VALUES),
-    customDivision: z.string().trim().max(24, "自定义组别最多 24 个字符"),
+    entryElo: entryEloField,
+    eloEnabled: z.boolean(),
+    eloWeight: z.number(),
+    landing: z.custom<LandingSetting>().superRefine((value, ctx) => {
+      const message = landingError(value);
+      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    }),
     mercenaryEnabled: z.boolean(),
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
-    maxTeams: z
-      .number({ invalid_type_error: "请填写队伍上限" })
-      .int("队伍上限必须是整数")
-      .min(2, "至少 2 支队伍")
-      .max(20, "最多 20 支队伍"),
     startsAt: z
       .string()
       .min(1, "请选择开赛时间")
@@ -323,14 +266,9 @@ const editSchema = z
       .max(200, "赛点门槛最多 200 分"),
     /** 空串 = 不改变状态（草稿不能写回 draft，接口也不接受）。 */
     status: z.enum(["", "registering", "checkin", "ongoing", "finished", "cancelled"]),
-    // 跳点板：地图与选点模式都落库，改模式会清空旧顺位（后端行为）。
-    dropMap: z.string().min(1, "请选择跳点地图"),
-    dropMode: z.enum(["random", "algs", "weak"]),
   })
   .superRefine((values, ctx) => {
-    capMaxTeamsByMode(values, ctx);
     requireTotalMatchesWhenPoints(values, ctx);
-    requireCustomDivision(values, ctx);
   });
 
 type EditValues = z.infer<typeof editSchema>;
@@ -342,7 +280,6 @@ type EditValues = z.infer<typeof editSchema>;
  */
 const cloneSchema = z.object({
   title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
-  brand: z.enum(["apexnexus", "evo-cup"]),
   startsAt: startsAtField,
 });
 
@@ -358,8 +295,7 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
   const title = base ? `${base.slice(0, 60 - CLONE_SUFFIX.length)}${CLONE_SUFFIX}` : "";
   return {
     title,
-    brand: tournament?.brand === "evo-cup" ? "evo-cup" : "apexnexus",
-    startsAt: toLocalInput(new Date(Date.now() + CLONE_START_OFFSET_MS)),
+    startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + CLONE_START_OFFSET_MS))),
   };
 }
 
@@ -367,41 +303,30 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
 interface EditSnapshot {
   title: string;
   description: string;
-  brand: string;
   format: string;
-  division: string;
   kind: string;
   mode: string;
   mercenaryEnabled: boolean;
-  maxTeams: number;
   startsAtLocal: string;
   totalMatches: number;
   matchPointThreshold: number;
   status: string;
-  dropMap: string;
-  dropMode: string;
 }
 
 function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
-  const division = (tournament?.division ?? "challenger") as string;
   return {
     title: tournament?.title ?? "",
     description: tournament?.description ?? "",
-    brand: tournament?.brand ?? "apexnexus",
     format: tournament?.format ?? "match_point",
-    division,
     // 老赛事（改造前落库）没有 kind/mode 字段，按接口默认值兜底：
     // 社区 + 大逃杀，和创建接口的默认值一致。
     kind: tournament?.kind ?? "community",
     mode: tournament?.mode ?? "battle_royale",
     mercenaryEnabled: tournament?.mercenaryEnabled ?? false,
-    maxTeams: tournament?.maxTeams ?? 20,
     startsAtLocal: tournament?.startsAt ? toLocalInput(new Date(tournament.startsAt)) : "",
     totalMatches: tournament?.totalMatches ?? DEFAULT_TOTAL_MATCHES,
     matchPointThreshold: tournament?.matchPointThreshold ?? 50,
     status: tournament?.status ?? "registering",
-    dropMap: tournament?.dropMap || "worlds-edge",
-    dropMode: tournament?.dropMode || "random",
   };
 }
 
@@ -409,17 +334,17 @@ function buildCreateDefaults(): CreateValues {
   return {
     title: "",
     description: "",
-    brand: "apexnexus",
-    startsAt: toLocalInput(new Date(Date.now() + 24 * 60 * 60 * 1000)),
+    startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + 24 * 60 * 60 * 1000))),
     // 后台是官方控制台，默认建官方赛；社区赛走办赛申请流程，也能在这里手动改。
     kind: "official",
     mode: "battle_royale",
-    maxTeams: tournamentModeDefaultTeams("battle_royale"),
     format: "match_point",
-    division: "challenger",
-    customDivision: "",
+    entryElo: entryEloOf(),
+    eloEnabled: true,
+    eloWeight: 1,
+    landing: DEFAULT_LANDING,
     mercenaryEnabled: false,
-    matchPointThreshold: 50,
+    matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
     totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
   };
@@ -431,24 +356,21 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
   return {
     title: snapshot.title,
     description: snapshot.description,
-    brand: snapshot.brand === "evo-cup" ? "evo-cup" : "apexnexus",
     format: snapshot.format === "points" ? "points" : "match_point",
-    // 库里是自定义组别时，下拉自动切到「自定义」并把原值回填进输入框。
-    division: divisionSelectOf(snapshot.division),
-    customDivision: isBuiltinDivision(snapshot.division) ? "" : snapshot.division,
+    entryElo: entryEloOf(tournament?.minAverageElo),
+    eloEnabled: tournament?.eloEnabled ?? false,
+    eloWeight: tournament?.eloWeight ?? 1,
+    landing: landingSettingOf(tournament),
     mercenaryEnabled: snapshot.mercenaryEnabled,
     kind: snapshot.kind === "official" ? "official" : "community",
     mode: (["battle_royale", "casual", "arena"].includes(snapshot.mode)
       ? snapshot.mode
       : "battle_royale") as TournamentMode,
-    maxTeams: snapshot.maxTeams,
     startsAt: snapshot.startsAtLocal,
     roomCode: "",
     totalMatches: snapshot.totalMatches,
     matchPointThreshold: snapshot.matchPointThreshold,
     status: status && isPatchableStatus(status) ? (status as EditValues["status"]) : "",
-    dropMap: snapshot.dropMap,
-    dropMode: (snapshot.dropMode === "algs" || snapshot.dropMode === "weak" ? snapshot.dropMode : "random") as EditValues["dropMode"],
   };
 }
 
@@ -469,61 +391,76 @@ function NewTournamentDialog({
     setValue,
     unregister,
     watch,
-    formState: { errors },
+    formState: { errors, isSubmitted },
   } = useForm<CreateValues>({
     resolver: zodResolver(createSchema),
     defaultValues: defaults,
     mode: "onSubmit",
   });
 
+  // 没动过「计入 ELO」时跟着来源和模式走：官方大逃杀默认计入（和后端的默认一致）
+  const [eloTouched, setEloTouched] = useState(false);
+  const eloDefault = watch("kind") === "official" && watch("mode") === "battle_royale";
   useEffect(() => {
-    if (open) reset(defaults);
+    if (!eloTouched) setValue("eloEnabled", eloDefault);
+  }, [eloDefault, eloTouched, setValue]);
+
+  // 队伍上限跟着比赛模式走，不用填（2026-12-16 维护者定的）
+  const rewardsForm = useRewardsForm(tournamentModeDefaultTeams(watch("mode")));
+
+  useEffect(() => {
+    if (!open) return;
+    reset(defaults);
+    setEloTouched(false);
+    rewardsForm.reset();
+    // rewardsForm 每次渲染都是新对象，放进依赖会把正在填的表单冲掉
   }, [open, defaults, reset]);
 
   /**
-   * 换模式就把队伍上限预填成该模式的默认值（20 / 4 / 2）。
-   * 用户之后仍可改，但 schema 按模式封顶：竞技场 ≤2、娱乐 ≤4，改超了直接报错。
-   */
-  const changeMode = (next: TournamentMode) => {
-    setValue("mode", next, { shouldDirty: true });
-    setValue("maxTeams", tournamentModeDefaultTeams(next), {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
-  };
-
-  /**
-   * 赛制联动：总局数只在积分制下有意义。
-   * 切到赛点制就把字段从表单值里摘掉（unregister），否则隐藏的旧值/undefined
-   * 会跟着 handleSubmit 一起提交；切回积分制立刻补默认 6，免得空值过不了校验。
+   * 赛制联动：总局数只在积分制下有意义，赛点门槛只在赛点制下有意义，两个只出现一个。
+   * 换赛制就把用不到的那个从表单值里摘掉（unregister），否则隐藏的旧值/undefined
+   * 会跟着 handleSubmit 一起提交，填错的旧值还会卡住提交又看不见报错；
+   * 要用的那个立刻补默认值，免得空值过不了校验。
    */
   const changeFormat = (next: CreateValues["format"]) => {
     setValue("format", next, { shouldDirty: true });
     if (next === "points") {
+      unregister("matchPointThreshold");
       setValue("totalMatches", DEFAULT_TOTAL_MATCHES, { shouldDirty: true, shouldValidate: false });
       return;
     }
     unregister("totalMatches");
+    setValue("matchPointThreshold", DEFAULT_MATCH_POINT_THRESHOLD, {
+      shouldDirty: true,
+      shouldValidate: false,
+    });
   };
 
   const mutation = useMutation({
     mutationFn: (payload: {
       title: string;
-      brand: string;
       description?: string;
       startsAt: string;
       kind: TournamentKind;
       mode: TournamentMode;
-      maxTeams: number;
       format: CreateValues["format"];
-      division: string;
+      minAverageElo: number;
+      eloEnabled: boolean;
+      eloWeight: number;
+      landingMode: string;
+      landingMaps: string[];
+      landingOrder: string;
+      landingLead: number;
+      landingSeconds: number;
       mercenaryEnabled: boolean;
-      matchPointThreshold: number;
+      matchPointThreshold?: number;
       totalMatches?: number;
       roomCode?: string;
+      rewardType: RewardType;
+      rewards: RewardItem[];
     }) => api.post<TournamentView>("/admin/tournaments", payload),
     onSuccess: (created) => {
-      toast.success(`赛事《${created.title}》已创建，可在赛程控制里开放报名`);
+      toast.success(`《${created.title}》已创建，准备好后在列表里点「开放报名」`);
       void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
       // 公共赛事列表的缓存键是 ["tournaments", 「status/kind 组合」]，
       // 用前缀 ["tournaments"] 失效才能一次刷掉所有筛选组合（含 ?kind=）。
@@ -535,31 +472,39 @@ function NewTournamentDialog({
     },
   });
 
-  const onSubmit = handleSubmit((values) => {
+  const submitForm = handleSubmit((values) => {
+    if (!rewardsForm.validate()) return;
     const description = values.description.trim();
     const roomCode = values.roomCode.trim();
     mutation.mutate({
+      ...rewardsForm.payload(),
       title: values.title.trim(),
-      brand: values.brand,
       startsAt: new Date(values.startsAt).toISOString(),
       kind: values.kind,
       mode: values.mode,
-      maxTeams: values.maxTeams,
       format: values.format,
-      division: resolveDivision(values.division, values.customDivision),
+      minAverageElo: entryEloNumber(values.entryElo),
+      eloEnabled: values.eloEnabled,
+      eloWeight: values.eloWeight,
+      ...values.landing,
       mercenaryEnabled: values.mercenaryEnabled,
-      matchPointThreshold: values.matchPointThreshold,
       // 赛点制不提交总局数：留空后端会按默认 6 落库，传旧值反而会凭空改赛程长度。
-      ...(values.format === "points" ? { totalMatches: values.totalMatches } : {}),
+      // 积分制不提交赛点门槛：计分用不到它。
+      ...(values.format === "points"
+        ? { totalMatches: values.totalMatches }
+        : { matchPointThreshold: values.matchPointThreshold }),
       ...(description ? { description } : {}),
       ...(roomCode ? { roomCode } : {}),
     });
   });
+  // 别的字段填错时 handleSubmit 不会往下走，先查一遍奖励，报错才能一次都显示出来
+  const onSubmit = (event: FormEvent) => {
+    rewardsForm.validate();
+    void submitForm(event);
+  };
 
   const format = watch("format");
   const mode = watch("mode");
-  const division = watch("division");
-  const modeMeta = tournamentModeMeta(mode);
   const pending = mutation.isPending;
 
   return (
@@ -567,7 +512,7 @@ function NewTournamentDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="新建赛事"
-      description="创建后为筹备中；开赛时间至少需在 3 小时 10 分钟之后（报名在开赛前 3 小时截止）。"
+      description="创建后先是筹备中，玩家看不到；准备好后在列表里点「开放报名」。开赛时间至少在 3 小时 10 分钟之后。"
       className="max-w-2xl"
       footer={
         <>
@@ -588,18 +533,6 @@ function NewTournamentDialog({
           </Label>
           <Input id="nt-title" placeholder="例：EVO CUP 冬季邀请赛" maxLength={60} {...register("title")} />
           <FieldError>{errors.title?.message}</FieldError>
-        </Field>
-
-        <Field>
-          <Label htmlFor="nt-brand">品牌主题</Label>
-          <Select id="nt-brand" {...register("brand")}>
-            <option value="apexnexus">ApexNexus（站点默认）</option>
-            <option value="evo-cup">EVO CUP（专门主题）</option>
-          </Select>
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-            专门主题的赛事页与 SEO 用 EVO CUP 的名称 / logo / 文案
-          </p>
-          <FieldError>{errors.brand?.message}</FieldError>
         </Field>
 
         <Field>
@@ -638,7 +571,7 @@ function NewTournamentDialog({
             <Select
               id="nt-mode"
               value={mode}
-              onChange={(event) => changeMode(event.target.value as TournamentMode)}
+              onChange={(event) => setValue("mode", event.target.value as TournamentMode, { shouldDirty: true })}
             >
               {TOURNAMENT_MODES.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -646,9 +579,6 @@ function NewTournamentDialog({
                 </option>
               ))}
             </Select>
-            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              每局上场 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
-            </p>
             <FieldError>{errors.mode?.message}</FieldError>
           </Field>
         </div>
@@ -658,28 +588,23 @@ function NewTournamentDialog({
             <Label htmlFor="nt-start">
               开赛时间 <span className="text-ember">*</span>
             </Label>
-            <Input id="nt-start" type="datetime-local" {...register("startsAt")} />
+            <StartTimePicker
+              id="nt-start"
+              value={watch("startsAt")}
+              onChange={(next) => setValue("startsAt", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+            />
             <FieldError>{errors.startsAt?.message}</FieldError>
           </Field>
 
-          <Field>
-            <Label htmlFor="nt-max">队伍上限</Label>
-            <Input
-              id="nt-max"
-              type="number"
-              min={2}
-              max={tournamentModeTeamCap(mode)}
-              className="font-mono tabular-nums"
-              {...register("maxTeams", { valueAsNumber: true })}
-            />
-            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              {modeMeta.label}默认 {modeMeta.defaultTeams} 队 · 最多 {modeMeta.maxTeams} 队
-            </p>
-            <FieldError>{errors.maxTeams?.message}</FieldError>
-          </Field>
+          <EntryEloField
+            id="nt-entry-elo"
+            entry={watch("entryElo")}
+            onChange={(next) => setValue("entryElo", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+            error={errors.entryElo?.message}
+          />
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
           <Field>
             <Label htmlFor="nt-format">赛制</Label>
             <Select
@@ -696,66 +621,9 @@ function NewTournamentDialog({
             <FieldError>{errors.format?.message}</FieldError>
           </Field>
 
-          <Field>
-            <Label htmlFor="nt-division">组别</Label>
-            <Select
-              id="nt-division"
-              value={division}
-              onChange={(event) =>
-                setValue("division", event.target.value as DivisionSelectValue, {
-                  shouldDirty: true,
-                  shouldValidate: false,
-                })
-              }
-            >
-              {/* 「全组别」只用于积分榜筛选，后端拒绝用它建赛，故只展示、不可选、不下发 */}
-              <option value="all" disabled>
-                全组别（筛选用，不可创建）
-              </option>
-              <option value="elite">精英组 elite</option>
-              <option value="challenger">挑战者组 challenger</option>
-              <option value="rookie">新人组 rookie</option>
-              <option value={CUSTOM_DIVISION_OPTION}>自定义组别（自填）</option>
-            </Select>
-            <FieldError>{errors.division?.message}</FieldError>
-          </Field>
-        </div>
-
-        {division === CUSTOM_DIVISION_OPTION ? (
-          <Field>
-            <Label htmlFor="nt-division-custom">自定义组别标识</Label>
-            <Input
-              id="nt-division-custom"
-              maxLength={24}
-              autoComplete="off"
-              placeholder="例：major / open-qualifier"
-              className="font-mono lowercase"
-              {...register("customDivision")}
-            />
-            <p className="mt-1.5 text-[13px] leading-relaxed text-muted/70">
-              2-24 位小写字母 / 数字 / 中划线，提交时作为组别落库。
-            </p>
-            <FieldError>{errors.customDivision?.message}</FieldError>
-          </Field>
-        ) : null}
-
-        <div className={cn("grid gap-4", format === "points" ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
-          <Field>
-            <Label htmlFor="nt-threshold">赛点门槛</Label>
-            <Input
-              id="nt-threshold"
-              type="number"
-              min={10}
-              max={200}
-              className="font-mono tabular-nums"
-              {...register("matchPointThreshold", { valueAsNumber: true })}
-            />
-            <FieldError>{errors.matchPointThreshold?.message}</FieldError>
-          </Field>
-
-          {/* 赛点制下这一格整个不渲染：总局数由赛点门槛封盘，填了也没意义 */}
+          {/* 同一格按赛制二选一：积分制填总局数，赛点制填赛点门槛（2026-12-16 维护者定的） */}
           {format === "points" ? (
-            <Field>
+            <Field key="total">
               <Label htmlFor="nt-total">总局数</Label>
               <Input
                 id="nt-total"
@@ -768,7 +636,20 @@ function NewTournamentDialog({
               <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">1-20 局</p>
               <FieldError>{errors.totalMatches?.message}</FieldError>
             </Field>
-          ) : null}
+          ) : (
+            <Field key="threshold">
+              <Label htmlFor="nt-threshold">赛点门槛</Label>
+              <Input
+                id="nt-threshold"
+                type="number"
+                min={10}
+                max={200}
+                className="font-mono tabular-nums"
+                {...register("matchPointThreshold", { valueAsNumber: true })}
+              />
+              <FieldError>{errors.matchPointThreshold?.message}</FieldError>
+            </Field>
+          )}
 
           <Field>
             <Label htmlFor="nt-room">房间码</Label>
@@ -782,6 +663,26 @@ function NewTournamentDialog({
             <FieldError>{errors.roomCode?.message}</FieldError>
           </Field>
         </div>
+
+        <RewardsEditor id="nt-reward" form={rewardsForm} />
+
+        <LandingSettingField
+          id="nt-landing"
+          value={watch("landing")}
+          error={isSubmitted ? (errors.landing?.message as string | undefined) : undefined}
+          onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+        />
+
+        <EloSettingField
+          id="nt-elo-weight"
+          enabled={watch("eloEnabled")}
+          weight={watch("eloWeight")}
+          onChange={(next) => {
+            if (next.enabled !== watch("eloEnabled")) setEloTouched(true);
+            setValue("eloEnabled", next.enabled, { shouldDirty: true });
+            setValue("eloWeight", next.weight, { shouldDirty: true });
+          }}
+        />
 
         <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
           <input
@@ -806,7 +707,7 @@ function NewTournamentDialog({
           </p>
           <p className="flex items-center gap-1.5">
             <CalendarClock className="h-3.5 w-3.5" />
-            房间码可留空，赛前在编辑里再补；组别决定积分榜归入哪一档。
+            房间码可留空，赛前在编辑里再补。
           </p>
         </div>
       </form>
@@ -825,7 +726,6 @@ function EditTournamentDialog({
 }) {
   const queryClient = useQueryClient();
   const defaults = useMemo(() => buildEditDefaults(tournament), [tournament]);
-  const [resetOpen, setResetOpen] = useState(false);
 
   const {
     register,
@@ -835,38 +735,31 @@ function EditTournamentDialog({
     setValue,
     unregister,
     watch,
-    formState: { errors },
+    formState: { errors, isSubmitted },
   } = useForm<EditValues>({
     resolver: zodResolver(editSchema),
     defaultValues: defaults,
     mode: "onSubmit",
   });
 
+  // 队伍上限跟着比赛模式走：没换模式就是原来的上限，换了就是新模式的默认值（后端同样处理）
+  const nextMode = watch("mode");
+  const rewardsForm = useRewardsForm(
+    tournament && nextMode === tournament.mode ? tournament.maxTeams : tournamentModeDefaultTeams(nextMode),
+  );
+  const rewardLocked = tournament ? rewardsLocked(tournament) : false;
+
   useEffect(() => {
     // 只在「打开 / 换成另一场」时重置，避免后台刷新把正在填的表单冲掉。
-    if (open) reset(buildEditDefaults(tournament));
+    if (!open) return;
+    reset(buildEditDefaults(tournament));
+    rewardsForm.reset(tournament?.rewardType, tournament?.rewards);
   }, [open, tournament?.id, reset]);
 
-  useEffect(() => {
-    // 关窗时顺手收起「清空选点」的二次确认，下次打开不会带着上一场的确认层。
-    if (!open) setResetOpen(false);
-  }, [open]);
-
-  // 清空选点会连带删掉 drop_picks 并重排 drop_order，成功后跳点页缓存必须失效。
-  const resetMutation = useMutation({
-    mutationFn: () =>
-      api.resetDropBoard(tournament?.id ?? "", {
-        map: getValues("dropMap"),
-        mode: getValues("dropMode") as DropMode,
-      }),
-    onSuccess: (board) => {
-      toast.success(`跳点板已重置：${board.mapName} · ${board.modeName}`);
-      void queryClient.invalidateQueries({ queryKey: ["drop-board"] });
-      void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
-      setResetOpen(false);
-    },
-    onError: (error) => toast.error((error as Error).message || "重置失败"),
-  });
+  // 和后端 landingPatch 一样：筹备中、报名截止（开赛前 3 小时）之前能改
+  const landingOpen =
+    tournament?.status === "draft" ||
+    (tournament?.status === "registering" && Date.parse(tournament.startsAt) - Date.now() > 3 * 3600_000);
 
   const mutation = useMutation({
     mutationFn: (vars: { id: string; payload: Record<string, unknown> }) =>
@@ -885,27 +778,26 @@ function EditTournamentDialog({
     },
   });
 
-  const onSubmit = handleSubmit((values) => {
+  const submitForm = handleSubmit((values) => {
     if (!tournament) return;
+    if (!rewardLocked && !rewardsForm.validate()) return;
     // 全字段可选：只提交真正改过的，避免回写把进行中赛事的时间/状态撞到校验上
     const original = snapshotOf(tournament);
     const payload: Record<string, unknown> = {};
-    // 组别先还原成真实值再比较：库里存的是 major，下拉里却是「自定义」，
-    // 直接比下拉值会把「没改过」误判成改动、每次都发一次 division。
-    const division = resolveDivision(values.division, values.customDivision);
     if (values.title.trim() !== original.title) payload.title = values.title.trim();
-    if (values.brand !== original.brand) payload.brand = values.brand;
     if (values.description.trim() !== original.description) {
       payload.description = values.description.trim();
     }
     if (values.format !== original.format) payload.format = values.format;
-    if (division !== original.division) payload.division = division;
+    const minAverageElo = entryEloNumber(values.entryElo);
+    if (minAverageElo !== (tournament.minAverageElo ?? 0)) payload.minAverageElo = minAverageElo;
+    if (values.eloEnabled !== (tournament.eloEnabled ?? false)) payload.eloEnabled = values.eloEnabled;
+    if (values.eloWeight !== (tournament.eloWeight ?? 1)) payload.eloWeight = values.eloWeight;
     if (values.kind !== original.kind) payload.kind = values.kind;
     if (values.mode !== original.mode) payload.mode = values.mode;
     if (values.mercenaryEnabled !== original.mercenaryEnabled) {
       payload.mercenaryEnabled = values.mercenaryEnabled;
     }
-    if (values.maxTeams !== original.maxTeams) payload.maxTeams = values.maxTeams;
     if (values.startsAt !== original.startsAtLocal) {
       payload.startsAt = new Date(values.startsAt).toISOString();
     }
@@ -919,8 +811,15 @@ function EditTournamentDialog({
       payload.matchPointThreshold = values.matchPointThreshold;
     }
     if (values.status && values.status !== original.status) payload.status = values.status;
-    if (values.dropMap !== original.dropMap) payload.dropMap = values.dropMap;
-    if (values.dropMode !== original.dropMode) payload.dropMode = values.dropMode;
+    Object.assign(payload, landingChanges(landingSettingOf(tournament), values.landing));
+    const rewards = rewardsForm.payload();
+    if (
+      !rewardLocked &&
+      (rewards.rewardType !== (tournament.rewardType ?? "none") ||
+        JSON.stringify(rewards.rewards) !== JSON.stringify(tournament.rewards ?? []))
+    ) {
+      Object.assign(payload, rewards);
+    }
 
     if (Object.keys(payload).length === 0) {
       toast.message("没有需要保存的改动");
@@ -928,23 +827,16 @@ function EditTournamentDialog({
     }
     mutation.mutate({ id: tournament.id, payload });
   });
+  const onSubmit = (event: FormEvent) => {
+    if (!rewardLocked) rewardsForm.validate();
+    void submitForm(event);
+  };
 
   const pending = mutation.isPending;
   const originalDraft = tournament?.status === "draft";
   const mode = watch("mode");
   const kind = watch("kind");
   const format = watch("format");
-  const division = watch("division");
-  const modeMeta = tournamentModeMeta(mode);
-
-  /** 与新建一致：换模式预填该模式默认队伍上限，越界由 schema 拦住。 */
-  const changeMode = (next: TournamentMode) => {
-    setValue("mode", next, { shouldDirty: true });
-    setValue("maxTeams", tournamentModeDefaultTeams(next), {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
-  };
 
   /** 与新建一致：赛点制不设总局数，切走时把字段整条摘掉；切回积分制补默认 6。 */
   const changeFormat = (next: EditValues["format"]) => {
@@ -980,8 +872,7 @@ function EditTournamentDialog({
           <div className="flex items-start gap-2 border border-flare/40 bg-flare/10 px-4 py-2.5 text-[12px] leading-relaxed text-flare">
             <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              当前是筹备中（draft），接口不接受把状态写回 draft。想保持草稿就别动「状态」；
-              选了新状态保存后会直接推进过去。
+              筹备中的赛事不会出现在前台列表里，也不能报名。开放报名后不能改回筹备中。
             </span>
           </div>
         ) : null}
@@ -992,15 +883,6 @@ function EditTournamentDialog({
           </Label>
           <Input id="et-title" maxLength={60} {...register("title")} />
           <FieldError>{errors.title?.message}</FieldError>
-        </Field>
-
-        <Field>
-          <Label htmlFor="et-brand">品牌主题</Label>
-          <Select id="et-brand" {...register("brand")}>
-            <option value="apexnexus">ApexNexus（站点默认）</option>
-            <option value="evo-cup">EVO CUP（专门主题）</option>
-          </Select>
-          <FieldError>{errors.brand?.message}</FieldError>
         </Field>
 
         <Field>
@@ -1032,52 +914,15 @@ function EditTournamentDialog({
             <FieldError>{errors.format?.message}</FieldError>
           </Field>
 
-          <Field>
-            <Label htmlFor="et-division">组别</Label>
-            <Select
-              id="et-division"
-              value={division}
-              onChange={(event) =>
-                setValue("division", event.target.value as DivisionSelectValue, {
-                  shouldDirty: true,
-                  shouldValidate: false,
-                })
-              }
-            >
-              {/* 「全组别」只用于积分榜筛选，后端拒绝用它建赛，故只展示、不可选、不下发 */}
-              <option value="all" disabled>
-                全组别（筛选用，不可创建）
-              </option>
-              <option value="elite">精英组 elite</option>
-              <option value="challenger">挑战者组 challenger</option>
-              <option value="rookie">新人组 rookie</option>
-              <option value={CUSTOM_DIVISION_OPTION}>自定义组别（自填）</option>
-            </Select>
-            <FieldError>{errors.division?.message}</FieldError>
-          </Field>
+          <EntryEloField
+            id="et-entry-elo"
+            entry={watch("entryElo")}
+            onChange={(next) => setValue("entryElo", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+            error={errors.entryElo?.message}
+          />
         </div>
 
-        {/* 自定义组别：只在选中「自定义」时出现，提交时取输入框内容当 division */}
-        {division === CUSTOM_DIVISION_OPTION ? (
-          <Field>
-            <Label htmlFor="et-division-custom">自定义组别标识</Label>
-            <Input
-              id="et-division-custom"
-              maxLength={24}
-              autoComplete="off"
-              placeholder="例：major / open-qualifier"
-              className="font-mono lowercase"
-              {...register("customDivision")}
-            />
-            <p className="mt-1.5 text-[13px] leading-relaxed text-muted/70">
-              2-24 位小写字母 / 数字 / 中划线，提交时作为组别落库。
-            </p>
-            <FieldError>{errors.customDivision?.message}</FieldError>
-          </Field>
-        ) : null}
-
-        {/* 来源 / 模式：改模式会给队伍上限填默认值，越界由 schema 拦住。
-            每队人数固定 3 人，不再作为可编辑项出现。 */}
+        {/* 来源 / 模式：队伍上限跟着模式走，不单独填。 */}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="et-kind">来源</Label>
@@ -1099,7 +944,7 @@ function EditTournamentDialog({
             <Select
               id="et-mode"
               value={mode}
-              onChange={(event) => changeMode(event.target.value as TournamentMode)}
+              onChange={(event) => setValue("mode", event.target.value as TournamentMode, { shouldDirty: true })}
             >
               {TOURNAMENT_MODES.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -1107,34 +952,18 @@ function EditTournamentDialog({
                 </option>
               ))}
             </Select>
-            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              每局上场 {LOCKED_TEAM_SIZE} 人 · 换模式会把队伍上限填成 {modeMeta.defaultTeams}
-            </p>
             <FieldError>{errors.mode?.message}</FieldError>
           </Field>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
-            <Label htmlFor="et-max">队伍上限</Label>
-            <Input
-              id="et-max"
-              type="number"
-              min={2}
-              max={tournamentModeTeamCap(mode)}
-              className="font-mono tabular-nums"
-              {...register("maxTeams", { valueAsNumber: true })}
-            />
-            <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
-              {modeMeta.label}最多 {modeMeta.maxTeams} 队 · 已确认 {tournament?.confirmedCount ?? 0} / 候补{" "}
-              {tournament?.waitlistCount ?? 0}
-            </p>
-            <FieldError>{errors.maxTeams?.message}</FieldError>
-          </Field>
-
-          <Field>
             <Label htmlFor="et-start">开赛时间</Label>
-            <Input id="et-start" type="datetime-local" {...register("startsAt")} />
+            <StartTimePicker
+              id="et-start"
+              value={watch("startsAt")}
+              onChange={(next) => setValue("startsAt", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+            />
             <FieldError>{errors.startsAt?.message}</FieldError>
           </Field>
         </div>
@@ -1203,6 +1032,19 @@ function EditTournamentDialog({
           </Field>
         </div>
 
+        <RewardsEditor id="et-reward" form={rewardsForm} locked={rewardLocked} />
+
+        <EloSettingField
+          id="et-elo-weight"
+          enabled={watch("eloEnabled")}
+          weight={watch("eloWeight")}
+          locked={rewardLocked}
+          onChange={(next) => {
+            setValue("eloEnabled", next.enabled, { shouldDirty: true });
+            setValue("eloWeight", next.weight, { shouldDirty: true });
+          }}
+        />
+
         <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
           <input
             type="checkbox"
@@ -1217,95 +1059,19 @@ function EditTournamentDialog({
           </span>
         </label>
 
-        {/* 跳点板：左队伍右地图的选点页由 /tournaments/:id/drop 承载，
-            这里只负责「用哪张图、按什么顺序生成顺位」。 */}
-        <section className="border border-line/70 bg-panel/40 p-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.22em] text-ember">
-              <MapPin className="h-3.5 w-3.5" aria-hidden />
-              跳点板 DROP BOARD
-            </span>
-            {tournament ? (
-              <a
-                href={`/tournaments/${tournament.id}/drop`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.16em] text-ink transition-colors hover:text-ember"
-              >
-                打开跳点板
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            ) : null}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field>
-              <Label htmlFor="et-drop-map">跳点地图</Label>
-              <Select id="et-drop-map" {...register("dropMap")}>
-                {APEX_MAPS.map((map) => (
-                  <option key={map.id} value={map.id}>
-                    {map.name}
-                  </option>
-                ))}
-              </Select>
-              <FieldError>{errors.dropMap?.message}</FieldError>
-            </Field>
-            <Field>
-              <Label htmlFor="et-drop-mode">选点模式</Label>
-              <Select id="et-drop-mode" {...register("dropMode")}>
-                {DROP_MODES.map((item) => (
-                  <option key={item.key} value={item.key}>
-                    {item.label}
-                  </option>
-                ))}
-              </Select>
-              <p className="mt-1 font-mono text-[11px] uppercase leading-relaxed tracking-[0.12em] text-muted">
-                随机 / ALGS 上局名次 / 弱者优先；换模式会清空旧顺位
-              </p>
-            </Field>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2">
-            <p className="text-[12px] leading-relaxed text-muted">
-              已经有人选过点时，改模式不会重排；需要重开就点右侧「清空选点」。
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setResetOpen(true)}
-              disabled={!tournament}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              清空选点
-            </Button>
-          </div>
-        </section>
+        <LandingSettingField
+          id="et-landing"
+          value={watch("landing")}
+          teams={tournament?.maxTeams}
+          locked={!landingOpen}
+          error={errors.landing?.message as string | undefined}
+          onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: true })}
+        />
 
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
           只提交改动过的字段 · PATCH /api/admin/tournaments/:id
         </p>
       </form>
-
-      {/* 清空选点：破坏性操作，单独一层确认，避免和「保存修改」混在一起误触。 */}
-      <Dialog
-        open={resetOpen}
-        onOpenChange={setResetOpen}
-        title="清空跳点选点"
-        description={tournament ? `${tournament.title}：所有队伍已锁定的点位会被删除，顺位按当前模式重新生成。` : undefined}
-        footer={
-          <>
-            <Button type="button" variant="ghost" onClick={() => setResetOpen(false)} disabled={resetMutation.isPending}>
-              取消
-            </Button>
-            <Button type="button" onClick={() => resetMutation.mutate()} disabled={resetMutation.isPending || !tournament}>
-              {resetMutation.isPending ? "清空中" : "确认清空"}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-[13px] leading-relaxed text-muted">
-          已选点位不可恢复，队长需要重新选一遍。只想换点位的话，让队长在跳点板里自己重选即可，不必清空。
-        </p>
-      </Dialog>
     </Dialog>
   );
 }
@@ -1330,7 +1096,9 @@ function CloneTournamentDialog({
     register,
     handleSubmit,
     reset,
-    formState: { errors },
+    setValue,
+    watch,
+    formState: { errors, isSubmitted },
   } = useForm<CloneValues>({
     resolver: zodResolver(cloneSchema),
     defaultValues: defaults,
@@ -1344,10 +1112,10 @@ function CloneTournamentDialog({
   }, [open, tournament?.id, reset]);
 
   const mutation = useMutation({
-    mutationFn: (vars: { id: string; payload: { title: string; brand: string; startsAt: string } }) =>
+    mutationFn: (vars: { id: string; payload: { title: string; startsAt: string } }) =>
       api.post<TournamentView>(`/admin/tournaments/${vars.id}/clone`, vars.payload),
     onSuccess: (created) => {
-      toast.success(`已复制为《${created.title}》，去编辑里补资料就能开放报名`);
+      toast.success(`已复制为《${created.title}》，准备好后在列表里点「开放报名」`);
       void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
       // 公共赛事列表的缓存键是 ["tournaments", 「status/kind 组合」]，
       // 用前缀 ["tournaments"] 失效才能一次刷掉所有筛选组合（含 ?kind=）。
@@ -1365,7 +1133,6 @@ function CloneTournamentDialog({
       id: tournament.id,
       payload: {
         title: values.title.trim(),
-        brand: values.brand,
         startsAt: new Date(values.startsAt).toISOString(),
       },
     });
@@ -1423,7 +1190,11 @@ function CloneTournamentDialog({
 
         <Field>
           <Label htmlFor="ct-start">开赛时间</Label>
-          <Input id="ct-start" type="datetime-local" {...register("startsAt")} />
+          <StartTimePicker
+            id="ct-start"
+            value={watch("startsAt")}
+            onChange={(next) => setValue("startsAt", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+          />
           <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
             默认现在 +7 天，至少需在 3 小时 10 分钟之后
           </p>
@@ -1431,7 +1202,7 @@ function CloneTournamentDialog({
         </Field>
 
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
-          赛制、模式、组别、跳点设置等配置会按服务端实现从原赛事带过来；报名名单、对局与已录成绩不会跟着复制。
+          赛制、模式、参赛门槛、奖励、跳点设置等配置会按服务端实现从原赛事带过来；报名名单、对局与已录成绩不会跟着复制。
         </p>
       </form>
     </Dialog>
@@ -1441,6 +1212,59 @@ function CloneTournamentDialog({
 /* -------------------------------------------------------------------------- */
 /* 删除赛事                                                                    */
 /* -------------------------------------------------------------------------- */
+
+/** 开放报名：筹备中 → 报名中。开放后不能改回筹备中，所以先确认一次（2026-12-16 维护者定的）。 */
+function OpenRegistrationDialog({
+  tournament,
+  onClose,
+}: {
+  tournament: AdminTournament | null;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (id: string) => api.patch<TournamentView>(`/admin/tournaments/${id}`, { status: "registering" }),
+    onSuccess: (saved) => {
+      toast.success(`《${saved.title}》已开放报名`);
+      void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
+      void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
+      void queryClient.invalidateQueries({ queryKey: qk.tournament(saved.id) });
+      onClose();
+    },
+    onError: (error) => toast.error((error as Error).message || "开放报名失败"),
+  });
+
+  return (
+    <Dialog
+      open={Boolean(tournament)}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="开放报名"
+      description={tournament ? `${tournament.title} · ${formatDateTime(tournament.startsAt)} 开赛` : undefined}
+      className="max-w-md"
+      footer={
+        <>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>
+            取消
+          </Button>
+          <Button
+            type="button"
+            onClick={() => tournament && mutation.mutate(tournament.id)}
+            disabled={mutation.isPending || !tournament}
+          >
+            {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            开放报名
+          </Button>
+        </>
+      }
+    >
+      <p className="text-[13px] leading-relaxed text-muted">
+        玩家马上能看到这场赛事并报名。开放后不能改回筹备中。
+      </p>
+    </Dialog>
+  );
+}
 
 function DeleteTournamentDialog({
   tournament,
@@ -1730,12 +1554,12 @@ export default function Tournaments() {
 
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [divisionFilter, setDivisionFilter] = useState<string>("all");
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<AdminTournament | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminTournament | null>(null);
+  const [opening, setOpening] = useState<AdminTournament | null>(null);
   const [cloning, setCloning] = useState<AdminTournament | null>(null);
   const [scoreTarget, setScoreTarget] = useState<AdminTournament | null>(null);
   // 多选集合只存 id：列表刷新会换掉赛事对象，id 才是稳定标识。
@@ -1774,7 +1598,6 @@ export default function Tournaments() {
     const needle = keyword.trim().toLowerCase();
     return tournaments.filter((item) => {
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
-      if (divisionFilter !== "all" && (item.division ?? "") !== divisionFilter) return false;
       if (kindFilter !== "all" && item.kind !== kindFilter) return false;
       if (!needle) return true;
       return (
@@ -1783,12 +1606,11 @@ export default function Tournaments() {
         (item.champion?.name ?? "").toLowerCase().includes(needle)
       );
     });
-  }, [tournaments, keyword, statusFilter, divisionFilter, kindFilter]);
+  }, [tournaments, keyword, statusFilter, kindFilter]);
 
   const resetFilters = () => {
     setKeyword("");
     setStatusFilter("all");
-    setDivisionFilter("all");
     setKindFilter("all");
   };
 
@@ -1798,7 +1620,7 @@ export default function Tournaments() {
   };
 
   const filtersActive =
-    keyword.trim() !== "" || statusFilter !== "all" || divisionFilter !== "all" || kindFilter !== "all";
+    keyword.trim() !== "" || statusFilter !== "all" || kindFilter !== "all";
   const loading = tournamentsQuery.isLoading;
   const error = tournamentsQuery.isError ? (tournamentsQuery.error as Error) : null;
 
@@ -1892,20 +1714,6 @@ export default function Tournaments() {
             </div>
           </ToolbarField>
 
-          <ToolbarField label="组别" htmlFor="tour-division" className="w-36">
-            <Select
-              id="tour-division"
-              value={divisionFilter}
-              onChange={(event) => setDivisionFilter(event.target.value)}
-              className="h-9 text-[13px]"
-            >
-              {/* 「全组别」是筛选专用值：三档合并统计，不能拿去建赛 */}
-              <option value="all">全组别（筛选用）</option>
-              <option value="elite">精英组</option>
-              <option value="challenger">挑战者组</option>
-              <option value="rookie">新人组</option>
-            </Select>
-          </ToolbarField>
 
           <ToolbarField label="来源" htmlFor="tour-kind" className="w-28">
             <Select
@@ -1979,7 +1787,7 @@ export default function Tournaments() {
               />
             </TH>
             <TH className="w-[26%]">标题</TH>
-            <TH className="w-24">组别</TH>
+            <TH className="w-24">参赛门槛</TH>
             <TH className="w-36">来源 / 模式</TH>
             <TH className="w-28">状态</TH>
             <TH className="w-28">确认队</TH>
@@ -2036,13 +1844,8 @@ export default function Tournaments() {
                     </div>
                   </TD>
                   <TD>
-                    <span
-                      className={cn(
-                        "font-display text-[13px] font-semibold tracking-[0.06em]",
-                        DIVISION_TEXT[tournament.division ?? ""] ?? "text-muted",
-                      )}
-                    >
-                      {divisionLabel(tournament.division)}
+                    <span className="whitespace-nowrap font-mono text-[12px] tabular-nums text-ink">
+                      {tournament.minAverageElo ? `ELO ≥ ${tournament.minAverageElo}` : "无限制"}
                     </span>
                   </TD>
                   <TD>
@@ -2124,14 +1927,31 @@ export default function Tournaments() {
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        title="录分"
-                        onClick={() => setScoreTarget(tournament)}
-                      >
-                        <ClipboardList className="h-3.5 w-3.5" /> 录分
-                      </Button>
+                      {tournament.status === "draft" ? (
+                        // 筹备中还没有队伍，录分用不上，这个位置换成开放报名
+                        <Button size="sm" className="whitespace-nowrap" onClick={() => setOpening(tournament)}>
+                          开放报名
+                        </Button>
+                      ) : (
+                        <>
+                          {["checkin", "ongoing", "finished"].includes(tournament.status) ? (
+                            <Link
+                              to={`/admin/elo?tournament=${tournament.id}`}
+                              className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "whitespace-nowrap")}
+                            >
+                              <Upload className="h-3.5 w-3.5" /> 导入赛果
+                            </Link>
+                          ) : null}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title="Overstat 用不了时，手动填每一局"
+                            onClick={() => setScoreTarget(tournament)}
+                          >
+                            <ClipboardList className="h-3.5 w-3.5" /> 录分
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </TD>
                 </TR>
@@ -2145,7 +1965,7 @@ export default function Tournaments() {
             <EmptyBlock
               icon={Trophy}
               title="还没有赛事"
-              hint="建一场赛事后即可开放报名与逐局录分。"
+              hint="点「新建赛事」开始。"
               action={
                 <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <Plus className="h-3.5 w-3.5" /> 新建赛事
@@ -2160,7 +1980,7 @@ export default function Tournaments() {
             <EmptyBlock
               icon={Search}
               title="没有匹配的赛事"
-              hint="换个关键词，或清掉组别 / 状态筛选。"
+              hint="换个关键词，或清掉来源 / 状态筛选。"
               action={
                 <Button size="sm" variant="outline" onClick={resetFilters}>
                   清除筛选
@@ -2209,6 +2029,8 @@ export default function Tournaments() {
           if (!open) setEditing(null);
         }}
       />
+
+      <OpenRegistrationDialog tournament={opening} onClose={() => setOpening(null)} />
 
       <DeleteTournamentDialog
         open={deleting !== null}

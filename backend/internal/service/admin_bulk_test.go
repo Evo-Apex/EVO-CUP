@@ -924,11 +924,9 @@ func TestAuditActionSensitive(t *testing.T) {
 		"settings.update",
 		"tournaments.delete",
 		"registration.bulk_action",
-		"chat.mute",
 		"role.create",
 		"role.update",
 		"permission.set",
-		"theme.update",
 	}
 	for _, action := range sensitive {
 		if !auditActionSensitive(action, "") {

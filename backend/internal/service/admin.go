@@ -19,6 +19,13 @@ const (
 	adminRecentTours = 10
 )
 
+// UserStatusActive / UserStatusSuspended 是 model.User.Status 的两个取值：
+// 停用即踢出——下一次请求 403 account_suspended；空串按 active 兜底（历史数据）。
+const (
+	UserStatusActive    = "active"
+	UserStatusSuspended = "suspended"
+)
+
 // AdminRecentRegistration 是后台总览里的“最近报名”条目。
 type AdminRecentRegistration struct {
 	TeamName        string    `json:"teamName"`
@@ -511,7 +518,7 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.Registration{}).Error; err != nil {
 				return err
 			}
-			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.DropPick{}).Error; err != nil {
+			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.LandingPick{}).Error; err != nil {
 				return err
 			}
 			if err := tx.Where("team_id IN ?", teamIDs).Delete(&model.MatchResult{}).Error; err != nil {
@@ -559,17 +566,6 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.HallComment{}).Error; err != nil {
 			return err
 		}
-		// 聊天：chat_messages.user_id 有外键，必须一起清；禁言与拦截记录同理。
-		// 消息本身属于「公共历史」，但作者账号都删了，留着会破坏外键与隐私预期，直接删。
-		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatMessage{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatMute{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatModerationEvent{}).Error; err != nil {
-			return err
-		}
 		// 转会与入队申请同样有外键：不先清掉，删用户会 23503。
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.TeamApplication{}).Error; err != nil {
 			return err
@@ -578,6 +574,19 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 			return err
 		}
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.MercenaryContract{}).Error; err != nil {
+			return err
+		}
+		// ELO 记在 Overstat 编号上：账号没了只解绑，分数还在，以后能绑到新账号。
+		if err := tx.Model(&model.OverstatPlayer{}).Where("user_id = ?", user.ID).Update("user_id", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.OverstatClaim{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.EloAdjustment{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.EloHistory{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("user_id = ?", user.ID).Delete(&model.Transfer{}).Error; err != nil {
@@ -609,10 +618,6 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 		}
 		if err := tx.Model(&model.AnalyticsEvent{}).Where("user_id = ?", user.ID).
 			Update("user_id", nil).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&model.TournamentApplication{}).Where("applicant_id = ?", user.ID).
-			Delete(&model.TournamentApplication{}).Error; err != nil {
 			return err
 		}
 		return tx.Where("id = ?", user.ID).Delete(&model.User{}).Error
@@ -772,12 +777,19 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			TeamSize:            t.TeamSize,
 			MercenaryEnabled:    t.MercenaryEnabled,
 			Format:              string(t.Format),
-			Division:            divisionOrDefault(t.Division),
+			MinAverageElo:       t.MinAverageElo,
+			EloEnabled:          t.EloEnabled,
+			EloWeight:           eloWeightOrDefault(t.EloWeight),
 			MatchPointThreshold: t.MatchPointThreshold,
 			KillsCapPerMatch:    t.KillsCapPerMatch,
 			TotalMatches:        t.TotalMatches,
-			DropMap:             dropMapKey(t.DropMap),
-			DropMode:            string(dropModeOrDefault(t.DropMode)),
+			RewardType:          string(rewardTypeOrDefault(t.RewardType)),
+			Rewards:             rewardsOrEmpty(t.Rewards),
+			LandingMode:         landingOf(t).Mode,
+			LandingMaps:         landingOf(t).Maps,
+			LandingOrder:        landingOf(t).Order,
+			LandingLead:         landingOf(t).Lead,
+			LandingSeconds:      landingOf(t).Seconds,
 			Status:              string(t.Status),
 			ConfirmedCount:      c[0],
 			WaitlistCount:       c[1],
@@ -790,4 +802,59 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 		})
 	}
 	return views
+}
+
+// SetUserSuspended 停用 / 恢复账号：POST /api/admin/users/:id/suspend|resume（v33 · C9）。
+//
+// 停用即踢出语义：下一次请求由鉴权中间件按 Status=suspended 回 403
+// account_suspended；恢复时把 SuspendedAt 一并清掉，不留陈旧停用时间。
+// 自停守卫：管理员不该一键把自己锁在外面。目标侧闸门走 RequireAdminAccess
+// （路由组已挂 admin 中间件，内部脚本直调 service 时过同一道门）。
+func (s *Service) SetUserSuspended(actor *model.User, userID string, suspended bool) (*AdminUserView, error) {
+	if actor == nil {
+		return nil, Unauthorized("请先登录")
+	}
+	if s.DB == nil {
+		return nil, databaseUnavailable()
+	}
+	id := strings.TrimSpace(userID)
+	if id == "" {
+		return nil, BadRequest("用户 ID 必填")
+	}
+	if err := s.RequireAdminAccess(actor); err != nil {
+		return nil, err
+	}
+	var user model.User
+	if err := s.DB.First(&user, "id = ?", id).Error; err != nil {
+		return nil, ErrFromDB(err, "用户不存在")
+	}
+	if user.ID == actor.ID {
+		return nil, BadRequest("不能停用 / 恢复自己的账号")
+	}
+	now := time.Now().UTC()
+	newStatus := UserStatusActive
+	if suspended {
+		newStatus = UserStatusSuspended
+	}
+	updates := map[string]any{"status": newStatus}
+	if suspended {
+		updates["suspended_at"] = now
+	} else {
+		updates["suspended_at"] = nil
+	}
+	if err := s.DB.Model(&model.User{}).Where("id = ?", user.ID).Updates(updates).Error; err != nil {
+		return nil, ErrFromDB(err, "更新账号状态失败")
+	}
+	user.Status = newStatus
+	if suspended {
+		user.SuspendedAt = &now
+	} else {
+		user.SuspendedAt = nil
+	}
+	action, detail := "user.resume", "恢复账号"
+	if suspended {
+		action, detail = "user.suspend", "停用账号"
+	}
+	s.RecordAudit(actor, action, "user", user.ID, detail+"："+user.Username)
+	return buildAdminUserView(&user), nil
 }

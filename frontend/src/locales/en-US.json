@@ -1,7 +1,6 @@
-﻿{
+{
     "nav":  {
     "transfers": "Transfers",
-    "chat": "Chat",
                 "home":  "Command",
                 "tournaments":  "Tournaments",
                 "calendar":  "Calendar",
@@ -15,7 +14,6 @@
                 "register":  "Sign up",
                 "logout":  "Sign out",
                 "hall":  "Squad Hall",
-                "tools":  "Tools",
                 "feedback":  "Feedback"
             },
     "common":  {
@@ -44,18 +42,11 @@
                },
     "theme":  {
                   "title":  "Appearance \u0026 language",
-                  "skin":  "Interface skin",
                   "mode":  "Display mode",
                   "dark":  "Dark",
                   "light":  "Light",
                   "language":  "Language",
-                  "skinApexHint":  "Dark mecha · red / orange HUD",
-                  "skinEmber":  "Ember Ribbon",
-                  "skinEmberHint":  "Warm black · gold / magenta ribbons",
-                  "skinEvo":  "EVO Planes",
-                  "skinEvoHint":  "Black / white / cobalt · zero radius",
-                  "system":  "System",
-                  "skinApex":  "ALGS Global Series"
+                  "system":  "System"
               },
     "status":  {
                    "draft":  "Draft",
@@ -109,11 +100,6 @@
                    "overview":  "Overview",
                    "standings":  "Rankings",
                    "players":  "Player stats",
-                   "division":  "Division",
-                   "allDivisions":  "All divisions",
-                   "elite":  "Elite",
-                   "challenger":  "Challenger",
-                   "rookie":  "Rookie",
                    "tournaments":  "Tournaments",
                    "teams":  "Teams",
                    "playersCount":  "Players",
@@ -158,7 +144,6 @@
                   "unpublish":  "Unpublish",
                   "draft":  "Draft",
                   "published":  "Published",
-                  "division":  "Division",
                   "role":  "Role",
                   "player":  "Player",
                   "adminRole":  "Admin",

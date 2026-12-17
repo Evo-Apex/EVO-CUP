@@ -25,7 +25,7 @@ func TestPenaltyOwnedBy(t *testing.T) {
 		captain map[string]bool
 		want    bool
 	}{
-		{"本人（聊天禁言）", &myPenaltyRow{UserID: "u-1"}, "u-1", myTeams, true},
+		{"本人（人员判罚）", &myPenaltyRow{UserID: "u-1"}, "u-1", myTeams, true},
 		{"本人同时挂战队", &myPenaltyRow{UserID: "u-1", TeamID: "t-1"}, "u-1", myTeams, true},
 		{"我是队长的战队", &myPenaltyRow{UserID: "u-2", TeamID: "t-1"}, "u-1", myTeams, true},
 		{"无关用户", &myPenaltyRow{UserID: "u-9"}, "u-1", myTeams, false},
@@ -113,7 +113,7 @@ func TestBuildMyPenaltyViews(t *testing.T) {
 			Reason: "代打", CreatedAt: now,
 		},
 		{
-			ID: "p-2", Type: model.PenaltyChatMute,
+			ID: "p-2", Type: model.PenaltyDisqualify,
 			Reason: "刷屏", CreatedAt: now.Add(-time.Minute),
 			RevokedAt: &revokedAt,
 		},

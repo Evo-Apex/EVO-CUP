@@ -1,5 +1,5 @@
+import { INITIAL_ELO, eloOrInitial } from "@/features/mercenary/shared";
 import { Badge } from "@/components/ui/badge";
-import { rankMeta } from "@/lib/ranks";
 import { positionLabel } from "@/lib/format";
 import type { Position } from "@/lib/types";
 import { cn, initials } from "@/lib/utils";
@@ -119,32 +119,21 @@ export function PositionPicker({
   );
 }
 
-/**
- * 段位徽章：只按 8 档枚举渲染中文名与配色，不再展示 RP 数字。
- *
- * 为什么还留着 rp 参数：Lft / Teams 等页面暂时仍会传 `rp={null}`，
- * 直接删参数会让那些不归本文件维护的调用方编译失败；保留但忽略即可。
- */
-export function RankTag({
-  tier,
-  rp: _rp,
-  className,
-}: {
-  tier?: string | null;
-  rp?: number | null;
-  className?: string;
-}) {
-  const meta = rankMeta(tier);
-  if (!meta) {
-    return (
-      <span className={cn("font-mono text-[12px] tracking-wide text-muted/70", className)}>
-        未填写
-      </span>
-    );
-  }
+/** 名单行右侧的 ELO：没打过的写「起始 ELO」，免得和选手卡片的「暂无」对不上。 */
+export function EloCell({ rating, games }: { rating?: number | null; games?: number | null }) {
+  const value = Math.round(eloOrInitial(rating));
+  const initial = !games && value === INITIAL_ELO;
   return (
-    <Badge tone={meta.tone} className={cn("normal-case tracking-[0.08em]", className)}>
-      {meta.label}
-    </Badge>
+    <div className="shrink-0 text-right">
+      <div className="text-[12px] text-muted">{initial ? "起始 ELO" : "ELO"}</div>
+      <div
+        className={cn(
+          "mt-1 font-display text-2xl font-bold leading-none tabular-nums",
+          initial ? "text-muted" : "text-ink",
+        )}
+      >
+        {value}
+      </div>
+    </div>
   );
 }

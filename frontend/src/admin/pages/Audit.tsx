@@ -101,6 +101,11 @@ const ACTION_LABELS: Record<string, string> = {
   "news.delete": "删除资讯",
   "news.*": "资讯类",
   "tournament.create": "创建赛事",
+  "elo.import": "导入赛果",
+  "elo.undo": "撤销导入",
+  "elo.bind": "绑定选手账号",
+  "elo.adjust": "手动改 ELO",
+  "elo.adjust_undo": "撤销改 ELO",
   "tournament.update": "更新赛事",
   "tournament.delete": "删除赛事",
   "tournament.room_code": "修改房间码",
@@ -240,7 +245,6 @@ const TARGET_TYPE_LABELS: Record<string, string> = {
   tournament_application: "办赛申请",
   feedback: "反馈",
   hall_post: "大厅帖",
-  chat: "聊天",
   team: "战队",
   role_permission: "角色权限",
   setting: "站点设置",
@@ -890,7 +894,7 @@ export default function Audit() {
               <button
                 type="button"
                 aria-pressed={sensitiveOnly}
-                title="本地过滤本页：与导出 CSV 的 sensitive 列同清单——user.password/delete/suspend/resume、role.*/permission.*/theme.*、backup.restore、settings.update、tournaments.delete、registration.bulk_action、chat.mute、含角色 detail 的 user.update"
+                title="本地过滤本页：与导出 CSV 的 sensitive 列同清单——user.password/delete/suspend/resume、role.*/permission.*、backup.restore、settings.update、tournaments.delete、registration.bulk_action、含角色 detail 的 user.update"
                 onClick={() => setSensitiveOnly((prev) => !prev)}
                 className={cn(
                   "h-9 border px-2.5 font-mono text-[12px] tracking-[0.04em] transition-colors",

@@ -376,7 +376,7 @@ func TestRoleTemplates(t *testing.T) {
 		"referee": "裁判",
 	}
 	wantGrants := map[string][]string{
-		"partner": {PermThemeManage, PermApplicationsReview, PermAnalyticsRead},
+		"partner": {PermAnalyticsRead},
 		"caster":  {PermTournamentsCreate, PermTournamentsUpdate, PermAnalyticsRead},
 		"referee": {PermTournamentsCreate, PermTournamentsUpdate, PermFeedbackManage},
 	}
@@ -458,7 +458,7 @@ func TestRoleTemplateJSONContract(t *testing.T) {
 	}
 	for _, field := range []string{
 		`"key":"partner"`, `"label":"合作方"`, `"description":"`,
-		`"permissions":{`, `"theme.manage":true`, `"backup.restore":false`,
+		`"permissions":{`, `"analytics.read":true`, `"backup.restore":false`,
 	} {
 		if !strings.Contains(string(raw), field) {
 			t.Fatalf("预设 JSON 缺少 %s：%s", field, raw)

@@ -351,7 +351,7 @@ func TestBuildAppealViewFromModels(t *testing.T) {
 		ID: appeal.ID, PenaltyID: penalty.ID, UserID: appeal.UserID,
 		Reason: "误禁", Status: model.AppealRejected, CreatedAt: created,
 	}
-	personalPenalty := &appealPenaltyRow{ID: penalty.ID, Type: model.PenaltyChatMute}
+	personalPenalty := &appealPenaltyRow{ID: penalty.ID, Type: model.PenaltyDisqualify}
 	personalView := buildAppealViewFromModels(personal, personalPenalty, applicant, nil, "")
 	raw, err := json.Marshal(personalView)
 	if err != nil {
@@ -364,7 +364,7 @@ func TestBuildAppealViewFromModels(t *testing.T) {
 	if strings.Contains(body, `"teamName"`) || strings.Contains(body, `"tournamentTitle"`) {
 		t.Fatalf("没有赛事 / 战队时不该出现空字段：%s", body)
 	}
-	if !strings.Contains(body, `"typeLabel":"聊天禁言"`) {
+	if !strings.Contains(body, `"typeLabel":"取消资格"`) {
 		t.Fatalf("判罚类型中文没带上：%s", body)
 	}
 	if !strings.Contains(body, `"status":"rejected"`) {

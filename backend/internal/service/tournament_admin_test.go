@@ -450,15 +450,17 @@ func TestNewTournamentCloneCopiesFields(t *testing.T) {
 		Mode:                model.ModeCasual,
 		TeamSize:            2,
 		Format:              model.FormatMatchPoint,
-		Division:            model.DivisionElite,
+		MinAverageElo:       2500,
 		MatchPointThreshold: 80,
 		KillsCapPerMatch:    12,
 		TotalMatches:        8,
 		CustomPoints:        custom,
 		RoomCode:            "APEX-777",
-		DropMap:             "storm-point",
-		DropMode:            model.DropModeWeak,
-		DropOrder:           model.StringList{"team-a", "team-b"},
+		LandingMode:         model.LandingDraft,
+		LandingMaps:         model.StringList{"storm-point"},
+		LandingOrder:        model.LandingOrderElo,
+		LandingLead:         90,
+		LandingSeconds:      30,
 		Status:              model.TStatusFinished,
 		ChampionTeamID:      "team-a",
 		CreatedBy:           "someone-else",
@@ -489,13 +491,13 @@ func TestNewTournamentCloneCopiesFields(t *testing.T) {
 		clone.TeamSize != 2 || clone.Format != model.FormatMatchPoint {
 		t.Fatalf("模式类字段没复制：%+v", clone)
 	}
-	if clone.Division != model.DivisionElite || clone.MatchPointThreshold != 80 ||
+	if clone.MinAverageElo != 2500 || clone.MatchPointThreshold != 80 ||
 		clone.KillsCapPerMatch != 12 || clone.TotalMatches != 8 {
-		t.Fatalf("计分类字段没复制：组别=%q 门槛=%d 击杀上限=%d 局数=%d",
-			clone.Division, clone.MatchPointThreshold, clone.KillsCapPerMatch, clone.TotalMatches)
+		t.Fatalf("计分类字段没复制：参赛门槛=%d 赛点门槛=%d 击杀上限=%d 局数=%d",
+			clone.MinAverageElo, clone.MatchPointThreshold, clone.KillsCapPerMatch, clone.TotalMatches)
 	}
-	if clone.DropMap != "storm-point" || clone.DropMode != model.DropModeWeak {
-		t.Fatalf("跳点配置没复制：%q / %q", clone.DropMap, clone.DropMode)
+	if got := landingOf(clone); got.Mode != model.LandingDraft || len(got.Maps) != 1 || got.Order != model.LandingOrderElo || got.Lead != 90 || got.Seconds != 30 {
+		t.Fatalf("落点设置没复制：%+v", got)
 	}
 	if len(clone.CustomPoints) != 20 || clone.CustomPoints[0] != 20 || clone.CustomPoints[19] != 1 {
 		t.Fatalf("自定义分表没复制：%v", clone.CustomPoints)
@@ -512,9 +514,9 @@ func TestNewTournamentCloneCopiesFields(t *testing.T) {
 	if clone.CreatedBy != "actor-1" {
 		t.Fatalf("created_by 应改成操作人，实际 %q", clone.CreatedBy)
 	}
-	if clone.RoomCode != "" || clone.ChampionTeamID != "" || len(clone.DropOrder) != 0 {
-		t.Fatalf("房间码 / 冠军 / 选点顺序不该复制：%q %q %v",
-			clone.RoomCode, clone.ChampionTeamID, clone.DropOrder)
+	if clone.RoomCode != "" || clone.ChampionTeamID != "" {
+		t.Fatalf("房间码 / 冠军 / 选点顺序不该复制：%q %q",
+			clone.RoomCode, clone.ChampionTeamID)
 	}
 }
 
@@ -528,7 +530,6 @@ func TestNewTournamentCloneFallsBack(t *testing.T) {
 		MaxTeams:            0,
 		Mode:                model.ModeArena,
 		Format:              "",
-		Division:            "",
 		TotalMatches:        0,
 		CustomPoints:        model.IntList{1, 2, 3}, // 不是 20 档，不算有效分表
 		MatchPointThreshold: 0,
@@ -544,19 +545,13 @@ func TestNewTournamentCloneFallsBack(t *testing.T) {
 	if clone.Format != model.FormatPoints {
 		t.Fatalf("空赛制应回落 points，实际 %q", clone.Format)
 	}
-	if clone.Division != model.DivisionChallenger {
-		t.Fatalf("空组别应回落挑战者组，实际 %q", clone.Division)
-	}
 	if clone.TotalMatches != 6 {
 		t.Fatalf("0 局应回落 6 局，实际 %d", clone.TotalMatches)
 	}
 	if len(clone.CustomPoints) != 0 {
 		t.Fatalf("非 20 档的分表不该复制，实际 %v", clone.CustomPoints)
 	}
-	if clone.DropMap != defaultDropMap {
-		t.Fatalf("空地图应回落 %q，实际 %q", defaultDropMap, clone.DropMap)
-	}
-	if clone.DropMode != model.DropModeRandom {
-		t.Fatalf("空选点模式应回落随机，实际 %q", clone.DropMode)
+	if got := landingOf(clone); got.Mode != model.LandingShip {
+		t.Fatalf("没有落点设置的应按跳伞，实际 %q", got.Mode)
 	}
 }

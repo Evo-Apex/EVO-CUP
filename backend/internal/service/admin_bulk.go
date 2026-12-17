@@ -528,7 +528,7 @@ func (s *Service) AdminDeleteRegistration(actor *model.User, registrationID stri
 		// 不删的话，跳点板上会留下一个「没有报名」的占位，下一支补位进来的队伍
 		// 反而会看到点位已被选走。
 		if err := tx.Where("tournament_id = ? AND team_id = ?", t.ID, reg.TeamID).
-			Delete(&model.DropPick{}).Error; err != nil {
+			Delete(&model.LandingPick{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("tournament_id = ? AND team_id = ?", t.ID, reg.TeamID).
@@ -753,10 +753,16 @@ func normalizeAdminCreateUser(in AdminCreateUserInput) (adminCreateUserPlan, err
 
 // isUniqueViolationError 判断是否唯一索引冲突。
 //
-// 复用词库模块里那只嗅探器：它按 duplicate key / 23505 / unique constraint
-// 三种方言判断，与具体表无关。后台代建用户并发重名时，只有它能保证回 409 而不是 500。
+// 按 duplicate key / 23505 / unique constraint 三种方言判断，与具体表无关。
+// 后台代建用户并发重名时，只有它能保证回 409 而不是 500。
 func isUniqueViolationError(err error) bool {
-	return isChatUniqueViolation(err)
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "duplicate key") ||
+		strings.Contains(msg, "23505") ||
+		strings.Contains(msg, "unique constraint")
 }
 
 // CreateUserByAdmin 由 staff 代建一个账号（POST /api/admin/users）。

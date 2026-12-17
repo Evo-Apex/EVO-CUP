@@ -1,7 +1,6 @@
 {
     "nav":  {
     "transfers": "转会大厅",
-    "chat": "聊天",
                 "home":  "指挥中心",
                 "tournaments":  "赛事",
                 "calendar":  "日历",
@@ -15,7 +14,6 @@
                 "register":  "注册",
                 "logout":  "退出登录",
                 "hall":  "组队大厅",
-                "tools":  "工具箱",
                 "feedback":  "反馈建议"
             },
     "common":  {
@@ -44,18 +42,11 @@
                },
     "theme":  {
                   "title":  "外观与语言",
-                  "skin":  "界面风格",
                   "mode":  "显示模式",
                   "dark":  "暗色",
                   "light":  "亮色",
                   "language":  "语言",
-                  "skinApexHint":  "暗黑机甲 · 红橙 HUD",
-                  "skinEmber":  "余烬缎带",
-                  "skinEmberHint":  "暖黑舞台 · 鎏金紫红",
-                  "skinEvo":  "EVO 三平面",
-                  "skinEvoHint":  "黑白蓝 · 0 圆角斜切",
-                  "system":  "跟随系统",
-                  "skinApex":  "ALGS 全球系列"
+                  "system":  "跟随系统"
               },
     "status":  {
                    "draft":  "筹备中",
@@ -109,11 +100,6 @@
                    "overview":  "总览",
                    "standings":  "排名榜",
                    "players":  "选手数据",
-                   "division":  "组别",
-                   "allDivisions":  "全部组别",
-                   "elite":  "精英组",
-                   "challenger":  "挑战组",
-                   "rookie":  "新秀组",
                    "tournaments":  "赛事",
                    "teams":  "战队",
                    "playersCount":  "选手",
@@ -158,7 +144,6 @@
                   "unpublish":  "转为草稿",
                   "draft":  "草稿",
                   "published":  "已发布",
-                  "division":  "组别",
                   "role":  "角色",
                   "player":  "玩家",
                   "adminRole":  "管理员",

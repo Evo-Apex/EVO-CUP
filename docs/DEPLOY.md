@@ -53,8 +53,7 @@ API_BASE=http://127.0.0.1:49880/api CAPTCHA_DEV_CODE=246810 \
 
 ```bash
 docker compose exec postgres psql -U apex -d apexnexus -c "
-TRUNCATE TABLE chat_reports, penalties, chat_blocklists, chat_moderation_events,
-  chat_mutes, chat_messages, spectator_applications, tournament_applications,
+TRUNCATE TABLE penalties, spectator_applications,
   analytics_events, drop_picks, feedbacks, hall_comments, hall_likes, hall_posts,
   audit_logs, notifications, match_results, matches, registrations, news_posts,
   tournaments, team_invites, lft_posts, team_members, teams, users
@@ -86,19 +85,13 @@ docker compose exec -T postgres pg_dump -U apex apexnexus > backup-$(date +%F).s
 docker run --rm -v apexnexus_apexnexus-uploads:/data -v "%cd%":/backup alpine tar czf /backup/uploads.tgz -C /data .
 ```
 
-## 4.5 EVO 域名主题
+## 4.5 权限分发（超管 → 合作伙伴/主播）
 
-- 域名首段为 `evo`、`evo-*` 或以 `-evo` 结尾时，站点首开自动切到 EVO 皮肤（本地 localhost / 127.0.0.1 不切）；
-- EVO 皮肤下隐藏「组队大厅 / 聊天 / 工具箱」，hero 为「EVO CUP 玩家社区」，favicon 为 `/assets/evo/evo.svg`；
-- 已有用户皮肤选择不会被域名覆盖；EVO 域下不能切回其它皮肤。
-
-## 4.6 权限分发（超管 → 合作伙伴/主播）
-
-- 超管在「系统 → 权限」把权限逐格授予其它角色；`theme.manage` 只给域名/主题，`settings.manage` 给设置与备份开关。
+- 超管在「系统 → 权限」把权限逐格授予其它角色；站点设置（自动备份开关与保留天数）由 `settings.manage` 控制。
 - 后台菜单按权限显隐；设置页在无权限时只读，不会把 403 抛成红屏。
-- 自动备份：设置页开启，每天写一份到 uploads/backup，保留 1-30 天；备份不含密码哈希。
+- 自动备份：设置页开启，每天写一份到 uploads/backup，保留 1-30 天；备份是整库快照，含用户密码哈希，按敏感文件保管。
 
-## 4.7 角色与权限（v29）
+## 4.6 角色与权限（v29）
 
 - 「系统 → 权限」可建自定义角色（基础角色 + 勾权限）；合作方/主播给 base=maintainer 或 organizer 即可进后台。
 - 用户改角色支持自建角色；后台菜单按权限显隐。
@@ -114,7 +107,7 @@ docker run --rm -v apexnexus_apexnexus-uploads:/data -v "%cd%":/backup alpine ta
 | 上传 413 | 反向代理层的 `client_max_body_size`（默认 4m）与 `UPLOAD_MAX_BYTES` |
 | 登录页没有验证码 / 一直「加载失败」 | ① `curl -s https://域名/api/auth/captcha | head -c 120` 应返回 `{"data":{"image":"data:image/svg+xml;base64,...`；<br>② 返回 HTML 或 404 → `/api/` 没反代到后端（静态站只部署了前端）；<br>③ 返回 429 → 该出口 IP 触发了限流（验证码 120/min，注册 5/min），多人共享 NAT/CDN 出口时调大或临时设 `RATE_LIMIT_ENABLED=false` 验证；<br>④ 前端报错文案会直接显示 HTTP 状态与原因，照着查。 |
 | 首页还有资讯卡片，点进去空白 | 已修：首页不再拼写死的示例资讯，空库时显示「暂无资讯」；若仍看到旧卡片，是浏览器缓存了旧 bundle，强刷即可 |
-| 后台列表空 | 生产是空库，先建赛事/审核办赛申请；不要以为坏了 |
+| 后台列表空 | 生产是空库，先建赛事；不要以为坏了 |
 
 ## 6. 发布检查清单
 
@@ -123,5 +116,5 @@ docker run --rm -v apexnexus_apexnexus-uploads:/data -v "%cd%":/backup alpine ta
 - [ ] `BOOTSTRAP_ADMIN_PASSWORD` 强密码，登录后已改
 - [ ] `RATE_LIMIT_ENABLED=true`
 - [ ] `docker compose ps` 四个容器 healthy
-- [ ] `curl /api/health`、注册（带验证码）、后台登录、上传头像、聊天发送各走一遍
+- [ ] `curl /api/health`、注册（带验证码）、后台登录、上传头像各走一遍
 - [ ] 备份任务已挂（pg_dump + uploads 卷）

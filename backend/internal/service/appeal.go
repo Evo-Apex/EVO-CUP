@@ -235,7 +235,7 @@ func loadAppealPenalty(tx *gorm.DB, penaltyID string, forUpdate bool) (*appealPe
 // authorizeAppealCreate 判断「谁可以申诉一条判罚」（纯函数，便于单测）。
 //
 // 两条资格线，与契约一一对应：
-//  1. 被判罚本人：判罚的 user_id 就是操作人（聊天禁言走这条）；
+//  1. 被判罚本人：判罚的 user_id 就是操作人；
 //  2. 被判罚战队队长：判罚挂在战队上时，只有该队队长能代表队伍申诉。
 //
 // 普通队员、其它战队的人、后台管理员都不能替别人申诉：

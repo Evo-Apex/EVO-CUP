@@ -44,7 +44,7 @@ func (h *mercenaryHandler) mine(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
-// teamContracts 处理 GET /api/teams/:id/mercenaries：本队的雇佣兵（待回复的邀请只有队长看得到）。
+// teamContracts 处理 GET /api/teams/:id/mercenaries：本队的雇佣兵（待回复的邀请只有队长和后台工作人员看得到）。
 func (h *mercenaryHandler) teamContracts(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {
@@ -137,29 +137,7 @@ func (h *mercenaryHandler) adminList(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
-// divisions 处理 GET /api/tournaments/divisions：组别汇总（公开只读）。
-//
-// 为什么这个 handler 挂在本文件而不是 tournament_handlers.go：
-// 本轮改动里那份文件归 lead 接线，为避免两个 agent 同时改同一文件，
-// 方法定义在本文件、仍然落在 tournamentHandler 上；
-// router.go 里按 tournaments.divisions 挂即可（不需要新的 handler 实例）。
-//
-// 用 respondPublicJSON 而不是 respondOK：汇总结果与登录态无关、
-// 对所有访客都一致，才能安全地做 ETag + 304。
-func (h *tournamentHandler) divisions(c *gin.Context) {
-	items, err := h.svc.TournamentDivisions()
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
-}
-
 // mercenaries 处理 GET /api/tournaments/:id/mercenaries：本场的雇佣兵租借（公开只读）。
-//
-// 为什么挂在本文件：与上面的 divisions 同一原因 —— tournament_handlers.go
-// 本轮归 lead 接线，这里只把方法定义在 tournamentHandler 上，
-// router.go 按 tournaments.mercenaries 挂即可。
 //
 // 用 respondPublicJSON 而不是 respondOK：列表只含队名 / 昵称 / EA ID，
 // 与登录态无关、对所有访客一致，才能安全地做 ETag + 304；

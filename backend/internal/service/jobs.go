@@ -58,6 +58,7 @@ func (s *Service) advance(ctx context.Context, t *model.Tournament, now time.Tim
 			s.publishTournament(t.ID)
 		}
 	case model.TStatusCheckin:
+		s.tickLanding(t)
 		if !now.Before(t.StartsAt) {
 			s.finalizeStart(ctx, t)
 		}
