@@ -217,7 +217,9 @@ type TournamentView struct {
 	Champion         *TeamBrief        `json:"champion,omitempty"`
 	RoomCodeUnlocked bool              `json:"roomCodeUnlocked"`
 	MyRegistration   *RegistrationView `json:"myRegistration,omitempty"`
-	CreatedAt        time.Time         `json:"createdAt"`
+	// CreatedBy 建赛人（波 P11）：队长记分面板按它判定「我是创建者」。
+	CreatedBy string    `json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // normalizeTournamentBrand 品牌主题归一：空值落站点默认 apexnexus，
@@ -336,6 +338,13 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		return nil, err
 	}
 
+	// 波 P11：娱乐 / 竞技场只有常规积分制（爸爸口径），赛点制只属于大逃杀。
+	// 前端把赛制选择锁死，这里再闸一道，旧客户端塞 match_point 也落 points。
+	if mode == model.ModeCasual || mode == model.ModeArena {
+		format = model.FormatPoints
+		threshold = 0
+	}
+
 	tournament := &model.Tournament{
 		ID:              uuid.NewString(),
 		Slug:            s.uniqueSlug(title),
@@ -370,13 +379,16 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		LandingOrder:        landing.Order,
 		LandingLead:         landing.Lead,
 		LandingSeconds:      landing.Seconds,
-		// 先筹备中：前台看不到、不能报名，管理员准备好了再开放报名（2026-12-16 维护者定的）。
-		Status:    model.TStatusDraft,
+		// 波 P11：社区娱乐 / 竞技场由队长直接拉起，不经过「筹备中」——
+		// 建完即报名中，满了自动截止、到点自动开赛；官方赛和后台建赛仍先筹备。
+		Status:    initialTournamentStatus(kind, mode),
 		CreatedBy: adminID,
 	}
 	if err := s.DB.Create(tournament).Error; err != nil {
 		return nil, err
 	}
+	// 波 P11：队长建赛默认把自己战队加进去，不用自己邀请自己。
+	s.autoRegisterCaptainTeam(tournament, adminID)
 	s.InvalidateTournaments(tournament.ID)
 	view, _, err := s.TournamentDetail(tournament.ID, "")
 	return view, err
@@ -805,7 +817,17 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		if format != model.FormatPoints && format != model.FormatMatchPoint {
 			return nil, BadRequest("未知赛制（可选 points / match_point）")
 		}
+		// 波 P11：娱乐 / 竞技场只有常规积分制——改成赛点制当场拦。
+		if format == model.FormatMatchPoint &&
+			(effectiveMode == model.ModeCasual || effectiveMode == model.ModeArena) {
+			return nil, BadRequest("娱乐 / 竞技场只有常规积分制，赛点制只属于大逃杀")
+		}
 		updates["format"] = format
+		updates["match_point_threshold"] = 0
+	} else if modeChanged && (effectiveMode == model.ModeCasual || effectiveMode == model.ModeArena) {
+		// 模式切到娱乐 / 竞技场但没显式传赛制：历史赛点制配置一并拉回积分制。
+		updates["format"] = model.FormatPoints
+		updates["match_point_threshold"] = 0
 	}
 	if patch.KillsCapPerMatch != nil {
 		if *patch.KillsCapPerMatch < 0 || *patch.KillsCapPerMatch > 30 {
@@ -1133,6 +1155,7 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			RegisteredCount:      c[0] + c[1],
 			RoundsPlayed:         rounds[t.ID],
 			Champion:             champions[t.ID],
+			CreatedBy:            t.CreatedBy,
 			CreatedAt:            t.CreatedAt,
 		})
 	}
@@ -1324,6 +1347,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		RegisteredCount:      c[0] + c[1],
 		RoundsPlayed:         rounds[t.ID],
 		RoomCodeUnlocked:     s.roomCodeUnlocked(t),
+		CreatedBy:            t.CreatedBy,
 		CreatedAt:            t.CreatedAt,
 	}
 	if t.ChampionTeamID != "" {
@@ -1581,6 +1605,8 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		return nil, Conflict("报名失败：该战队可能已报名")
 	}
 	s.syncWaitlistPositions(t.ID)
+	// 波 P11：报名满员自动截止（不用等开赛前 3 小时的定时闸）。
+	s.maybeCloseRegistrationFull(t)
 	reg.Team = &team
 	// 报名改变了人数/候补位次，列表与详情都要立刻可见。
 	s.InvalidateTournaments(t.ID)

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   Edit3,
+  Info,
   Loader2,
   MapPin,
   Plus,
@@ -9,10 +10,9 @@ import {
   Trophy,
   UserPlus,
   Users,
-  UsersRound,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Seo } from "@/components/Seo";
@@ -34,7 +34,6 @@ import { landingModeLabel } from "@/features/landing/meta";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { mapLabel, mapOptionsForMode, tournamentMapLabel } from "@/lib/maps";
-import { TeamManagePanel } from "@/admin/components/TeamManageDialog";
 import type { TournamentView } from "@/lib/types";
 import { isAdmin, useAuthStore } from "@/store/auth";
 
@@ -251,8 +250,9 @@ function TournamentCard({
   // 波 P7：卡片上直接开「战队管理」——邀请队伍进自己的赛事、移出、替补顶上，
   // 接口走 /organizer/* 前缀，归属闸在服务层按 CreatedBy 判。
   // 波 P10：另加「邀请战队」——队级邀请，对方队长在邀请弹窗里接受/拒绝。
-  const [manageOpen, setManageOpen] = useState(false);
+  // 波 P11：战队管理撤掉（队级邀请取代它），赛事详情挪到右上角同排按钮。
   const [inviteOpen, setInviteOpen] = useState(false);
+  const navigate = useNavigate();
   return (
     <article className="hud-frame clip-notch-sm relative overflow-hidden border border-line/70 bg-panel/60 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -274,14 +274,6 @@ function TournamentCard({
         <div className="flex shrink-0 items-center gap-1.5">
           <Button
             size="sm"
-            variant={manageOpen ? "primary" : "secondary"}
-            onClick={() => setManageOpen((value) => !value)}
-          >
-            <UsersRound className="h-3.5 w-3.5" />
-            战队管理
-          </Button>
-          <Button
-            size="sm"
             variant={inviteOpen ? "primary" : "secondary"}
             onClick={() => setInviteOpen((value) => !value)}
           >
@@ -291,6 +283,14 @@ function TournamentCard({
           <Button size="sm" variant="secondary" onClick={() => onEdit(tournament)}>
             <Edit3 className="h-3.5 w-3.5" />
             编辑
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => navigate(`/tournaments/${tournament.id}`)}
+          >
+            <Info className="h-3.5 w-3.5" />
+            赛事详情
           </Button>
         </div>
       </div>
@@ -322,12 +322,6 @@ function TournamentCard({
       </dl>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Link
-          to={`/tournaments/${tournament.id}`}
-          className="inline-flex items-center gap-1.5 border border-line/70 px-2.5 py-1.5 font-mono text-[12px] uppercase tracking-[0.14em] text-ink transition-colors hover:border-ember hover:text-ember"
-        >
-          赛事详情
-        </Link>
         {tournament.mode === "battle_royale" ? (
           <Link
             to={`/tournaments/${tournament.id}#landing`}
@@ -342,12 +336,6 @@ function TournamentCard({
       {inviteOpen ? (
         <div className="mt-4 border-t border-line/60 pt-4">
           <InviteTeamsDialog tournament={tournament} onOpenChange={setInviteOpen} />
-        </div>
-      ) : null}
-
-      {manageOpen ? (
-        <div className="mt-4 border-t border-line/60 pt-4">
-          <TeamManagePanel tournament={tournament} scope="organizer" />
         </div>
       ) : null}
     </article>
@@ -617,7 +605,7 @@ function CreateTournamentDialog({
           />
         </Field>
         <p className="text-[12px] leading-relaxed text-muted">
-          建完直接开放报名，之后在卡片上「战队管理」邀请其他队伍参加；
+          建完直接开放报名，之后在卡片上「邀请战队」邀请其他队伍参加；
           房间码赛前在编辑里补。
         </p>
         {error ? (

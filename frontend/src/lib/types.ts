@@ -276,6 +276,8 @@ export interface TournamentView {
   champion?: TeamBrief | null;
   roomCodeUnlocked: boolean;
   myRegistration?: RegistrationView | null;
+  /** 建赛人（波 P11）：队长记分面板按它判定「我是创建者」。 */
+  createdBy?: string;
   createdAt: string;
 }
 

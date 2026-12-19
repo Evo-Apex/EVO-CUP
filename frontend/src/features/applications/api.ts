@@ -53,3 +53,30 @@ export function reviewApplication(
     { status, reviewNote },
   );
 }
+
+/** 波 P11：批量同意 / 拒绝（逐条走单条审核同一套闸）。 */
+export function bulkReviewApplications(
+  ids: string[],
+  status: Exclude<ApplicationStatus, "pending">,
+  reviewNote: string,
+): Promise<{ reviewed: number; failed: Record<string, string> }> {
+  return api.post("/admin/tournament-applications/bulk-review", {
+    ids,
+    status,
+    reviewNote,
+  });
+}
+
+/** 波 P11：批量删除申请记录（删记录不删已落地的赛事）。 */
+export function bulkDeleteApplications(
+  ids: string[],
+): Promise<{ deleted: number; failed: Record<string, string> }> {
+  return api.post("/admin/tournament-applications/bulk-delete", { ids });
+}
+
+/** 波 P11：删除单条申请记录。 */
+export function deleteApplication(id: string): Promise<{ deleted: string }> {
+  return api.del<{ deleted: string }>(
+    `/admin/tournament-applications/${encodeURIComponent(id)}`,
+  );
+}

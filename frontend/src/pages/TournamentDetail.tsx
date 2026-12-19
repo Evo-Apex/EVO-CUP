@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronLeft,
@@ -42,6 +42,7 @@ import {
 import { LandingBoard } from "@/features/landing/LandingBoard";
 import { landingModeLabel } from "@/features/landing/meta";
 import SpectatorPanel from "@/features/spectator/SpectatorPanel";
+import CaptainScoringPanel from "@/features/tournament/CaptainScoringPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
@@ -52,6 +53,7 @@ import { ApiError, api, qk } from "@/lib/api";
 import { mapLabel, tournamentMapLabel } from "@/lib/maps";
 import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/auth";
 import type {
   MatchView,
   StandingsView,
@@ -319,6 +321,20 @@ export default function TournamentDetail() {
     ? (standings?.rows.find((row) => row.teamId === myTeamId) ?? null)
     : null;
 
+  // 波 P11：队长记分台——创建者 × 娱乐 / 竞技场模式才出现。
+  const queryClient = useQueryClient();
+  const me = useAuthStore((state) => state.user);
+  const isCaptainHost =
+    !!me &&
+    tournament.createdBy === me.id &&
+    (tournament.mode === "casual" || tournament.mode === "arena");
+  const refreshCaptainViews = () => {
+    void queryClient.invalidateQueries({ queryKey: qk.tournament(tournamentId) });
+    void queryClient.invalidateQueries({ queryKey: qk.matches(tournamentId) });
+    void queryClient.invalidateQueries({ queryKey: qk.standings(tournamentId) });
+    void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+  };
+
   return (
     <div className="space-y-5">
       <Seo
@@ -533,6 +549,15 @@ export default function TournamentDetail() {
       {/* 12 栏主体：主列 8 + 侧栏 4 */}
       <div className="grid items-start gap-5 lg:grid-cols-12">
         <div className="min-w-0 space-y-6 lg:col-span-8">
+          {/* 波 P11：创建者的娱乐 / 竞技场赛事出队长记分台。 */}
+          {isCaptainHost ? (
+            <CaptainScoringPanel
+              tournament={tournament}
+              registrations={registrationList}
+              matches={matches}
+              onChanged={refreshCaptainViews}
+            />
+          ) : null}
           {/* 落点是大逃杀概念：娱乐 / 竞技场不出落点板（波 P10 爸爸口径）。 */}
           {tournament.mode === "battle_royale" ? (
             <LandingBoard tournamentId={tournament.id} />

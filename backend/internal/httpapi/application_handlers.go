@@ -79,3 +79,53 @@ func (h *applicationHandler) adminReview(c *gin.Context) {
 	h.svc.RecordAudit(currentUser(c), "application.review", "tournament_application", item.ID, detail)
 	respondOK(c, http.StatusOK, gin.H{"application": item, "tournamentId": tournamentID})
 }
+
+// adminDelete 删除一条办赛申请记录（波 P11：待审 / 已通过 / 已拒绝都能删，
+// 删的只是申请记录，已落地的赛事不动）。
+func (h *applicationHandler) adminDelete(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteTournamentApplication(currentUser(c), id); err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"deleted": id})
+}
+
+type applicationBulkInput struct {
+	IDs        []string `json:"ids"`
+	Status     string   `json:"status"`
+	ReviewNote string   `json:"reviewNote"`
+}
+
+// adminBulkReview 批量同意 / 拒绝（波 P11）：逐条走单条审核同一套闸。
+func (h *applicationHandler) adminBulkReview(c *gin.Context) {
+	var in applicationBulkInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	result, err := h.svc.AdminBulkReviewApplications(currentUser(c), in.IDs, in.Status, in.ReviewNote)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, result)
+}
+
+// adminBulkDelete 批量删除申请记录（波 P11）。
+func (h *applicationHandler) adminBulkDelete(c *gin.Context) {
+	var in struct {
+		IDs []string `json:"ids"`
+	}
+	if !bindJSON(c, &in) {
+		return
+	}
+	result, err := h.svc.AdminBulkDeleteApplications(currentUser(c), in.IDs)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, result)
+}

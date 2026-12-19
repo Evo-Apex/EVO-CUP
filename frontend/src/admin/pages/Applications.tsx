@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Loader2,
   RefreshCw,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,6 +18,9 @@ import { Textarea } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import {
   applicationKeys,
+  bulkDeleteApplications,
+  bulkReviewApplications,
+  deleteApplication,
   fetchAdminApplications,
   reviewApplication,
   type ApplicationAdminFilter,
@@ -32,9 +36,11 @@ import { PageHeader } from "../components/AdminKit";
 
 /**
  * 社区办赛申请审核台：
- * GET   /api/admin/tournament-applications?status=  → {items}
- * PATCH /api/admin/tournament-applications/:id     → {application, tournamentId}
- * 通过后后端自动建一场 draft 赛事，这里只提示赛事草稿 id。
+ * GET    /api/admin/tournament-applications?status=  → {items}
+ * PATCH  /api/admin/tournament-applications/:id     → {application, tournamentId}
+ * DELETE /api/admin/tournament-applications/:id     → 删记录（波 P11）
+ * POST   /api/admin/tournament-applications/bulk-review / bulk-delete（波 P11）
+ * 通过后后端自动建赛事（娱乐 / 竞技场直接报名中），这里只提示赛事 id。
  */
 
 const TABS: { key: ApplicationAdminFilter; label: string }[] = [
@@ -61,6 +67,9 @@ function MetaItem({ label, value }: { label: string; value: string }) {
 export default function Applications() {
   const [status, setStatus] = useState<ApplicationAdminFilter>("pending");
   const [notes, setNotes] = useState<Record<string, string>>({});
+  // 波 P11：批量操作——勾选集合 + 批量备注。
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkNote, setBulkNote] = useState("");
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -75,7 +84,7 @@ export default function Applications() {
       if (variables.status === "approved") {
         toast.success(
           result.tournamentId
-            ? `已通过，赛事草稿 ${shortId(result.tournamentId)} 已创建`
+            ? `已通过，赛事 ${shortId(result.tournamentId)} 已创建`
             : "已通过该办赛申请",
         );
       } else {
@@ -91,6 +100,48 @@ export default function Applications() {
     onError: (error: Error) => toast.error(error.message),
   });
 
+  const bulk = useMutation({
+    mutationFn: async (input: {
+      action: "approve" | "reject" | "delete";
+      ids: string[];
+      note: string;
+    }) => {
+      if (input.action === "delete") {
+        return bulkDeleteApplications(input.ids);
+      }
+      return bulkReviewApplications(
+        input.ids,
+        input.action === "approve" ? "approved" : "rejected",
+        input.note,
+      );
+    },
+    onSuccess: (result, variables) => {
+      const failed = Object.keys((result as { failed?: Record<string, string> }).failed ?? {}).length;
+      if (variables.action === "delete") {
+        const deleted = (result as { deleted?: number }).deleted ?? 0;
+        toast.success(`已删除 ${deleted} 条申请${failed ? `，${failed} 条失败` : ""}`);
+      } else {
+        const reviewed = (result as { reviewed?: number }).reviewed ?? 0;
+        toast.success(
+          `已${variables.action === "approve" ? "通过" : "拒绝"} ${reviewed} 条${failed ? `，${failed} 条失败` : ""}`,
+        );
+      }
+      setSelected(new Set());
+      setBulkNote("");
+      void queryClient.invalidateQueries({ queryKey: applicationKeys.all });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteApplication(id),
+    onSuccess: () => {
+      toast.success("已删除该申请记录");
+      void queryClient.invalidateQueries({ queryKey: applicationKeys.all });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
   const items = query.data?.items ?? [];
   const busyId = review.isPending ? review.variables?.id : undefined;
   const busyStatus = review.isPending ? review.variables?.status : undefined;
@@ -98,12 +149,41 @@ export default function Applications() {
   const setNote = (id: string, value: string) =>
     setNotes((prev) => ({ ...prev, [id]: value }));
 
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const allSelected = items.length > 0 && items.every((item) => selected.has(item.id));
+  const toggleAll = () =>
+    setSelected(allSelected ? new Set() : new Set(items.map((item) => item.id)));
+
+  // 勾选集合收敛到当前列表：切 tab 或刷新后不残留看不见的选中项。
+  useEffect(() => {
+    setSelected((prev) => {
+      if (prev.size === 0) return prev;
+      const visible = new Set(items.map((item) => item.id));
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (visible.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [items]);
+
+  const bulkBusy = bulk.isPending;
+
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="admin / applications"
         title="办赛申请"
-        description="通过即自动创建 draft 赛事；驳回理由同步给申请人。"
+        description="通过即自动建赛（娱乐 / 竞技场直接报名中）；驳回理由同步给申请人；删除只删申请记录，不动已落地的赛事。"
         actions={
           <>
             <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
@@ -140,7 +220,90 @@ export default function Applications() {
             </button>
           ))}
         </div>
+        {items.length > 0 ? (
+          <Button variant="ghost" size="sm" type="button" onClick={toggleAll}>
+            {allSelected ? "清空选择" : `全选（${items.length}）`}
+          </Button>
+        ) : null}
       </div>
+
+      {/* 波 P11：批量操作条——同意 / 拒绝 / 删除。 */}
+      {selected.size > 0 ? (
+        <Card className="space-y-2 border-ember/40 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-ink">
+              已选 <span className="tabular-nums text-ember">{selected.size}</span> 条
+            </span>
+            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+              批量备注用于拒绝理由（可留空）
+            </span>
+            <div className="ml-auto flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={bulkBusy}
+                onClick={() =>
+                  bulk.mutate({
+                    action: "approve",
+                    ids: [...selected],
+                    note: "",
+                  })
+                }
+              >
+                {bulkBusy && bulk.variables?.action === "approve" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                批量通过
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={bulkBusy}
+                onClick={() =>
+                  bulk.mutate({
+                    action: "reject",
+                    ids: [...selected],
+                    note: bulkNote,
+                  })
+                }
+              >
+                {bulkBusy && bulk.variables?.action === "reject" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <XCircle className="h-3.5 w-3.5" />
+                )}
+                批量拒绝
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={bulkBusy}
+                onClick={() => {
+                  if (!window.confirm(`删除选中的 ${selected.size} 条申请记录？已落地的赛事不受影响。`)) return;
+                  bulk.mutate({ action: "delete", ids: [...selected], note: "" });
+                }}
+              >
+                {bulkBusy && bulk.variables?.action === "delete" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                批量删除
+              </Button>
+            </div>
+          </div>
+          <Textarea
+            value={bulkNote}
+            onChange={(event) => setBulkNote(event.target.value)}
+            maxLength={500}
+            rows={2}
+            className="min-h-14 text-xs"
+            placeholder="批量拒绝理由（最多 500 字）"
+            aria-label="批量拒绝理由"
+          />
+        </Card>
+      ) : null}
 
       {query.isError ? (
         <Card className="p-4">
@@ -188,9 +351,18 @@ export default function Applications() {
             const note = notes[item.id] ?? "";
             const isPendingItem = item.status === "pending";
             const thisBusy = busyId === item.id;
+            const checked = selected.has(item.id);
+            const deleteBusy = remove.isPending && remove.variables === item.id;
             return (
               <Card key={item.id} className="p-4">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggle(item.id)}
+                    className="h-4 w-4 shrink-0 cursor-pointer accent-[color:var(--accent)]"
+                    aria-label={`选择「${item.title}」`}
+                  />
                   <Badge tone={applicationStatusTone(item.status)}>
                     {applicationStatusLabel(item.status)}
                   </Badge>
@@ -224,8 +396,8 @@ export default function Applications() {
                   </p>
                 ) : null}
 
-                {isPendingItem ? (
-                  <div className="mt-3 space-y-2 border-t border-line/60 pt-3">
+                <div className="mt-3 space-y-2 border-t border-line/60 pt-3">
+                  {isPendingItem ? (
                     <Textarea
                       value={note}
                       onChange={(event) => setNote(item.id, event.target.value)}
@@ -235,44 +407,65 @@ export default function Applications() {
                       placeholder="审核备注（驳回时建议写清理由，最多 500 字）"
                       aria-label={`${item.title} 的审核备注`}
                     />
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
-                        {note.length}/500
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          disabled={thisBusy || item.status !== "pending"}
-                          onClick={() =>
-                            review.mutate({ id: item.id, status: "rejected", note })
-                          }
-                        >
-                          {thisBusy && busyStatus === "rejected" ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <XCircle className="h-3.5 w-3.5" />
-                          )}
-                          拒绝
-                        </Button>
-                        <Button
-                          size="sm"
-                          disabled={thisBusy || item.status !== "pending"}
-                          onClick={() =>
-                            review.mutate({ id: item.id, status: "approved", note })
-                          }
-                        >
-                          {thisBusy && busyStatus === "approved" ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          )}
-                          通过并建赛
-                        </Button>
-                      </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
+                      {isPendingItem ? `${note.length}/500` : "已处理记录可删除"}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {/* 波 P11：任何状态都能删记录（删申请不动已落地赛事）。 */}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={deleteBusy}
+                        onClick={() => {
+                          if (!window.confirm(`删除「${item.title}」的申请记录？已落地的赛事不受影响。`)) return;
+                          remove.mutate(item.id);
+                        }}
+                      >
+                        {deleteBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        删除
+                      </Button>
+                      {isPendingItem ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={thisBusy}
+                            onClick={() =>
+                              review.mutate({ id: item.id, status: "rejected", note })
+                            }
+                          >
+                            {thisBusy && busyStatus === "rejected" ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <XCircle className="h-3.5 w-3.5" />
+                            )}
+                            拒绝
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={thisBusy}
+                            onClick={() =>
+                              review.mutate({ id: item.id, status: "approved", note })
+                            }
+                          >
+                            {thisBusy && busyStatus === "approved" ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            )}
+                            通过并建赛
+                          </Button>
+                        </>
+                      ) : null}
                     </div>
                   </div>
-                ) : null}
+                </div>
               </Card>
             );
           })}
@@ -280,7 +473,7 @@ export default function Applications() {
       )}
 
       <p className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-        GET /api/admin/tournament-applications?status= · PATCH /api/admin/tournament-applications/:id
+        GET /api/admin/tournament-applications?status= · PATCH /:id · DELETE /:id · POST bulk-review / bulk-delete
       </p>
     </div>
   );

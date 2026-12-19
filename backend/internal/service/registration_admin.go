@@ -632,6 +632,8 @@ func (s *Service) applyRegistrationReview(
 	}
 	s.InvalidateTournaments(t.ID)
 	s.publishTournament(t.ID)
+	// 波 P11：审核通过要完名额后顺手查一次满员自动截止。
+	s.maybeCloseRegistrationFull(t)
 	s.notifyRegistrationReview(t, reg, action, note)
 	return s.adminRegistrationView(t, reg), nil
 }
@@ -843,5 +845,7 @@ func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 			return nil, err
 		}
 	}
+	// 波 P11：后台手动添加也要过满员闸——加满自动截止报名。
+	s.maybeCloseRegistrationFull(t)
 	return s.adminRegistrationView(t, &reg), nil
 }

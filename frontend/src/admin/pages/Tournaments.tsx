@@ -622,6 +622,11 @@ function NewTournamentDialog({
                 if (current && !mapOptionsForMode(next).some((option) => option.id === current)) {
                   setValue("map", "", { shouldDirty: true });
                 }
+                // 波 P11：切到娱乐 / 竞技场 → 赛制锁常规积分制 + 局数 1。
+                if (next !== "battle_royale") {
+                  setValue("format", "points", { shouldDirty: true });
+                  setValue("totalMatches", 1, { shouldDirty: true });
+                }
               }}
             >
               {TOURNAMENT_MODES.map((item) => (
@@ -674,13 +679,18 @@ function NewTournamentDialog({
             <Select
               id="nt-format"
               value={format}
+              disabled={mode !== "battle_royale"}
               onChange={(event) => changeFormat(event.target.value as CreateValues["format"])}
             >
               <option value="match_point">ALGS 赛点制</option>
               <option value="points">常规积分制</option>
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              {format === "points" ? `积分制需填总局数 · 默认 ${DEFAULT_TOTAL_MATCHES}` : "赛点制不设总局数"}
+              {mode !== "battle_royale"
+                ? "娱乐 / 竞技场固定常规积分制"
+                : format === "points"
+                  ? `积分制需填总局数 · 默认 ${DEFAULT_TOTAL_MATCHES}`
+                  : "赛点制不设总局数"}
             </p>
             <FieldError>{errors.format?.message}</FieldError>
           </Field>
@@ -730,12 +740,15 @@ function NewTournamentDialog({
 
         <RewardsEditor id="nt-reward" form={rewardsForm} />
 
-        <LandingSettingField
-          id="nt-landing"
-          value={watch("landing")}
-          error={isSubmitted ? (errors.landing?.message as string | undefined) : undefined}
-          onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: isSubmitted })}
-        />
+        {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
+        {mode === "battle_royale" ? (
+          <LandingSettingField
+            id="nt-landing"
+            value={watch("landing")}
+            error={isSubmitted ? (errors.landing?.message as string | undefined) : undefined}
+            onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+          />
+        ) : null}
 
         <EloSettingField
           id="nt-elo-weight"
@@ -996,13 +1009,18 @@ function EditTournamentDialog({
             <Select
               id="et-format"
               value={format}
+              disabled={mode !== "battle_royale"}
               onChange={(event) => changeFormat(event.target.value as EditValues["format"])}
             >
               <option value="match_point">ALGS 赛点制</option>
               <option value="points">常规积分制</option>
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              {format === "points" ? "积分制按总局数排满赛程" : "赛点制达到门槛即封盘，不设总局数"}
+              {mode !== "battle_royale"
+                ? "娱乐 / 竞技场固定常规积分制"
+                : format === "points"
+                  ? "积分制按总局数排满赛程"
+                  : "赛点制达到门槛即封盘，不设总局数"}
             </p>
             <FieldError>{errors.format?.message}</FieldError>
           </Field>
@@ -1044,6 +1062,11 @@ function EditTournamentDialog({
                 const current = getValues("map");
                 if (current && !mapOptionsForMode(next).some((option) => option.id === current)) {
                   setValue("map", "", { shouldDirty: true });
+                }
+                // 波 P11：切到娱乐 / 竞技场 → 赛制锁常规积分制 + 局数 1。
+                if (next !== "battle_royale") {
+                  setValue("format", "points", { shouldDirty: true });
+                  setValue("totalMatches", 1, { shouldDirty: true });
                 }
               }}
             >
@@ -1187,14 +1210,17 @@ function EditTournamentDialog({
           </span>
         </label>
 
-        <LandingSettingField
-          id="et-landing"
-          value={watch("landing")}
-          teams={tournament?.maxTeams}
-          locked={!landingOpen}
-          error={errors.landing?.message as string | undefined}
-          onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: true })}
-        />
+        {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
+        {mode === "battle_royale" ? (
+          <LandingSettingField
+            id="et-landing"
+            value={watch("landing")}
+            teams={tournament?.maxTeams}
+            locked={!landingOpen}
+            error={errors.landing?.message as string | undefined}
+            onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: true })}
+          />
+        ) : null}
 
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
           只提交改动过的字段 · PATCH /api/admin/tournaments/:id
@@ -1683,7 +1709,8 @@ export default function Tournaments() {
 
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [kindFilter, setKindFilter] = useState<string>("all");
+  // 波 P11：默认只看官方赛事，社区 / 全部手动切。
+  const [kindFilter, setKindFilter] = useState<string>("official");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<AdminTournament | null>(null);
   /** 战队管理弹窗的目标赛事：手动添加 / 删除参赛队用。 */
@@ -1742,7 +1769,7 @@ export default function Tournaments() {
   const resetFilters = () => {
     setKeyword("");
     setStatusFilter("all");
-    setKindFilter("all");
+    setKindFilter("official");
   };
 
   const openEdit = (tournament: AdminTournament) => {
@@ -1751,7 +1778,7 @@ export default function Tournaments() {
   };
 
   const filtersActive =
-    keyword.trim() !== "" || statusFilter !== "all" || kindFilter !== "all";
+    keyword.trim() !== "" || statusFilter !== "all" || kindFilter !== "official";
   const loading = tournamentsQuery.isLoading;
   const error = tournamentsQuery.isError ? (tournamentsQuery.error as Error) : null;
 
@@ -1846,20 +1873,29 @@ export default function Tournaments() {
           </ToolbarField>
 
 
-          <ToolbarField label="来源" htmlFor="tour-kind" className="w-28">
-            <Select
-              id="tour-kind"
-              value={kindFilter}
-              onChange={(event) => setKindFilter(event.target.value)}
-              className="h-9 text-[13px]"
-            >
-              <option value="all">全部</option>
-              {TOURNAMENT_KINDS.map((item) => (
-                <option key={item.value} value={item.value}>
+          <ToolbarField label="来源" className="w-auto">
+            {/* 波 P11：官方 / 社区分开看，默认官方；要混看切「全部」。 */}
+            <div className="flex h-9 items-center border border-line/70">
+              {([
+                { value: "official", label: "官方赛事" },
+                { value: "community", label: "社区赛事" },
+                { value: "all", label: "全部" },
+              ] as const).map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => setKindFilter(item.value)}
+                  className={cn(
+                    "h-full px-3 font-mono text-[12px] uppercase tracking-[0.12em] transition-colors",
+                    kindFilter === item.value
+                      ? "bg-ember/15 text-ember"
+                      : "text-muted hover:text-ink",
+                  )}
+                >
                   {item.label}
-                </option>
+                </button>
               ))}
-            </Select>
+            </div>
           </ToolbarField>
 
           <ToolbarField label="状态" htmlFor="tour-status" className="w-28">

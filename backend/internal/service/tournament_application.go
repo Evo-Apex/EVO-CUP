@@ -75,9 +75,14 @@ func (s *Service) CreateTournamentApplication(user *model.User, in ApplicationIn
 	if err != nil {
 		return nil, err
 	}
-	mode, err := normalizeTournamentMode(in.Mode)
+	mode, err := normalizeApplicationMode(in.Mode)
 	if err != nil {
 		return nil, err
+	}
+	// 波 P11：娱乐 / 竞技场只有常规积分制（爸爸口径），赛点制只属于大逃杀；
+	// 申请入口也只开放这两种模式，大逃杀由官方在后台建。
+	if mode == model.ModeCasual || mode == model.ModeArena {
+		format = model.FormatPoints
 	}
 	// 上限缺省跟随模式（20/4/2），显式值还要过模式闸门：竞技场最多 2 队、娱乐最多 4 队。
 	maxTeams, err := normalizeTournamentMaxTeams(in.MaxTeams, mode)
@@ -281,6 +286,10 @@ func (s *Service) createDraftTournamentForApplication(app *model.TournamentAppli
 	if mode == model.ModeCasual || mode == model.ModeArena {
 		totalMatches = 1
 	}
+	// 波 P11：娱乐 / 竞技场只有常规积分制，赛点制只属于大逃杀。
+	if mode == model.ModeCasual || mode == model.ModeArena {
+		format = model.FormatPoints
+	}
 
 	tournament := &model.Tournament{
 		ID:                  uuid.NewString(),
@@ -299,13 +308,99 @@ func (s *Service) createDraftTournamentForApplication(app *model.TournamentAppli
 		TotalMatches:        totalMatches,
 		DropMap:             defaultDropMap,
 		Map:                 app.Map,
-		Status:              model.TStatusDraft,
-		CreatedBy:           app.ApplicantID,
+		// 波 P11：娱乐 / 竞技场由队长直接拉起，通过即报名中，不再经过「筹备中」；
+		// 大逃杀（历史申请）仍落草稿，管理员补完房间码再开放。
+		Status:    initialTournamentStatus(model.KindCommunity, mode),
+		CreatedBy: app.ApplicantID,
 	}
 	if err := s.DB.Create(tournament).Error; err != nil {
 		return nil, ErrFromDB(err, "创建赛事草稿失败")
 	}
+	// 波 P11 第 7 条：申请人（队长）的战队默认进报名，不用自己邀请自己。
+	s.autoRegisterCaptainTeam(tournament, app.ApplicantID)
 	return tournament, nil
+}
+
+// normalizeApplicationMode 校验申请的比赛模式（波 P11）：申请入口只开放
+// 娱乐 / 竞技场——大逃杀由官方在后台建，队长申请的是轻量赛制。
+// 空值回落娱乐赛；历史大逃杀申请只在审核落草稿那条线兼容。
+func normalizeApplicationMode(raw string) (model.TournamentMode, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if value == "" {
+		return model.ModeCasual, nil
+	}
+	switch model.TournamentMode(value) {
+	case model.ModeCasual, model.ModeArena:
+		return model.TournamentMode(value), nil
+	default:
+		return "", BadRequest("办赛申请只开放娱乐赛 / 竞技场（大逃杀由官方后台建）")
+	}
+}
+
+// DeleteTournamentApplication 删除一条办赛申请记录（波 P11 第 4 条）：
+// 待审 / 已通过 / 已拒绝都能删；已通过删的只是申请记录，落地的赛事不动。
+func (s *Service) DeleteTournamentApplication(actor *model.User, applicationID string) error {
+	if actor == nil {
+		return Unauthorized("请先登录")
+	}
+	if err := s.RequirePermissionForUser(actor, PermApplicationsReview); err != nil {
+		return err
+	}
+	id := strings.TrimSpace(applicationID)
+	if id == "" {
+		return BadRequest("缺少申请编号")
+	}
+	var app model.TournamentApplication
+	if err := s.DB.First(&app, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return NotFound("办赛申请不存在")
+		}
+		return err
+	}
+	if err := s.DB.Delete(&model.TournamentApplication{}, "id = ?", app.ID).Error; err != nil {
+		return ErrFromDB(err, "删除办赛申请失败")
+	}
+	s.RecordAudit(actor, "application.delete", "tournament_application", app.ID, app.Title)
+	return nil
+}
+
+// AdminBulkReviewApplications 批量同意 / 拒绝（波 P11 第 4 条）：逐条走
+// 单条审核同一套闸与通知；单条失败只记入错误列表，不中断整批。
+func (s *Service) AdminBulkReviewApplications(actor *model.User, ids []string, status, reviewNote string) (map[string]any, error) {
+	if len(ids) == 0 {
+		return nil, BadRequest("请选择要处理的申请")
+	}
+	if len(ids) > 100 {
+		return nil, BadRequest("一次最多处理 100 条")
+	}
+	reviewed, failed := 0, map[string]string{}
+	for _, id := range ids {
+		if _, _, err := s.ReviewTournamentApplication(actor, id, status, reviewNote); err != nil {
+			failed[strings.TrimSpace(id)] = err.Error()
+			continue
+		}
+		reviewed++
+	}
+	return map[string]any{"reviewed": reviewed, "failed": failed}, nil
+}
+
+// AdminBulkDeleteApplications 批量删除申请记录（波 P11 第 4 条）。
+func (s *Service) AdminBulkDeleteApplications(actor *model.User, ids []string) (map[string]any, error) {
+	if len(ids) == 0 {
+		return nil, BadRequest("请选择要删除的申请")
+	}
+	if len(ids) > 100 {
+		return nil, BadRequest("一次最多删除 100 条")
+	}
+	deleted, failed := 0, map[string]string{}
+	for _, id := range ids {
+		if err := s.DeleteTournamentApplication(actor, id); err != nil {
+			failed[strings.TrimSpace(id)] = err.Error()
+			continue
+		}
+		deleted++
+	}
+	return map[string]any{"deleted": deleted, "failed": failed}, nil
 }
 
 // normalizeApplicationTitle 校验申请标题：4-120 个字符。

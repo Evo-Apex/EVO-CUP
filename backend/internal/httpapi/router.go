@@ -283,6 +283,11 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 波 P10：主办在「我的赛事」里邀请战队，对方队长回应。
 	org.GET("/tournaments/:id/invites", teamInvites.listOrg)
 	org.POST("/tournaments/:id/invites", teamInvites.create)
+	// 队长通道（波 P11）：创建者对自建娱乐 / 竞技场赛事记分 + 手动收尾。
+	captains := &captainHandler{svc: svc}
+	org.POST("/tournaments/:id/matches", captains.createMatch)
+	org.POST("/matches/:id/results", captains.submitResults)
+	org.POST("/tournaments/:id/finish", captains.finish)
 
 	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
 	admin := api.Group("/admin", authRequired(svc), adminOnly(svc))
@@ -420,6 +425,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 管理员：社区办赛申请审核（通过即自动建 draft 赛事）
 	admin.GET("/tournament-applications", applications.adminList)
 	admin.PATCH("/tournament-applications/:id", applications.adminReview)
+	admin.DELETE("/tournament-applications/:id", applications.adminDelete)
+	admin.POST("/tournament-applications/bulk-review", applications.adminBulkReview)
+	admin.POST("/tournament-applications/bulk-delete", applications.adminBulkDelete)
 	admin.GET("/chat/messages", chats.adminMessages)
 	admin.DELETE("/chat/messages/:id", chats.adminDeleteMessage)
 	admin.GET("/chat/mutes", chats.adminMutes)

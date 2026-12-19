@@ -37,8 +37,14 @@ function defaultScheduledAt(): string {
   return toLocalInputValue(date);
 }
 
-/** 默认模式固定大逃杀：社区赛九成是 20 队大逃杀，其余模式用户主动改。 */
-const DEFAULT_MODE: TournamentMode = "battle_royale";
+/** 默认模式固定娱乐赛（波 P11）：申请入口只开放娱乐 / 竞技场，大逃杀由官方后台建。 */
+type ApplicationMode = "casual" | "arena";
+const DEFAULT_MODE: ApplicationMode = "casual";
+
+/** 申请入口的模式白名单（波 P11）：大逃杀不进申请表。 */
+const APPLICATION_MODES = TOURNAMENT_MODES.filter(
+  (item) => item.value === "casual" || item.value === "arena",
+);
 
 function buildDefaults(): ApplicationFormValues {
   return {
@@ -87,7 +93,7 @@ export function ApplicationFormDialog({
    * 审核通过后会直接建出一场永远报不满的赛事；默认值至少是可用的。
    * 用户之后仍可手动改，改动受 teamCap 限制。
    */
-  const changeMode = (next: TournamentMode) => {
+  const changeMode = (next: ApplicationMode) => {
     form.setValue("mode", next, { shouldDirty: true });
     form.setValue("maxTeams", tournamentModeDefaultTeams(next), {
       shouldDirty: true,
@@ -132,7 +138,7 @@ export function ApplicationFormDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="申请办赛"
-      description="通过后自动生成 draft 赛事，补齐房间码与局数即可开放报名。"
+      description="娱乐 / 竞技场的轻量办赛通道：通过后直接生成报名中的赛事，队长的战队自动进报名。"
       className="max-w-2xl"
       footer={
         <>
@@ -177,22 +183,13 @@ export function ApplicationFormDialog({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Field>
-            <Label htmlFor="application-format">赛制</Label>
-            <Select id="application-format" {...form.register("format")}>
-              <option value="points">常规积分制</option>
-              <option value="match_point">ALGS 赛点制</option>
-            </Select>
-            <FieldError>{form.formState.errors.format?.message}</FieldError>
-          </Field>
-
-          <Field>
             <Label htmlFor="application-mode">比赛模式</Label>
             <Select
               id="application-mode"
               value={mode}
-              onChange={(event) => changeMode(event.target.value as TournamentMode)}
+              onChange={(event) => changeMode(event.target.value as ApplicationMode)}
             >
-              {TOURNAMENT_MODES.map((item) => (
+              {APPLICATION_MODES.map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.label} · {item.defaultTeams} 队
                 </option>
@@ -260,7 +257,7 @@ export function ApplicationFormDialog({
 
         <p className="flex items-start gap-2 border border-line/70 bg-panel-2/40 px-3 py-2 font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
-          每人最多同时挂 3 条待审申请；审核结果与驳回理由会显示在页面顶部的状态条里。比赛模式决定默认队伍数与计分口径，需在申请时一次选定。
+          每人最多同时挂 3 条待审申请；审核结果与驳回理由会显示在页面顶部的状态条里。娱乐 / 竞技场固定常规积分制、赛制 1 局，通过后直接报名中，队长的战队自动进报名。
         </p>
       </form>
     </Dialog>

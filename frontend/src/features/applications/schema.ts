@@ -21,12 +21,13 @@ const baseSchema = z.object({
     .trim()
     .min(1, "请填写办赛说明")
     .max(2000, "说明最多 2000 个字符"),
+  /** 赛制（波 P11）：申请入口只有娱乐 / 竞技场，固定常规积分制。 */
   format: z.enum(["points", "match_point"]),
   /**
-   * 比赛模式。默认大逃杀——审核通过后后端按它决定队伍上限默认值与计分口径，
-   * 所以必填（前端给默认值，不给空的选项）。
+   * 比赛模式（波 P11）：申请入口只开放娱乐 / 竞技场——大逃杀由官方后台建，
+   * 队长申请的是轻量赛制。默认娱乐赛。
    */
-  mode: z.enum(["battle_royale", "casual", "arena"]),
+  mode: z.enum(["casual", "arena"]),
   /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
   map: z.string().max(48, "地图 id 最多 48 个字符"),
   maxTeams: z
