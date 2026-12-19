@@ -205,24 +205,21 @@ async function main() {
   check("没打过比赛是空列表", record.data?.data?.items?.length, 0);
   check("战队不存在", (await call("GET", "/teams/not-a-team/record")).status, 404);
 
-  section("2.6 选手自己填 Overstat 账号");
-  const linkA = await call("POST", "/me/overstat", { link: "https://overstat.gg/player/9100001.E2E_Main/overview" }, tokenA);
-  check("粘贴主页网址", linkA.status, 201);
-  check("等待确认", linkA.data?.data?.items?.[0]?.status, "pending");
-  check("认不出来的网址", (await call("POST", "/me/overstat", { link: "https://example.com/1" }, tokenA)).status, 400);
-  check("同一个不能填两次", (await call("POST", "/me/overstat", { link: "9100001" }, tokenA)).status, 409);
-  await call("POST", "/me/overstat", { link: "9100002" }, tokenA);
-  await call("POST", "/me/overstat", { link: "9100003" }, tokenA);
-  check("最多 3 个", (await call("POST", "/me/overstat", { link: "9100004" }, tokenA)).status, 409);
-  check("选手不能自己确认", (await call("GET", "/admin/elo/claims", undefined, tokenA)).status, 403);
-  const claims = (await call("GET", "/admin/elo/claims", undefined, adminToken)).data?.data?.items ?? [];
-  const claimOf = (id) => claims.find((item) => item.overstatId === id)?.id;
-  check("管理员通过", (await call("PATCH", `/admin/elo/claims/${claimOf("9100001")}`, { approve: true }, adminToken)).status, 200);
-  check("管理员驳回", (await call("PATCH", `/admin/elo/claims/${claimOf("9100002")}`, { approve: false, note: "不是你的" }, adminToken)).status, 200);
-  const mine = (await call("GET", "/me/overstat", undefined, tokenA)).data?.data?.items ?? [];
-  check("已绑定", mine.find((item) => item.overstatId === "9100001")?.status, "bound");
-  check("驳回原因看得到", mine.find((item) => item.overstatId === "9100002")?.note, "不是你的");
-  check("别人不能再填", (await call("POST", "/me/overstat", { link: "9100001" }, tokenC)).status, 409);
+  section("2.6 Overstat 账号（管理员后台填写，选手侧只读）");
+  // 2026-12-17 起选手侧只读：账号由管理员在后台替选手填，粘贴主页网址
+  // 直接绑定并重算 ELO；/me/overstat 只剩 GET，选手自己填是 404。
+  const linkA = await call("POST", "/admin/elo/accounts", { userId: userAId, link: "https://overstat.gg/player/9100001.E2E_Main/overview" }, adminToken);
+  check("管理员填 Overstat 账号", linkA.status, 200);
+  const mine0 = (await call("GET", "/me/overstat", undefined, tokenA)).data?.data?.items ?? [];
+  check("填完即绑定", mine0.find((item) => item.overstatId === "9100001")?.status, "bound");
+  check("认不出来的网址被拒", (await call("POST", "/admin/elo/accounts", { userId: userAId, link: "https://example.com/1" }, adminToken)).status, 400);
+  await call("POST", "/admin/elo/accounts", { userId: userAId, link: "9100002" }, adminToken);
+  await call("POST", "/admin/elo/accounts", { userId: userAId, link: "9100003" }, adminToken);
+  check("最多 3 个", (await call("POST", "/admin/elo/accounts", { userId: userAId, link: "9100004" }, adminToken)).status, 409);
+  check("选手自己填是只读口", (await call("POST", "/me/overstat", { link: "9100004" }, tokenA)).status, 404);
+  check("选手不能看申请列表", (await call("GET", "/admin/elo/claims", undefined, tokenA)).status, 403);
+  check("管理员能看申请列表", Array.isArray((await call("GET", "/admin/elo/claims", undefined, adminToken)).data?.data?.items), true);
+  check("别人不能再填同一个", (await call("POST", "/admin/elo/accounts", { userId: userCId, link: "9100001" }, adminToken)).status, 409);
 
   section("3. 选手卡片");
   const card = await call("GET", `/players/${userBId}`, undefined, tokenA);
@@ -326,7 +323,7 @@ async function main() {
 
   const todos = await call("GET", "/admin/todos", undefined, adminToken);
   check("今日待办", todos.status, 200);
-  check("待办含待审申请数", typeof todos.data?.data?.pendingApplications, "number");
+  check("待办含未录成绩单局数", typeof todos.data?.data?.matchesWithoutResults, "number");
   check("待办含今日赛事列表", Array.isArray(todos.data?.data?.tournaments), true);
 
   section("8.5 图片上传");

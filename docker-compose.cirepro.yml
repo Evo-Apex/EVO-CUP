@@ -1,0 +1,38 @@
+# 一次性 CI 复现文件（不进主 compose）：模仿 GitHub runner 的干净卷起栈——
+# 独立容器名 + 独立 *-ci 卷 + 49xxx 端口，与本机日常栈（apexnexus-*）并存不打架。
+#
+# 用法：
+#   $env:API_PORT=49880; $env:WEB_PORT=49773; $env:POSTGRES_PORT=49532; $env:REDIS_PORT=49379
+#   $env:SEED_DEMO="true"; $env:CAPTCHA_DEV_CODE=246810; $env:RATE_LIMIT_ENABLED="false"; $env:SIGNUP_DAILY_LIMIT=200
+#   docker compose -f docker-compose.yml -f docker-compose.cirepro.yml up -d --build
+#   API_BASE=http://127.0.0.1:49880/api CAPTCHA_DEV_CODE=246810 node frontend/scripts/api-e2e.mjs
+# 收尾：
+#   docker compose -f docker-compose.yml -f docker-compose.cirepro.yml down
+#   docker volume rm apexnexus-pgdata-ci apexnexus-redisdata-ci apexnexus-uploads-ci
+# 注意收尾别用 down -v：同项目名会把日常栈的真卷一起扫掉。
+services:
+  postgres:
+    container_name: apexnexus-pg-ci
+    volumes:
+      - apexnexus-pgdata-ci:/var/lib/postgresql/data
+  redis:
+    container_name: apexnexus-redis-ci
+    volumes:
+      - apexnexus-redisdata-ci:/data
+  api:
+    container_name: apexnexus-api-ci
+    volumes:
+      - apexnexus-uploads-ci:/app/uploads
+  web:
+    container_name: apexnexus-web-ci
+  uploads-init:
+    container_name: apexnexus-uploads-ci
+    # 必须跟着改卷：init 默认挂主卷，不改的话 chown 的是主卷、
+    # api 挂的 ci 卷还是 root:root，mkdir /app/uploads/avatar 直接 permission denied。
+    volumes:
+      - apexnexus-uploads-ci:/app/uploads
+
+volumes:
+  apexnexus-pgdata-ci:
+  apexnexus-redisdata-ci:
+  apexnexus-uploads-ci:

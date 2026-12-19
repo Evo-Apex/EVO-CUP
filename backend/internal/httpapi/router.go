@@ -333,7 +333,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 也要能改域名与主题：/api/admin 组仍是 staff 门禁,这里单独开一条
 	// 「登录即可进、权限在 handler 里判」的别名。
 	site := api.Group("", authRequired(svc))
-	site.GET("/site/settings", siteSettings.admin)
+	site.GET("/site/settings", siteSettings.siteRead)
 	site.PATCH("/site/settings", siteSettings.update)
 
 	// 角色定义只读：内置五级 + 运营自建（用户页的角色选项靠它）

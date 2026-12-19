@@ -33,6 +33,26 @@ func (h *settingsHandler) admin(c *gin.Context) {
 	respondOK(c, http.StatusOK, out)
 }
 
+// siteRead 是 /site 别名组的读口：别名是开给只拿 theme.manage 的合作方 / 主播的
+// （见 router 注释），写口 update 本来就在 handler 里按字段判权（主题字段看
+// theme.manage、备份字段看 settings.manage）。读口若只认 settings.manage，
+// 被授了 theme 的合作方写得了却读不到现值——半残。读口跟写口同口径：
+// 有 settings.manage 回备份设置，只有 theme 回设计设置。
+func (h *settingsHandler) siteRead(c *gin.Context) {
+	user := currentUser(c)
+	perms := h.svc.PermissionsForUser(user)
+	if !perms[service.PermSettingsManage] && perms[service.PermThemeManage] {
+		out, err := h.svc.ThemeSettings(user)
+		if err != nil {
+			respondError(c, err)
+			return
+		}
+		respondOK(c, http.StatusOK, out)
+		return
+	}
+	h.admin(c)
+}
+
 // domainListInput 让 evoDomains 同时接受 JSON 数组与逗号分隔字符串。
 //
 // 为什么要兼容两种：这是唯一一个「多值」设置 —— 后台既可能用 chip 输入

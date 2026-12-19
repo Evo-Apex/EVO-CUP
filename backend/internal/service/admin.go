@@ -703,6 +703,32 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 			Update("user_id", nil).Error; err != nil {
 			return err
 		}
+		// 聊天六件套：chat_messages / chat_mutes / chat_moderation_events 的 user_id
+		// 外键当年是 AutoMigrate 裸建的（没有 ON DELETE CASCADE），chat_reports 挂在
+		// 举报人与被举报消息上。不先清干净，删用户直接 23503 —— e2e 的聊天段会
+		// 给测试用户留下消息，干净卷上必踩。
+		if err := tx.Where("reporter_id = ?", user.ID).Delete(&model.ChatReport{}).Error; err != nil {
+			return err
+		}
+		var chatMsgIDs []string
+		if err := tx.Model(&model.ChatMessage{}).Where("user_id = ?", user.ID).
+			Pluck("id", &chatMsgIDs).Error; err != nil {
+			return err
+		}
+		if len(chatMsgIDs) > 0 {
+			if err := tx.Where("message_id IN ?", chatMsgIDs).Delete(&model.ChatReport{}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatMessage{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatModerationEvent{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatMute{}).Error; err != nil {
+			return err
+		}
 		return tx.Where("id = ?", user.ID).Delete(&model.User{}).Error
 	})
 	if err != nil {

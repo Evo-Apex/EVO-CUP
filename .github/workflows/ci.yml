@@ -1,4 +1,4 @@
-# ApexNexus 持续集成
+﻿# ApexNexus 持续集成
 #
 # 目标：在 GitHub 托管的 Ubuntu 机器上，用最少的依赖把“代码还能不能编译、测试过不过”卡住。
 # 约定（请勿随手加东西）：
@@ -39,10 +39,10 @@ jobs:
         working-directory: backend
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 安装 Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: "1.25"
           # 缓存 key 绑在 go.sum 上，依赖变了才重新下载
@@ -71,10 +71,10 @@ jobs:
         working-directory: frontend
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 安装 Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
           # 复用 npm 缓存，key 绑在 lockfile 上
@@ -105,10 +105,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 安装 Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
 
@@ -118,6 +118,9 @@ jobs:
           WEB_PORT: "49773"
           POSTGRES_PORT: "49532"
           REDIS_PORT: "49379"
+          # 端到端脚本要种子用户（referee / ops / caster）与阶梯赛种子，
+          # 跟 smoke 同一份演示数据；不塞 SEED_DEMO 管理员登录直接空 token。
+          SEED_DEMO: "true"
           # 端到端期间关掉限流、打开联调固定验证码，避免 5 次/分钟的注册配额卡住脚本
           RATE_LIMIT_ENABLED: "false"
           CAPTCHA_DEV_CODE: "246810"

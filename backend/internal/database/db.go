@@ -50,6 +50,21 @@ func Migrate(db *gorm.DB) error {
 		&model.MatchResult{},
 		// 每局每人用的传奇（录分时选填）：紧跟成绩表，两张表同生同灭。
 		&model.MatchLegendPick{},
+		// 跳点板选点（drop_picks）：0023 留下的表，老库才有；下面那条裸 DDL
+		// idx_drop_picks_tournament 无条件往上建索引，新库 relation 不存在会让
+		// Migrate 直接崩（api 容器起不来，CI 新卷每次必踩）——模型归队 AutoMigrate，
+		// 表跟库同生，索引才有落点。
+		&model.DropPick{},
+		// 赛事报名申请（赛事页队长提交入口）：表名 tournament_applications，
+		// 跟 team_applications（入队 / 转会申请）一字之差，之前只靠老库里的表活着。
+		&model.TournamentApplication{},
+		// 聊天六件套：消息 / 禁言 / 审核事件 / 屏蔽词库 / 举报。同样只靠老库，
+		// 新库上整族 chat 接口 500（CI 干净卷每次必踩）。
+		&model.ChatMessage{},
+		&model.ChatMute{},
+		&model.ChatModerationEvent{},
+		&model.ChatBlocklist{},
+		&model.ChatReport{},
 		&model.Notification{},
 		&model.AuditLog{},
 		&model.HallPost{},

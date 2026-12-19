@@ -79,6 +79,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # uploads-init 必须等成功退出：api 启动就 mkdir /app/uploads/avatar，
+      # 干净卷第一次是 root:root 0755，chown 晚到一步首张头像就 500（CI 新卷必踩）。
+      uploads-init:
+        condition: service_completed_successfully
 
   web:
     build:
