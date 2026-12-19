@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/deepteams/webp"
 )
 
 // makePNG 生成一张渐变 PNG，作为「合法图片」基线。
@@ -83,8 +85,8 @@ func TestSavePNG(t *testing.T) {
 	if !strings.HasPrefix(res.URL, "/uploads/avatar/") {
 		t.Errorf("URL = %q，缺少 /uploads/avatar/ 前缀", res.URL)
 	}
-	if !strings.HasSuffix(res.URL, ".png") {
-		t.Errorf("URL = %q，期望 .png 扩展名", res.URL)
+	if !strings.HasSuffix(res.URL, ".webp") {
+		t.Errorf("URL = %q，期望 .webp 扩展名", res.URL)
 	}
 
 	name := filepath.Base(res.URL)
@@ -92,7 +94,7 @@ func TestSavePNG(t *testing.T) {
 		t.Errorf("文件名 = %q，缺少 kind 前缀", name)
 	}
 	// uuid 是 36 字符（含 4 个连字符），前缀 + "-" + uuid + ".png"。
-	if len(name) != len("avatar-")+36+len(".png") {
+	if len(name) != len("avatar-")+36+len(".webp") {
 		t.Errorf("文件名 %q 长度异常，期望 UUID 命名", name)
 	}
 
@@ -105,7 +107,7 @@ func TestSavePNG(t *testing.T) {
 		t.Errorf("落盘大小 %d 与返回值 %d 不一致", info.Size(), res.Bytes)
 	}
 
-	// 落盘内容必须仍是可解码 PNG（服务端重编码过）。
+	// 落盘内容必须仍是可解码 WebP（服务端重编码过）。
 	f, err := os.Open(full)
 	if err != nil {
 		t.Fatalf("打开落盘文件失败: %v", err)
@@ -115,8 +117,8 @@ func TestSavePNG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("落盘文件无法解码: %v", err)
 	}
-	if format != "png" || cfg.Width != 32 || cfg.Height != 24 {
-		t.Errorf("落盘图片 = %s %dx%d，期望 png 32x24", format, cfg.Width, cfg.Height)
+	if format != "webp" || cfg.Width != 32 || cfg.Height != 24 {
+		t.Errorf("落盘图片 = %s %dx%d，期望 webp 32x24", format, cfg.Width, cfg.Height)
 	}
 }
 
@@ -134,8 +136,8 @@ func TestSaveJPEG(t *testing.T) {
 	if !strings.HasPrefix(res.URL, "/uploads/news-cover/") {
 		t.Errorf("URL = %q，缺少 /uploads/news-cover/ 前缀", res.URL)
 	}
-	if !strings.HasSuffix(res.URL, ".jpg") {
-		t.Errorf("URL = %q，期望 .jpg 扩展名", res.URL)
+	if !strings.HasSuffix(res.URL, ".webp") {
+		t.Errorf("URL = %q，期望 .webp 扩展名", res.URL)
 	}
 }
 
@@ -232,8 +234,8 @@ func TestSaveStripsEmbeddedMetadata(t *testing.T) {
 	if bytes.Contains(out, payload) {
 		t.Error("落盘文件仍含注入的元数据，说明没有重新编码")
 	}
-	if _, err := jpeg.Decode(bytes.NewReader(out)); err != nil {
-		t.Errorf("重编码后的 JPEG 无法解码: %v", err)
+	if _, err := webp.Decode(bytes.NewReader(out)); err != nil {
+		t.Errorf("重编码后的 WebP 无法解码: %v", err)
 	}
 }
 

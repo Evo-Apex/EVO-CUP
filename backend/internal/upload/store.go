@@ -11,14 +11,18 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/jpeg"
-	"image/png"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
+	// 解码器注册副作用：image.Decode / DecodeConfig 按注册表找解码器，
+	// 没有这两行 blank import，PNG / JPEG 输入会直接「无法解析」。
+	_ "image/jpeg"
+	_ "image/png"
+
+	"github.com/deepteams/webp"
 	"github.com/google/uuid"
 )
 
@@ -173,24 +177,14 @@ func (s *Store) Save(kind string, r io.Reader, filename string) (Result, error) 
 	}
 
 	// 重新编码：只保留像素，EXIF/GPS/ICC 之外的夹带数据（以及图片尾部的附加内容）
-	// 全部被丢掉。JPEG 用 88 质量，肉眼几乎无损，体积比默认 75 更体面。
+	// 全部被丢掉，再统一压成 WebP——同画质下体积只有 PNG 的零头、JPEG 的七八成，
+	// 头像 / 队徽 / 审核截图这类小图收益最大；质量 88 肉眼几乎无损。
+	// 落盘扩展名一律 .webp（老文件不动，静态服务按原扩展名照发）。
 	var encoded bytes.Buffer
-	var ext string
-	switch format {
-	case "png":
-		if err := png.Encode(&encoded, img); err != nil {
-			return Result{}, fmt.Errorf("重新编码 PNG: %w", err)
-		}
-		ext = ".png"
-	case "jpeg":
-		if err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: 88}); err != nil {
-			return Result{}, fmt.Errorf("重新编码 JPEG: %w", err)
-		}
-		ext = ".jpg"
-	default:
-		// 理论上到不了这里；保留分支避免以后新增格式时静默落盘。
-		return Result{}, ErrUnsupportedType
+	if err := webp.Encode(&encoded, img, &webp.EncoderOptions{Quality: 88}); err != nil {
+		return Result{}, fmt.Errorf("重新编码 WebP: %w", err)
 	}
+	ext := ".webp"
 
 	// 文件名完全服务端生成：UUID 不可猜测（防止遍历他人上传），
 	// 前缀按 kind 区分（便于运维按类型清理与统计）。
