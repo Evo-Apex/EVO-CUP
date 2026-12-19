@@ -676,7 +676,7 @@ export function TeamManagePanel({
               <TH className="w-[7%]">阵容</TH>
               <TH className="w-[10%]">联系 QQ</TH>
               <TH className="w-[13%]">报名时间</TH>
-              <TH className="w-28 text-right">操作</TH>
+              <TH className="w-40 text-right">操作</TH>
             </THead>
             <tbody>
               {regsQuery.isLoading ? (
@@ -795,81 +795,85 @@ export function TeamManagePanel({
                       {formatDateTime(row.createdAt)}
                     </TD>
                     <TD className="text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2"
-                        title="审核这条报名"
-                        aria-label={`审核 ${row.team?.name ?? ""} 的报名`}
-                        onClick={() => setReviewRowId(row.id)}
-                      >
-                        <ClipboardCheck className="h-3.5 w-3.5" />
-                      </Button>
-                      {row.slot === "substitute" &&
-                      row.status !== "withdrawn" &&
-                      row.status !== "disqualified" ? (
+                      {/* 波 P2：操作格从裸 inline 按钮改成 flex 并排——窄 TD 里 inline-block
+                          会换行叠成两排，又小又难点；整排放大一号并固定不换行。 */}
+                      <div className="flex items-center justify-end gap-1">
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 text-ember"
-                          disabled={pending}
-                          onClick={() => promoteMutation.mutate(row.id)}
+                          className="h-8 px-2.5"
+                          title="审核这条报名"
+                          aria-label={`审核 ${row.team?.name ?? ""} 的报名`}
+                          onClick={() => setReviewRowId(row.id)}
                         >
-                          顶上
+                          <ClipboardCheck className="h-4 w-4" />
                         </Button>
-                      ) : null}
-                      {row.status === "withdrawn" || row.status === "disqualified" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-ion"
-                          disabled={pending || restoreMutation.isPending}
-                          title="恢复回本场（已退赛 / 已判罚）"
-                          aria-label={`恢复 ${row.team?.name ?? ""} 的报名`}
-                          onClick={() => restoreMutation.mutate(row.id)}
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        </Button>
-                      ) : null}
-                      {confirmId === row.id ? (
-                        <span className="inline-flex items-center gap-1">
+                        {row.slot === "substitute" &&
+                        row.status !== "withdrawn" &&
+                        row.status !== "disqualified" ? (
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2 text-ember"
+                            className="h-8 px-2.5 text-[12px] text-ember"
                             disabled={pending}
-                            onClick={() => removeMutation.mutate(row.id)}
+                            onClick={() => promoteMutation.mutate(row.id)}
                           >
-                            确认移出
+                            顶上
                           </Button>
+                        ) : null}
+                        {row.status === "withdrawn" || row.status === "disqualified" ? (
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-7 px-2"
-                            disabled={pending}
-                            onClick={() => setConfirmId(null)}
+                            className="h-8 px-2.5 text-ion"
+                            disabled={pending || restoreMutation.isPending}
+                            title="恢复回本场（已退赛 / 已判罚）"
+                            aria-label={`恢复 ${row.team?.name ?? ""} 的报名`}
+                            onClick={() => restoreMutation.mutate(row.id)}
                           >
-                            取消
+                            <RotateCcw className="h-4 w-4" />
                           </Button>
-                        </span>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
-                          title="移出本场赛事"
-                          aria-label={`移出《${tournament?.title ?? ""}》的战队 ${row.team?.name ?? ""}`}
-                          onClick={() => setConfirmId(row.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
+                        ) : null}
+                        {confirmId === row.id ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 px-2.5 text-ember"
+                              disabled={pending}
+                              onClick={() => removeMutation.mutate(row.id)}
+                            >
+                              确认移出
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 px-2.5"
+                              disabled={pending}
+                              onClick={() => setConfirmId(null)}
+                            >
+                              取消
+                            </Button>
+                          </span>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-9 w-9"
+                            title="移出本场赛事"
+                            aria-label={`移出《${tournament?.title ?? ""}》的战队 ${row.team?.name ?? ""}`}
+                            onClick={() => setConfirmId(row.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
                     </TD>
                   </TR>
                 ))
