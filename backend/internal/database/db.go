@@ -33,6 +33,34 @@ func Open(url string) (*gorm.DB, error) {
 	return db, nil
 }
 
+// backfillCaptainRoles 启动自愈（波 P14a 补）：service.syncCaptainRole 只在
+// 「队长身份变化」那一刻触发，部署前就当上队长的人没有事件可挂——角色列永远
+// 停在玩家（后台授权键靠 applyCaptainGrants 热补看着像队长，角色却还是玩家）。
+// 每次 api 启动把全量对齐一遍，与 syncCaptainRole 同一套规则、批量版：
+//   升：role=player 且（team_members 里有 captain 行 或 teams.captain_id 指他）
+//   降：role=captain 且两条都不满足
+// admin / maintainer / organizer 是别的角色值，天然不在升降范围里。幂等，
+// 重复启动 no-op；有动作才打日志，docker compose logs api 一眼看见。
+func backfillCaptainRoles(db *gorm.DB) error {
+	realCaptain := `(
+		SELECT user_id FROM team_members WHERE role = 'captain'
+		UNION
+		SELECT captain_id FROM teams WHERE captain_id IS NOT NULL
+	)`
+	resUp := db.Exec(`UPDATE users SET role = 'captain' WHERE role = 'player' AND id IN ` + realCaptain)
+	if resUp.Error != nil {
+		return resUp.Error
+	}
+	resDown := db.Exec(`UPDATE users SET role = 'player' WHERE role = 'captain' AND id NOT IN ` + realCaptain)
+	if resDown.Error != nil {
+		return resDown.Error
+	}
+	if resUp.RowsAffected > 0 || resDown.RowsAffected > 0 {
+		log.Printf("captain backfill: 升 %d 人 / 降 %d 人（队长身份对齐）", resUp.RowsAffected, resDown.RowsAffected)
+	}
+	return nil
+}
+
 // Migrate 执行 AutoMigrate；生产环境可替换为独立迁移工具。
 func Migrate(db *gorm.DB) error {
 	hadEloSwitch := db.Migrator().HasTable(&model.Tournament{}) && db.Migrator().HasColumn(&model.Tournament{}, "elo_enabled")
@@ -119,6 +147,10 @@ func Migrate(db *gorm.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_tournaments_active_starts_at
 		 ON tournaments (starts_at) WHERE status NOT IN ('draft', 'cancelled')`,
 	).Error; err != nil {
+		return err
+	}
+	// 队长角色启动自愈（波 P14a 补）：部署前就当上队长的人靠这个对齐。
+	if err := backfillCaptainRoles(db); err != nil {
 		return err
 	}
 
