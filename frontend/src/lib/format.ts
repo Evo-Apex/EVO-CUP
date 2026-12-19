@@ -95,3 +95,16 @@ export function regStatusLabel(status?: string | null): string {
   if (!status) return "未知";
   return REG_STATUS_LABELS[status] ?? status;
 }
+
+const REG_REVIEW_LABELS: Record<string, string> = {
+  pending: "待审核",
+  approved: "审核通过",
+  rejected: "已驳回",
+  info_requested: "待补充",
+};
+
+/** 报名审核状态（波 L）的中文：空串 = 没开审核闸，由调用方决定显示什么。 */
+export function reviewStatusLabel(status?: string | null): string {
+  if (!status) return "——";
+  return REG_REVIEW_LABELS[status] ?? status;
+}

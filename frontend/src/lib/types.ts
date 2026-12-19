@@ -148,10 +148,16 @@ export type TournamentMode = "battle_royale" | "casual" | "arena";
 
 /** 报名阵容里的一名选手快照（昵称 / EA ID / 段位 / 段位截图）。 */
 export interface RegistrationRosterEntry {
+  /** 上场队员的账号；旧报名与手填阵容没有它。 */
+  userId?: string;
   nickname: string;
   eaId: string;
   rankTier: RankTier | "";
+  /** 最高段位：空串时前端按 rankTier 兜底。 */
+  bestRankTier?: RankTier | "";
   rankScreenshotUrl: string;
+  /** 雇佣兵临时补位标记。 */
+  mercenary?: boolean;
 }
 
 export interface RegistrationView {
@@ -173,6 +179,14 @@ export interface RegistrationView {
   lastRankScreenshotUrl?: string;
   seasonBadges?: string[];
   roster?: RegistrationRosterEntry[];
+  /**
+   * 审核维度（波 L）：空串 = 本场没开审核闸；pending 待审核 / approved 通过 /
+   * rejected 驳回 / info_requested 要求补充。只有后台名单与本人可见。
+   */
+  reviewStatus?: string;
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string | null;
 }
 
 /** 奖励方式：无 / EVO 积分（不写明细）/ 奖品或现金。 */
@@ -212,6 +226,8 @@ export interface TournamentView {
   teamSize: number;
   /** 是否允许雇佣兵临时补位（每队首发最多 2 名）。 */
   mercenaryEnabled?: boolean;
+  /** 报名审核闸（波 L）：开了之后新报名先审后占位。 */
+  reviewRequired?: boolean;
   /** 计分模式：algs / elo（EVO Evaluator）。 */
   scoringMode?: "algs" | "elo";
   scoringModeLabel?: string;

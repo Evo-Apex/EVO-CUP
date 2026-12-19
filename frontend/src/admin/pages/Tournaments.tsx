@@ -214,6 +214,8 @@ const createSchema = z
     }),
     /** 雇佣兵开关：只影响报名校验，建赛时一次定死。 */
     mercenaryEnabled: z.boolean(),
+    /** 报名审核闸（波 L）：低段位赛先审后占位。 */
+    reviewRequired: z.boolean(),
     /** 只有赛点制才提交；积分制下字段隐藏，必填在 superRefine 里按赛制判断。 */
     matchPointThreshold: z
       .number({ invalid_type_error: "请填写赛点门槛" })
@@ -251,6 +253,7 @@ const editSchema = z
       if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
     }),
     mercenaryEnabled: z.boolean(),
+    reviewRequired: z.boolean(),
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
     startsAt: z
@@ -315,6 +318,7 @@ interface EditSnapshot {
   kind: string;
   mode: string;
   mercenaryEnabled: boolean;
+  reviewRequired: boolean;
   startsAtLocal: string;
   totalMatches: number;
   matchPointThreshold: number;
@@ -332,6 +336,7 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
     kind: tournament?.kind ?? "community",
     mode: tournament?.mode ?? "battle_royale",
     mercenaryEnabled: tournament?.mercenaryEnabled ?? false,
+    reviewRequired: tournament?.reviewRequired ?? false,
     startsAtLocal: tournament?.startsAt ? toLocalInput(new Date(tournament.startsAt)) : "",
     totalMatches: tournament?.totalMatches ?? DEFAULT_TOTAL_MATCHES,
     matchPointThreshold: tournament?.matchPointThreshold ?? 50,
@@ -354,6 +359,7 @@ function buildCreateDefaults(): CreateValues {
     eloWeight: 1,
     landing: DEFAULT_LANDING,
     mercenaryEnabled: false,
+    reviewRequired: false,
     matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
     totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
@@ -373,6 +379,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     eloWeight: tournament?.eloWeight ?? 1,
     landing: landingSettingOf(tournament),
     mercenaryEnabled: snapshot.mercenaryEnabled,
+    reviewRequired: snapshot.reviewRequired,
     kind: snapshot.kind === "official" ? "official" : "community",
     mode: (["battle_royale", "casual", "arena"].includes(snapshot.mode)
       ? snapshot.mode
@@ -465,6 +472,7 @@ function NewTournamentDialog({
       landingLead: number;
       landingSeconds: number;
       mercenaryEnabled: boolean;
+      reviewRequired: boolean;
       matchPointThreshold?: number;
       totalMatches?: number;
       roomCode?: string;
@@ -501,6 +509,7 @@ function NewTournamentDialog({
       eloWeight: values.eloWeight,
       ...values.landing,
       mercenaryEnabled: values.mercenaryEnabled,
+      reviewRequired: values.reviewRequired,
       // 赛点制不提交总局数：留空后端会按默认 6 落库，传旧值反而会凭空改赛程长度。
       // 积分制不提交赛点门槛：计分用不到它。
       ...(values.format === "points"
@@ -723,6 +732,20 @@ function NewTournamentDialog({
           </span>
         </label>
 
+        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+            {...register("reviewRequired")}
+          />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+              低段位赛要人工过材料：开了之后新报名先审后占位；后台手动添加的队直接记通过。
+            </span>
+          </span>
+        </label>
+
         <div className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <p className="flex items-center gap-1.5 text-flare">
             <Swords className="h-3.5 w-3.5" />
@@ -823,6 +846,9 @@ function EditTournamentDialog({
     if (values.mode !== original.mode) payload.mode = values.mode;
     if (values.mercenaryEnabled !== original.mercenaryEnabled) {
       payload.mercenaryEnabled = values.mercenaryEnabled;
+    }
+    if (values.reviewRequired !== original.reviewRequired) {
+      payload.reviewRequired = values.reviewRequired;
     }
     if (values.startsAt !== original.startsAtLocal) {
       payload.startsAt = new Date(values.startsAt).toISOString();
@@ -1090,6 +1116,20 @@ function EditTournamentDialog({
             <span className="block text-[13px] font-medium text-ink">启用雇佣兵</span>
             <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
               每队首发最多 2 名雇佣兵。关闭后报名校验要求 3 名本队成员。
+            </span>
+          </span>
+        </label>
+
+        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+            {...register("reviewRequired")}
+          />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+              低段位赛要人工过材料：开了之后新报名先审后占位；后台手动添加的队直接记通过。
             </span>
           </span>
         </label>

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { TeamLogo } from "@/components/hud";
 import { Dialog } from "@/components/ui/dialog";
@@ -6,6 +7,8 @@ import { regStatusLabel } from "@/lib/format";
 import type { TeamView } from "@/lib/types";
 
 import { EmptyBlock, Meta, TD, TH, THead, TR, TableWrap } from "./AdminKit";
+import { ImageLightbox } from "./ImageLightbox";
+import { ReviewBadge } from "./TeamReviewDialog";
 
 /**
  * 战队档案弹窗：赛事战队管理里点队名开的那一层。
@@ -50,11 +53,36 @@ export function TeamDossierDialog({
   onOpenChange,
 }: {
   team: TeamView | null;
-  reg?: { status: string; contactQq?: string; createdAt: string } | null;
+  reg?: {
+    status: string;
+    contactQq?: string;
+    createdAt: string;
+    lastRankScreenshotUrl?: string;
+    seasonBadges?: string[];
+    roster?: { userId?: string; nickname?: string; rankScreenshotUrl?: string }[];
+    reviewStatus?: string;
+    reviewNote?: string;
+    reviewedAt?: string | null;
+  } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const captain = team?.members.find((member) => member.userId === team.captainId) ?? null;
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  // 报名材料图（波 L）：队伍段位截图 + 每位队员的段位截图 + 赛季徽章。
+  const shots: { url: string; label: string }[] = [];
+  if (reg?.lastRankScreenshotUrl) {
+    shots.push({ url: reg.lastRankScreenshotUrl, label: "队伍段位截图" });
+  }
+  for (const entry of reg?.roster ?? []) {
+    if (entry.rankScreenshotUrl) {
+      shots.push({ url: entry.rankScreenshotUrl, label: entry.nickname || entry.userId || "队员" });
+    }
+  }
+  for (const badge of reg?.seasonBadges ?? []) {
+    shots.push({ url: badge, label: "赛季徽章" });
+  }
 
   return (
     <Dialog
@@ -104,12 +132,47 @@ export function TeamDossierDialog({
           </div>
 
           {reg ? (
-            <div className="border border-line/70 bg-void/30 px-3 py-2">
+            <div className="space-y-1.5 border border-line/70 bg-void/30 px-3 py-2">
               <Meta>
                 本场报名：{regStatusLabel(reg.status)}
                 {reg.contactQq ? ` · 联系 QQ ${reg.contactQq}` : ""} · 报名于{" "}
                 {formatDateTime(reg.createdAt)}
               </Meta>
+              {reg.reviewStatus ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <ReviewBadge status={reg.reviewStatus} />
+                  {reg.reviewedAt ? (
+                    <span className="font-mono text-[11px] tabular-nums text-muted">
+                      审核于 {formatDateTime(reg.reviewedAt)}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              {reg.reviewNote ? (
+                <p className="text-[12px] leading-5 text-muted">审核备注：{reg.reviewNote}</p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {shots.length > 0 ? (
+            <div>
+              <Meta>报名截图（{shots.length}）</Meta>
+              <div className="mt-1.5 grid grid-cols-4 gap-2">
+                {shots.map((shot) => (
+                  <button
+                    key={shot.url + shot.label}
+                    type="button"
+                    title={shot.label}
+                    onClick={() => setLightboxUrl(shot.url)}
+                    className="border border-line/70 bg-void/40 p-1 transition hover:border-ember/60"
+                  >
+                    <img src={shot.url} alt={shot.label} className="h-16 w-full object-cover" />
+                    <span className="mt-1 block truncate font-mono text-[10px] text-muted">
+                      {shot.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : null}
 
@@ -167,6 +230,8 @@ export function TeamDossierDialog({
       ) : (
         <p className="py-4 text-[12px] text-muted">战队数据加载中…</p>
       )}
+
+      <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
     </Dialog>
   );
 }

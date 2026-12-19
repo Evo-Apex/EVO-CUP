@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Loader2,
+  MessageSquareText,
   Search,
   Trash2,
   UserPlus,
   UsersRound,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -15,10 +19,11 @@ import { TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Input, Label, Select } from "@/components/ui/form";
+import { Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
-import type { TeamView } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import type { RegistrationRosterEntry, TeamView } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -30,6 +35,8 @@ import {
   TableWrap,
 } from "../components/AdminKit";
 import { TeamDossierDialog } from "./TeamDossierDialog";
+import { ImageLightbox } from "./ImageLightbox";
+import { ReviewBadge, TeamReviewDialog } from "./TeamReviewDialog";
 
 /**
  * 赛事战队管理：针对一场赛事手动添加 / 删除战队。
@@ -52,8 +59,26 @@ interface ManageRegRow {
   createdAt: string;
   team: { id: string; name: string; tag: string; logoUrl: string } | null;
   teamSize?: number;
-  roster?: { id: string; name: string }[];
+  roster?: RegistrationRosterEntry[];
   contactQq?: string;
+  lastRankScreenshotUrl?: string;
+  seasonBadges?: string[];
+  /** 审核维度（波 L）：空串 = 本场没开审核闸。 */
+  reviewStatus?: string;
+  reviewNote?: string;
+  reviewedAt?: string | null;
+}
+
+/** 列表截图缩略图：队伍段位截图 + 队员段位截图，最多取前两张摆进行里。 */
+function rowShots(row: ManageRegRow): { url: string; label: string }[] {
+  const shots: { url: string; label: string }[] = [];
+  if (row.lastRankScreenshotUrl) shots.push({ url: row.lastRankScreenshotUrl, label: "队伍段位截图" });
+  for (const entry of row.roster ?? []) {
+    if (entry.rankScreenshotUrl) {
+      shots.push({ url: entry.rankScreenshotUrl, label: entry.nickname || entry.userId || "队员" });
+    }
+  }
+  return shots;
 }
 
 const PICKER_PAGE_SIZE = 10;
@@ -74,6 +99,12 @@ export function TeamManagePanel({
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [dossierTeamId, setDossierTeamId] = useState<string | null>(null);
+  // 审核区状态（波 L）：审核筛选、单条审核弹窗、截图灯箱、批量补充说明。
+  const [reviewFilter, setReviewFilter] = useState<"all" | "pending" | "info_requested" | "approved" | "rejected">("all");
+  const [reviewRowId, setReviewRowId] = useState<string | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [bulkInfoOpen, setBulkInfoOpen] = useState(false);
+  const [bulkNote, setBulkNote] = useState("");
   // 添加区自己的状态：分页 + 多选 + 只看可添加。报名列表不分页——
   // 单场赛事最多 20 支队（Papa 2026-12-18 口径），一屏放得下。
   const [pickerPage, setPickerPage] = useState(1);
@@ -98,6 +129,10 @@ export function TeamManagePanel({
       setPickerPage(1);
       setPickerSelected(new Set());
       setHideTaken(false);
+      setReviewRowId(null);
+      setLightboxUrl(null);
+      setBulkInfoOpen(false);
+      setBulkNote("");
     }
   }, [open]);
 
@@ -173,17 +208,32 @@ export function TeamManagePanel({
 
   const filteredRows = useMemo(() => {
     const needle = teamFilter.trim().toLowerCase();
-    if (!needle) return rows;
     return rows.filter((row) => {
+      // 审核筛选（波 L）：低段位赛一屏只看某一档审核状态。
+      if (reviewFilter !== "all" && (row.reviewStatus ?? "") !== reviewFilter) return false;
+      if (!needle) return true;
       const name = (row.team?.name ?? "").toLowerCase();
       const tag = (row.team?.tag ?? "").toLowerCase();
       return name.includes(needle) || tag.includes(needle);
     });
-  }, [rows, teamFilter]);
+  }, [rows, teamFilter, reviewFilter]);
 
   // 赛位计数：正赛占名额的那批 + 替补那批，表头一眼看满没满。
   const mainSlotCount = useMemo(() => rows.filter((row) => row.slot !== "substitute").length, [rows]);
   const subSlotCount = rows.length - mainSlotCount;
+
+  // 数据栏（波 L）：跟用户管理页同款 StatCard，口径是本场全部报名。
+  const reviewStats = useMemo(() => {
+    const count = (predicate: (row: ManageRegRow) => boolean) => rows.filter(predicate).length;
+    return {
+      total: rows.length,
+      pending: count((row) => row.reviewStatus === "pending"),
+      info: count((row) => row.reviewStatus === "info_requested"),
+      approved: count((row) => row.reviewStatus === "approved"),
+      rejected: count((row) => row.reviewStatus === "rejected"),
+      sub: subSlotCount,
+    };
+  }, [rows, subSlotCount]);
 
   const pageIds = useMemo(() => filteredRows.map((row) => row.id), [filteredRows]);
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
@@ -307,19 +357,61 @@ export function TeamManagePanel({
     },
   });
 
+  // 批量审核（波 L）：走报名批量动作端点，与单条审核同一条服务路径。
+  const bulkReviewMutation = useMutation({
+    mutationFn: (vars: { action: string; note?: string }) =>
+      api.post<{ items?: ManageRegRow[]; failed?: { id: string; message: string }[] }>(
+        "/admin/registrations/actions",
+        { ids: [...selectedIds], action: vars.action, note: vars.note ?? "" },
+      ),
+    onSuccess: (result, vars) => {
+      const failed = result?.failed?.length ?? 0;
+      const label =
+        vars.action === "review-approve"
+          ? "审核通过"
+          : vars.action === "review-reject"
+            ? "审核驳回"
+            : "已要求补充材料";
+      toast.success(
+        failed > 0
+          ? `${label} ${selectedCount - failed} 条，${failed} 条被拒绝`
+          : `${label} ${selectedCount} 条`,
+      );
+      setSelectedIds(new Set());
+      setBulkInfoOpen(false);
+      setBulkNote("");
+      invalidate();
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
   const pending =
     addMutation.isPending ||
     batchAddMutation.isPending ||
     removeMutation.isPending ||
-    bulkRemoveMutation.isPending;
+    bulkRemoveMutation.isPending ||
+    bulkReviewMutation.isPending;
   const selectedCount = selectedIds.size;
   const pickerSelectedCount = pickerSelected.size;
   const dossierTeam =
     allTeams.find((team) => team.id === dossierTeamId) ?? null;
   const dossierReg = rows.find((row) => row.team?.id === dossierTeamId) ?? null;
+  const reviewRow = rows.find((row) => row.id === reviewRowId) ?? null;
+  const reviewTeam = allTeams.find((team) => team.id === reviewRow?.team?.id) ?? null;
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        <StatCard label="报名总数" value={reviewStats.total} />
+        <StatCard label="待审核" value={reviewStats.pending} tone="warning" />
+        <StatCard label="待补充" value={reviewStats.info} tone="ember" />
+        <StatCard label="审核通过" value={reviewStats.approved} />
+        <StatCard label="已驳回" value={reviewStats.rejected} tone="ember" />
+        <StatCard label="替补席" value={reviewStats.sub} />
+      </div>
+
       <div className="border border-line/70 bg-void/30 p-3">
         <div className="mb-1.5 flex flex-wrap items-center gap-2">
           <Label htmlFor="team-manage-search" className="block">
@@ -463,6 +555,20 @@ export function TeamManagePanel({
           </span>
           {regsQuery.isFetching ? <Loader2 className="h-3 w-3 animate-spin text-muted" /> : null}
           <div className="ml-auto flex items-center gap-2">
+            <Select
+              className="h-7 w-28 text-[12px]"
+              value={reviewFilter}
+              onChange={(event) =>
+                setReviewFilter(event.target.value as typeof reviewFilter)
+              }
+              aria-label="审核筛选"
+            >
+              <option value="all">全部审核</option>
+              <option value="pending">待审核</option>
+              <option value="info_requested">待补充</option>
+              <option value="approved">审核通过</option>
+              <option value="rejected">已驳回</option>
+            </Select>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
               <Input
@@ -473,6 +579,46 @@ export function TeamManagePanel({
                 autoComplete="off"
               />
             </div>
+            {selectedCount > 0 ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 gap-1 px-2"
+                  title="批量审核通过"
+                  disabled={pending}
+                  onClick={() => bulkReviewMutation.mutate({ action: "review-approve" })}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  通过（{selectedCount}）
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 gap-1 px-2 text-ember"
+                  title="批量审核驳回"
+                  disabled={pending}
+                  onClick={() => bulkReviewMutation.mutate({ action: "review-reject" })}
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  驳回
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 gap-1 px-2 text-flare"
+                  title="批量要求补充材料"
+                  disabled={pending}
+                  onClick={() => setBulkInfoOpen(true)}
+                >
+                  <MessageSquareText className="h-3.5 w-3.5" />
+                  补充
+                </Button>
+              </>
+            ) : null}
             {selectedCount > 0 ? (
               <Button
                 type="button"
@@ -501,23 +647,25 @@ export function TeamManagePanel({
                   className="h-3.5 w-3.5 cursor-pointer accent-ember"
                 />
               </TH>
-              <TH className="w-[32%]">战队</TH>
-              <TH className="w-[16%]">状态</TH>
-              <TH className="w-[10%]">阵容</TH>
-              <TH className="w-[14%]">联系 QQ</TH>
-              <TH className="w-[16%]">报名时间</TH>
-              <TH className="w-12 text-right">操作</TH>
+              <TH className="w-[22%]">战队</TH>
+              <TH className="w-[11%]">状态</TH>
+              <TH className="w-[13%]">审核</TH>
+              <TH className="w-[12%]">截图</TH>
+              <TH className="w-[7%]">阵容</TH>
+              <TH className="w-[10%]">联系 QQ</TH>
+              <TH className="w-[13%]">报名时间</TH>
+              <TH className="w-28 text-right">操作</TH>
             </THead>
             <tbody>
               {regsQuery.isLoading ? (
                 <TR>
-                  <TD colSpan={7}>
+                  <TD colSpan={9}>
                     <p className="py-3 text-[12px] text-muted">加载报名…</p>
                   </TD>
                 </TR>
               ) : filteredRows.length === 0 ? (
                 <TR>
-                  <TD colSpan={7}>
+                  <TD colSpan={9}>
                     <EmptyBlock
                       title={teamFilter ? "没有匹配的战队" : "还没有战队报名"}
                       hint={teamFilter ? "换个过滤词试试" : "上面搜一支战队，点「添加」放进本场赛事"}
@@ -570,6 +718,37 @@ export function TeamManagePanel({
                         <Badge tone="muted">替补</Badge>
                       ) : null}
                     </TD>
+                    <TD>
+                      <div className="flex flex-col items-start gap-0.5">
+                        <ReviewBadge status={row.reviewStatus} />
+                        {row.reviewNote ? (
+                          <span
+                            className="max-w-full truncate font-mono text-[10px] text-muted"
+                            title={row.reviewNote}
+                          >
+                            {row.reviewNote}
+                          </span>
+                        ) : null}
+                      </div>
+                    </TD>
+                    <TD>
+                      <div className="flex items-center gap-1">
+                        {rowShots(row).slice(0, 2).map((shot) => (
+                          <button
+                            key={shot.url + shot.label}
+                            type="button"
+                            title={shot.label}
+                            onClick={() => setLightboxUrl(shot.url)}
+                            className="border border-line/70 bg-void/40 p-0.5 transition hover:border-ember/60"
+                          >
+                            <img src={shot.url} alt={shot.label} className="h-8 w-10 object-cover" />
+                          </button>
+                        ))}
+                        {rowShots(row).length === 0 ? (
+                          <span className="font-mono text-[11px] text-muted">无</span>
+                        ) : null}
+                      </div>
+                    </TD>
                     <TD className="font-mono text-[12px] tabular-nums text-muted">
                       {row.roster?.length ?? row.teamSize ?? 0} 人
                     </TD>
@@ -578,6 +757,17 @@ export function TeamManagePanel({
                       {formatDateTime(row.createdAt)}
                     </TD>
                     <TD className="text-right">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2"
+                        title="审核这条报名"
+                        aria-label={`审核 ${row.team?.name ?? ""} 的报名`}
+                        onClick={() => setReviewRowId(row.id)}
+                      >
+                        <ClipboardCheck className="h-3.5 w-3.5" />
+                      </Button>
                       {row.slot === "substitute" &&
                       row.status !== "withdrawn" &&
                       row.status !== "disqualified" ? (
@@ -645,6 +835,87 @@ export function TeamManagePanel({
           if (!next) setDossierTeamId(null);
         }}
       />
+
+      <TeamReviewDialog
+        row={reviewRow}
+        team={reviewTeam}
+        tournamentTitle={tournament?.title ?? ""}
+        open={Boolean(reviewRow)}
+        onOpenChange={(next) => {
+          if (!next) setReviewRowId(null);
+        }}
+        onDone={invalidate}
+      />
+
+      <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
+
+      <Dialog
+        open={bulkInfoOpen}
+        onOpenChange={setBulkInfoOpen}
+        title="批量要求补充材料"
+        description={`对选中的 ${selectedCount} 条报名发送补充说明`}
+        className="max-w-md"
+      >
+        <div className="space-y-3">
+          <div>
+            <Label htmlFor="bulk-review-note">补充说明（随通知发给队长）</Label>
+            <Textarea
+              id="bulk-review-note"
+              rows={3}
+              value={bulkNote}
+              onChange={(event) => setBulkNote(event.target.value.slice(0, 120))}
+              placeholder="例：补一张带 ID 的段位截图"
+            />
+            <p className="mt-1 text-right font-mono text-[11px] tabular-nums text-muted">
+              {bulkNote.length} / 120
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setBulkInfoOpen(false)}>
+              取消
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={pending || bulkNote.trim().length === 0}
+              onClick={() =>
+                bulkReviewMutation.mutate({
+                  action: "review-request-info",
+                  note: bulkNote.trim(),
+                })
+              }
+            >
+              <MessageSquareText className="h-3.5 w-3.5" />
+              发送
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </div>
+  );
+}
+
+/** 数据栏格子：跟用户管理页同款样式，波 L 抄过来放在面板顶部。 */
+function StatCard({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone?: "warning" | "ember";
+}) {
+  return (
+    <div className="border border-line/70 bg-void/30 px-3 py-2">
+      <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">{label}</div>
+      <div
+        className={cn(
+          "mt-1 font-display text-xl font-bold tabular-nums",
+          tone === "warning" ? "text-flare" : tone === "ember" ? "text-ember" : "text-ink",
+        )}
+      >
+        {value}
+      </div>
     </div>
   );
 }

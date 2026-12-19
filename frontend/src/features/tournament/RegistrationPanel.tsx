@@ -332,6 +332,38 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             )}
           </div>
 
+          {/* 审核维度（波 L）：开了审核闸的赛事，把审核进度与补充说明摆给队长看。 */}
+          {registration.reviewStatus === "pending" ? (
+            <p className="border border-ion/30 bg-ion/[0.06] px-3 py-2 text-xs leading-relaxed text-ion">
+              本场报名已进审核队列：工作人员看完提交材料后会通知你结果。
+            </p>
+          ) : null}
+          {registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected" ? (
+            <div
+              className={cn(
+                "border px-3 py-2 text-xs leading-relaxed",
+                registration.reviewStatus === "rejected"
+                  ? "border-ember/30 bg-ember/[0.06] text-ember"
+                  : "border-flare/30 bg-flare/[0.06] text-flare",
+              )}
+            >
+              <p>
+                {registration.reviewStatus === "rejected"
+                  ? "本场报名未通过审核，补齐材料后可重新提交。"
+                  : "报名材料需要补充：按工作人员说明补交后重新提交。"}
+              </p>
+              {registration.reviewNote ? (
+                <p className="mt-1 text-muted">工作人员说明：{registration.reviewNote}</p>
+              ) : null}
+            </div>
+          ) : null}
+          {(registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected") &&
+          isCaptain ? (
+            <Button variant="secondary" className="w-full" onClick={() => setFormOpen(true)}>
+              重新提交报名
+            </Button>
+          ) : null}
+
           {!isCaptain ? (
             <p className="text-xs leading-relaxed text-muted">仅队长可退赛；队员可查看报名与房间码。</p>
           ) : null}

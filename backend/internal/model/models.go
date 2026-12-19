@@ -578,8 +578,12 @@ type Tournament struct {
 	DropMode DropMode `gorm:"size:16;not null;default:random" json:"dropMode"`
 	TeamSize int      `gorm:"not null;default:3" json:"teamSize"`
 	// MercenaryEnabled 是否允许雇佣兵临时补位（每队首发最多 2 名雇佣兵）。
-	MercenaryEnabled bool   `gorm:"not null;default:false" json:"mercenaryEnabled"`
-	Format           Format `gorm:"size:16;not null;default:points" json:"format"`
+	MercenaryEnabled bool `gorm:"not null;default:false" json:"mercenaryEnabled"`
+	// ReviewRequired 报名审核闸（波 L）：低段位赛要人工过队长材料。
+	// 开了之后队长侧新报名先落「待审核」且不占名额，后台 review-approve
+	// 之后才向分配器要位置；驳回 / 要求补充可由队长原地重新提交。
+	ReviewRequired bool   `gorm:"not null;default:false" json:"reviewRequired"`
+	Format         Format `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。
 	ScoringMode ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`
@@ -653,11 +657,25 @@ type Registration struct {
 	LastRankScreenshotURL string        `gorm:"size:512" json:"lastRankScreenshotUrl"`
 	SeasonBadges          StringList    `gorm:"type:jsonb" json:"seasonBadges"`
 	Roster                []RosterEntry `gorm:"serializer:json;type:jsonb" json:"roster"`
-	CreatedAt             time.Time     `json:"createdAt"`
-	UpdatedAt             time.Time     `json:"updatedAt"`
-	Team                  *Team         `gorm:"foreignKey:TeamID" json:"team,omitempty"`
-	Tournament            *Tournament   `gorm:"foreignKey:TournamentID" json:"tournament,omitempty"`
+	// 审核维度（波 L）：与 Status 分开记——Status 是名额口径（占不占位），
+	// ReviewStatus 是人工审核口径。空串 = 本场没开审核闸，历史报名一律这个值。
+	ReviewStatus string      `gorm:"size:16;not null;default:'';index" json:"reviewStatus"`
+	ReviewNote   string      `gorm:"size:200" json:"reviewNote"`
+	ReviewedBy   string      `gorm:"size:36" json:"reviewedBy"`
+	ReviewedAt   *time.Time  `json:"reviewedAt"`
+	CreatedAt    time.Time   `json:"createdAt"`
+	UpdatedAt    time.Time   `json:"updatedAt"`
+	Team         *Team       `gorm:"foreignKey:TeamID" json:"team,omitempty"`
+	Tournament   *Tournament `gorm:"foreignKey:TournamentID" json:"tournament,omitempty"`
 }
+
+// 报名审核状态：Registration.ReviewStatus 的取值（波 L）。
+const (
+	RegReviewPending      = "pending"
+	RegReviewApproved     = "approved"
+	RegReviewRejected     = "rejected"
+	RegReviewInfoRequests = "info_requested"
+)
 
 type Match struct {
 	ID           string        `gorm:"type:uuid;primaryKey" json:"id"`

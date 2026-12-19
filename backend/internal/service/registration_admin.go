@@ -32,6 +32,11 @@ const (
 	// ActionPromoteSubstitute 替补顶上：替补赛位晋升为正赛，向分配器要一个空位；
 	// 正队没来（被取消资格 / 移出 / 没到）腾出位置后用它把替补扶上位。
 	ActionPromoteSubstitute RegistrationAction = "promote-substitute"
+	// 以下三个是审核动作（波 L）：低段位赛要人工过队长的报名材料。
+	// 审核维度独立于名额口径：approve 才占位、reject 释放占位、request-info 不动占位。
+	ActionReviewApprove     RegistrationAction = "review-approve"
+	ActionReviewReject      RegistrationAction = "review-reject"
+	ActionReviewRequestInfo RegistrationAction = "review-request-info"
 )
 
 // 后台报名操作的通知类型。
@@ -40,8 +45,11 @@ const (
 // 取值沿用 "registration_*" 前缀，前端通知铃铛对未知类型会原样回显（不会错标成别的类型），
 // 后续在铃铛的类型字典里补两条中文即可。
 const (
-	notifyRegistrationDisqualified = "registration_disqualified" // 后台取消资格
-	notifyRegistrationWithdrawn    = "registration_withdrawn"    // 后台移出报名
+	notifyRegistrationDisqualified = "registration_disqualified"        // 后台取消资格
+	notifyRegistrationWithdrawn    = "registration_withdrawn"           // 后台移出报名
+	notifyRegistrationReviewAppr   = "registration_review_approved"     // 审核通过
+	notifyRegistrationReviewRej    = "registration_review_rejected"     // 审核驳回
+	notifyRegistrationReviewInfo   = "registration_review_info_request" // 要求补充材料
 )
 
 // registrationActionNoteMax 是备注的字符上限。
@@ -55,10 +63,11 @@ const registrationActionNoteMax = 120
 func normalizeRegistrationAction(raw string) (RegistrationAction, error) {
 	action := RegistrationAction(strings.ToLower(strings.TrimSpace(raw)))
 	switch action {
-	case ActionDisqualify, ActionWithdraw, ActionRestore, ActionPromoteSubstitute:
+	case ActionDisqualify, ActionWithdraw, ActionRestore, ActionPromoteSubstitute,
+		ActionReviewApprove, ActionReviewReject, ActionReviewRequestInfo:
 		return action, nil
 	default:
-		return "", BadRequest("未知的报名操作：%s（可选 disqualify / withdraw / restore / promote-substitute）", strings.TrimSpace(raw))
+		return "", BadRequest("未知的报名操作：%s（可选 disqualify / withdraw / restore / promote-substitute / review-approve / review-reject / review-request-info）", strings.TrimSpace(raw))
 	}
 }
 
@@ -74,6 +83,12 @@ func RegistrationActionLabel(action RegistrationAction) string {
 		return "恢复报名"
 	case ActionPromoteSubstitute:
 		return "替补顶上"
+	case ActionReviewApprove:
+		return "审核通过"
+	case ActionReviewReject:
+		return "审核驳回"
+	case ActionReviewRequestInfo:
+		return "要求补充材料"
 	default:
 		return string(action)
 	}
@@ -211,6 +226,12 @@ func (s *Service) AdminRegistrationAction(actor *model.User, registrationID, act
 	// 赛事结束后名次与积分已经封存，再改报名只会让榜单和名单对不上。
 	if t.Status == model.TStatusFinished {
 		return nil, Conflict("已结束的赛事不能再调整报名")
+	}
+
+	// 审核动作（波 L）不走 planRegistrationTransition：名额后果由审核语义自己定
+	// （approve 占位 / reject 释放 / request-info 不动），单独一条路径更清楚。
+	if isReviewRegistrationAction(normalized) {
+		return s.applyRegistrationReview(actor, t, &reg, normalized, note)
 	}
 
 	confirmedCount, err := s.countConfirmedRegistrations(t.ID)
@@ -489,6 +510,162 @@ func (s *Service) notifyRegistrationAction(
 	s.notify(captainID, notifType, title, body, link)
 }
 
+// isReviewRegistrationAction 判断是不是波 L 的三个审核动作。
+func isReviewRegistrationAction(action RegistrationAction) bool {
+	switch action {
+	case ActionReviewApprove, ActionReviewReject, ActionReviewRequestInfo:
+		return true
+	default:
+		return false
+	}
+}
+
+// applyRegistrationReview 是审核动作的统一落点（波 L）。
+//
+// 名额口径：
+//   - approve：审核通过时若还没占位（待审核、或驳回后重交前的 withdrawn），
+//     向分配器要一个位置；已经占着的历史数据就只记审核状态。
+//   - reject：审核驳回；若正占着位（confirmed / waitlist）就释放——分配器
+//     Remove 会顺带把候补第一顺位递补上来；状态落 withdrawn，队长可重新提交。
+//   - request-info：要求补充材料；不动占位（补材料期间位置保留），备注必填。
+//
+// approve 与 reject 的名额操作互斥（一个要位、一个放位），补偿只需要覆盖
+// 事务失败一种情况，不需要互相回滚。
+func (s *Service) applyRegistrationReview(
+	actor *model.User,
+	t *model.Tournament,
+	reg *model.Registration,
+	action RegistrationAction,
+	note string,
+) (*AdminRegistrationView, error) {
+	occupied := reg.Status == model.RegConfirmed || reg.Status == model.RegWaitlist
+	reserve := action == ActionReviewApprove && !occupied
+	release := action == ActionReviewReject && occupied
+	if action == ActionReviewRequestInfo && strings.TrimSpace(note) == "" {
+		return nil, BadRequest("要求补充材料必须写备注，告诉队长补什么")
+	}
+
+	updates := map[string]any{
+		"reviewed_by": actor.ID,
+		"reviewed_at": time.Now().UTC(),
+		"review_note": note,
+	}
+	switch action {
+	case ActionReviewApprove:
+		updates["review_status"] = model.RegReviewApproved
+	case ActionReviewReject:
+		updates["review_status"] = model.RegReviewRejected
+	default:
+		updates["review_status"] = model.RegReviewInfoRequests
+	}
+
+	// 名额系统先动、数据库后动，与 AdminRegistrationAction 同一时序：
+	// Redis 分配器才是容量的唯一裁判，库里先改会让补偿方向反掉。
+	promoted := ""
+	slotReserved := false
+	if release && s.Alloc != nil {
+		teamID, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
+		if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
+			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+		}
+		promoted = teamID
+	}
+	if reserve && s.Alloc != nil {
+		outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
+		if allocErr != nil {
+			if release {
+				_, _ = s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
+			}
+			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+		}
+		slotReserved = true
+		updates["status"] = model.RegConfirmed
+		updates["waitlist_pos"] = 0
+		if outcome.Status == lobby.StatusWaitlist {
+			updates["status"] = model.RegWaitlist
+			updates["waitlist_pos"] = outcome.WaitlistPos
+		}
+	}
+	if release && !reserve {
+		updates["status"] = model.RegWithdrawn
+	}
+
+	if err := s.DB.Transaction(func(tx *gorm.DB) error {
+		return tx.Model(&model.Registration{}).Where("id = ?", reg.ID).Updates(updates).Error
+	}); err != nil {
+		// 事务失败就把刚才对名额系统做的改动倒回去，尽量不留半截状态。
+		if s.Alloc != nil {
+			if slotReserved {
+				_, _ = s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
+			} else if release {
+				_, _ = s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
+			}
+		}
+		return nil, ErrFromDB(err, "更新审核状态失败")
+	}
+
+	reg.ReviewNote = note
+	reg.ReviewedBy = actor.ID
+	if status, ok := updates["review_status"].(string); ok {
+		reg.ReviewStatus = status
+	}
+	if status, ok := updates["status"].(model.RegistrationStatus); ok {
+		reg.Status = status
+	}
+	if pos, ok := updates["waitlist_pos"].(int); ok {
+		reg.WaitlistPos = pos
+	}
+
+	if promoted != "" {
+		s.markPromoted(t.ID, promoted, time.Now().UTC())
+	}
+	if reserve || release {
+		s.syncWaitlistPositions(t.ID)
+	}
+	s.InvalidateTournaments(t.ID)
+	s.publishTournament(t.ID)
+	s.notifyRegistrationReview(t, reg, action, note)
+	return s.adminRegistrationView(t, reg), nil
+}
+
+// notifyRegistrationReview 把审核结果通知队长：通过 / 驳回 / 要求补充。
+func (s *Service) notifyRegistrationReview(
+	t *model.Tournament,
+	reg *model.Registration,
+	action RegistrationAction,
+	note string,
+) {
+	if t == nil || reg == nil {
+		return
+	}
+	captainID := s.teamCaptainID(reg.TeamID)
+	if captainID == "" {
+		return
+	}
+	link := "/tournaments/" + t.ID
+	prefix := "「" + t.Title + "」"
+
+	var notifType, title, body string
+	switch action {
+	case ActionReviewApprove:
+		notifType = notifyRegistrationReviewAppr
+		title = "报名审核通过"
+		body = prefix + "的报名已通过工作人员审核，队伍正式进入参赛名单。"
+	case ActionReviewReject:
+		notifType = notifyRegistrationReviewRej
+		title = "报名审核未通过"
+		body = prefix + "的报名未通过工作人员审核，名额已释放；补齐材料后可重新提交。"
+	default:
+		notifType = notifyRegistrationReviewInfo
+		title = "报名材料待补充"
+		body = prefix + "的报名需要补充材料，请按说明补交后重新提交。"
+	}
+	if note != "" {
+		body += "工作人员说明：" + note
+	}
+	s.notify(captainID, notifType, title, body, link)
+}
+
 // normalizeRegistrationSlot 清洗赛位类型：空串按正赛处理（老调用方不传 slot）。
 func normalizeRegistrationSlot(raw string) (string, error) {
 	slot := strings.ToLower(strings.TrimSpace(raw))
@@ -583,6 +760,13 @@ func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 		waitlistPos = outcome.WaitlistPos
 	}
 
+	// 审核闸（波 L）：后台手动添加 = 运营拍板，开了闸的赛事也直接记审核通过，
+	// 不再走「先审后占位」的队列——运营自己就是审核。
+	adminReviewStatus := ""
+	if t.ReviewRequired {
+		adminReviewStatus = model.RegReviewApproved
+	}
+
 	var reg model.Registration
 	if err := s.DB.Where("tournament_id = ? AND team_id = ?", t.ID, team.ID).First(&reg).Error; err == nil {
 		if reg.Status == model.RegPending || reg.Status == model.RegConfirmed || reg.Status == model.RegWaitlist {
@@ -594,6 +778,7 @@ func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 		reg.ContactQQ = contactQQ
 		reg.LastRankScreenshotURL = screenshotURL
 		reg.WaitlistPos = waitlistPos
+		reg.ReviewStatus = adminReviewStatus
 		if err := s.DB.Save(&reg).Error; err != nil {
 			return nil, err
 		}
@@ -608,6 +793,7 @@ func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 			ContactQQ:             contactQQ,
 			LastRankScreenshotURL: screenshotURL,
 			Roster:                roster,
+			ReviewStatus:          adminReviewStatus,
 		}
 		if err := s.DB.Create(&reg).Error; err != nil {
 			return nil, err

@@ -56,9 +56,11 @@ type CreateTournamentInput struct {
 	TeamSize int    `json:"teamSize"`
 	// MercenaryEnabled 缺省 false：雇佣兵是「要申请才开」的例外通道，
 	// 默认开启会让社区赛的阵容悄悄混进非本队选手。
-	MercenaryEnabled bool   `json:"mercenaryEnabled"`
-	MaxTeams         int    `json:"maxTeams"`
-	Format           string `json:"format"`
+	MercenaryEnabled bool `json:"mercenaryEnabled"`
+	// ReviewRequired 报名审核闸：开了之后新报名先审后占位（波 L）。
+	ReviewRequired bool   `json:"reviewRequired"`
+	MaxTeams       int    `json:"maxTeams"`
+	Format         string `json:"format"`
 	// ScoringMode 是历史字段（algs / elo），仅为兼容旧客户端保留：
 	// ELO 归位后任何赛事录分都会结算个人 Elo，这个字段不再影响结算、
 	// 也不再写库；新前端不再提交它。
@@ -99,6 +101,7 @@ type TournamentPatch struct {
 	// MercenaryEnabled 用 *bool：false 是「关掉雇佣兵」这个明确动作，
 	// 值语义会把「没传」和「传了 false」压成同一件事，运营就永远关不掉。
 	MercenaryEnabled *bool   `json:"mercenaryEnabled"`
+	ReviewRequired   *bool   `json:"reviewRequired"`
 	MaxTeams         *int    `json:"maxTeams"`
 	Format           *string `json:"format"`
 	// ScoringMode 是历史字段，仅为兼容旧客户端保留：ELO 结算已经不再
@@ -141,6 +144,11 @@ type RegistrationView struct {
 	LastRankScreenshotURL string              `json:"lastRankScreenshotUrl"`
 	SeasonBadges          []string            `json:"seasonBadges"`
 	Roster                []model.RosterEntry `json:"roster"`
+	// 审核维度（波 L）：后台与本人可见，公开列表一律空值。
+	ReviewStatus string     `json:"reviewStatus"`
+	ReviewNote   string     `json:"reviewNote"`
+	ReviewedBy   string     `json:"reviewedBy"`
+	ReviewedAt   *time.Time `json:"reviewedAt"`
 }
 
 // RegistrationInput 是报名表单提交的完整资料（POST /tournaments/:id/register 的 body）。
@@ -178,6 +186,8 @@ type TournamentView struct {
 	// 锦标赛页面不再需要按它决定展示什么（个人 Elo 在选手数据里）。
 	// MinAverageElo 参赛门槛：上场名单的平均 ELO，0 = 无限制。
 	MinAverageElo int `json:"minAverageElo"`
+	// ReviewRequired 本场开了报名审核闸（波 L）：新报名先审后占位。
+	ReviewRequired bool `json:"reviewRequired"`
 	// EloEnabled 计不计入 ELO；EloWeight 是系数。
 	EloEnabled          bool    `json:"eloEnabled"`
 	EloWeight           float64 `json:"eloWeight"`
@@ -332,6 +342,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		TeamSize:        teamSize,
 		// 是否接受雇佣兵由建赛人显式勾选，缺省关闭（见 CreateTournamentInput 的说明）。
 		MercenaryEnabled:    in.MercenaryEnabled,
+		ReviewRequired:      in.ReviewRequired,
 		Format:              format,
 		MinAverageElo:       in.MinAverageElo,
 		EloEnabled:          eloEnabled,
@@ -686,6 +697,10 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 			return nil, err
 		}
 		updates["min_average_elo"] = *patch.MinAverageElo
+	}
+	if patch.ReviewRequired != nil {
+		// 审核闸开关：关掉只影响「此后的新报名」，已进审核队列的不动。
+		updates["review_required"] = *patch.ReviewRequired
 	}
 	if patch.MercenaryEnabled != nil {
 		// 直接写布尔列：已经提交过、带 mercenary=true 的阵容不做回收，
@@ -1065,6 +1080,7 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			ModeLabel:            modeOrDefault(t.Mode).Label(),
 			TeamSize:             teamSizeOrDefault(t.TeamSize),
 			MercenaryEnabled:     t.MercenaryEnabled,
+			ReviewRequired:       t.ReviewRequired,
 			Format:               string(t.Format),
 			MinAverageElo:        t.MinAverageElo,
 			EloEnabled:           t.EloEnabled,
@@ -1254,6 +1270,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		ModeLabel:            modeOrDefault(t.Mode).Label(),
 		TeamSize:             teamSizeOrDefault(t.TeamSize),
 		MercenaryEnabled:     t.MercenaryEnabled,
+		ReviewRequired:       t.ReviewRequired,
 		Format:               string(t.Format),
 		MinAverageElo:        t.MinAverageElo,
 		EloEnabled:           t.EloEnabled,
@@ -1446,14 +1463,39 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		return nil, err
 	}
 
-	var existing int64
-	if err := s.DB.Model(&model.Registration{}).
+	var existing model.Registration
+	hasExisting := false
+	if err := s.DB.Preload("Team").
 		Where("tournament_id = ? AND team_id = ?", t.ID, team.ID).
-		Count(&existing).Error; err != nil {
+		First(&existing).Error; err == nil {
+		hasExisting = true
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	if existing > 0 {
-		return nil, Conflict("该战队已报名本赛事")
+	if hasExisting {
+		// 重新提交路径（波 L）：开了审核闸的赛事，被驳回 / 要求补充的报名
+		// 允许队长用新材料原地重交，回到待审核等下一轮；其余状态照旧报冲突。
+		resubmittable := t.ReviewRequired &&
+			(existing.ReviewStatus == model.RegReviewRejected ||
+				existing.ReviewStatus == model.RegReviewInfoRequests)
+		if !resubmittable {
+			return nil, Conflict("该战队已报名本赛事")
+		}
+		existing.ContactQQ = contactQQ
+		existing.LastRankScreenshotURL = screenshotURL
+		existing.SeasonBadges = normalizeSeasonBadges(in.SeasonBadges)
+		existing.Roster = roster
+		existing.ReviewStatus = model.RegReviewPending
+		existing.ReviewNote = ""
+		if existing.Status == model.RegWithdrawn {
+			existing.Status = model.RegPending
+		}
+		if err := s.DB.Save(&existing).Error; err != nil {
+			return nil, ErrFromDB(err, "重新提交报名失败")
+		}
+		s.InvalidateTournaments(t.ID)
+		s.publishTournament(t.ID)
+		return s.registrationView(&existing, true), nil
 	}
 	if err := s.checkRosterNotTaken(t.ID, team.ID, roster); err != nil {
 		return nil, err
@@ -1462,28 +1504,43 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		return nil, err
 	}
 
-	outcome, err := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
-	if err != nil {
-		return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+	// 审核闸（波 L）：开了 reviewRequired 的赛事，新报名先落待审核、不占名额，
+	// 后台 review-approve 之后才向分配器要位置；没开闸的赛事走老路径立即判位。
+	reviewStatus := ""
+	if t.ReviewRequired {
+		reviewStatus = model.RegReviewPending
 	}
-
 	status := model.RegConfirmed
-	if outcome.Status == lobby.StatusWaitlist {
-		status = model.RegWaitlist
+	waitlistPos := 0
+	if reviewStatus == "" {
+		outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
+		if allocErr != nil {
+			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+		}
+		if outcome.Status == lobby.StatusWaitlist {
+			status = model.RegWaitlist
+		}
+		waitlistPos = outcome.WaitlistPos
+	} else {
+		status = model.RegPending
 	}
 	reg := &model.Registration{
 		ID:                    uuid.NewString(),
 		TournamentID:          t.ID,
 		TeamID:                team.ID,
 		Status:                status,
-		WaitlistPos:           outcome.WaitlistPos,
+		Slot:                  model.RegSlotMain,
+		WaitlistPos:           waitlistPos,
+		ReviewStatus:          reviewStatus,
 		ContactQQ:             contactQQ,
 		LastRankScreenshotURL: screenshotURL,
 		SeasonBadges:          normalizeSeasonBadges(in.SeasonBadges),
 		Roster:                roster,
 	}
 	if err := s.DB.Create(reg).Error; err != nil {
-		_, _ = s.Alloc.Remove(s.ctx(), t.ID, team.ID)
+		if reviewStatus == "" {
+			_, _ = s.Alloc.Remove(s.ctx(), t.ID, team.ID)
+		}
 		return nil, Conflict("报名失败：该战队可能已报名")
 	}
 	s.syncWaitlistPositions(t.ID)
@@ -1499,7 +1556,13 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	// 报名结果通知：给队长（提交人）留一条站内消息，失败不影响报名。
 	if status == model.RegWaitlist {
 		s.notify(user.ID, NotifyWaitlist, "已进入候补",
-			fmt.Sprintf("「%s」当前候补第 %d 位，有正选队伍退赛时会自动递补。", t.Title, outcome.WaitlistPos),
+			fmt.Sprintf("「%s」当前候补第 %d 位，有正选队伍退赛时会自动递补。", t.Title, waitlistPos),
+			"/tournaments/"+t.ID)
+	} else if reviewStatus == model.RegReviewPending {
+		// 审核闸（波 L）：开了闸的赛事提交完不算「名额已确认」，
+		// 先告诉队长材料进了审核队列，别让他提前去找房间码。
+		s.notify(user.ID, NotifyRegistration, "报名已提交，等待审核",
+			fmt.Sprintf("「%s」的报名已提交，工作人员审核通过后会通知你。", t.Title),
 			"/tournaments/"+t.ID)
 	} else {
 		s.notify(user.ID, NotifyRegistration, "报名成功",
@@ -1799,6 +1862,10 @@ func (s *Service) registrationView(reg *model.Registration, includePrivate bool)
 	if len(reg.Roster) > 0 {
 		rv.Roster = append(rv.Roster, reg.Roster...)
 	}
+	rv.ReviewStatus = reg.ReviewStatus
+	rv.ReviewNote = reg.ReviewNote
+	rv.ReviewedBy = reg.ReviewedBy
+	rv.ReviewedAt = reg.ReviewedAt
 	return rv
 }
 
