@@ -2345,7 +2345,7 @@ export default function Users() {
     queryKey: qk.admin("users", keyword),
     queryFn: () =>
       api.get<{ items: AdminUserRow[] }>(
-        `/admin/users${keyword ? `?q=${encodeURIComponent(keyword)}` : ""}`,
+        `/admin/users${keyword ? `?q=${encodeURIComponent(keyword)}` : ""}${keyword ? "&" : "?"}limit=500`,
       ),
     placeholderData: keepPreviousData,
   });

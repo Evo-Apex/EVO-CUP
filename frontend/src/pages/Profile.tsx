@@ -18,6 +18,7 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
+import { Dialog } from "@/components/ui/dialog";
 import { Controller, useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -278,6 +279,7 @@ function VerifyCard({
 function ProfileForm({ user }: { user: User }) {
   const updateUser = useAuthStore((state) => state.setUser);
   const queryClient = useQueryClient();
+  const [rankExamplesOpen, setRankExamplesOpen] = useState(false);
 
   const form = useForm<ProfileFormValues>({
     resolver: zodResolver(profileSchema),
@@ -475,12 +477,51 @@ function ProfileForm({ user }: { user: User }) {
                   value={field.value}
                   onChange={field.onChange}
                   disabled={mutation.isPending}
-                  hint="历史赛季的段位截图，赛事组用它判断长期水平；单张不超过 2MB"
+                  hint="历史赛季的段位截图，赛事组用它判断长期水平；单张不超过 2MB。截图应为历史段位、角色、旗帜、排位勋章页里面的各赛季段位勋章。"
                 />
               )}
             />
             <FieldError>{form.formState.errors.historyRankScreenshotUrl?.message}</FieldError>
+            <div className="mt-1.5 flex items-center gap-2">
+              <button
+                type="button"
+                className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ink"
+                onClick={() => setRankExamplesOpen(true)}
+              >
+                查看示例
+              </button>
+              <img
+                src="/examples/history-rank-1.png"
+                alt="历史段位截图示例一"
+                className="h-9 w-auto border border-line/60 object-cover"
+              />
+              <img
+                src="/examples/history-rank-2.png"
+                alt="历史段位截图示例二"
+                className="h-9 w-auto border border-line/60 object-cover"
+              />
+            </div>
           </Field>
+          <Dialog
+            open={rankExamplesOpen}
+            onOpenChange={setRankExamplesOpen}
+            title="历史段位截图示例"
+            description="历史段位、角色、旗帜、排位勋章页里面的各赛季段位勋章"
+            className="max-w-3xl"
+          >
+            <div className="space-y-3">
+              <img
+                src="/examples/history-rank-1.png"
+                alt="历史段位截图示例一"
+                className="w-full border border-line/60"
+              />
+              <img
+                src="/examples/history-rank-2.png"
+                alt="历史段位截图示例二"
+                className="w-full border border-line/60"
+              />
+            </div>
+          </Dialog>
         </div>
 
         <Field>

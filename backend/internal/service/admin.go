@@ -14,7 +14,7 @@ import (
 
 const (
 	adminListDefault = 100
-	adminListMax     = 200
+	adminListMax     = 500
 	adminRecentLimit = 8
 	adminRecentTours = 10
 )
