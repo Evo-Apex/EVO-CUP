@@ -46,6 +46,7 @@ import {
   registrableCount,
 } from "@/features/mercenary/shared";
 import { TeamMercenaries } from "@/features/mercenary/TeamMercenaries";
+import { TeamInviteDialog } from "@/features/teams/TeamInviteDialog";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import { TeamRecord } from "@/features/team/TeamRecord";
@@ -455,6 +456,8 @@ export default function TeamDetail() {
   const [dissolving, setDissolving] = useState(false);
   // 编辑资料弹窗：只在打开时挂载，初值取当前 team，关掉即卸载（见 EditTeamDialog 注释）
   const [editing, setEditing] = useState(false);
+  // 波 O4：队页「邀请入队」弹窗（自由人直邀 / 雇佣兵邀请两个页签）。
+  const [inviting, setInviting] = useState(false);
   // 选手卡片弹窗状态：成员行点击后按 userId 拉取，列表里的公开字段作为兜底。
   const playerCard = usePlayerCardDialog();
 
@@ -786,6 +789,12 @@ export default function TeamDetail() {
                       转会选人
                     </Button>
                   </Link>
+                ) : null}
+                {isCaptain ? (
+                  <Button variant="secondary" size="sm" onClick={() => setInviting(true)}>
+                    <UserRoundPlus className="h-3.5 w-3.5 text-ion" />
+                    邀请入队
+                  </Button>
                 ) : null}
                 <Link to="/tournaments">
                   <Button size="sm">
@@ -1332,6 +1341,8 @@ export default function TeamDetail() {
           </div>
         </section>
       ) : null}
+
+      <TeamInviteDialog teamId={team.id} open={inviting} onOpenChange={setInviting} />
 
       <Dialog
         open={pending !== null}
