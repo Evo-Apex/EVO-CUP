@@ -177,3 +177,32 @@ func (s *Service) AdminDeleteCasualVote(actor *model.User, id string) error {
 	}
 	return nil
 }
+
+// AdminBulkDeleteCasualVotes 批量删票：后台反馈页底部「删所选 / 清空」用。
+// 闸与单删同一把 casualVotes.manage；uuid 形状坏的 id 直接进 failed 不碰库。
+func (s *Service) AdminBulkDeleteCasualVotes(actor *model.User, ids []string) (int64, []string, error) {
+	if err := s.RequirePermissionForUser(actor, PermCasualVotesManage); err != nil {
+		return 0, nil, err
+	}
+	if len(ids) == 0 {
+		return 0, nil, BadRequest("至少选一票")
+	}
+	var deleted int64
+	var failed []string
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, err := uuid.Parse(id); err != nil {
+			failed = append(failed, id)
+			continue
+		}
+		res := s.DB.Delete(&model.CasualVote{}, "id = ?", id)
+		if res.Error != nil {
+			return deleted, failed, ErrFromDB(res.Error, "删除投票失败")
+		}
+		deleted += res.RowsAffected
+	}
+	return deleted, failed, nil
+}

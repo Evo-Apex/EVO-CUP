@@ -68,6 +68,16 @@ export default function Tournaments() {
   const [keyword, setKeyword] = useState("");
   const token = useAuthStore((state) => state.token);
   const navigate = useNavigate();
+  // 波 P9：申请办赛只对队长及以上露——tournaments.create（staff 线）或
+  // 身份带出的 captain 键；普通玩家与未登录都看不见按钮。
+  const permsQuery = useQuery({
+    queryKey: qk.admin("page-perms"),
+    queryFn: () => api.get<{ permissions: string[] }>("/me/permissions"),
+    enabled: Boolean(token),
+  });
+  const canApply = (permsQuery.data?.permissions ?? []).some(
+    (key) => key === "tournaments.create" || key === "captain.tournaments.create",
+  );
   const [applyOpen, setApplyOpen] = useState(false);
 
   useEffect(() => {
@@ -206,12 +216,14 @@ export default function Tournaments() {
               </div>
 
               <div className="mt-5 flex flex-wrap items-center gap-2">
-                {/* 波 P8 恢复：申请办赛不再吃皮肤闸（12-17 的「EVO 分站先不开放」规则
-                    把按钮整颗藏了，爸爸在 EVO 皮下看不见）。四套皮肤统一露出。 */}
-                <Button size="sm" onClick={openApply}>
-                  <FilePlus2 className="h-3.5 w-3.5" />
-                  申请办赛
-                </Button>
+                {/* 波 P8 恢复：申请办赛不再吃皮肤闸；波 P9 收紧到人——
+                    队长及以上（tournaments.create / captain 键）才露出。 */}
+                {canApply ? (
+                  <Button size="sm" onClick={openApply}>
+                    <FilePlus2 className="h-3.5 w-3.5" />
+                    申请办赛
+                  </Button>
+                ) : null}
                 <Button
                   size="sm"
                   variant="outline"

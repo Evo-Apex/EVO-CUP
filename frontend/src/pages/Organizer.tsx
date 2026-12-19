@@ -477,7 +477,6 @@ function CreateTournamentDialog({
     description: "",
     mode: "casual",
     startsAt: "",
-    totalMatches: "6",
   });
   const [error, setError] = useState<string | null>(null);
 
@@ -487,7 +486,8 @@ function CreateTournamentDialog({
         title: values.title.trim(),
         description: values.description.trim(),
         mode: values.mode,
-        totalMatches: Number(values.totalMatches) || 6,
+        // 波 P9：队长档没有赛制选择，场次写死 1（服务层同判）。
+        totalMatches: 1,
       };
       // 后端 CreateTournament 要 startsAt：留空就默认三天后开打，
       // 别让队长按了创建再吃一条「请选择开赛时间」。
@@ -533,30 +533,17 @@ function CreateTournamentDialog({
             onChange={(event) => setValues({ ...values, description: event.target.value })}
           />
         </Field>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field>
-            <Label htmlFor="create-mode">模式（队长只开这两种）</Label>
-            <Select
-              id="create-mode"
-              value={values.mode}
-              onChange={(event) => setValues({ ...values, mode: event.target.value })}
-            >
-              <option value="casual">娱乐模式（4 队 × 3）</option>
-              <option value="arena">竞技场（2 队 × 3v3）</option>
-            </Select>
-          </Field>
-          <Field>
-            <Label htmlFor="create-total">总局数（1-20）</Label>
-            <Input
-              id="create-total"
-              type="number"
-              min={1}
-              max={20}
-              value={values.totalMatches}
-              onChange={(event) => setValues({ ...values, totalMatches: event.target.value })}
-            />
-          </Field>
-        </div>
+        <Field>
+          <Label htmlFor="create-mode">模式（队长只开这两种）</Label>
+          <Select
+            id="create-mode"
+            value={values.mode}
+            onChange={(event) => setValues({ ...values, mode: event.target.value })}
+          >
+            <option value="casual">娱乐模式（4 队 × 3）</option>
+            <option value="arena">竞技场（2 队 × 3v3）</option>
+          </Select>
+        </Field>
         <Field>
           <Label htmlFor="create-starts">开赛时间（留空用默认）</Label>
           <StartTimePicker

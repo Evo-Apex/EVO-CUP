@@ -190,6 +190,8 @@ func (s *Service) CreateOrganizerTournament(user *model.User, in CreateTournamen
 		if in.Mode != string(model.ModeCasual) && in.Mode != string(model.ModeArena) {
 			return nil, BadRequest("队长申办只开放娱乐模式与竞技场")
 		}
+		// 波 P9：队长档没有赛制选择——场次写死 1，前端弹窗也不给选。
+		in.TotalMatches = 1
 		in.Kind = string(model.KindCommunity)
 		captainPath = true
 	}

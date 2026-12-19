@@ -100,6 +100,14 @@ func (s *Service) PermissionsForUser(user *model.User) map[string]bool {
 		fillPageAccessDefaults(permissions)
 		return permissions
 	}
+	// 波 P9 验真：角色列的 captain 只是门面——没有真队长队（team_members
+	// 无 captain 行、teams.captain_id 也不指他）就按玩家底座降级：正式站
+	// 有一批人挂着 captain 角色列但队位早被摘了，不该还拿着队长两键。
+	if role == string(model.RoleCaptain) {
+		if ok, err := s.userIsTeamCaptain(user.ID); err == nil && !ok {
+			role = string(model.RolePlayer)
+		}
+	}
 	permissions := s.PermissionsForRole(role)
 	if s == nil || s.DB == nil {
 		fillPageAccessDefaults(permissions)
@@ -136,17 +144,41 @@ func (s *Service) applyCaptainGrants(permissions map[string]bool, userID string)
 	if s == nil || s.DB == nil || userID == "" || permissions == nil {
 		return
 	}
-	var count int64
-	if err := s.DB.Model(&model.TeamMember{}).
-		Where("user_id = ? AND role = ?", userID, model.MemberCaptain).
-		Count(&count).Error; err != nil {
+	ok, err := s.userIsTeamCaptain(userID)
+	if err != nil {
 		log.Printf("permissions: 用户 %s 的队长授权检查失败（按未授权处理）: %v", userID, err)
 		return
 	}
-	if count > 0 {
+	if ok {
 		permissions[PermCaptainTournamentsCreate] = true
 		permissions[PermCaptainTournamentsManage] = true
 	}
+}
+
+// userIsTeamCaptain 是波 P9 的验真：team_members 有一条 role=captain 的行，
+// 或 teams.captain_id 指着本人——任一命中算真·战队队长。正式站有一批队
+// 靠 captain_id 定队长、member 行还挂着 member，只数 team_members 会漏掉
+// 一整队真队长；captain 角色列的降级验真同用这一口径。
+func (s *Service) userIsTeamCaptain(userID string) (bool, error) {
+	if s == nil || s.DB == nil || userID == "" {
+		return false, nil
+	}
+	var rows int64
+	if err := s.DB.Model(&model.TeamMember{}).
+		Where("user_id = ? AND role = ?", userID, model.MemberCaptain).
+		Count(&rows).Error; err != nil {
+		return false, err
+	}
+	if rows > 0 {
+		return true, nil
+	}
+	var teams int64
+	if err := s.DB.Model(&model.Team{}).
+		Where("captain_id = ?", userID).
+		Count(&teams).Error; err != nil {
+		return false, err
+	}
+	return teams > 0, nil
 }
 
 // fillPageAccessDefaults 给页面键补默认值：没有覆盖行的页面键 = 开放（true）。

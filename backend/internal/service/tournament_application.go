@@ -54,6 +54,13 @@ func (s *Service) CreateTournamentApplication(user *model.User, in ApplicationIn
 	if user == nil || strings.TrimSpace(user.ID) == "" {
 		return nil, Unauthorized("请先登录")
 	}
+	// 波 P9：办赛申请只对队长及以上开放——角色矩阵的 tournaments.create
+	// （admin / maintainer / organizer 都持有）或身份带出的队长键；
+	// 普通玩家在这把闸前面被拦，前端按钮同步隐藏。
+	perms := s.PermissionsForUser(user)
+	if !perms[PermTournamentsCreate] && !perms[PermCaptainTournamentsCreate] {
+		return nil, Forbidden("办赛申请只对战队队长及以上开放，需开通找维护员在权限矩阵里勾")
+	}
 	title, err := normalizeApplicationTitle(in.Title)
 	if err != nil {
 		return nil, err

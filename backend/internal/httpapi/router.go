@@ -396,6 +396,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 娱乐赛投票反馈页（波 P8）：adminOnly 进得来，casualVotes.manage 决定看得到票。
 	admin.GET("/casual-votes", casualVotes.adminList)
 	admin.DELETE("/casual-votes/:id", casualVotes.adminDelete)
+	admin.POST("/casual-votes/bulk-delete", casualVotes.adminBulkDelete)
 
 	// 管理员：公告增删改 + 发布开关。
 	admin.GET("/announcements", announcements.adminList)

@@ -72,3 +72,18 @@ func (h *casualVoteHandler) adminDelete(c *gin.Context) {
 		"删除开黑投票 "+id)
 	respondOK(c, http.StatusOK, gin.H{"deleted": true})
 }
+
+func (h *casualVoteHandler) adminBulkDelete(c *gin.Context) {
+	var in struct {
+		IDs []string `json:"ids"`
+	}
+	if !bindJSON(c, &in) {
+		return
+	}
+	deleted, failed, err := h.svc.AdminBulkDeleteCasualVotes(currentUser(c), in.IDs)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"deleted": deleted, "failed": failed})
+}
