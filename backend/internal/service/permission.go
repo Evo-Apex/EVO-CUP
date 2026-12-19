@@ -78,7 +78,8 @@ const (
 	PermChatManage = "chat.manage"
 	// PermCasualVotesManage 是「娱乐赛投票管理」（波 P8）：后台反馈页看票 / 删票的闸，
 	// 与前台投票页的登录闸分开——投不投票跟登录走，管不管票跟这把键走。
-	PermCasualVotesManage = "casualVotes.manage"
+	// 键名全小写（权限键契约）；波 P8 刚上时写的是 casualVotes.manage，旧覆盖走别名展开。
+	PermCasualVotesManage = "casualvotes.manage"
 	// PermFeedbackRead 允许查看反馈详情（只读）。
 	PermFeedbackRead = "feedback.read"
 	// PermFeedbackManage 允许推进反馈状态（处置）。

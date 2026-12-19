@@ -109,7 +109,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/tournament-teams", label: "赛事战队管理", hint: "teams", icon: UserRound, perms: ["registrations.manage", "tournaments.manage"] },
       { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList, perms: ["applications.review"] },
       // 波 P9：娱乐赛投票反馈页紧跟办赛申请——投票收集档期、申请与申办落赛事，同一条主办动线。
-      { to: "/admin/casual-votes", label: "娱乐赛投票", hint: "casual", icon: Vote, perms: ["casualVotes.manage"] },
+      { to: "/admin/casual-votes", label: "娱乐赛投票", hint: "casual", icon: Vote, perms: ["casualvotes.manage"] },
       { to: "/admin/elo", label: "ELO 和赛果", hint: "elo", icon: Gauge, perm: "elo.manage" },
       { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read" },
     ],

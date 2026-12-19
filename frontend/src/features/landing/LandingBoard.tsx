@@ -128,7 +128,7 @@ export function LandingBoard({ tournamentId }: { tournamentId: string }) {
 
       {view.canReturn ? (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border border-warning/50 bg-warning/10 px-4 py-3">
-          <span className="text-[14px] text-ink">你们队超时没选，已经被跳过。点“我回来了”，等现在这支队选完就能补选。</span>
+          <span className="text-[14px] text-ink">你们队轮到没选，已经顺延。点“我回来了”，等现在这支队选完就能补选；轮空满三次轮到就系统代选。</span>
           <Button onClick={() => comeBack.mutate()} disabled={comeBack.isPending}>
             我回来了
           </Button>
@@ -424,6 +424,14 @@ function TeamList({ view, mapId, className }: { view: LandingView; mapId: string
             <TeamLogo src={team.logoUrl} name={team.name} size="xs" />
             <span className="min-w-0 flex-1 truncate text-ink" title={team.name}>
               {team.name}
+              {team.miss ? (
+                <span
+                  className="ml-1.5 text-[12px] font-normal text-warning"
+                  title={`轮到没选 ${team.miss} 次，满 3 次轮到就系统代选`}
+                >
+                  轮空 {team.miss}/3
+                </span>
+              ) : null}
             </span>
             {name ? (
               <span className="shrink-0 font-semibold text-ink">

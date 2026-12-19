@@ -66,7 +66,7 @@ func TestPermissionCatalogShape(t *testing.T) {
 		}
 	}
 
-	// 24 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
+	// 33 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
 	keys := []string{
 		PermRegistrationsManage, PermUsersPassword,
 		PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete,
@@ -77,6 +77,7 @@ func TestPermissionCatalogShape(t *testing.T) {
 		PermAnalyticsRead, PermUsersManage, PermTeamsManage, PermTournamentsManage, PermEloManage,
 		PermNewsManage, PermChatDelete, PermChatManage, PermFeedbackManage, PermAppealsManage,
 		PermApplicationsReview, PermAnnouncementsManage,
+		PermCaptainTournamentsCreate, PermCaptainTournamentsManage, PermCasualVotesManage,
 	}
 	for _, key := range keys {
 		if !seen[key] {
@@ -139,11 +140,14 @@ func TestDefaultRolePermissions(t *testing.T) {
 			PermRegistrationsManage, PermEloManage, PermNewsPublish, PermNewsManage,
 			PermAnnouncementsManage,
 			PermChatDelete, PermChatManage, PermApplicationsReview,
+			PermCasualVotesManage,
 		}},
 		{role: string(model.RoleOrganizer), trueK: []string{
-			PermAnalyticsRead, PermTournamentsCreate, PermTournamentsUpdate,
+			PermAnalyticsRead, PermTournamentsCreate, PermTournamentsUpdate, PermCasualVotesManage,
 		}},
-		{role: string(model.RoleCaptain)},
+		{role: string(model.RoleCaptain), trueK: []string{
+			PermCaptainTournamentsCreate, PermCaptainTournamentsManage, PermCasualVotesManage,
+		}},
 		{role: string(model.RolePlayer)},
 	}
 	for _, tc := range cases {
@@ -481,10 +485,10 @@ func TestPermissionKeysForRole(t *testing.T) {
 		}
 	}
 
-	// organizer 只有三个新键（按目录顺序：建赛 → 改赛 → 分析）；
+	// organizer 只有四个新键（按目录顺序：建赛 → 改赛 → 娱乐赛投票 → 分析）；
 	// 旧版 tournaments.manage 不再自动派生 —— 细分后它只代表「整族全开」。
 	organizer := svc.PermissionKeysForRole("organizer")
-	wantOrganizer := []string{PermTournamentsCreate, PermTournamentsUpdate, PermAnalyticsRead}
+	wantOrganizer := []string{PermTournamentsCreate, PermTournamentsUpdate, PermCasualVotesManage, PermAnalyticsRead}
 	if len(organizer) != len(wantOrganizer) {
 		t.Fatalf("organizer 应只有 %d 个键，got %v", len(wantOrganizer), organizer)
 	}

@@ -647,6 +647,8 @@ export interface LandingTeamView {
   logoUrl: string;
   /** 超时没选，标成离开。 */
   away: boolean;
+  /** 轮到没选的次数（轮空）；满 3 轮到就系统代选。 */
+  miss?: number;
   /** 地图编号 → 落点编号。 */
   picks: Record<string, string>;
   /** 网站随机分的是哪几张图。 */

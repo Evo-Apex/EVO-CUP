@@ -130,7 +130,9 @@ type LandingTeamView struct {
 	Tag     string            `json:"tag"`
 	LogoURL string            `json:"logoUrl"`
 	Away    bool              `json:"away"`
-	Picks   map[string]string `json:"picks"`
+	// Miss 是轮到没选的次数（轮空）；满 landingMissLimit 系统代选。
+	Miss  int               `json:"miss"`
+	Picks map[string]string `json:"picks"`
 	// Random 里是网站分的那几张图。
 	Random []string `json:"random"`
 }
@@ -221,6 +223,58 @@ func (b *landingBoard) fillRandom(tx *gorm.DB, now time.Time) error {
 	return nil
 }
 
+// autoAssign 系统替 team 选一个：它没选过的图里随机拿一个落点；只剩一个落点就是被动拿最后一个。
+// 返回选了哪张图、哪个点。它没图可选了（都选过了）返回 false。
+func (b *landingBoard) autoAssign(tx *gorm.DB, team string, now time.Time) (string, string, bool) {
+	for _, mapID := range b.setting.Maps {
+		if b.picked(team, mapID) {
+			continue
+		}
+		free := b.freeSpots(mapID)
+		if len(free) == 0 {
+			continue
+		}
+		rand.Shuffle(len(free), func(i, j int) { free[i], free[j] = free[j], free[i] })
+		if err := b.addPick(tx, team, mapID, free[0], true, now); err != nil {
+			return "", "", false
+		}
+		return mapID, free[0], true
+	}
+	return "", "", false
+}
+
+// resolveAutoPicks 轮到就轮空满 landingMissLimit 次的队：不给窗口，系统直接代选，选完接着往下轮。
+// 在 advanceLandingBoard 和 PickLanding 里调；纯函数引擎只管数轮空，落点在这里写。
+func (s *Service) resolveAutoPicks(b *landingBoard, tx *gorm.DB, st *model.LandingState, now time.Time) {
+	for st.Current != "" && !st.Makeup && st.Miss[st.Current] >= landingMissLimit {
+		team := st.Current
+		if mapID, spot, ok := b.autoAssign(tx, team, now); ok {
+			s.notifyLandingAuto(b, team, mapID, spot)
+		}
+		finishLandingTurn(st, now)
+	}
+}
+
+// notifyLandingAuto 告诉队长：轮到没选，轮空满三次了，系统替你们队选了。
+func (s *Service) notifyLandingAuto(b *landingBoard, team, mapID, spot string) {
+	t := b.teams[team]
+	if t == nil || t.CaptainID == "" {
+		return
+	}
+	mapName, spotName := mapID, spot
+	if m := model.LandingMapByID(mapID); m != nil {
+		mapName = m.Name
+		for _, s := range m.Spots {
+			if s.ID == spot {
+				spotName = s.Name
+			}
+		}
+	}
+	s.notify(t.CaptainID, NotifyLanding, "系统替你们队选了落点",
+		"轮到没选，轮空满三次了。"+mapName+" 自动选了「"+spotName+"」。",
+		"/tournaments/"+b.tournament.ID+"#landing")
+}
+
 // withLanding 锁住这场比赛的落点，推进到现在，再执行 act（可以为空）。
 func (s *Service) withLanding(identifier string, act func(tx *gorm.DB, b *landingBoard, now time.Time) error) (*landingBoard, error) {
 	t, err := s.loadTournament(identifier)
@@ -307,6 +361,10 @@ func (s *Service) advanceLandingBoard(tx *gorm.DB, b *landingBoard, now time.Tim
 		if b.draft.StartedAt != nil {
 			before := st.TurnAt
 			open := advanceLanding(st, now, b.turn())
+			s.resolveAutoPicks(b, tx, st, now) // 轮到就轮空满三次的：系统代选
+			if st.Current == "" {
+				open = false
+			}
 			dirty = dirty || !st.TurnAt.Equal(before) || !open
 			if !open || !now.Before(t.StartsAt.Add(-landingFinishLead)) {
 				b.draft.FinishedAt, dirty = &now, true
@@ -424,6 +482,14 @@ func (s *Service) PickLanding(user *model.User, identifier, mapID, spot string) 
 			b.draft.FinishedAt = &now
 			if err := b.fillRandom(tx, now); err != nil {
 				return err
+			}
+		} else {
+			s.resolveAutoPicks(b, tx, st, now)
+			if st.Current == "" {
+				b.draft.FinishedAt = &now
+				if err := b.fillRandom(tx, now); err != nil {
+					return err
+				}
 			}
 		}
 		return tx.Save(b.draft).Error
@@ -567,7 +633,8 @@ func (s *Service) landingView(b *landingBoard, viewer *model.User) (*LandingView
 			current := b.teams[st.Current]
 			view.CanPick = view.CanManage || (current != nil && current.CaptainID == viewer.ID)
 			my := b.teams[view.MyTeamID]
-			view.CanReturn = my != nil && my.CaptainID == viewer.ID && slices.Contains(st.Away, my.ID)
+			view.CanReturn = my != nil && my.CaptainID == viewer.ID &&
+				(slices.Contains(st.Away, my.ID) || (st.Miss[my.ID] > 0 && st.Current != my.ID && !slices.Contains(st.Ready, my.ID)))
 		}
 	default:
 		view.Phase = "scheduled"
@@ -578,7 +645,7 @@ func (s *Service) landingView(b *landingBoard, viewer *model.User) (*LandingView
 			continue
 		}
 		row := LandingTeamView{TeamID: id, Name: team.Name, Tag: team.Tag, LogoURL: team.LogoURL, Picks: map[string]string{}, Random: []string{},
-			Away: view.Phase == "picking" && slices.Contains(st.Away, id)}
+			Away: view.Phase == "picking" && slices.Contains(st.Away, id), Miss: st.Miss[id]}
 		for _, mapID := range b.setting.Maps { // 按打图的顺序，每次返回都一样
 			for _, pick := range b.picks {
 				if pick.TeamID == id && pick.Map == mapID {
