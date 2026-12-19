@@ -268,6 +268,8 @@ export interface TournamentView {
   landingSeconds: number;
   /** 本场地图（波 P10）：模式白名单里的 id，空串 = 没选。 */
   map?: string;
+  /** 逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图 id，空段不指定。 */
+  matchMaps?: string;
   status: TournamentStatus;
   confirmedCount: number;
   waitlistCount: number;

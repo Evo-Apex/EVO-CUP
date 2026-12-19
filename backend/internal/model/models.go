@@ -581,6 +581,10 @@ type Tournament struct {
 	// （大逃杀六图 / 竞技场六图 / 娱乐并集十二图），不再另设张数限制。
 	// 191 够娱乐十二图全勾（12×12+11=155）。
 	Map      string `gorm:"size:191;not null;default:''" json:"map"`
+	// MatchMaps 是逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图
+	// id（空段 = 该局不指定，建局时回落地图池第一张或手动传）。段数 = 总局数，
+	// CreateMatch / CreateMatchForCaptain 按局号自动填进 matches.map_name。
+	MatchMaps string `gorm:"size:600;not null;default:''" json:"matchMaps"`
 	TeamSize int    `gorm:"not null;default:3" json:"teamSize"`
 	// MercenaryEnabled 是否允许雇佣兵临时补位（每队首发最多 2 名雇佣兵）。
 	MercenaryEnabled bool `gorm:"not null;default:false" json:"mercenaryEnabled"`

@@ -74,6 +74,8 @@ type CreateTournamentInput struct {
 	RoomCode            string `json:"roomCode"`
 	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
 	Map string `json:"map"`
+	// MatchMaps 是逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图 id。
+	MatchMaps string `json:"matchMaps"`
 	// 落点设置，空的按默认（跳伞）。
 	LandingMode    string   `json:"landingMode"`
 	LandingMaps    []string `json:"landingMaps"`
@@ -123,6 +125,8 @@ type TournamentPatch struct {
 	LandingSeconds *int      `json:"landingSeconds"`
 	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
 	Map *string `json:"map"`
+	// MatchMaps 是逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图 id。
+	MatchMaps *string `json:"matchMaps"`
 	// EloEnabled / EloWeight 和奖励一样，开赛后锁定。
 	EloEnabled *bool    `json:"eloEnabled"`
 	EloWeight  *float64 `json:"eloWeight"`
@@ -209,6 +213,8 @@ type TournamentView struct {
 	LandingSeconds int      `json:"landingSeconds"`
 	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
 	Map              string            `json:"map"`
+	// MatchMaps 是逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图 id。
+	MatchMaps        string            `json:"matchMaps"`
 	Status           string            `json:"status"`
 	ConfirmedCount   int               `json:"confirmedCount"`
 	WaitlistCount    int               `json:"waitlistCount"`
@@ -339,6 +345,11 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		return nil, err
 	}
 	mapID := strings.Join(mapIDs, ",")
+	// 波 P15：逐局地图排期（位置串，段数 = 总局数）。
+	matchMaps, err := normalizeMatchMaps(mode, in.MatchMaps, in.TotalMatches)
+	if err != nil {
+		return nil, err
+	}
 
 	// 波 P11：娱乐 / 竞技场只有常规积分制（爸爸口径），赛点制只属于大逃杀。
 	// 前端把赛制选择锁死，这里再闸一道，旧客户端塞 match_point 也落 points。
@@ -376,6 +387,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		Rewards:             rewards,
 		RoomCode:            strings.TrimSpace(in.RoomCode),
 		Map:                 mapID,
+		MatchMaps:           matchMaps,
 		LandingMode:         landing.Mode,
 		LandingMaps:         landing.Maps,
 		LandingOrder:        landing.Order,
@@ -706,6 +718,18 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 			return nil, err
 		}
 		updates["map"] = strings.Join(mapIDs, ",")
+	}
+	if patch.MatchMaps != nil {
+		// 逐局地图排期：段数按「目标总局数」截断（总局数同传时以新值为准）。
+		total := t.TotalMatches
+		if patch.TotalMatches != nil {
+			total = *patch.TotalMatches
+		}
+		matchMaps, err := normalizeMatchMaps(effectiveMode, *patch.MatchMaps, total)
+		if err != nil {
+			return nil, err
+		}
+		updates["match_maps"] = matchMaps
 	}
 	if patch.EloEnabled != nil || patch.EloWeight != nil {
 		enabled, weight := t.EloEnabled, eloWeightOrDefault(t.EloWeight)
@@ -1155,6 +1179,7 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			LandingLead:          landingOf(t).Lead,
 			LandingSeconds:       landingOf(t).Seconds,
 			Map:                  t.Map,
+			MatchMaps:            t.MatchMaps,
 			Status:               string(t.Status),
 			ConfirmedCount:       c[0],
 			WaitlistCount:        c[1],
@@ -1347,6 +1372,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		LandingLead:          landingOf(t).Lead,
 		LandingSeconds:       landingOf(t).Seconds,
 		Map:                  t.Map,
+		MatchMaps:            t.MatchMaps,
 		Status:               string(t.Status),
 		ConfirmedCount:       c[0],
 		WaitlistCount:        c[1],

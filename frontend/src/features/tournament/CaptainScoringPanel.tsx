@@ -49,7 +49,7 @@ export function CaptainScoringPanel({
   const createMatch = useMutation({
     mutationFn: () =>
       api.post<MatchView>(`/organizer/tournaments/${encodeURIComponent(tournament.id)}/matches`, {
-        mapName: tournament.map || "",
+        mapName: "", // 波 P15：逐局地图排期 / 地图池第一张，后端 resolveMatchMap 落
       }),
     onSuccess: () => {
       toast.success("已开下一局，录完成绩后积分榜自动更新");
