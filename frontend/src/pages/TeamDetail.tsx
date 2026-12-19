@@ -79,7 +79,7 @@ function teamVerifyMeta(status?: string | null): { label: string; tone: BadgePro
 const BRIEFS = [
   {
     title: "入队方式",
-    text: "队长在转会大厅向选手发转会邀请，选手同意后入队。想被邀请，先在个人档案里开启「接受转会」。",
+    text: "队长在招募大厅向选手发转会邀请，选手同意后入队。想被邀请，先在个人档案里开启「接受转会」。",
   },
   {
     title: "赛事须知",
@@ -861,7 +861,7 @@ export default function TeamDetail() {
             {team.members.length === 0 ? (
               <EmptyState
                 title="阵容还是空的"
-                description="队长在转会大厅向选手发转会邀请，选手同意后入队。"
+                description="队长在招募大厅向选手发转会邀请，选手同意后入队。"
                 icon={<UserRoundPlus className="h-6 w-6" />}
               />
             ) : (
@@ -1178,7 +1178,7 @@ export default function TeamDetail() {
               <Link to="/transfers">
                 <Button size="sm" variant="secondary">
                   <ArrowLeftRight className="h-3.5 w-3.5" />
-                  转会大厅
+                  招募大厅
                 </Button>
               </Link>
             </div>

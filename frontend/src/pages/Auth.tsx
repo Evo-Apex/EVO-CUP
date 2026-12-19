@@ -53,7 +53,7 @@ const SELLING_POINTS: SellingPoint[] = [
   {
     index: "01",
     title: "人数不限 · 转会入队",
-    desc: "队长在转会大厅邀请队员，选手同意后入队；队里满 3 人就能报名，报名时选 3～4 人上场。",
+    desc: "队长在招募大厅邀请队员，选手同意后入队；队里满 3 人就能报名，报名时选 3～4 人上场。",
     icon: <Users className="h-4 w-4" />,
   },
   {

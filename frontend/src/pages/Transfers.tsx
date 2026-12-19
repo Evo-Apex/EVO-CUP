@@ -30,11 +30,13 @@ import { useFreshMe } from "@/features/profile/useFreshMe";
 import { api, qk } from "@/lib/api";
 import { fromNow } from "@/lib/format";
 import type {
+  MercenaryMarketRow,
   TeamView,
   TransferOfferView,
   TransferView,
   VerifyStatus,
 } from "@/lib/types";
+import { MERCENARY_QUERY_ROOT } from "@/features/mercenary/shared";
 import { useAuthStore } from "@/store/auth";
 
 /* -------------------------------------------------------------------------- */
@@ -81,12 +83,12 @@ function displayName(name?: string | null, fallback?: string | null): string {
 /* Tab                                                                         */
 /* -------------------------------------------------------------------------- */
 
-const TAB_KEYS = ["hall", "pool", "inbox"] as const;
+const TAB_KEYS = ["hall", "pool", "mercenary", "inbox"] as const;
 type TabKey = (typeof TAB_KEYS)[number];
 
 /** 非法 / 缺省的 tab 一律回落到大厅：分享出去的坏链接不该白屏。 */
 function parseTab(raw: string | null): TabKey {
-  return raw === "pool" || raw === "inbox" ? raw : "hall";
+  return raw === "pool" || raw === "mercenary" || raw === "inbox" ? raw : "hall";
 }
 
 /* -------------------------------------------------------------------------- */
@@ -175,6 +177,36 @@ export default function Transfers() {
 
   const [offerTarget, setOfferTarget] = useState<TransferPoolItem | null>(null);
   const [offerMessage, setOfferMessage] = useState("");
+
+  // 佣兵市场（波 J）：公开只读列表；邀请打队长那套 /teams/:id/mercenaries。
+  const [mercSearch, setMercSearch] = useState("");
+  const [mercTerm, setMercTerm] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMercTerm(mercSearch.trim()), 320);
+    return () => window.clearTimeout(timer);
+  }, [mercSearch]);
+
+  const mercQuery = useQuery({
+    queryKey: ["mercenary-market", mercTerm],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (mercTerm) params.set("q", mercTerm);
+      return api.get<{ items: MercenaryMarketRow[] }>(`/mercenary-market?${params.toString()}`);
+    },
+    staleTime: 30_000,
+  });
+  const mercs = mercQuery.data?.items ?? [];
+
+  const mercInvite = useMutation({
+    mutationFn: (row: MercenaryMarketRow) =>
+      api.post(`/teams/${captainTeam?.id ?? ""}/mercenaries`, { userId: row.userId }),
+    onSuccess: (_data, row) => {
+      toast.success(`已邀请 ${displayName(row.nickname, row.username)} 当佣兵，等对方同意`);
+      void queryClient.invalidateQueries({ queryKey: MERCENARY_QUERY_ROOT });
+      void queryClient.invalidateQueries({ queryKey: ["mercenary-market"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
 
   const hallQuery = useQuery({
     queryKey: ["transfer-hall"],
@@ -269,14 +301,14 @@ export default function Transfers() {
   return (
     <div className="space-y-6">
       <Seo
-        title="转会大厅 · 自由选手市场与转会收件箱"
-        description={`${brand.name} 转会大厅：公开的转会流水、队长可挖角的自由选手市场，以及选手处理转会邀请的收件箱。`}
+        title="招募大厅 · 自由选手市场、佣兵市场与转会收件箱"
+        description={`${brand.name} 招募大厅：公开的转会流水、队长可挖角的自由选手市场、可接雇佣兵市场的佣兵市场，以及选手处理转会邀请的收件箱。`}
         canonicalPath="/transfers"
       />
 
       <PageHeader
-        eyebrow="TRANSFER WINDOW · 转会窗口"
-        title="转会大厅"
+        eyebrow="RECRUIT WINDOW · 招募窗口"
+        title="招募大厅"
         actions={
           <>
             {token ? (
@@ -299,8 +331,9 @@ export default function Transfers() {
 
       <Tabs value={tab} defaultValue="hall" onValueChange={setTab}>
         <TabsList className="w-full justify-start sm:w-auto">
-          <TabsTrigger value="hall">转会大厅</TabsTrigger>
+          <TabsTrigger value="hall">招募大厅</TabsTrigger>
           <TabsTrigger value="pool">自由选手市场</TabsTrigger>
+          <TabsTrigger value="mercenary">佣兵市场</TabsTrigger>
           <TabsTrigger value="inbox">
             我的收件箱
             {pendingOffers > 0 ? (
@@ -323,7 +356,7 @@ export default function Transfers() {
             </div>
           ) : hallQuery.isError ? (
             <EmptyState
-              title="转会大厅读取失败"
+              title="招募大厅读取失败"
               description={(hallQuery.error as Error).message}
               icon={<ArrowLeftRight className="h-6 w-6" />}
               action={
@@ -513,6 +546,117 @@ export default function Transfers() {
               )}
             </div>
           )}
+        </TabsContent>
+
+        {/* ---------------------------------------------------------------- */}
+        {/* 佣兵市场（公开只读，队长可邀请）                                   */}
+        {/* ---------------------------------------------------------------- */}
+        <TabsContent value="mercenary" className="mt-4">
+          <div className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative w-full sm:max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                <Input
+                  value={mercSearch}
+                  onChange={(event) => setMercSearch(event.target.value)}
+                  placeholder="搜索昵称 / 用户名 / EA ID"
+                  aria-label="搜索佣兵"
+                  className="pl-9"
+                />
+              </div>
+              <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
+                {mercQuery.isLoading ? "检索中…" : `${mercs.length} 名可接雇佣的佣兵`}
+              </span>
+            </div>
+
+            <p className="border border-line/80 bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-muted">
+              {captainTeam
+                ? `以队长 ${captainTeam.name} 的身份邀请：对方同意后成为本队佣兵，报名最多算 2 人进人数，一人最多 3 支战队。`
+                : token
+                  ? "佣兵市场列打开「可接雇佣兵」且没有战队的选手；队长点卡片上的邀请，对方同意后成为本队佣兵（报名最多算 2 人，一人最多 3 支战队）。"
+                  : "佣兵市场列出打开「可接雇佣兵」且没有战队的选手；登录后浏览，队长可直接在卡片上邀请。"}
+            </p>
+
+            {mercQuery.isLoading ? (
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <CardSkeleton />
+                <CardSkeleton />
+                <CardSkeleton />
+              </div>
+            ) : mercQuery.isError ? (
+              <EmptyState
+                title="佣兵市场读取失败"
+                description={(mercQuery.error as Error).message}
+                icon={<Users className="h-6 w-6" />}
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => void mercQuery.refetch()}>
+                    重新加载
+                  </Button>
+                }
+              />
+            ) : mercs.length === 0 ? (
+              <EmptyState
+                title={mercTerm ? "没有匹配的佣兵" : "佣兵市场还是空的"}
+                description={
+                  mercTerm
+                    ? "换个昵称或用户名再试一次。"
+                    : "选手在个人档案里打开「可接雇佣兵」且不在任何战队时，就会出现在这里。"
+                }
+                icon={<Users className="h-6 w-6" />}
+              />
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {mercs.map((row) => {
+                  const name = displayName(row.nickname, row.username);
+                  return (
+                    <Card key={row.userId} className="flex flex-col gap-3 p-4">
+                      <div className="flex items-center gap-3">
+                        <MemberAvatar name={name} avatarUrl={row.avatarUrl} className="h-11 w-11 text-sm" />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink">
+                            {name}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono text-[12px] text-muted">
+                            <span>
+                              ELO <span className="tabular-nums text-ink">{formatElo(row.eloRating)}</span>
+                            </span>
+                            <span>{row.rankTierLabel || row.rankTier || "未定段"}</span>
+                            <span>
+                              已任 <span className="tabular-nums text-ink">{row.teams}</span>/3 队佣兵
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {row.bio && row.bio.trim() ? (
+                        <p className="line-clamp-2 text-xs leading-relaxed text-muted">{row.bio}</p>
+                      ) : null}
+
+                      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/60 pt-2.5">
+                        <span className="truncate font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
+                          @{row.username}
+                        </span>
+                        {captainTeam ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={mercInvite.isPending}
+                            onClick={() => mercInvite.mutate(row)}
+                          >
+                            邀请佣兵
+                          </Button>
+                        ) : (
+                          <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
+                            队长可邀请
+                          </span>
+                        )}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </TabsContent>
 
         {/* ---------------------------------------------------------------- */}

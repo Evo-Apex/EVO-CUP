@@ -1213,6 +1213,23 @@ function BulkDeleteUsersDialog({
 /* -------------------------------------------------------------------------- */
 import { PlayerVerificationPanel, UserQuickDialog, type PlayerVerificationRow } from "@/admin/components/PlayerVerificationPanel";
 
+/** 顶部数据栏一格：全量口径计数，窄屏两列、中屏三列、宽屏六列。 */
+function StatCard({ label, value, tone }: { label: string; value: number; tone?: "warning" | "ember" }) {
+  return (
+    <div className="border border-line/70 bg-panel/60 px-3 py-2.5">
+      <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">{label}</div>
+      <div
+        className={cn(
+          "mt-1 font-display text-2xl font-bold tabular-nums",
+          tone === "warning" ? "text-warning" : tone === "ember" ? "text-ember" : "text-ink",
+        )}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
 function AdminTab({
   active,
   onClick,
@@ -1290,7 +1307,12 @@ export default function Users() {
   const usersQuery = useQuery({
     queryKey: qk.admin("users", `${keyword}|${roleFilter}|${page}|${pageSize}`),
     queryFn: () =>
-      api.get<{ items: AdminUserRow[]; total: number; roleCounts: Record<string, number> }>(
+      api.get<{
+        items: AdminUserRow[];
+        total: number;
+        roleCounts: Record<string, number>;
+        mercenaryCount?: number;
+      }>(
         `/admin/users?limit=${pageSize}&offset=${(page - 1) * pageSize}${
           keyword ? `&q=${encodeURIComponent(keyword)}` : ""
         }${roleFilter !== "all" ? `&role=${encodeURIComponent(roleFilter)}` : ""}`,
@@ -1342,6 +1364,8 @@ export default function Users() {
   const roleCounts = usersQuery.data?.roleCounts ?? {};
   const admins = roleCounts.admin ?? 0;
   const staff = roleCounts.maintainer ?? 0;
+  // 佣兵市场开放人数：后端和用户列表同一次回包带回来，数据栏用。
+  const mercCount = usersQuery.data?.mercenaryCount ?? 0;
   const filtersActive = keyword !== "" || roleFilter !== "all";
 
   /**
@@ -1500,11 +1524,22 @@ export default function Users() {
         }
       />
 
+      {/* 顶部数据栏（波 J）：全量口径，不是当前页计数——角色分布走 roleCounts
+          （关键词全量），待审走审核队列，佣兵市场走后端 MercenaryOpenCount。 */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        <StatCard label="总用户" value={usersTotal} />
+        <StatCard label="超级管理员" value={admins} />
+        <StatCard label="维护者" value={staff} />
+        <StatCard label="玩家" value={roleCounts.player ?? 0} />
+        <StatCard label="待审核" value={pendingVerify} tone="warning" />
+        <StatCard label="佣兵市场开放" value={mercCount} tone="ember" />
+      </div>
+
       {/* 两个页签共用一个页面：用户表与审核队列各有独立筛选，别把状态糊在一起 */}
       <div className="flex flex-wrap items-center border-b border-line">
         <AdminTab active={tab === "users"} onClick={() => setTab("users")}>
           用户列表
-          <span className="font-mono text-[11px] tracking-[0.14em] text-muted">{users.length}</span>
+          <span className="font-mono text-[11px] tracking-[0.14em] text-muted">{usersTotal}</span>
         </AdminTab>
         <AdminTab active={tab === "verify"} onClick={() => setTab("verify")}>
           选手审核

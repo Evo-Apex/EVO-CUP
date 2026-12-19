@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   IdCard,
+  ImageIcon,
   ImageOff,
   Loader2,
   Megaphone,
@@ -482,24 +483,33 @@ function ProfileForm({ user }: { user: User }) {
               )}
             />
             <FieldError>{form.formState.errors.historyRankScreenshotUrl?.message}</FieldError>
-            <div className="mt-1.5 flex items-center gap-2">
-              <button
+            <div className="mt-2 flex flex-wrap items-center gap-2.5">
+              <Button
                 type="button"
-                className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted transition-colors hover:text-ink"
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
                 onClick={() => setRankExamplesOpen(true)}
               >
-                查看示例
-              </button>
-              <img
-                src="/examples/history-rank-1.png"
-                alt="历史段位截图示例一"
-                className="h-9 w-auto border border-line/60 object-cover"
-              />
-              <img
-                src="/examples/history-rank-2.png"
-                alt="历史段位截图示例二"
-                className="h-9 w-auto border border-line/60 object-cover"
-              />
+                <ImageIcon className="h-4 w-4" />
+                查看示例图
+              </Button>
+              {[1, 2].map((index) => (
+                <button
+                  key={index}
+                  type="button"
+                  title={`点击放大示例${index}`}
+                  aria-label={`点击放大示例${index}`}
+                  onClick={() => setRankExamplesOpen(true)}
+                  className="group relative cursor-zoom-in border border-line/60"
+                >
+                  <img
+                    src={`/examples/history-rank-${index}.png`}
+                    alt={`历史段位截图示例${index}（点击放大）`}
+                    className="h-16 w-auto object-cover transition-opacity group-hover:opacity-75"
+                  />
+                </button>
+              ))}
             </div>
           </Field>
           <Dialog

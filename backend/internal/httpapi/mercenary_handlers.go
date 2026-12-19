@@ -72,6 +72,17 @@ func (h *mercenaryHandler) candidates(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items, "limit": service.MaxMercenaryTeams})
 }
 
+// market 处理 GET /api/mercenary-market?q=：佣兵市场，公开只读。
+// 可接雇佣兵且没有战队的选手全列在这里；邀请按钮由前端按队长身份打 invite 接口。
+func (h *mercenaryHandler) market(c *gin.Context) {
+	items, err := h.svc.MercenaryMarket(c.Query("q"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items, "limit": service.MaxMercenaryTeams})
+}
+
 // invite 处理 POST /api/teams/:id/mercenaries：队长邀请一名选手当本队雇佣兵。
 func (h *mercenaryHandler) invite(c *gin.Context) {
 	id, ok := pathID(c, "id")

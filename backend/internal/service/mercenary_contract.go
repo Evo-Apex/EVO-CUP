@@ -312,7 +312,86 @@ func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string) ([]*M
 	return out, nil
 }
 
-// InviteMercenary 队长邀请一名选手当本队雇佣兵。
+// MercenaryMarketView 是佣兵市场的一行：打开了「可接雇佣兵」且当前没有所属战队的选手。
+type MercenaryMarketView struct {
+	UserID        string  `json:"userId"`
+	Username      string  `json:"username"`
+	Nickname      string  `json:"nickname"`
+	RankTier      string  `json:"rankTier"`
+	RankTierLabel string  `json:"rankTierLabel"`
+	EloRating     float64 `json:"eloRating"`
+	Teams         int     `json:"teams"`
+	AvatarURL     string  `json:"avatarUrl"`
+	Bio           string  `json:"bio"`
+}
+
+// MercenaryMarket 列佣兵市场：mercenary_available 打开、不在任何战队队员表里的活跃账号。
+//
+// 公开只读口径和转会大厅一致：谁都能看；「邀请」动作在前端按队长身份
+// 打到 POST /teams/:id/mercenaries，这里不做资格判定。
+func (s *Service) MercenaryMarket(q string) ([]*MercenaryMarketView, error) {
+	query := s.DB.Model(&model.User{}).
+		Where("mercenary_available = ?", true).
+		Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).Select("user_id")).
+		Where("status = ?", "active")
+	if keyword := strings.TrimSpace(q); keyword != "" {
+		like := "%" + keyword + "%"
+		query = query.Where("username ILIKE ? OR nickname ILIKE ? OR ea_id ILIKE ?", like, like, like)
+	}
+	var users []model.User
+	if err := query.Order("elo_rating DESC, created_at").Limit(mercenaryCandidatesLimit).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(users))
+	for i := range users {
+		ids = append(ids, users[i].ID)
+	}
+	teams := map[string]int{}
+	if len(ids) > 0 {
+		var counts []struct {
+			UserID string
+			N      int
+		}
+		if err := s.DB.Model(&model.MercenaryContract{}).
+			Select("user_id, COUNT(*) AS n").
+			Where("user_id IN ? AND status = ?", ids, MercenaryContractActive).
+			Group("user_id").Scan(&counts).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range counts {
+			teams[row.UserID] = row.N
+		}
+	}
+	out := make([]*MercenaryMarketView, 0, len(users))
+	for i := range users {
+		user := &users[i]
+		elo, _ := playerEloSnapshot(user)
+		out = append(out, &MercenaryMarketView{
+			UserID:        user.ID,
+			Username:      user.Username,
+			Nickname:      user.Nickname,
+			RankTier:      string(user.RankTier),
+			RankTierLabel: model.RankTier(user.RankTier).Label(),
+			EloRating:     elo,
+			Teams:         teams[user.ID],
+			AvatarURL:     user.AvatarURL,
+			Bio:           user.Bio,
+		})
+	}
+	return out, nil
+}
+
+// MercenaryOpenCount 是佣兵市场的开放人数：用户管理顶部数据栏用，
+// 口径和 MercenaryMarket 完全一致（可接佣兵 + 无战队 + 活跃）。
+func (s *Service) MercenaryOpenCount() (int64, error) {
+	var n int64
+	err := s.DB.Model(&model.User{}).
+		Where("mercenary_available = ?", true).
+		Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).Select("user_id")).
+		Where("status = ?", "active").
+		Count(&n).Error
+	return n, err
+}
 func (s *Service) InviteMercenary(actor *model.User, teamID string, in MercenaryInviteInput) (*MercenaryContractView, error) {
 	if actor == nil {
 		return nil, Unauthorized("请先登录")

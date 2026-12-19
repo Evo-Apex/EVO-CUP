@@ -115,6 +115,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 转会：大厅公开只读，池子与报价需要登录
 	api.GET("/transfers", transfers.hall)
 	api.GET("/transfers/pool", authRequired(svc), transfers.pool)
+	api.GET("/mercenary-market", merc.market)
 	api.POST("/transfers/offers", authRequired(svc), transfers.createOffer)
 	api.POST("/transfers/offers/:id/accept", authRequired(svc), transfers.accept)
 	api.POST("/transfers/offers/:id/decline", authRequired(svc), transfers.decline)

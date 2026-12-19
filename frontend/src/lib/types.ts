@@ -871,6 +871,19 @@ export interface MercenaryCandidateView {
   invited: boolean;
 }
 
+/** 佣兵市场的一行（波 J）：可接雇佣兵且没有所属战队的选手，公开只读。 */
+export interface MercenaryMarketRow {
+  userId: string;
+  username: string;
+  nickname: string;
+  rankTier: string;
+  rankTierLabel?: string;
+  eloRating: number;
+  teams: number;
+  avatarUrl?: string;
+  bio?: string;
+}
+
 /** 后台批量删除可操作资源（v24 扩到报名/资讯/反馈）。 */
 export type BulkResource = "users" | "teams" | "tournaments" | "registrations" | "news" | "feedback";
 

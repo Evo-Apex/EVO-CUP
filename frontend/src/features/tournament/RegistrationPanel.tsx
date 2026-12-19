@@ -485,7 +485,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                   ? "队员加雇佣兵不足 3 人（雇佣兵最多算 2 人），无法提交报名。"
                   : (selectedTeam.mercenaryCount ?? 0) > 0
                     ? "本场不允许带雇佣兵，队里要有 3 名队员才能报名。"
-                    : "队里不足 3 人，无法提交报名。先去转会大厅邀请队员。"}
+                    : "队里不足 3 人，无法提交报名。先去招募大厅邀请队员。"}
               </p>
             ) : null}
 

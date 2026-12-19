@@ -38,7 +38,9 @@ func (h *adminHandler) users(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total, "roleCounts": roleCounts})
+	// 佣兵市场开放人数：顶部数据栏的一格，和角色分布同一次请求带回去。
+	mercCount, _ := h.svc.MercenaryOpenCount()
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total, "roleCounts": roleCounts, "mercenaryCount": mercCount})
 }
 
 // suspendUser 停用账号：POST /api/admin/users/:id/suspend（v33 · C9）。
