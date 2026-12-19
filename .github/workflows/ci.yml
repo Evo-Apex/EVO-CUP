@@ -1,4 +1,4 @@
-﻿# ApexNexus 持续集成
+# ApexNexus 持续集成
 #
 # 目标：在 GitHub 托管的 Ubuntu 机器上，用最少的依赖把“代码还能不能编译、测试过不过”卡住。
 # 约定（请勿随手加东西）：
@@ -8,11 +8,11 @@
 #   · 前端包管理器统一用 npm（仓库里提交的是 package-lock.json，因此用 npm ci 保证可复现）。
 name: CI
 
+# 波 O：CI 搬回本地。每推一次 GitHub 就发一封 run 邮件占邮箱，而日常验证
+# 本来就该在本地做完（tools/ci-local.ps1：go vet/test/build + tsc/build +
+# 干净卷 compose 起栈跑 api-e2e）。GitHub 侧只留手动触发：想复查某次提交
+# 或本地机器不在手边时，去 Actions 页点 Run workflow。
 on:
-  push:
-    branches: ["main", "master"]
-  pull_request:
-  # 允许手动触发，排查问题方便
   workflow_dispatch:
 
 # 同一个分支连续推送时，取消上一轮还在跑的流水线，省 runner

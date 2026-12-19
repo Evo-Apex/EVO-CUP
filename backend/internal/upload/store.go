@@ -51,6 +51,7 @@ var kindDirs = map[string]string{
 	// 审核材料：上赛季排位图 / 历史段位图分开存，后台按目录归档、便于人工比对。
 	"rank-proof":   "rank-proof",   // 上赛季排位数据图
 	"history-rank": "history-rank", // 历史段位数据图
+	"announce":     "announce",     // 公告正文粘贴图（波 O）
 }
 
 // 可被调用方用 errors.Is 判定的哨兵错误，httpapi 依赖它们做 413/400/415 映射。

@@ -145,7 +145,7 @@ func (h *uploadHandler) mapError(err error) error {
 		return service.E(http.StatusUnsupportedMediaType, "unsupported_media_type",
 			"仅支持 JPEG/PNG 图片（SVG/GIF/WebP 不予接收）")
 	case errors.Is(err, upload.ErrInvalidKind):
-		return service.BadRequest("kind 只能是 avatar / team-logo / news-cover")
+		return service.BadRequest("kind 只能是 avatar / team-logo / news-cover / rank-proof / history-rank / announce")
 	case errors.Is(err, upload.ErrTooLargeDimension):
 		return service.BadRequest("图片尺寸不能超过 %d×%d 像素", upload.MaxDimension, upload.MaxDimension)
 	case errors.Is(err, upload.ErrInvalidImage):

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { MarkdownBody } from "@/components/markdown/MarkdownBody";
 
 interface ActiveAnnouncement {
   id: string;
@@ -54,13 +55,17 @@ export function AnnouncementPopup() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) dismiss(); }} title={data.title} description={formatDateTime(data.createdAt)} className="max-w-xl">
+    <Dialog open={open} onOpenChange={(next) => { if (!next) dismiss(); }} title={data.title} description={formatDateTime(data.createdAt)} className="max-w-2xl">
       <div className="space-y-4">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-flare/10 text-flare">
             <Megaphone className="h-4.5 w-4.5" />
           </span>
-          <p className="whitespace-pre-wrap text-sm leading-6 text-ink">{data.body || "——"}</p>
+          {data.body.trim() ? (
+            <MarkdownBody source={data.body} className="min-w-0 flex-1" />
+          ) : (
+            <p className="text-sm leading-6 text-ink">——</p>
+          )}
         </div>
         <div className="flex justify-end">
           <Button onClick={dismiss}>我知道了</Button>

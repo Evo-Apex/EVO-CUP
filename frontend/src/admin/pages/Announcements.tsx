@@ -4,17 +4,19 @@
  * 弹窗的「已读」记在用户浏览器（localStorage 按公告 id），所以后台不需要
  * 已读列表：这张表只管内容本身——标题 / 正文 / 发布开关三件套。
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Megaphone, Pencil, Plus, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Megaphone, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { MarkdownBody } from "@/components/markdown/MarkdownBody";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { useAuthStore } from "@/store/auth";
 import {
   ErrorBlock,
   PageHeader,
@@ -66,6 +68,10 @@ export default function Announcements() {
   const queryClient = useQueryClient();
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // 波 O：正文是 Markdown，编辑器给一个「预览 / 编辑」切换，写的时候能看见成品。
+  const [preview, setPreview] = useState(false);
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const [pasting, setPasting] = useState(false);
 
   const listQuery = useQuery({
     queryKey: qk.admin("announcements"),
@@ -118,6 +124,47 @@ export default function Announcements() {
 
   const rows = listQuery.data?.items ?? [];
   const target = confirmDeleteId ? rows.find((row) => row.id === confirmDeleteId) ?? null : null;
+
+  /** 粘贴的图片按光标位置插成 Markdown 图片行；一次贴多张就插多行。 */
+  const insertBody = (text: string) => {
+    const el = bodyRef.current;
+    const pos = el ? el.selectionStart : editor?.body.length ?? 0;
+    setEditor((prev) => (prev ? { ...prev, body: prev.body.slice(0, pos) + text + prev.body.slice(pos) } : prev));
+  };
+
+  /** Ctrl+V 贴图：剪贴板里有图片文件就吃掉这次 paste，走 /uploads?kind=announce。 */
+  const onBodyPaste = async (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData?.items ?? [])
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+    if (files.length === 0) return;
+    event.preventDefault();
+    setPasting(true);
+    const token = useAuthStore.getState().token;
+    const urls: string[] = [];
+    for (const file of files) {
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/uploads?kind=announce", {
+          method: "POST",
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          body: form,
+        });
+        const payload = (await res.json().catch(() => null)) as { data?: { url?: string; message?: string }; message?: string } | null;
+        const url = payload?.data?.url ?? "";
+        if (!res.ok || !url) {
+          throw new Error(payload?.data?.message ?? payload?.message ?? `上传失败（HTTP ${res.status}）`);
+        }
+        urls.push(url);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "贴图上传失败");
+      }
+    }
+    setPasting(false);
+    if (urls.length > 0) insertBody(urls.map((url) => `![贴图](${url})`).join("\n") + "\n");
+  };
 
   return (
     <div className="space-y-6">
@@ -240,14 +287,35 @@ export default function Announcements() {
               />
             </Field>
             <Field>
-              <Label>正文</Label>
-              <Textarea
-                value={editor.body}
-                rows={8}
-                maxLength={4000}
-                placeholder="公告正文，支持换行。"
-                onChange={(event) => setEditor({ ...editor, body: event.target.value })}
-              />
+              <div className="flex items-center justify-between">
+                <Label>正文（Markdown）</Label>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setPreview((value) => !value)}>
+                  {preview ? <EyeOff className="mr-1.5 h-3.5 w-3.5" /> : <Eye className="mr-1.5 h-3.5 w-3.5" />}
+                  {preview ? "回去编辑" : "预览"}
+                </Button>
+              </div>
+              {preview ? (
+                <div className="max-h-96 overflow-y-auto rounded-lg border border-border bg-panel px-4 py-3">
+                  {editor.body.trim() ? (
+                    <MarkdownBody source={editor.body} />
+                  ) : (
+                    <p className="text-sm text-muted">还没有内容，切回编辑写一点。</p>
+                  )}
+                </div>
+              ) : (
+                <Textarea
+                  ref={bodyRef}
+                  value={editor.body}
+                  rows={12}
+                  maxLength={20000}
+                  placeholder={"公告正文，支持 Markdown：标题 / 粗体 / 列表 / 表格 / 代码块 / 链接。\nCtrl+V 粘贴图片会自动上传并插入链接。"}
+                  onChange={(event) => setEditor({ ...editor, body: event.target.value })}
+                  onPaste={(event) => void onBodyPaste(event)}
+                />
+              )}
+              <p className="text-xs text-muted">
+                {pasting ? "图片上传中……" : "支持 Markdown（标题、粗体、列表、表格、代码块、链接、任务清单）；Ctrl+V 粘贴图片自动上传插入。"}
+              </p>
             </Field>
             <Field>
               <Label>人群</Label>

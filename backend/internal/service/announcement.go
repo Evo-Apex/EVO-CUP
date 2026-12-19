@@ -16,7 +16,9 @@ import (
 // 正文 4000 字符够贴一份短规则。超限直接在入口挡掉，不交给数据库报截断。
 const (
 	announcementTitleMax = 160
-	announcementBodyMax  = 4000
+	// 波 O：正文走 Markdown + 粘贴贴图，流程指南级别的公告会超 4000 字——
+	// 上限提到 20000，跟前端 Textarea 的 maxLength 同口径。
+	announcementBodyMax = 20000
 	// announcementListDefault 是后台列表默认条数：公告是低频资源，200 条以内
 	// 一次拉完即可，不做翻页。
 	announcementListDefault = 200
