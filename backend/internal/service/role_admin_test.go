@@ -473,14 +473,14 @@ func TestRolePermissionDiff(t *testing.T) {
 	defaults := map[string]bool{
 		PermTournamentsCreate: true,
 		PermTournamentsDelete: false,
-		PermFeedbackRead:     false,
+		PermFeedbackRead:      false,
 	}
 	now := time.Now().UTC()
 	upserts, resetKeys := rolePermissionDiff("partner", defaults, map[string]bool{
-		PermTournamentsCreate: true,  // 与默认同 → 回收组
-		PermTournamentsDelete: true,  // 与默认异 → 写入 true
-		PermFeedbackRead:     true,   // 与默认异 → 写入 true
-		"bogus.key":          true,   // 不在目录 → 忽略
+		PermTournamentsCreate: true, // 与默认同 → 回收组
+		PermTournamentsDelete: true, // 与默认异 → 写入 true
+		PermFeedbackRead:      true, // 与默认异 → 写入 true
+		"bogus.key":           true, // 不在目录 → 忽略
 	}, "actor-1", now)
 
 	gotUpserts := map[string]bool{}
@@ -504,7 +504,7 @@ func TestRolePermissionDiff(t *testing.T) {
 	upserts2, resetKeys2 := rolePermissionDiff("partner", defaults, map[string]bool{
 		PermTournamentsCreate: true,
 		PermTournamentsDelete: false,
-		PermFeedbackRead:     false,
+		PermFeedbackRead:      false,
 	}, "actor-1", now)
 	if len(upserts2) != 0 || len(resetKeys2) != 3 {
 		t.Fatalf("默认矩阵提交应为 0 写 3 回收，got %d/%d", len(upserts2), len(resetKeys2))

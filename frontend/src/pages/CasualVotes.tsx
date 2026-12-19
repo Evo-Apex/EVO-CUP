@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, addDays, startOfDay } from "date-fns";
-import { CalendarDays, Check, ChevronRight, Loader2, Send } from "lucide-react";
+import { CalendarDays, Check, ChevronRight, Flame, Loader2, Send } from "lucide-react";
 
 import { Seo } from "@/components/Seo";
 import { SectionTitle } from "@/components/hud";
@@ -48,7 +48,7 @@ export default function CasualVotes() {
 
   const summaryQuery = useQuery({
     queryKey: ["casual-votes", "summary"],
-    queryFn: () => api.get<{ items: CasualVoteCell[] }>("/casual-votes/summary"),
+    queryFn: () => api.get<{ items: CasualVoteCell[]; threshold?: number }>("/casual-votes/summary"),
     staleTime: 30_000,
   });
 
@@ -92,6 +92,8 @@ export default function CasualVotes() {
   }, []);
 
   const totalVotes = (summaryQuery.data?.items ?? []).reduce((sum, cell) => sum + cell.count, 0);
+  // 办赛线（波 P10）：summary 回包带着，缺键后端给 60。到线的档期标火苗提示主办。
+  const threshold = summaryQuery.data?.threshold ?? 60;
 
   return (
     <>
@@ -107,8 +109,9 @@ export default function CasualVotes() {
               <GradientText>娱乐赛投票</GradientText>
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-              投出你想打娱乐赛的日子与时段——主办按投票热度开娱乐赛（4 队 3v3），
-              最热的那一档直接排进赛事矩阵。一人可投多格，同格重复提交只更新备注。
+              投出你想打娱乐赛的日子与时段——娱乐赛不限赛制，大逃杀、竞技场都能开，
+              投票热度只是开赛的信号，不锁死任何模式。某一档投到 {threshold} 票，
+              就是提醒主办：该考虑排一场了。一人可投多格，同格重复提交只更新备注。
             </p>
           </div>
           <div className="lg:col-span-4">
@@ -232,18 +235,21 @@ export default function CasualVotes() {
                         {SLOTS.map((option) => {
                           const count = countMap.get(`${key}|${option}`) ?? 0;
                           const mine = mineMap.has(`${key}|${option}`);
+                          const hot = count >= threshold;
                           return (
                             <td key={option} className="border-b border-line/40 px-2 py-1.5 text-center">
                               <span
                                 className={cn(
                                   "inline-flex h-7 w-12 items-center justify-center gap-1 border font-mono text-[12px] tabular-nums transition-colors",
                                   count === 0 && "border-line/40 text-muted/40",
-                                  count > 0 && !mine && "border-ember/40 bg-ember/10 text-ember",
+                                  count > 0 && !mine && !hot && "border-ember/40 bg-ember/10 text-ember",
                                   count > 0 && mine && "border-flare/60 bg-flare/10 text-flare",
+                                  hot && "border-flare/70 bg-flare/15 text-flare",
                                 )}
-                                title={mine ? "你投过这格" : undefined}
+                                title={hot ? `达到办赛线 ${threshold} 票，主办可以考虑开一场` : undefined}
                               >
                                 {count > 0 ? count : "·"}
+                                {hot ? <Flame className="h-2.5 w-2.5" /> : null}
                                 {mine && count > 0 ? <Check className="h-2.5 w-2.5" /> : null}
                               </span>
                             </td>
@@ -257,7 +263,9 @@ export default function CasualVotes() {
             </div>
             <p className="mt-3 flex items-center gap-1.5 text-[12px] text-muted">
               <ChevronRight className="h-3 w-3 text-ember" />
-              橙色是有票的档期，描边金色的是你投过的格子；主办按最热档期开赛。
+              橙色是有票的档期，描边金色的是你投过的格子；
+              <Flame className="h-3 w-3 text-flare" />
+              满 {threshold} 票标火苗：符合办赛时间段，主办考虑开一场。
             </p>
           </Card>
         </div>

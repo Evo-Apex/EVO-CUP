@@ -27,6 +27,8 @@ const baseSchema = z.object({
    * 所以必填（前端给默认值，不给空的选项）。
    */
   mode: z.enum(["battle_royale", "casual", "arena"]),
+  /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
+  map: z.string().max(48, "地图 id 最多 48 个字符"),
   maxTeams: z
     .number({ invalid_type_error: "请填写队伍上限" })
     .int("队伍上限需为整数")

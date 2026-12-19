@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BarChart3, RefreshCw, Trash2, Vote } from "lucide-react";
+import { AlertTriangle, BarChart3, Flame, RefreshCw, Save, Trash2, Vote } from "lucide-react";
 
 import { PageHeader, SectionTitle } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/form";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -44,7 +45,22 @@ export function CasualVotesAdmin() {
   });
   const summaryQuery = useQuery({
     queryKey: ["casual-votes", "summary"],
-    queryFn: () => api.get<{ items: CasualVoteCell[] }>("/casual-votes/summary"),
+    queryFn: () => api.get<{ items: CasualVoteCell[]; threshold?: number }>("/casual-votes/summary"),
+  });
+
+  // 办赛线（波 P10）：设置键 casual_vote.threshold，缺键 60。
+  // 到线的档期 = 符合办赛时间段：前台公开页标火苗，这里列清单。
+  const threshold = summaryQuery.data?.threshold ?? 60;
+  const [thresholdDraft, setThresholdDraft] = useState(() => String(threshold));
+  useEffect(() => {
+    setThresholdDraft(String(summaryQuery.data?.threshold ?? 60));
+  }, [summaryQuery.data?.threshold]);
+  const saveThreshold = useMutation({
+    mutationFn: (value: number) =>
+      api.patch<unknown>("/admin/settings", { casualVoteThreshold: value }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["casual-votes"] });
+    },
   });
 
   const invalidate = () => {
@@ -64,6 +80,11 @@ export function CasualVotesAdmin() {
 
   const items = query.data?.items ?? [];
   const cells = summaryQuery.data?.items ?? [];
+  // 到线档期清单（波 P10）：票数 ≥ 办赛线 = 符合办赛时间段。
+  const qualifyingSlots = useMemo(
+    () => cells.filter((cell) => cell.count >= threshold),
+    [cells, threshold],
+  );
 
   const stats = useMemo(() => {
     const voters = new Set(items.map((row) => row.userId)).size;
@@ -148,6 +169,67 @@ export function CasualVotesAdmin() {
           <div className="mt-1.5 font-display text-2xl font-bold leading-none tabular-nums text-ion">{stats.top.slot}</div>
         </div>
       </div>
+
+      {/* 办赛线参数（波 P10） */}
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <SectionTitle title="办赛线参数" hint="VOTE THRESHOLD / 符合办赛时间段" />
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[12px] text-muted">到线票数</span>
+            <Input
+              type="number"
+              min={1}
+              max={500}
+              className="h-8 w-24 font-mono text-[13px]"
+              value={thresholdDraft}
+              onChange={(event) => setThresholdDraft(event.target.value)}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={
+                saveThreshold.isPending ||
+                thresholdDraft === "" ||
+                Number(thresholdDraft) === threshold ||
+                Number(thresholdDraft) < 1 ||
+                Number(thresholdDraft) > 500
+              }
+              onClick={() => saveThreshold.mutate(Number(thresholdDraft))}
+            >
+              <Save className="h-3 w-3" />
+              保存
+            </Button>
+          </div>
+          <span className="font-mono text-[12px] text-muted">
+            某一档票数 ≥ 办赛线 = 符合办赛时间段，前台标火苗提示主办开赛。
+          </span>
+        </div>
+        {saveThreshold.isError ? (
+          <p className="mt-2 font-mono text-[12px] text-flare">
+            {(saveThreshold.error as Error)?.message ?? "保存失败"}
+          </p>
+        ) : null}
+        <div className="mt-3 border-t border-line/40 pt-3">
+          <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+            <Flame className="h-3 w-3 text-flare" />
+            符合办赛时间段（≥ {threshold} 票）· {qualifyingSlots.length} 档
+          </div>
+          {qualifyingSlots.length === 0 ? (
+            <p className="mt-2 text-[12px] text-muted">还没有档期到线。</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {qualifyingSlots.map((cell) => (
+                <span
+                  key={`${cell.playDate}|${cell.slot}`}
+                  className="inline-flex items-center gap-1 border border-flare/50 bg-flare/10 px-2 py-1 font-mono text-[11px] tabular-nums text-flare"
+                >
+                  {cell.playDate} {cell.slot} · {cell.count} 票
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </Card>
 
       {/* 图表 */}
       <div className="grid gap-4 lg:grid-cols-2">

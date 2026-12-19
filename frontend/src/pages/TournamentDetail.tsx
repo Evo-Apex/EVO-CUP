@@ -49,7 +49,7 @@ import { RewardsCard } from "@/features/tournament/RewardsCard";
 import StandingsTable from "@/features/tournament/StandingsTable";
 import { useSecondTick, useTournamentStream } from "@/features/tournament/useTournamentStream";
 import { ApiError, api, qk } from "@/lib/api";
-import { mapLabel } from "@/lib/maps";
+import { mapLabel, tournamentMapLabel } from "@/lib/maps";
 import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
@@ -533,7 +533,10 @@ export default function TournamentDetail() {
       {/* 12 栏主体：主列 8 + 侧栏 4 */}
       <div className="grid items-start gap-5 lg:grid-cols-12">
         <div className="min-w-0 space-y-6 lg:col-span-8">
-          <LandingBoard tournamentId={tournament.id} />
+          {/* 落点是大逃杀概念：娱乐 / 竞技场不出落点板（波 P10 爸爸口径）。 */}
+          {tournament.mode === "battle_royale" ? (
+            <LandingBoard tournamentId={tournament.id} />
+          ) : null}
           <Tabs value={tab} onValueChange={setTab} defaultValue="standings">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <TabsList>
@@ -732,17 +735,21 @@ export default function TournamentDetail() {
             </div>
             {/* 2026-12-15 去掉了来源、比赛模式、每队人数、单局击杀上限、报名截止（维护者定的） */}
             <dl className="mt-2 divide-y divide-line/40 text-xs">
-              <div className="flex items-center justify-between gap-3 py-1.5">
-                <dt className="text-muted">落点</dt>
-                <dd className="text-right font-display text-sm tracking-wide text-ink">
-                  {landingModeLabel(tournament.landingMode)}
-                </dd>
-              </div>
-              {tournament.landingMaps.length > 0 ? (
+              {tournament.mode === "battle_royale" ? (
+                <div className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-muted">落点</dt>
+                  <dd className="text-right font-display text-sm tracking-wide text-ink">
+                    {landingModeLabel(tournament.landingMode)}
+                  </dd>
+                </div>
+              ) : null}
+              {(tournament.map || tournament.landingMaps.length > 0) ? (
                 <div className="flex items-center justify-between gap-3 py-1.5">
                   <dt className="text-muted">地图</dt>
                   <dd className="text-right font-display text-sm tracking-wide text-ink">
-                    {tournament.landingMaps.map(mapLabel).join("、")}
+                    {tournament.map
+                      ? tournamentMapLabel(tournament.map)
+                      : tournament.landingMaps.map(mapLabel).join("、")}
                   </dd>
                 </div>
               ) : null}

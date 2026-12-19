@@ -26,6 +26,9 @@ export interface CreateApplicationInput {
   /** ISO8601（RFC3339），由 datetime-local 本地时间转换而来。 */
   scheduledAt: string;
   contact: string;
+  /** 地图 id（波 P10）：模式白名单里的值，空串 = 不选。 */
+  map?: string;
+  mode?: string;
 }
 
 export interface ReviewApplicationResult {

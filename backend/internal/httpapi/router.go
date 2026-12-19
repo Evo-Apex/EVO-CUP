@@ -67,6 +67,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	landing := &landingHandler{svc: svc}
 	players := &playerHandler{svc: svc}
 	organizers := &organizerHandler{svc: svc}
+	teamInvites := &tournamentTeamInviteHandler{svc: svc}
 	adminExtra := &adminExtraHandler{svc: svc}
 	adminTeam := &adminTeamHandler{svc: svc}
 	adminVerify := &adminVerifyHandler{svc: svc}
@@ -234,6 +235,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/lft/invites", authRequired(svc), lft.invite)
 	api.POST("/invites/:id/accept", authRequired(svc), lft.accept)
 	api.POST("/invites/:id/decline", authRequired(svc), lft.decline)
+	// 波 P10：战队级赛事邀请（队长回应）。
+	api.GET("/me/tournament-invites", authRequired(svc), teamInvites.list)
+	api.POST("/me/tournament-invites/:id/accept", authRequired(svc), teamInvites.accept)
+	api.POST("/me/tournament-invites/:id/decline", authRequired(svc), teamInvites.decline)
 
 	// 报名 / 房间码（签到 2026-12-15 取消，/tournaments/:id/checkin 一起删了）
 	api.POST("/tournaments/:id/register", authRequired(svc), tournaments.register)
@@ -275,6 +280,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	org.POST("/registrations/bulk-delete", organizers.bulkDelete)
 	org.POST("/registrations/actions", organizers.registrationBulkAction)
 	org.POST("/registrations/:id/actions", organizers.registrationAction)
+	// 波 P10：主办在「我的赛事」里邀请战队，对方队长回应。
+	org.GET("/tournaments/:id/invites", teamInvites.listOrg)
+	org.POST("/tournaments/:id/invites", teamInvites.create)
 
 	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
 	admin := api.Group("/admin", authRequired(svc), adminOnly(svc))

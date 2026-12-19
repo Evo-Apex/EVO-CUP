@@ -576,7 +576,10 @@ type Tournament struct {
 	DropOrder StringList `gorm:"type:jsonb" json:"dropOrder"`
 	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
 	DropMode DropMode `gorm:"size:16;not null;default:random" json:"dropMode"`
-	TeamSize int      `gorm:"not null;default:3" json:"teamSize"`
+	// Map 是本场打的地图（波 P10）：id 取自 tournament_maps.go 的模式白名单，
+	// 空串 = 没选。大逃杀选六张大图、竞技场选竞技场图、娱乐赛取并集。
+	Map      string `gorm:"size:48;not null;default:''" json:"map"`
+	TeamSize int    `gorm:"not null;default:3" json:"teamSize"`
 	// MercenaryEnabled 是否允许雇佣兵临时补位（每队首发最多 2 名雇佣兵）。
 	MercenaryEnabled bool `gorm:"not null;default:false" json:"mercenaryEnabled"`
 	// ReviewRequired 报名审核闸（波 L）：低段位赛要人工过队长材料。
@@ -844,12 +847,14 @@ func (s ApplicationStatus) Valid() bool {
 // TournamentApplication 是社区玩家提交的办赛申请。
 // 审核通过时后台据此自动创建一场 draft 赛事（见 service.ReviewTournamentApplication）。
 type TournamentApplication struct {
-	ID          string            `gorm:"type:uuid;primaryKey" json:"id"`
-	ApplicantID string            `gorm:"type:uuid;index;not null" json:"applicantId"`
-	Title       string            `gorm:"size:120;not null" json:"title"`
-	Description string            `gorm:"size:2000" json:"description"`
-	Format      Format            `gorm:"size:16;not null;default:points" json:"format"`
-	Mode        TournamentMode    `gorm:"size:16;not null;default:battle_royale" json:"mode"`
+	ID          string         `gorm:"type:uuid;primaryKey" json:"id"`
+	ApplicantID string         `gorm:"type:uuid;index;not null" json:"applicantId"`
+	Title       string         `gorm:"size:120;not null" json:"title"`
+	Description string         `gorm:"size:2000" json:"description"`
+	Format      Format         `gorm:"size:16;not null;default:points" json:"format"`
+	Mode        TournamentMode `gorm:"size:16;not null;default:battle_royale" json:"mode"`
+	// Map 是申请里选定的地图（波 P10）：审核通过落草稿时带进赛事。
+	Map         string            `gorm:"size:48;not null;default:''" json:"map"`
 	MaxTeams    int               `gorm:"not null;default:20" json:"maxTeams"`
 	ScheduledAt time.Time         `json:"scheduledAt"`
 	Contact     string            `gorm:"size:160" json:"contact"`

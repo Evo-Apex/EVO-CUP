@@ -117,6 +117,19 @@ func (s *Service) CasualVoteSummary() ([]CasualVoteCell, error) {
 	return rows, nil
 }
 
+// CasualVoteThreshold 返回当前办赛线（设置键 casual_vote.threshold，缺键 60）：
+// summary 回包带着它，前台画「到线提示」、后台标「符合办赛时间段」共用一个数。
+func (s *Service) CasualVoteThreshold() int {
+	if s == nil || s.DB == nil {
+		return casualVoteThresholdDefault
+	}
+	var row model.Setting
+	if err := s.DB.Where("key = ?", SettingCasualVoteThreshold).First(&row).Error; err != nil {
+		return casualVoteThresholdDefault
+	}
+	return parseCasualVoteThreshold(row.Value)
+}
+
 // MyCasualVotes 是当前登录者的票：前台高亮自己投过的格子用。
 func (s *Service) MyCasualVotes(user *model.User) ([]*model.CasualVote, error) {
 	if user == nil || user.ID == "" {

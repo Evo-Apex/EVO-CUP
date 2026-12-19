@@ -92,6 +92,8 @@ type settingsUpdateInput struct {
 	EVOLock     *bool            `json:"evoLock"`
 	BackupDaily *bool            `json:"backupDaily"`
 	BackupKeep  *int             `json:"backupKeep"`
+	// CasualVoteThreshold 是娱乐赛投票办赛线（波 P10），权限 casualVotes.manage。
+	CasualVoteThreshold *int `json:"casualVoteThreshold"`
 }
 
 // update 保存站点设置：PATCH /api/admin/settings → {evoDomains, evoLock, backupDaily, backupKeep}
@@ -104,9 +106,10 @@ func (h *settingsHandler) update(c *gin.Context) {
 		return
 	}
 	input := service.SettingsInput{
-		EVOLock:     in.EVOLock,
-		BackupDaily: in.BackupDaily,
-		BackupKeep:  in.BackupKeep,
+		EVOLock:             in.EVOLock,
+		BackupDaily:         in.BackupDaily,
+		BackupKeep:          in.BackupKeep,
+		CasualVoteThreshold: in.CasualVoteThreshold,
 	}
 	if in.EVODomains != nil {
 		list := []string(*in.EVODomains)

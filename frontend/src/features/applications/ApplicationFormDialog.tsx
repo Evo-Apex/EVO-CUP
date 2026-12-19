@@ -18,6 +18,7 @@ import {
 import { applicationKeys, createApplication } from "@/features/applications/api";
 import { applicationSchema, type ApplicationFormValues } from "@/features/applications/schema";
 import type { CreateApplicationInput } from "@/features/applications/types";
+import { mapOptionsForMode } from "@/lib/maps";
 import type { TournamentMode } from "@/lib/types";
 
 /** Date → `<input type="datetime-local">` 需要的本地时间串（不带时区）。 */
@@ -45,6 +46,7 @@ function buildDefaults(): ApplicationFormValues {
     description: "",
     format: "points",
     mode: DEFAULT_MODE,
+    map: "",
     maxTeams: tournamentModeDefaultTeams(DEFAULT_MODE),
     scheduledAt: defaultScheduledAt(),
     contact: "",
@@ -91,6 +93,11 @@ export function ApplicationFormDialog({
       shouldDirty: true,
       shouldValidate: true,
     });
+    // 波 P10：换模式时旧地图可能不在新白名单里，不在就清掉。
+    const current = form.getValues("map");
+    if (current && !mapOptionsForMode(next).some((option) => option.id === current)) {
+      form.setValue("map", "", { shouldDirty: true });
+    }
   };
 
   const mutation = useMutation({
@@ -102,6 +109,7 @@ export function ApplicationFormDialog({
         description: values.description.trim(),
         format: values.format,
         mode: values.mode,
+        map: values.map,
         maxTeams: values.maxTeams,
         scheduledAt: new Date(values.scheduledAt).toISOString(),
         contact: values.contact.trim(),
@@ -194,6 +202,19 @@ export function ApplicationFormDialog({
               {modeMeta.rule}
             </p>
             <FieldError>{form.formState.errors.mode?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="application-map">地图（可选，按模式白名单）</Label>
+            <Select id="application-map" {...form.register("map")}>
+              <option value="">未选地图</option>
+              {mapOptionsForMode(mode).map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </Select>
+            <FieldError>{form.formState.errors.map?.message}</FieldError>
           </Field>
         </div>
 

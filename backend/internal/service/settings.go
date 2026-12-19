@@ -47,6 +47,8 @@ type SettingsInput struct {
 	EVOLock     *bool
 	BackupDaily *bool
 	BackupKeep  *int
+	// CasualVoteThreshold 是娱乐赛投票办赛线（波 P10）：权限跟 casualVotes.manage 走。
+	CasualVoteThreshold *int
 }
 
 // AdminSettings 读取后台设置（要 settings.manage）。
@@ -66,7 +68,7 @@ func (s *Service) adminSettings() (AdminSettingsView, error) {
 	}
 	var rows []model.Setting
 	if err := s.DB.Where("key IN ?", []string{
-		SettingEVODomains, SettingEVOLock, SettingBackupDaily, SettingBackupKeep,
+		SettingEVODomains, SettingEVOLock, SettingBackupDaily, SettingBackupKeep, SettingCasualVoteThreshold,
 	}).Find(&rows).Error; err != nil {
 		return empty, ErrFromDB(err, "读取站点设置失败")
 	}
@@ -90,7 +92,8 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (AdminSett
 	// 管备份的运维也不必能改「玩家从哪个域名进来」。
 	wantsTheme := in.EVODomains != nil || in.EVOLock != nil
 	wantsBackup := in.BackupDaily != nil || in.BackupKeep != nil
-	if !wantsTheme && !wantsBackup {
+	wantsVote := in.CasualVoteThreshold != nil
+	if !wantsTheme && !wantsBackup && !wantsVote {
 		return empty, BadRequest("没有要更新的设置")
 	}
 	if wantsTheme {
@@ -100,6 +103,11 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (AdminSett
 	}
 	if wantsBackup {
 		if err := s.RequirePermissionForUser(actor, PermSettingsManage); err != nil {
+			return empty, err
+		}
+	}
+	if wantsVote {
+		if err := s.RequirePermissionForUser(actor, PermCasualVotesManage); err != nil {
 			return empty, err
 		}
 	}
@@ -119,6 +127,13 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (AdminSett
 			return empty, err
 		}
 		keep = normalized
+	}
+	voteThreshold := 0
+	if in.CasualVoteThreshold != nil {
+		if *in.CasualVoteThreshold < 1 || *in.CasualVoteThreshold > 500 {
+			return empty, BadRequest("办赛线需在 1-500 之间")
+		}
+		voteThreshold = *in.CasualVoteThreshold
 	}
 	if s.DB == nil {
 		return empty, databaseUnavailable()
@@ -163,6 +178,15 @@ func (s *Service) UpdateSettings(actor *model.User, in SettingsInput) (AdminSett
 		rows = append(rows, &model.Setting{
 			Key:       SettingBackupKeep,
 			Value:     strconv.Itoa(keep),
+			UpdatedBy: actor.ID,
+			UpdatedAt: now,
+		})
+	}
+	if in.CasualVoteThreshold != nil {
+		current.CasualVoteThreshold = voteThreshold
+		rows = append(rows, &model.Setting{
+			Key:       SettingCasualVoteThreshold,
+			Value:     strconv.Itoa(voteThreshold),
 			UpdatedBy: actor.ID,
 			UpdatedAt: now,
 		})
@@ -272,7 +296,7 @@ func (s *Service) PublicSettings() (PublicSettings, error) {
 		return PublicSettings{EVODomains: []string{}}, databaseUnavailable()
 	}
 	var rows []model.Setting
-	if err := s.DB.Where("key IN ?", []string{SettingEVODomains, SettingEVOLock, SettingThemeDefaultSkin, SettingThemeDisabledSkins, SettingThemeRoleAccess}).
+	if err := s.DB.Where("key IN ?", []string{SettingEVODomains, SettingEVOLock, SettingThemeDefaultSkin, SettingThemeDisabledSkins, SettingThemeRoleAccess, SettingCasualVoteThreshold}).
 		Find(&rows).Error; err != nil {
 		return PublicSettings{EVODomains: []string{}}, ErrFromDB(err, "读取站点设置失败")
 	}
@@ -298,6 +322,9 @@ type PublicSettings struct {
 	// RoleAccess 是「主题 × 角色」矩阵：皮肤 → 允许使用该皮肤的角色键列表。
 	// 缺键 = 全员开放；有键 = 白名单（空列表 = 谁都用不了，默认主题除外）。
 	RoleAccess map[string][]string `json:"roleAccess"`
+	// CasualVoteThreshold 是娱乐赛投票的办赛线（波 P10）：某个档期票数到线，
+	// 前台提示「考虑开一场」，后台也拿它标符合办赛时间段。缺键 = 60。
+	CasualVoteThreshold int `json:"casualVoteThreshold"`
 }
 
 const (
@@ -312,6 +339,11 @@ const (
 	SettingThemeDisabledSkins = "theme.disabledSkins"
 	// SettingThemeRoleAccess 是主题×角色矩阵键（JSON：皮肤 → 角色键列表）。
 	SettingThemeRoleAccess = "theme.roleAccess"
+
+	// SettingCasualVoteThreshold 是娱乐赛投票办赛线（波 P10，正整数 1-500）。
+	SettingCasualVoteThreshold = "casual_vote.threshold"
+	// casualVoteThresholdDefault 是缺键时的办赛线：爸爸 2026-12-19 口径 60 票。
+	casualVoteThresholdDefault = 60
 
 	// evoDomainMaxCount 是域名列表上限。
 	//
@@ -329,9 +361,10 @@ const (
 // 备份开关 / 保留天数有意不认：它们只属于后台视图（AdminSettingsView）。
 func settingsFromRows(rows []model.Setting) PublicSettings {
 	out := PublicSettings{
-		EVODomains:    []string{},
-		DisabledSkins: []string{},
-		RoleAccess:    map[string][]string{},
+		EVODomains:          []string{},
+		DisabledSkins:       []string{},
+		RoleAccess:          map[string][]string{},
+		CasualVoteThreshold: casualVoteThresholdDefault,
 	}
 	for _, row := range rows {
 		switch row.Key {
@@ -345,9 +378,20 @@ func settingsFromRows(rows []model.Setting) PublicSettings {
 			out.DisabledSkins = parseSkinList(row.Value)
 		case SettingThemeRoleAccess:
 			out.RoleAccess = parseRoleAccess(row.Value)
+		case SettingCasualVoteThreshold:
+			out.CasualVoteThreshold = parseCasualVoteThreshold(row.Value)
 		}
 	}
 	return out
+}
+
+// parseCasualVoteThreshold 读办赛线：脏行回默认 60，读路径不报错。
+func parseCasualVoteThreshold(raw string) int {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || value < 1 || value > 500 {
+		return casualVoteThresholdDefault
+	}
+	return value
 }
 
 // adminSettingsFromRows 把设置行投影成后台视图：公开块 + 自动备份配置（纯函数）。

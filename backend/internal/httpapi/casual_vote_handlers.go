@@ -37,7 +37,7 @@ func (h *casualVoteHandler) summary(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": cells})
+	respondOK(c, http.StatusOK, gin.H{"items": cells, "threshold": h.svc.CasualVoteThreshold()})
 }
 
 func (h *casualVoteHandler) mine(c *gin.Context) {

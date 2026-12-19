@@ -137,7 +137,7 @@ func TestDefaultRolePermissions(t *testing.T) {
 			PermTeamsMembers, PermTeamsManage,
 			PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete, PermTournamentsManage,
 			PermRegistrationsManage, PermEloManage, PermNewsPublish, PermNewsManage,
-		PermAnnouncementsManage,
+			PermAnnouncementsManage,
 			PermChatDelete, PermChatManage, PermApplicationsReview,
 		}},
 		{role: string(model.RoleOrganizer), trueK: []string{

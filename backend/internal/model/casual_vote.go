@@ -12,11 +12,11 @@ import "time"
 //     同档的票归到一起，自由文本会把「19点 / 19:00 / 晚上七点」拆成三堆；
 //   - 不设状态机：开完赛主办删行即可，deleted 标记没有下游消费方。
 type CasualVote struct {
-	ID       string `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID   string `gorm:"type:uuid;not null;index:idx_casual_votes_user_date_slot,unique,priority:1" json:"userId"`
-	PlayDate string `gorm:"size:10;not null;index:idx_casual_votes_user_date_slot,unique,priority:2" json:"playDate"`
-	Slot     string `gorm:"size:16;not null;index:idx_casual_votes_user_date_slot,unique,priority:3" json:"slot"`
-	Note     string `gorm:"size:200;not null;default:''" json:"note"`
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID    string    `gorm:"type:uuid;not null;index:idx_casual_votes_user_date_slot,unique,priority:1" json:"userId"`
+	PlayDate  string    `gorm:"size:10;not null;index:idx_casual_votes_user_date_slot,unique,priority:2" json:"playDate"`
+	Slot      string    `gorm:"size:16;not null;index:idx_casual_votes_user_date_slot,unique,priority:3" json:"slot"`
+	Note      string    `gorm:"size:200;not null;default:''" json:"note"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 

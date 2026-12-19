@@ -47,6 +47,8 @@ type ApplicationInput struct {
 	Contact     string    `json:"contact"`
 	// Mode 决定默认队伍上限与每队人数；空值回落大逃杀。
 	Mode string `json:"mode"`
+	// Map 是选定的地图（波 P10）：模式白名单里的 id，空串 = 没选。
+	Map string `json:"map"`
 }
 
 // CreateTournamentApplication 玩家提交一条办赛申请，状态固定为 pending。
@@ -90,6 +92,10 @@ func (s *Service) CreateTournamentApplication(user *model.User, in ApplicationIn
 	if err != nil {
 		return nil, err
 	}
+	mapID, err := normalizeTournamentMap(mode, in.Map)
+	if err != nil {
+		return nil, err
+	}
 
 	// 待审申请数量上限：避免同一个人把审批队列灌满。
 	var pending int64
@@ -109,6 +115,7 @@ func (s *Service) CreateTournamentApplication(user *model.User, in ApplicationIn
 		Description: description,
 		Format:      format,
 		Mode:        mode,
+		Map:         mapID,
 		MaxTeams:    maxTeams,
 		ScheduledAt: scheduledAt,
 		Contact:     contact,
@@ -269,6 +276,12 @@ func (s *Service) createDraftTournamentForApplication(app *model.TournamentAppli
 		maxTeams = mode.DefaultMaxTeams()
 	}
 
+	// 波 P10：娱乐与竞技场的赛制固定 1 场（爸爸口径），大逃杀才吃 6 场默认值。
+	totalMatches := applicationDefaultMatches
+	if mode == model.ModeCasual || mode == model.ModeArena {
+		totalMatches = 1
+	}
+
 	tournament := &model.Tournament{
 		ID:                  uuid.NewString(),
 		Slug:                s.uniqueSlug(app.Title),
@@ -283,8 +296,9 @@ func (s *Service) createDraftTournamentForApplication(app *model.TournamentAppli
 		TeamSize:            mode.TeamSize(),
 		Format:              format,
 		MatchPointThreshold: threshold,
-		TotalMatches:        applicationDefaultMatches,
+		TotalMatches:        totalMatches,
 		DropMap:             defaultDropMap,
+		Map:                 app.Map,
 		Status:              model.TStatusDraft,
 		CreatedBy:           app.ApplicantID,
 	}

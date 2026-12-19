@@ -7,6 +7,7 @@ import {
   Plus,
   ShieldAlert,
   Trophy,
+  UserPlus,
   Users,
   UsersRound,
 } from "lucide-react";
@@ -16,7 +17,7 @@ import { toast } from "sonner";
 
 import { Seo } from "@/components/Seo";
 import { StartTimePicker } from "@/components/StartTimePicker";
-import { EmptyState, PageHeader, TournamentStatusBadge } from "@/components/hud";
+import { EmptyState, PageHeader, SectionTitle, TournamentStatusBadge } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -32,7 +33,7 @@ import {
 import { landingModeLabel } from "@/features/landing/meta";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { mapLabel } from "@/lib/maps";
+import { mapLabel, mapOptionsForMode, tournamentMapLabel } from "@/lib/maps";
 import { TeamManagePanel } from "@/admin/components/TeamManageDialog";
 import type { TournamentView } from "@/lib/types";
 import { isAdmin, useAuthStore } from "@/store/auth";
@@ -43,6 +44,7 @@ interface EditValues {
   startsAt: string;
   totalMatches: string;
   roomCode: string;
+  map: string;
   landing: LandingSetting;
 }
 
@@ -61,6 +63,7 @@ function buildDefaults(tournament: TournamentView): EditValues {
     startsAt: toLocalInput(tournament.startsAt),
     totalMatches: String(tournament.totalMatches),
     roomCode: "",
+    map: tournament.map ?? "",
     landing: landingSettingOf(tournament),
   };
 }
@@ -78,6 +81,7 @@ function buildPatch(initial: EditValues, next: EditValues): Record<string, unkno
   }
   if (next.totalMatches !== initial.totalMatches) patch.totalMatches = Number(next.totalMatches);
   if (next.roomCode.trim().length > 0) patch.roomCode = next.roomCode.trim();
+  if (next.map !== initial.map) patch.map = next.map;
   return { ...patch, ...landingChanges(initial.landing, next.landing) };
 }
 
@@ -200,15 +204,32 @@ function EditTournamentDialog({
               onChange={(event) => setValues({ ...values, totalMatches: event.target.value })}
             />
           </Field>
+          <Field>
+            <Label htmlFor="org-map">地图（波 P10：按模式白名单选）</Label>
+            <Select
+              id="org-map"
+              value={values.map}
+              onChange={(event) => setValues({ ...values, map: event.target.value })}
+            >
+              <option value="">未选地图</option>
+              {mapOptionsForMode(tournament?.mode ?? "battle_royale").map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
-        <LandingSettingField
-          id="org-landing"
-          value={values.landing}
-          teams={tournament?.maxTeams}
-          locked={!landingOpen}
-          error={landingError(values.landing)}
-          onChange={(landing) => setValues({ ...values, landing })}
-        />
+        {tournament?.mode === "battle_royale" ? (
+          <LandingSettingField
+            id="org-landing"
+            value={values.landing}
+            teams={tournament?.maxTeams}
+            locked={!landingOpen}
+            error={landingError(values.landing)}
+            onChange={(landing) => setValues({ ...values, landing })}
+          />
+        ) : null}
 
         {error ? (
           <p className="border border-ember/40 bg-ember/10 px-3 py-2 text-[13px] leading-relaxed text-ember">
@@ -229,7 +250,9 @@ function TournamentCard({
 }) {
   // 波 P7：卡片上直接开「战队管理」——邀请队伍进自己的赛事、移出、替补顶上，
   // 接口走 /organizer/* 前缀，归属闸在服务层按 CreatedBy 判。
+  // 波 P10：另加「邀请战队」——队级邀请，对方队长在邀请弹窗里接受/拒绝。
   const [manageOpen, setManageOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   return (
     <article className="hud-frame clip-notch-sm relative overflow-hidden border border-line/70 bg-panel/60 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -257,6 +280,14 @@ function TournamentCard({
             <UsersRound className="h-3.5 w-3.5" />
             战队管理
           </Button>
+          <Button
+            size="sm"
+            variant={inviteOpen ? "primary" : "secondary"}
+            onClick={() => setInviteOpen((value) => !value)}
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            邀请战队
+          </Button>
           <Button size="sm" variant="secondary" onClick={() => onEdit(tournament)}>
             <Edit3 className="h-3.5 w-3.5" />
             编辑
@@ -273,13 +304,15 @@ function TournamentCard({
           <dt className="text-[11px] uppercase tracking-[0.2em] text-muted/70">地图</dt>
           <dd className="mt-0.5 inline-flex items-center gap-1 text-ink">
             <MapPin className="h-3 w-3 text-ember" aria-hidden />
-            {tournament.landingMaps.map(mapLabel).join("、") || "—"}
+            {tournamentMapLabel(tournament.map) || tournament.landingMaps.map(mapLabel).join("、") || "—"}
           </dd>
         </div>
-        <div>
-          <dt className="text-[11px] uppercase tracking-[0.2em] text-muted/70">落点</dt>
-          <dd className="mt-0.5 text-ink">{landingModeLabel(tournament.landingMode)}</dd>
-        </div>
+        {tournament.mode === "battle_royale" ? (
+          <div>
+            <dt className="text-[11px] uppercase tracking-[0.2em] text-muted/70">落点</dt>
+            <dd className="mt-0.5 text-ink">{landingModeLabel(tournament.landingMode)}</dd>
+          </div>
+        ) : null}
         <div>
           <dt className="text-[11px] uppercase tracking-[0.2em] text-muted/70">已打局数</dt>
           <dd className="mt-0.5 text-ink">
@@ -295,14 +328,22 @@ function TournamentCard({
         >
           赛事详情
         </Link>
-        <Link
-          to={`/tournaments/${tournament.id}#landing`}
-          className="inline-flex items-center gap-1.5 border border-line/70 px-2.5 py-1.5 font-mono text-[12px] uppercase tracking-[0.14em] text-ink transition-colors hover:border-ember hover:text-ember"
-        >
-          <MapPin className="h-3 w-3" aria-hidden />
-          落点
-        </Link>
+        {tournament.mode === "battle_royale" ? (
+          <Link
+            to={`/tournaments/${tournament.id}#landing`}
+            className="inline-flex items-center gap-1.5 border border-line/70 px-2.5 py-1.5 font-mono text-[12px] uppercase tracking-[0.14em] text-ink transition-colors hover:border-ember hover:text-ember"
+          >
+            <MapPin className="h-3 w-3" aria-hidden />
+            落点
+          </Link>
+        ) : null}
       </div>
+
+      {inviteOpen ? (
+        <div className="mt-4 border-t border-line/60 pt-4">
+          <InviteTeamsDialog tournament={tournament} onOpenChange={setInviteOpen} />
+        </div>
+      ) : null}
 
       {manageOpen ? (
         <div className="mt-4 border-t border-line/60 pt-4">
@@ -476,6 +517,7 @@ function CreateTournamentDialog({
     title: "",
     description: "",
     mode: "casual",
+    map: "",
     startsAt: "",
   });
   const [error, setError] = useState<string | null>(null);
@@ -486,6 +528,8 @@ function CreateTournamentDialog({
         title: values.title.trim(),
         description: values.description.trim(),
         mode: values.mode,
+        // 波 P10：地图按模式白名单选，空串 = 不选。
+        map: values.map,
         // 波 P9：队长档没有赛制选择，场次写死 1（服务层同判）。
         totalMatches: 1,
       };
@@ -538,10 +582,30 @@ function CreateTournamentDialog({
           <Select
             id="create-mode"
             value={values.mode}
-            onChange={(event) => setValues({ ...values, mode: event.target.value })}
+            onChange={(event) => {
+              const mode = event.target.value;
+              // 换模式时旧地图可能不在新白名单里：不在就清掉，别送服务端吃 400。
+              const kept = mapOptionsForMode(mode).some((option) => option.id === values.map);
+              setValues({ ...values, mode, map: kept ? values.map : "" });
+            }}
           >
             <option value="casual">娱乐模式（4 队 × 3）</option>
             <option value="arena">竞技场（2 队 × 3v3）</option>
+          </Select>
+        </Field>
+        <Field>
+          <Label htmlFor="create-map">地图（可选，按模式白名单）</Label>
+          <Select
+            id="create-map"
+            value={values.map}
+            onChange={(event) => setValues({ ...values, map: event.target.value })}
+          >
+            <option value="">未选地图</option>
+            {mapOptionsForMode(values.mode).map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
+            ))}
           </Select>
         </Field>
         <Field>
@@ -572,5 +636,158 @@ function CreateTournamentDialog({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** 邀请行（与 service.TournamentTeamInviteView 对齐）。 */
+interface TeamInviteRow {
+  id: string;
+  teamId: string;
+  status: string;
+  team?: { id: string; name: string; tag?: string } | null;
+}
+
+/** 战队列表里挑出来的一格。 */
+interface TeamPick {
+  id: string;
+  name: string;
+  tag?: string;
+}
+
+/**
+ * 邀请战队面板（波 P10）：主办在「我的赛事」卡片上邀请一支战队，
+ * 对方队长收到邀请弹窗（复用入队邀请那套），接受即报名。
+ * 「添加战队直接进名单」是管理员权限，这里只做邀请。
+ */
+function InviteTeamsDialog({
+  tournament,
+  onOpenChange,
+}: {
+  tournament: TournamentView;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [keyword, setKeyword] = useState("");
+
+  const invitesQuery = useQuery({
+    queryKey: ["organizer", "tournament-invites", tournament.id],
+    queryFn: () =>
+      api.get<{ items: TeamInviteRow[] }>(`/organizer/tournaments/${tournament.id}/invites`),
+  });
+  const teamsQuery = useQuery({
+    queryKey: ["teams", "pick", "200"],
+    queryFn: () => api.get<{ items: TeamPick[] }>("/teams?limit=200"),
+  });
+
+  const inviteMutation = useMutation({
+    mutationFn: (teamId: string) =>
+      api.post<unknown>(`/organizer/tournaments/${tournament.id}/invites`, { teamId }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["organizer", "tournament-invites", tournament.id] });
+    },
+  });
+
+  const statusByTeam = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of invitesQuery.data?.items ?? []) {
+      map.set(row.teamId, row.status);
+    }
+    return map;
+  }, [invitesQuery.data]);
+
+  const teams = useMemo(() => {
+    const needle = keyword.trim().toLowerCase();
+    const all = teamsQuery.data?.items ?? [];
+    if (!needle) return all;
+    return all.filter(
+      (team) =>
+        team.name.toLowerCase().includes(needle) || (team.tag ?? "").toLowerCase().includes(needle),
+    );
+  }, [teamsQuery.data, keyword]);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <SectionTitle title="邀请战队" hint="INVITE TEAMS / 队级邀请 · 队长回应" />
+        <Input
+          className="h-8 w-48 font-mono text-[12px]"
+          placeholder="搜队名 / 队标"
+          value={keyword}
+          onChange={(event) => setKeyword(event.target.value)}
+        />
+        <Button
+          size="sm"
+          variant="ghost"
+          className="ml-auto"
+          onClick={() => onOpenChange(false)}
+        >
+          收起
+        </Button>
+      </div>
+      {invitesQuery.data?.items?.length ? (
+        <div className="flex flex-wrap gap-1.5">
+          {invitesQuery.data.items.map((row) => (
+            <Badge key={row.id} tone={row.status === "pending" ? "ember" : row.status === "accepted" ? "ion" : "muted"}>
+              {row.team?.name ?? row.teamId.slice(0, 8)} ·{" "}
+              {row.status === "pending" ? "等回应" : row.status === "accepted" ? "已接受" : "已拒绝"}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+      {teamsQuery.isLoading ? (
+        <p className="py-3 text-[12px] text-muted">战队列表装载中…</p>
+      ) : teamsQuery.isError ? (
+        <p className="py-3 font-mono text-[12px] text-flare">
+          {(teamsQuery.error as Error)?.message ?? "战队列表读取失败"}
+        </p>
+      ) : (
+        <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
+          {teams.length === 0 ? (
+            <p className="py-3 text-[12px] text-muted">没有匹配的战队。</p>
+          ) : (
+            teams.map((team) => {
+              const status = statusByTeam.get(team.id);
+              const pending = status === "pending";
+              return (
+                <div
+                  key={team.id}
+                  className="flex items-center gap-2 border border-line/50 bg-void/40 px-2.5 py-1.5"
+                >
+                  <span className="min-w-0 flex-1 truncate text-[13px] text-ink">
+                    {team.name}
+                    {team.tag ? (
+                      <span className="ml-1.5 font-mono text-[11px] text-muted">[{team.tag}]</span>
+                    ) : null}
+                  </span>
+                  {pending ? (
+                    <span className="font-mono text-[11px] text-ember">等回应</span>
+                  ) : status === "accepted" ? (
+                    <span className="font-mono text-[11px] text-ion">已报名</span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={inviteMutation.isPending}
+                      onClick={() => inviteMutation.mutate(team.id)}
+                    >
+                      <UserPlus className="h-3 w-3" />
+                      邀请
+                    </Button>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+      {inviteMutation.isError ? (
+        <p className="font-mono text-[12px] text-flare">
+          {(inviteMutation.error as Error)?.message ?? "邀请失败"}
+        </p>
+      ) : null}
+      <p className="font-mono text-[11px] leading-relaxed text-muted">
+        邀请发给对方队长，队长在弹窗里接受即自动报名；拒绝只留痕。直接添加战队进名单是管理员权限。
+      </p>
+    </div>
   );
 }

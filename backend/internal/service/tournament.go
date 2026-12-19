@@ -72,6 +72,8 @@ type CreateTournamentInput struct {
 	TotalMatches        int    `json:"totalMatches"`
 	CustomPoints        []int  `json:"customPoints"`
 	RoomCode            string `json:"roomCode"`
+	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
+	Map string `json:"map"`
 	// 落点设置，空的按默认（跳伞）。
 	LandingMode    string   `json:"landingMode"`
 	LandingMaps    []string `json:"landingMaps"`
@@ -119,6 +121,8 @@ type TournamentPatch struct {
 	LandingOrder   *string   `json:"landingOrder"`
 	LandingLead    *int      `json:"landingLead"`
 	LandingSeconds *int      `json:"landingSeconds"`
+	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
+	Map *string `json:"map"`
 	// EloEnabled / EloWeight 和奖励一样，开赛后锁定。
 	EloEnabled *bool    `json:"eloEnabled"`
 	EloWeight  *float64 `json:"eloWeight"`
@@ -198,11 +202,13 @@ type TournamentView struct {
 	RewardType string             `json:"rewardType"`
 	Rewards    []model.RewardItem `json:"rewards"`
 	// 落点设置：ship 跳伞 / random 随机跳点 / draft 选点。
-	LandingMode      string            `json:"landingMode"`
-	LandingMaps      []string          `json:"landingMaps"`
-	LandingOrder     string            `json:"landingOrder"`
-	LandingLead      int               `json:"landingLead"`
-	LandingSeconds   int               `json:"landingSeconds"`
+	LandingMode    string   `json:"landingMode"`
+	LandingMaps    []string `json:"landingMaps"`
+	LandingOrder   string   `json:"landingOrder"`
+	LandingLead    int      `json:"landingLead"`
+	LandingSeconds int      `json:"landingSeconds"`
+	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
+	Map              string            `json:"map"`
 	Status           string            `json:"status"`
 	ConfirmedCount   int               `json:"confirmedCount"`
 	WaitlistCount    int               `json:"waitlistCount"`
@@ -325,6 +331,10 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if err != nil {
 		return nil, err
 	}
+	mapID, err := normalizeTournamentMap(mode, in.Map)
+	if err != nil {
+		return nil, err
+	}
 
 	tournament := &model.Tournament{
 		ID:              uuid.NewString(),
@@ -354,6 +364,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		RewardType:          rewardType,
 		Rewards:             rewards,
 		RoomCode:            strings.TrimSpace(in.RoomCode),
+		Map:                 mapID,
 		LandingMode:         landing.Mode,
 		LandingMaps:         landing.Maps,
 		LandingOrder:        landing.Order,
@@ -672,6 +683,15 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	}
 	if patch.RoomCode != nil {
 		updates["room_code"] = strings.TrimSpace(*patch.RoomCode)
+	}
+	if patch.Map != nil {
+		// 地图按「目标模式」验白名单：arena→casual 换图时旧 arena id 也在并集里，
+		// 反过来 casual→arena 留大图 id 会当场被拦。
+		mapID, err := normalizeTournamentMap(effectiveMode, *patch.Map)
+		if err != nil {
+			return nil, err
+		}
+		updates["map"] = mapID
 	}
 	if patch.EloEnabled != nil || patch.EloWeight != nil {
 		enabled, weight := t.EloEnabled, eloWeightOrDefault(t.EloWeight)
@@ -1106,6 +1126,7 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			LandingOrder:         landingOf(t).Order,
 			LandingLead:          landingOf(t).Lead,
 			LandingSeconds:       landingOf(t).Seconds,
+			Map:                  t.Map,
 			Status:               string(t.Status),
 			ConfirmedCount:       c[0],
 			WaitlistCount:        c[1],
@@ -1296,6 +1317,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		LandingOrder:         landingOf(t).Order,
 		LandingLead:          landingOf(t).Lead,
 		LandingSeconds:       landingOf(t).Seconds,
+		Map:                  t.Map,
 		Status:               string(t.Status),
 		ConfirmedCount:       c[0],
 		WaitlistCount:        c[1],
@@ -2436,6 +2458,7 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		// 它们描述的是「这一场已经发生过什么」，带过去只会让副本看起来已经开赛。
 		LandingMode:    src.LandingMode,
 		LandingMaps:    src.LandingMaps,
+		Map:            src.Map,
 		LandingOrder:   src.LandingOrder,
 		LandingLead:    src.LandingLead,
 		LandingSeconds: src.LandingSeconds,

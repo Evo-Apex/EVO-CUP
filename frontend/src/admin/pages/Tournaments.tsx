@@ -55,6 +55,7 @@ import {
 import { rewardsLocked } from "@/features/tournament/rewards";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
+import { mapOptionsForMode } from "@/lib/maps";
 import type {
   BulkDeleteResult,
   RewardItem,
@@ -231,6 +232,8 @@ const createSchema = z
       .max(20, "最多 20 局")
       .optional(),
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+    /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
+    map: z.string().max(48, "地图 id 最多 48 个字符"),
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
@@ -261,6 +264,8 @@ const editSchema = z
       .min(1, "请选择开赛时间")
       .refine((value) => !Number.isNaN(new Date(value).getTime()), "开赛时间格式无效"),
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+    /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
+    map: z.string().max(48, "地图 id 最多 48 个字符"),
     totalMatches: z
       .number({ invalid_type_error: "请填写总局数" })
       .int("总局数必须是整数")
@@ -363,6 +368,7 @@ function buildCreateDefaults(): CreateValues {
     matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
     totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
+    map: "",
   };
 }
 
@@ -386,6 +392,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
       : "battle_royale") as TournamentMode,
     startsAt: snapshot.startsAtLocal,
     roomCode: "",
+    map: tournament?.map ?? "",
     totalMatches: snapshot.totalMatches,
     matchPointThreshold: snapshot.matchPointThreshold,
     status: status && isPatchableStatus(status) ? (status as EditValues["status"]) : "",
@@ -476,6 +483,7 @@ function NewTournamentDialog({
       matchPointThreshold?: number;
       totalMatches?: number;
       roomCode?: string;
+      map: string;
       rewardType: RewardType;
       rewards: RewardItem[];
     }) => api.post<TournamentView>("/admin/tournaments", payload),
@@ -517,6 +525,7 @@ function NewTournamentDialog({
         : { matchPointThreshold: values.matchPointThreshold }),
       ...(description ? { description } : {}),
       ...(roomCode ? { roomCode } : {}),
+      map: values.map ?? "",
     });
   });
   // 别的字段填错时 handleSubmit 不会往下走，先查一遍奖励，报错才能一次都显示出来
@@ -605,7 +614,15 @@ function NewTournamentDialog({
             <Select
               id="nt-mode"
               value={mode}
-              onChange={(event) => setValue("mode", event.target.value as TournamentMode, { shouldDirty: true })}
+              onChange={(event) => {
+                const next = event.target.value as TournamentMode;
+                setValue("mode", next, { shouldDirty: true });
+                // 换模式时旧地图可能不在新白名单里：不在就清掉。
+                const current = watch("map");
+                if (current && !mapOptionsForMode(next).some((option) => option.id === current)) {
+                  setValue("map", "", { shouldDirty: true });
+                }
+              }}
             >
               {TOURNAMENT_MODES.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -614,6 +631,19 @@ function NewTournamentDialog({
               ))}
             </Select>
             <FieldError>{errors.mode?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="nt-map">地图（波 P10：按模式白名单）</Label>
+            <Select id="nt-map" {...register("map")}>
+              <option value="">未选地图</option>
+              {mapOptionsForMode(mode).map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </Select>
+            <FieldError>{errors.map?.message}</FieldError>
           </Field>
         </div>
 
@@ -854,6 +884,8 @@ function EditTournamentDialog({
       payload.startsAt = new Date(values.startsAt).toISOString();
     }
     if (values.roomCode.trim()) payload.roomCode = values.roomCode.trim();
+    // 波 P10：地图改动才提交；空串也是合法改动（清掉已选地图）。
+    if ((values.map ?? "") !== (tournament?.map ?? "")) payload.map = values.map ?? "";
     // 只有积分制才提交总局数：赛点制下列表里的局数只用来显示「已打 X 局」，
     // 回写会把赛点封盘的赛程长度改掉。
     if (values.format === "points" && values.totalMatches !== original.totalMatches) {
@@ -1005,7 +1037,15 @@ function EditTournamentDialog({
             <Select
               id="et-mode"
               value={mode}
-              onChange={(event) => setValue("mode", event.target.value as TournamentMode, { shouldDirty: true })}
+              onChange={(event) => {
+                const next = event.target.value as TournamentMode;
+                setValue("mode", next, { shouldDirty: true });
+                // 换模式时旧地图可能不在新白名单里：不在就清掉。
+                const current = getValues("map");
+                if (current && !mapOptionsForMode(next).some((option) => option.id === current)) {
+                  setValue("map", "", { shouldDirty: true });
+                }
+              }}
             >
               {TOURNAMENT_MODES.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -1014,6 +1054,19 @@ function EditTournamentDialog({
               ))}
             </Select>
             <FieldError>{errors.mode?.message}</FieldError>
+          </Field>
+
+          <Field>
+            <Label htmlFor="et-map">地图（波 P10：按模式白名单）</Label>
+            <Select id="et-map" {...register("map")}>
+              <option value="">未选地图</option>
+              {mapOptionsForMode(mode).map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </Select>
+            <FieldError>{errors.map?.message}</FieldError>
           </Field>
         </div>
 

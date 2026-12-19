@@ -266,6 +266,8 @@ export interface TournamentView {
   landingOrder: LandingOrder;
   landingLead: number;
   landingSeconds: number;
+  /** 本场地图（波 P10）：模式白名单里的 id，空串 = 没选。 */
+  map?: string;
   status: TournamentStatus;
   confirmedCount: number;
   waitlistCount: number;

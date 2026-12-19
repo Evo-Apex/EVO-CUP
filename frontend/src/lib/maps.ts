@@ -21,6 +21,53 @@ export function mapLabel(id?: string | null): string {
   return LANDING_MAPS.find((map) => map.id === id)?.name ?? id;
 }
 
+// ---- 赛事地图白名单（波 P10，后端 tournament_maps.go 同一份）----
+
+export interface TournamentMapOption {
+  id: string;
+  name: string;
+}
+
+/** 大逃杀六张大图：S31 轮转池是风暴点 / 电力区 / 破碎月，但平台不替 Respawn 锁轮转。 */
+export const TOURNAMENT_BR_MAPS: TournamentMapOption[] = [
+  { id: "worlds-edge", name: "世界尽头" },
+  { id: "olympus", name: "奥林匹斯" },
+  { id: "edistrict", name: "电力区" },
+  { id: "storm-point", name: "风暴点" },
+  { id: "broken-moon", name: "破碎月" },
+  { id: "kings-canyon", name: "国王峡谷" },
+];
+
+/** 竞技场经典图：雷霆穹顶 / 发射场是 3v3 老图，其余是 Arenas 模式专属小图。 */
+export const TOURNAMENT_ARENA_MAPS: TournamentMapOption[] = [
+  { id: "thunderdome", name: "雷霆穹顶" },
+  { id: "firing-range", name: "发射场" },
+  { id: "encore", name: "安可" },
+  { id: "drop-off", name: "空投" },
+  { id: "habitat-4", name: "四号栖息地" },
+  { id: "overflow", name: "溢流" },
+];
+
+/** 娱乐赛是并集：想开什么开什么，投票热度甚至能开出大逃杀。 */
+export const TOURNAMENT_CASUAL_MAPS: TournamentMapOption[] = [
+  ...TOURNAMENT_BR_MAPS,
+  ...TOURNAMENT_ARENA_MAPS,
+];
+
+/** 某模式能选哪些地图：认不出的模式回落大逃杀六图。 */
+export function mapOptionsForMode(mode: string): TournamentMapOption[] {
+  if (mode === "arena") return TOURNAMENT_ARENA_MAPS;
+  if (mode === "casual") return TOURNAMENT_CASUAL_MAPS;
+  return TOURNAMENT_BR_MAPS;
+}
+
+/** 赛事地图 id → 显示名：落点四图 + 赛事白名单都认，认不出原样显示。 */
+export function tournamentMapLabel(id?: string | null): string {
+  if (!id) return "";
+  const hit = [...TOURNAMENT_BR_MAPS, ...TOURNAMENT_ARENA_MAPS].find((map) => map.id === id);
+  return hit ? hit.name : id;
+}
+
 // ---- 回灌：drop 地图常量 ----
 
 export const APEX_MAPS: ApexMap[] = [
