@@ -484,6 +484,13 @@ func (s *Service) notifyRegistrationAction(
 	if captainID == "" {
 		return
 	}
+	// 波 P：取消资格 / 移出报名是「通知全隊」——队长可能不在，队里队员也得知道
+	// 自己的报名被动了，否则比赛开始前才会发现人不见了；
+	// 替补顶上 / 恢复是好事，队长知道就够。
+	recipients := []string{captainID}
+	if action == ActionDisqualify || action == ActionWithdraw {
+		recipients = s.teamMemberUserIDs(reg.TeamID)
+	}
 	link := "/tournaments/" + t.ID
 	prefix := "「" + t.Title + "」"
 
@@ -513,7 +520,9 @@ func (s *Service) notifyRegistrationAction(
 	if note != "" {
 		body += "工作人员说明：" + note
 	}
-	s.notify(captainID, notifType, title, body, link)
+	for _, userID := range recipients {
+		s.notify(userID, notifType, title, body, link)
+	}
 }
 
 // isReviewRegistrationAction 判断是不是波 L 的三个审核动作。
@@ -626,6 +635,12 @@ func (s *Service) notifyRegistrationReview(
 	if captainID == "" {
 		return
 	}
+	// 波 P：审核驳回通知全隊（同移出报名的理由——队员也要知道自己被驳了）；
+	// 通过 / 要求补充材料是队长经手的材料流，队长知道就够。
+	recipients := []string{captainID}
+	if action == ActionReviewReject {
+		recipients = s.teamMemberUserIDs(reg.TeamID)
+	}
 	link := "/tournaments/" + t.ID
 	prefix := "「" + t.Title + "」"
 
@@ -647,7 +662,34 @@ func (s *Service) notifyRegistrationReview(
 	if note != "" {
 		body += "工作人员说明：" + note
 	}
-	s.notify(captainID, notifType, title, body, link)
+	for _, userID := range recipients {
+		s.notify(userID, notifType, title, body, link)
+	}
+}
+
+// teamMemberUserIDs 返回一支战队的全部成员用户 id（队长在前、队员在后、去重）。
+//
+// 波 P：取消资格 / 移出报名 / 审核驳回的通知发全隊——队长可能不在，
+// 队里队员不知道自己的报名被动了，就会在比赛开始前到房间码才发现人不见了。
+// 查成员失败时退化成只带队长，调用方按「空列表短路」兜底。
+func (s *Service) teamMemberUserIDs(teamID string) []string {
+	ids := make([]string, 0, 8)
+	seen := map[string]bool{}
+	if captainID := s.teamCaptainID(teamID); captainID != "" {
+		ids = append(ids, captainID)
+		seen[captainID] = true
+	}
+	var rows []model.TeamMember
+	if err := s.DB.Where("team_id = ?", teamID).Find(&rows).Error; err != nil {
+		return ids
+	}
+	for _, row := range rows {
+		if row.UserID != "" && !seen[row.UserID] {
+			seen[row.UserID] = true
+			ids = append(ids, row.UserID)
+		}
+	}
+	return ids
 }
 
 // normalizeRegistrationSlot 清洗赛位类型：空串按正赛处理（老调用方不传 slot）。
