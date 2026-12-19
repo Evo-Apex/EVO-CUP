@@ -150,10 +150,15 @@ export function LandingBoard({ tournamentId }: { tournamentId: string }) {
             <div className="truncate font-display text-lg font-bold text-ink">
               {isMine ? "轮到你们队了" : `${current.name} 正在选`}
               {view.makeup ? <span className="ml-2 text-[13px] font-normal text-muted">补选</span> : null}
+              {view.canManage && !isMine && canChoose
+                ? <span className="ml-2 text-[13px] font-normal text-ember">主办代选</span>
+                : null}
             </div>
             <div className="text-[12px] text-muted">
               {canChoose
-                ? "点地图上的区域，再按确认"
+                ? (isMine
+                  ? "点地图上的区域，再按确认"
+                  : `点地图上的区域，再按确认——这一票记在「${current.name}」名下`)
                 : view.canPick
                   ? "这张图已经选过了，请换一张图"
                   : nextText(view)}
