@@ -166,7 +166,18 @@ export function TeamDossierDialog({
                     onClick={() => setLightboxUrl(shot.url)}
                     className="border border-line/70 bg-void/40 p-1 transition hover:border-ember/60"
                   >
-                    <img src={thumbUrl(shot.url)} alt={shot.label} className="h-16 w-full object-cover" />
+                    <img
+                        src={thumbUrl(shot.url)}
+                        alt={shot.label}
+                        onError={(event) => {
+                          const el = event.currentTarget;
+                          if (el.dataset.thumbFallback !== shot.url) {
+                            el.dataset.thumbFallback = shot.url;
+                            el.src = shot.url;
+                          }
+                        }}
+                        className="h-16 w-full object-cover"
+                      />
                     <span className="mt-1 block truncate font-mono text-[10px] text-muted">
                       {shot.label}
                     </span>

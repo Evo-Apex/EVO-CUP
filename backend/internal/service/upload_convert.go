@@ -27,13 +27,16 @@ import (
 
 // UploadConvertReport 是回填转化器一轮的账目。
 type UploadConvertReport struct {
-	Scanned    int      `json:"scanned"`
-	Converted  int      `json:"converted"`
-	ThumbAdded int      `json:"thumbAdded"`
-	Deleted    int      `json:"deleted"`
-	Rewrites   int      `json:"rewrites"`
-	Skipped    int      `json:"skipped"`
-	Failed     []string `json:"failed"`
+	Scanned    int `json:"scanned"`
+	Converted  int `json:"converted"`
+	ThumbAdded int `json:"thumbAdded"`
+	Deleted    int `json:"deleted"`
+	Rewrites   int `json:"rewrites"`
+	Skipped    int `json:"skipped"`
+	// Verified 是解码复核通过数：新 webp 与缩略图落盘后再解一次、
+	// 宽高与原图（或缩放目标）一致才记账，复核不过不改写不删原件。
+	Verified int      `json:"verified"`
+	Failed   []string `json:"failed"`
 }
 
 // uploadConvertColumns 是引用上传 URL 的列清单：转化改文件名后按这张表改写。
@@ -55,6 +58,9 @@ var uploadConvertColumns = []struct{ table, column string }{
 func (s *Service) ConvertUploads(dir string, dryRun bool) (*UploadConvertReport, error) {
 	report := &UploadConvertReport{Failed: []string{}}
 	rewrites := make(map[string]string) // 旧公开 URL → 新公开 URL
+	// unsafe：库引用改写中途失败的旧 URL。删原件只删「全部引用都改成功」的，
+	// 任何一列 UPDATE 或 jsonb 回写失败就按住不删，宁可留原件也不留死链。
+	unsafe := make(map[string]bool)
 	root := filepath.Clean(dir)
 
 	for _, subdir := range upload.KindSubDirs() {
@@ -118,14 +124,22 @@ func (s *Service) ConvertUploads(dir string, dryRun bool) (*UploadConvertReport,
 						continue
 					}
 				}
+				// 解码复核：对外发的像素必须是解出来的像素——宽高对不上
+				// 说明编码器或写盘坏了，不登记改写、原件也不删。
+				checked, verifyErr := webp.Decode(bytes.NewReader(encoded))
+				if verifyErr != nil ||
+					checked.Bounds().Dx() != img.Bounds().Dx() ||
+					checked.Bounds().Dy() != img.Bounds().Dy() {
+					report.Failed = append(report.Failed, newName+": 全图复核失败")
+					continue
+				}
+				report.Verified++
 				rewrites[uploadPublicURL(subdir, name)] = uploadPublicURL(subdir, newName)
 				report.Converted++
 			}
 			if needThumb {
-				thumbData, thumbErr := upload.EncodeWebP(
-					upload.ScaleMaxDimension(img, upload.ThumbMaxDimension),
-					upload.ThumbQuality,
-				)
+				thumbImg := upload.ScaleMaxDimension(img, upload.ThumbMaxDimension)
+				thumbData, thumbErr := upload.EncodeWebP(thumbImg, upload.ThumbQuality)
 				if thumbErr != nil {
 					report.Failed = append(report.Failed, name+": 缩略图编码失败")
 					continue
@@ -133,6 +147,14 @@ func (s *Service) ConvertUploads(dir string, dryRun bool) (*UploadConvertReport,
 				if !dryRun {
 					if err := os.WriteFile(thumbPath, thumbData, 0o644); err != nil {
 						report.Failed = append(report.Failed, upload.ThumbName(name)+": "+err.Error())
+						continue
+					}
+					// 缩略图同样复核：落盘的必须能解、尺寸必须等于缩放目标。
+					thumbChecked, thumbVerifyErr := webp.Decode(bytes.NewReader(thumbData))
+					if thumbVerifyErr != nil ||
+						thumbChecked.Bounds().Dx() != thumbImg.Bounds().Dx() ||
+						thumbChecked.Bounds().Dy() != thumbImg.Bounds().Dy() {
+						report.Failed = append(report.Failed, upload.ThumbName(name)+": 缩略图复核失败")
 						continue
 					}
 				}
@@ -164,6 +186,7 @@ func (s *Service) ConvertUploads(dir string, dryRun bool) (*UploadConvertReport,
 					Where("id = ?", row.ID).
 					Update(target.column, newURL).Error; err != nil {
 					report.Failed = append(report.Failed, target.table+"."+target.column+": "+err.Error())
+					unsafe[row.URL] = true
 					continue
 				}
 			}
@@ -176,6 +199,10 @@ func (s *Service) ConvertUploads(dir string, dryRun bool) (*UploadConvertReport,
 	var regs []model.Registration
 	if err := s.DB.Find(&regs).Error; err != nil {
 		report.Failed = append(report.Failed, "registrations: "+err.Error())
+		// jsonb 整段没改成：所有改写过的 URL 都按住不删，等下一轮。
+		for oldURL := range rewrites {
+			unsafe[oldURL] = true
+		}
 	}
 	for i := range regs {
 		changed := false
@@ -207,15 +234,34 @@ func (s *Service) ConvertUploads(dir string, dryRun bool) (*UploadConvertReport,
 					"season_badges":            regs[i].SeasonBadges,
 				}).Error; err != nil {
 				report.Failed = append(report.Failed, "registrations.jsonb: "+err.Error())
+				for _, held := range []string{regs[i].LastRankScreenshotURL} {
+					if _, marked := rewrites[held]; marked {
+						unsafe[held] = true
+					}
+				}
+				for j := range regs[i].Roster {
+					if _, marked := rewrites[regs[i].Roster[j].RankScreenshotURL]; marked {
+						unsafe[regs[i].Roster[j].RankScreenshotURL] = true
+					}
+				}
+				for j := range regs[i].SeasonBadges {
+					if _, marked := rewrites[regs[i].SeasonBadges[j]]; marked {
+						unsafe[regs[i].SeasonBadges[j]] = true
+					}
+				}
 				continue
 			}
 		}
 		report.Rewrites++
 	}
 
-	// 删原件：webp 新文件与缩略图都落好、库引用改好之后才删。
+	// 删原件：webp 新文件与缩略图都落好、复核通过、库引用改好之后才删；
+	// 任何一列改写失败按住的那个 URL 留在盘上等下一轮。
 	for oldURL, newURL := range rewrites {
 		if newURL == oldURL {
+			continue
+		}
+		if unsafe[oldURL] {
 			continue
 		}
 		oldPath := filepath.Join(root, strings.TrimPrefix(oldURL, "/uploads/"))

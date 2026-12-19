@@ -125,6 +125,14 @@ export function ScreenshotThumb({
         src={thumbUrl(url)}
         alt={`${label}缩略图`}
         loading="lazy"
+        onError={(event) => {
+          // 缩略图文件不在（转化中途 / 外链误判）就回退全图，不裂格。
+          const el = event.currentTarget;
+          if (el.dataset.thumbFallback !== url) {
+            el.dataset.thumbFallback = url;
+            el.src = url;
+          }
+        }}
         className="h-full w-full object-cover opacity-80 transition-opacity group-hover:opacity-100"
       />
     </button>

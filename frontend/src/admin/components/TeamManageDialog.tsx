@@ -746,7 +746,18 @@ export function TeamManagePanel({
                             onClick={() => setLightboxUrl(shot.url)}
                             className="border border-line/70 bg-void/40 p-0.5 transition hover:border-ember/60"
                           >
-                            <img src={thumbUrl(shot.url)} alt={shot.label} className="h-8 w-10 object-cover" />
+                            <img
+                                src={thumbUrl(shot.url)}
+                                alt={shot.label}
+                                onError={(event) => {
+                                  const el = event.currentTarget;
+                                  if (el.dataset.thumbFallback !== shot.url) {
+                                    el.dataset.thumbFallback = shot.url;
+                                    el.src = shot.url;
+                                  }
+                                }}
+                                className="h-8 w-10 object-cover"
+                              />
                           </button>
                         ))}
                         {rowShots(row).length > 2 ? (
