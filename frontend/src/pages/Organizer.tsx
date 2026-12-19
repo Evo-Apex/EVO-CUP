@@ -204,7 +204,7 @@ function EditTournamentDialog({
             />
           </Field>
           <Field>
-            <Label htmlFor="org-map">地图（波 P10：按模式白名单选）</Label>
+            <Label htmlFor="org-map">地图（按模式白名单）</Label>
             <Select
               id="org-map"
               value={values.map}

@@ -55,7 +55,7 @@ import {
 import { rewardsLocked } from "@/features/tournament/rewards";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
-import { mapOptionsForMode } from "@/lib/maps";
+import { mapLimitForMode, mapOptionsForMode } from "@/lib/maps";
 import type {
   BulkDeleteResult,
   RewardItem,
@@ -82,6 +82,57 @@ import {
   Toolbar,
   ToolbarField,
 } from "../components/AdminKit";
+
+/**
+ * 地图多选 chips（波 P14 恢复）：大逃杀轮转池最多 3 张、竞技场固定图 1 张、
+ * 娱乐并集 3 张。值存逗号分隔的 id 串（与 tournaments.map 同构）。
+ * 波 P10 把这里收成单选下拉时，连内部波次标记一起漏进了标签。
+ */
+function MapMultiPicker({
+  mode,
+  value,
+  onChange,
+}: {
+  mode: TournamentMode;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const selected = value ? value.split(",").filter(Boolean) : [];
+  const toggle = (id: string) => {
+    if (selected.includes(id)) {
+      onChange(selected.filter((item) => item !== id).join(","));
+      return;
+    }
+    if (selected.length >= mapLimitForMode(mode)) return;
+    onChange([...selected, id].join(","));
+  };
+  return (
+    <div>
+      <div className="flex flex-wrap gap-2">
+        {mapOptionsForMode(mode).map((option) => {
+          const active = selected.includes(option.id);
+          return (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => toggle(option.id)}
+              className={cn(
+                "inline-flex h-9 items-center border px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40",
+                active ? "border-ember bg-ember/10 text-ink" : "border-line/70 text-muted hover:text-ink",
+              )}
+            >
+              {option.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+        大逃杀：最多选 3 张（轮转地图池）；竞技场：最多 1 张（模式固定图）
+      </p>
+    </div>
+  );
+}
 import { EloSettingField } from "../components/EloSettingField";
 import { EntryEloField, entryEloError, entryEloNumber, entryEloOf } from "../components/EntryEloField";
 import { RewardsEditor, useRewardsForm } from "../components/RewardsEditor";
@@ -617,11 +668,11 @@ function NewTournamentDialog({
               onChange={(event) => {
                 const next = event.target.value as TournamentMode;
                 setValue("mode", next, { shouldDirty: true });
-                // 换模式时旧地图可能不在新白名单里：不在就清掉。
-                const current = watch("map");
-                if (current && !mapOptionsForMode(next).some((option) => option.id === current)) {
-                  setValue("map", "", { shouldDirty: true });
-                }
+                // 换模式时旧地图可能不在新白名单里：留下在的、按新上限截断。
+                const kept = (watch("map") || "")
+                  .split(",")
+                  .filter((item) => item && mapOptionsForMode(next).some((option) => option.id === item));
+                setValue("map", kept.slice(0, mapLimitForMode(next)).join(","), { shouldDirty: true });
                 // 波 P11：切到娱乐 / 竞技场 → 赛制锁常规积分制 + 局数 1。
                 if (next !== "battle_royale") {
                   setValue("format", "points", { shouldDirty: true });
@@ -639,15 +690,12 @@ function NewTournamentDialog({
           </Field>
 
           <Field>
-            <Label htmlFor="nt-map">地图（波 P10：按模式白名单）</Label>
-            <Select id="nt-map" {...register("map")}>
-              <option value="">未选地图</option>
-              {mapOptionsForMode(mode).map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                </option>
-              ))}
-            </Select>
+            <Label>地图</Label>
+            <MapMultiPicker
+              mode={mode}
+              value={watch("map") ?? ""}
+              onChange={(next) => setValue("map", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+            />
             <FieldError>{errors.map?.message}</FieldError>
           </Field>
         </div>
@@ -1058,11 +1106,11 @@ function EditTournamentDialog({
               onChange={(event) => {
                 const next = event.target.value as TournamentMode;
                 setValue("mode", next, { shouldDirty: true });
-                // 换模式时旧地图可能不在新白名单里：不在就清掉。
-                const current = getValues("map");
-                if (current && !mapOptionsForMode(next).some((option) => option.id === current)) {
-                  setValue("map", "", { shouldDirty: true });
-                }
+                // 换模式时旧地图可能不在新白名单里：留下在的、按新上限截断。
+                const kept = (getValues("map") || "")
+                  .split(",")
+                  .filter((item) => item && mapOptionsForMode(next).some((option) => option.id === item));
+                setValue("map", kept.slice(0, mapLimitForMode(next)).join(","), { shouldDirty: true });
                 // 波 P11：切到娱乐 / 竞技场 → 赛制锁常规积分制 + 局数 1。
                 if (next !== "battle_royale") {
                   setValue("format", "points", { shouldDirty: true });
@@ -1080,15 +1128,12 @@ function EditTournamentDialog({
           </Field>
 
           <Field>
-            <Label htmlFor="et-map">地图（波 P10：按模式白名单）</Label>
-            <Select id="et-map" {...register("map")}>
-              <option value="">未选地图</option>
-              {mapOptionsForMode(mode).map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                </option>
-              ))}
-            </Select>
+            <Label>地图</Label>
+            <MapMultiPicker
+              mode={mode}
+              value={watch("map") ?? ""}
+              onChange={(next) => setValue("map", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+            />
             <FieldError>{errors.map?.message}</FieldError>
           </Field>
         </div>

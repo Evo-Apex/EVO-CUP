@@ -333,10 +333,12 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if err != nil {
 		return nil, err
 	}
-	mapID, err := normalizeTournamentMap(mode, in.Map)
+	// 波 P14：地图恢复多选（大逃杀轮转池最多 3 张、竞技场 1 张），逗号串存库。
+	mapIDs, err := normalizeTournamentMaps(mode, in.Map)
 	if err != nil {
 		return nil, err
 	}
+	mapID := strings.Join(mapIDs, ",")
 
 	// 波 P11：娱乐 / 竞技场只有常规积分制（爸爸口径），赛点制只属于大逃杀。
 	// 前端把赛制选择锁死，这里再闸一道，旧客户端塞 match_point 也落 points。
@@ -699,11 +701,11 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	if patch.Map != nil {
 		// 地图按「目标模式」验白名单：arena→casual 换图时旧 arena id 也在并集里，
 		// 反过来 casual→arena 留大图 id 会当场被拦。
-		mapID, err := normalizeTournamentMap(effectiveMode, *patch.Map)
+		mapIDs, err := normalizeTournamentMaps(effectiveMode, *patch.Map)
 		if err != nil {
 			return nil, err
 		}
-		updates["map"] = mapID
+		updates["map"] = strings.Join(mapIDs, ",")
 	}
 	if patch.EloEnabled != nil || patch.EloWeight != nil {
 		enabled, weight := t.EloEnabled, eloWeightOrDefault(t.EloWeight)

@@ -61,11 +61,22 @@ export function mapOptionsForMode(mode: string): TournamentMapOption[] {
   return TOURNAMENT_BR_MAPS;
 }
 
-/** 赛事地图 id → 显示名：落点四图 + 赛事白名单都认，认不出原样显示。 */
+/** 赛事地图 id → 显示名：落点四图 + 赛事白名单都认，认不出原样显示。
+ *  波 P14：tournaments.map 可能是逗号分隔的多图串（大逃杀轮转池最多 3 张）。 */
 export function tournamentMapLabel(id?: string | null): string {
   if (!id) return "";
-  const hit = [...TOURNAMENT_BR_MAPS, ...TOURNAMENT_ARENA_MAPS].find((map) => map.id === id);
-  return hit ? hit.name : id;
+  const name = (key: string) =>
+    [...TOURNAMENT_BR_MAPS, ...TOURNAMENT_ARENA_MAPS].find((map) => map.id === key)?.name;
+  return id
+    .split(",")
+    .map((part) => name(part.trim()) || part.trim())
+    .filter(Boolean)
+    .join("、");
+}
+
+/** 某模式地图上限：大逃杀 3（轮转池）、竞技场 1（固定图）、娱乐 3。 */
+export function mapLimitForMode(mode: string): number {
+  return mode === "arena" ? 1 : 3;
 }
 
 // ---- 回灌：drop 地图常量 ----
