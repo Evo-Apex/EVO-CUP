@@ -115,10 +115,12 @@ export function TeamReviewDialog({
   });
 
   // 移出报名·留行（波 M4）：释放席位、候补递补，行与历史保留；与审核同端点。
+  // 备注（波 M5）跟着一起送：后端写 review_note + 判罚账本 + 通知三处都带。
   const removeMutation = useMutation({
     mutationFn: () =>
       api.post<unknown>(`/admin/registrations/${encodeURIComponent(row?.id ?? "")}/actions`, {
         action: "withdraw",
+        note: note.trim(),
       }),
     onSuccess: () => {
       toast.success("已移出报名，席位释放，行与历史保留");

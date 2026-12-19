@@ -173,7 +173,9 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                 ? "名额已确认，不用签到，开赛前 5 分钟在这里看房间码。"
                 : registration.status === "disqualified"
                   ? "该报名已被取消资格，请联系裁判。"
-                  : "报名已提交，等待裁判确认。"}
+                  : registration.status === "withdrawn"
+                    ? "该报名已被移出或退赛，席位已释放；有说明见下，可重新提交报名。"
+                    : "报名已提交，等待裁判确认。"}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -355,6 +357,11 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               {registration.reviewNote ? (
                 <p className="mt-1 text-muted">工作人员说明：{registration.reviewNote}</p>
               ) : null}
+            </div>
+          ) : null}
+          {registration.status === "withdrawn" && registration.reviewNote ? (
+            <div className="border border-line px-3 py-2 text-xs leading-relaxed text-muted">
+              移出说明：{registration.reviewNote}
             </div>
           ) : null}
           {(registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected") &&

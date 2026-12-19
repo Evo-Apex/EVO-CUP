@@ -179,7 +179,7 @@ export interface RosterVerifyBrief {
 
 export interface RegistrationView {
   id: string;
-  status: "pending" | "confirmed" | "waitlist" | "disqualified";
+  status: "pending" | "confirmed" | "waitlist" | "withdrawn" | "disqualified";
   /** 赛位：main 正赛（占名额）/ substitute 替补（不占名额，可「顶上」）。 */
   slot?: string;
   waitlistPos: number;

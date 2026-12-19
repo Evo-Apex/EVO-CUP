@@ -10,7 +10,8 @@ const STATUS_ORDER: Record<RegistrationView["status"], number> = {
   confirmed: 0,
   pending: 1,
   waitlist: 2,
-  disqualified: 3,
+  withdrawn: 3,
+  disqualified: 4,
 };
 
 function sortKeyRank(rank: number): number {

@@ -276,6 +276,11 @@ func (s *Service) AdminRegistrationAction(actor *model.User, registrationID, act
 
 	// 候补位次先置 0，事务提交后统一重排。
 	updates := map[string]any{"status": next, "waitlist_pos": 0}
+	// 工作人员备注（波 M5）：移出 / 取消资格 / 恢复这类非审核动作也允许带备注，
+	// 写进 review_note 让队长面板能显示「移出说明」；通知与判罚账本各自还会再带一份。
+	if note != "" {
+		updates["review_note"] = note
+	}
 	// 替补顶上同时把赛位翻回正赛：名额已经向分配器要到，slot 留在 substitute
 	// 会让列表继续显示「替补」且下次 promote 再白要一次位置。
 	if normalized == ActionPromoteSubstitute {
