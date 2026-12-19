@@ -625,6 +625,59 @@ function ReviewPlayerDialog({
  * 而「要求补充」通常不改状态，只是给选手发一条站内通知，让他补截图 / 补缺项；
  * 混在同一个弹窗里，运营很容易顺手点成驳回 —— 选手看到的是「被驳回」而不是「请补材料」。
  */
+/**
+ * 旧备注回看块：只读展示 + 复制 + 可选填入输入框。
+ * 「要求补充」会用新备注顶掉旧备注，没有回看点的话运营连旧话术都抄不了；
+ * 这里把 row.verifyNote 原样摆出来，复制走 clipboard API，非安全上下文退 execCommand。
+ */
+export function PrevNoteBlock({
+  label = "上一次备注",
+  note,
+  onFill,
+}: {
+  label?: string;
+  note: string;
+  onFill?: (value: string) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  if (!note.trim()) return null;
+  const copy = async () => {
+    const text = note.trim();
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <div className="border border-line/50 bg-panel-2/30 px-3 py-2.5">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">{label}</span>
+        <span className="flex items-center gap-1">
+          {onFill ? (
+            <Button type="button" size="sm" variant="ghost" onClick={() => onFill(note.trim())}>
+              填入
+            </Button>
+          ) : null}
+          <Button type="button" size="sm" variant="ghost" onClick={() => void copy()}>
+            {copied ? "已复制" : "复制"}
+          </Button>
+        </span>
+      </div>
+      <p className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed text-ink/80">
+        {note.trim()}
+      </p>
+    </div>
+  );
+}
+
 function RequestInfoDialog({
   row,
   onOpenChange,
@@ -729,6 +782,8 @@ function RequestInfoDialog({
           </p>
         )}
 
+        <PrevNoteBlock note={row?.verifyNote ?? ""} onFill={setNote} />
+
         <Field>
           <Label htmlFor="pv-request-note">
             补充说明 <span className="text-ember">*</span>
@@ -828,6 +883,15 @@ export function PlayerVerificationPanel({
   const pageCount = Math.max(1, Math.ceil(total / VERIFY_PAGE_SIZE));
   const hasPrev = offset > 0;
   const hasNext = offset + VERIFY_PAGE_SIZE < total;
+
+  const selectedNotes = useMemo(
+    () =>
+      rows
+        .filter((row) => selected.includes(row.id) && (row.verifyNote ?? "").trim())
+        .slice(0, 6)
+        .map((row) => ({ id: row.id, name: displayNameOf(row), note: (row.verifyNote ?? "").trim() })),
+    [rows, selected],
+  );
 
   // 批量：顺序循环单条 PATCH，失败逐条收集（与战队批量同口径）。
   const runBulk = useMutation({
@@ -1206,6 +1270,13 @@ export function PlayerVerificationPanel({
           className="max-w-lg"
         >
           <div className="space-y-4">
+            {selectedNotes.length > 0 ? (
+              <div className="space-y-2">
+                {selectedNotes.map((item) => (
+                  <PrevNoteBlock key={item.id} label={`上一次备注 · ${item.name}`} note={item.note} />
+                ))}
+              </div>
+            ) : null}
             <Field>
               <Label>备注</Label>
               <Textarea

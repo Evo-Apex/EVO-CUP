@@ -14,7 +14,7 @@ import { BadgeCheck, RefreshCw, Search, UserCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { AdminOverstatForm, OverstatClaimsPanel, useOverstatClaims } from "@/admin/components/OverstatClaims";
-import { PlayerVerificationPanel } from "@/admin/components/PlayerVerificationPanel";
+import { PlayerVerificationPanel, PrevNoteBlock } from "@/admin/components/PlayerVerificationPanel";
 import { refreshElo } from "@/admin/components/elo/shared";
 import { TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
@@ -298,6 +298,12 @@ export default function Reviews() {
         className="max-w-lg"
       >
         <div className="space-y-4">
+          {teamsFiltered
+            .filter((team) => teamSelected.includes(team.id) && (team.verifyNote ?? "").trim())
+            .slice(0, 6)
+            .map((team) => (
+              <PrevNoteBlock key={team.id} label={`上一次备注 · ${team.name}`} note={(team.verifyNote ?? "").trim()} />
+            ))}
           <Field>
             <Label>备注{bulk?.action === "request-info" ? "（必填）" : "（可选）"}</Label>
             <Textarea
@@ -339,6 +345,10 @@ export default function Reviews() {
         className="max-w-lg"
       >
         <div className="space-y-4">
+          <PrevNoteBlock
+            note={teamsFiltered.find((team) => team.id === single?.id)?.verifyNote ?? ""}
+            onFill={setBulkNote}
+          />
           <Field>
             <Label>备注{single?.action === "request-info" ? "（必填）" : "（可选）"}</Label>
             <Textarea
