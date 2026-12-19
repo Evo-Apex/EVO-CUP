@@ -22,6 +22,7 @@ import {
   ShieldHalf,
   Trophy,
   UserCog,
+  UserCheck,
   Users,
   UsersRound,
   UserRound,
@@ -36,6 +37,7 @@ import "./admin.css";
 import Dashboard from "./pages/Dashboard";
 import News from "./pages/News";
 import Announcements from "./pages/Announcements";
+import Reviews from "./pages/Reviews";
 import Analytics from "./pages/Analytics";
 import Audit from "./pages/Audit";
 import EloPage from "./pages/Elo";
@@ -119,6 +121,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "社区",
     items: [
+      { to: "/admin/reviews", label: "审核管理", hint: "team", icon: UserCheck, perms: ["users.manage", "teams.manage"] },
       { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound, perms: ["teams.members", "teams.manage"] },
       { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare, perms: ["chat.delete", "chat.manage"] },
       { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES, perms: ["users.manage", "users.password"] },
@@ -545,6 +548,7 @@ export function AdminApp() {
             <Route index element={gate("/admin", <Dashboard />)} />
             <Route path="news" element={gate("/admin/news", <News />)} />
             <Route path="announcements" element={gate("/admin/announcements", <Announcements />)} />
+            <Route path="reviews" element={gate("/admin/reviews", <Reviews />)} />
             <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
             <Route path="registrations" element={gate("/admin/registrations", <Registrations />)} />
             <Route path="tournament-teams" element={gate("/admin/tournament-teams", <TournamentTeams />)} />
