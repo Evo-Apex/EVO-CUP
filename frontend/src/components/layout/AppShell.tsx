@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
   CalendarDays,
   ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -400,6 +402,37 @@ export function AppShell() {
   const admin = isAdmin(user);
   // 顶部导航与侧栏共用同一个口径：能办赛的人才看到「我的赛事」。
   const organizer = admin || user?.role === "organizer";
+
+  // 导航溢出横滚（波 J3）：滚动条藏起来后大众鼠标没有 shift+滚轮可用，
+  // 溢出时两端出 Chevron 箭头，点一下平滑滚约七成屏宽。
+  const navRef = useRef<HTMLDivElement | null>(null);
+  const [navScroll, setNavScroll] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const update = () => {
+      const overflow = el.scrollWidth > el.clientWidth + 2;
+      setNavScroll({
+        left: overflow && el.scrollLeft > 2,
+        right: overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
+      });
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("resize", update);
+    return () => {
+      el.removeEventListener("scroll", update);
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  const scrollByNav = (dir: number) => {
+    const el = navRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * Math.max(240, el.clientWidth * 0.7), behavior: "smooth" });
+  };
   // 组队大厅不在这个站点：导航不渲染，路由层兜底 —— 旧收藏夹、分享出去的
   // 链接点进来也只会落到首页，不会停在一个没有入口的空壳页面上。
   if (EVO_HIDDEN_ROUTES.has(location.pathname.replace(/\/+$/, "") || "/")) {
@@ -451,27 +484,53 @@ export function AppShell() {
                 </span>
               </Link>
 
-              <nav className="hidden h-16 flex-1 items-center justify-center overflow-x-auto [scrollbar-width:none] lg:flex [&::-webkit-scrollbar]:hidden">
-                {nav.map((item) => (
-                  <NavItem
-                    key={item.to}
-                    to={item.to}
-                    label={t(item.labelKey)}
-                    end={item.end}
-                  />
-                ))}
-                {organizer ? (
-                  <NavItem to="/organizer" label={t("nav.organizer", "我的赛事")} />
-                ) : null}
-                {admin ? (
-                  <a
-                    href={ADMIN_HREF}
-                    className="relative flex h-16 shrink-0 items-center whitespace-nowrap px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft"
+              <div ref={navRef} className="relative hidden min-w-0 flex-1 lg:block">
+                <nav className="flex h-16 w-full items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {/* mx-auto 内衬：内容窄时居中；超宽时 auto 边距归零，
+                      左端也能滚到（justify-center + overflow 左端不可达的老坑）。 */}
+                  <div className="mx-auto flex items-center">
+                    {nav.map((item) => (
+                      <NavItem
+                        key={item.to}
+                        to={item.to}
+                        label={t(item.labelKey)}
+                        end={item.end}
+                      />
+                    ))}
+                    {organizer ? (
+                      <NavItem to="/organizer" label={t("nav.organizer", "我的赛事")} />
+                    ) : null}
+                    {admin ? (
+                      <a
+                        href={ADMIN_HREF}
+                        className="relative flex h-16 shrink-0 items-center whitespace-nowrap px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft"
+                      >
+                        {t("nav.admin")}
+                      </a>
+                    ) : null}
+                  </div>
+                </nav>
+                {navScroll.left ? (
+                  <button
+                    type="button"
+                    aria-label="向左滚动导航"
+                    onClick={() => scrollByNav(-1)}
+                    className="absolute left-0 top-0 z-10 flex h-16 w-9 items-center justify-center bg-gradient-to-r from-void via-void/85 to-transparent text-muted transition-colors hover:text-ink"
                   >
-                    {t("nav.admin")}
-                  </a>
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
                 ) : null}
-              </nav>
+                {navScroll.right ? (
+                  <button
+                    type="button"
+                    aria-label="向右滚动导航"
+                    onClick={() => scrollByNav(1)}
+                    className="absolute right-0 top-0 z-10 flex h-16 w-9 items-center justify-center bg-gradient-to-l from-void via-void/85 to-transparent text-muted transition-colors hover:text-ink"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
 
                 <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
                   <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[12px] uppercase tracking-[0.2em] text-muted 2xl:flex">
