@@ -79,12 +79,12 @@ func TestLegendFromOverstat(t *testing.T) {
 }
 
 func TestNormalizeEloWeight(t *testing.T) {
-	for in, want := range map[float64]float64{0: 1, 1: 1, 1.25: 1.25, 2: 2} {
+	for in, want := range map[float64]float64{0: 1, 0.5: 0.5, 1: 1, 1.25: 1.25, 2: 2} {
 		if got, err := normalizeEloWeight(in); err != nil || got != want {
 			t.Errorf("%v：want %v，got %v %v", in, want, got, err)
 		}
 	}
-	for _, in := range []float64{0.5, 2.1, -1} {
+	for _, in := range []float64{0.4, 2.1, -1} {
 		if _, err := normalizeEloWeight(in); err == nil {
 			t.Errorf("%v 应拒绝", in)
 		}

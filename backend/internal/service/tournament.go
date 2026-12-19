@@ -78,7 +78,7 @@ type CreateTournamentInput struct {
 	LandingOrder   string   `json:"landingOrder"`
 	LandingLead    int      `json:"landingLead"`
 	LandingSeconds int      `json:"landingSeconds"`
-	// EloEnabled 计不计入 ELO（不传按默认）；EloWeight 是系数 1.0-2.0，不传是 1。
+	// EloEnabled 计不计入 ELO（不传按默认）；EloWeight 是系数 0.5-2.0，不传是 1。
 	EloEnabled *bool   `json:"eloEnabled"`
 	EloWeight  float64 `json:"eloWeight"`
 	// RewardType 缺省 none；Rewards 只有 custom（奖品或现金）才需要。
@@ -689,6 +689,17 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 				return nil, Conflict("比赛已经开始，ELO 设置不能再改")
 			}
 			updates["elo_enabled"], updates["elo_weight"] = enabled, weight
+			if patch.EloWeight != nil && weight != eloWeightOrDefault(t.EloWeight) {
+				// 波 P5：赛事级系数改动同步已导的单局——系数住在 Overstat 导入
+				// 记录上（导入时继承赛事），不回填的话开赛前导过的局留旧系数。
+				// final=true 不动：分已经按旧系数加减过，改记录会让下次重放
+				// 悄悄改写历史；那些局的权重以导入时刻为准。
+				if err := s.DB.Model(&model.OverstatImport{}).
+					Where("tournament_id = ? AND final = ?", t.ID, false).
+					Update("elo_weight", weight).Error; err != nil {
+					return nil, ErrFromDB(err, "同步单局 ELO 系数失败")
+				}
+			}
 		}
 	}
 	if patch.MinAverageElo != nil {
