@@ -51,7 +51,7 @@ func New(db *gorm.DB, alloc lobby.Allocator, hub *events.Hub, jwtSecret string) 
 		JWTSecret:   []byte(jwtSecret),
 		TokenTTL:    72 * time.Hour,
 		Captcha:     captcha.New(captcha.Options{}),
-		SignupGuard: captcha.NewSignupGuard(5),
+		SignupGuard: captcha.NewSignupGuard(10),
 	}
 }
 

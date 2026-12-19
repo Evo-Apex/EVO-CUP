@@ -27,6 +27,9 @@ import (
 func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Store) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	// 波 K：gin 自带的 c.ClientIP()（分析埋点在用）与自定义 resolver 对齐同一份
+	// 可信网段——CF 边缘进列表后，gin 的 XFF 剥跳也才会跳过边缘取真实客户端。
+	router.SetTrustedProxies(cfg.TrustedProxies)
 
 	resolver := newIPResolver(cfg.TrustedProxies)
 	limiter := newRateLimiter(resolver, cfg.RateLimitEnabled)

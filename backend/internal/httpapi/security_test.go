@@ -420,4 +420,30 @@ func TestClientIPResolution(t *testing.T) {
 	if got := trusted.ClientIP(req); got != "203.0.113.51" {
 		t.Fatalf("应回落到 X-Real-IP，got %q", got)
 	}
+
+	// 波 K：CF 在边缘覆写 CF-Connecting-IP。XFF 链是「真实客户端, CF 边缘」，
+	// 边缘不在可信列表时旧逻辑停在边缘——带 CF 头后应直接取 CF 头。
+	req = httptest.NewRequest(http.MethodGet, "/probe", nil)
+	req.RemoteAddr = "172.18.0.5:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.60, 104.16.8.9")
+	req.Header.Set("Cf-Connecting-Ip", "203.0.113.60")
+	if got := trusted.ClientIP(req); got != "203.0.113.60" {
+		t.Fatalf("CF 头存在时应优先取 CF-Connecting-IP，got %q", got)
+	}
+	// 同一条链不带 CF 头：右往左取第一个不可信——104.16.8.9 是 CF 边缘，
+	// 不在可信列表就停在它身上，这正是波 K 按边缘计数的误伤复现。
+	req = httptest.NewRequest(http.MethodGet, "/probe", nil)
+	req.RemoteAddr = "172.18.0.5:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.60, 104.16.8.9")
+	if got := trusted.ClientIP(req); got != "104.16.8.9" {
+		t.Fatalf("无 CF 头应停在最右不可信(CF 边缘)，got %q", got)
+	}
+
+	// 直连不可信：CF 头也伪造不了——RemoteAddr 说了算。
+	req = httptest.NewRequest(http.MethodGet, "/probe", nil)
+	req.RemoteAddr = "198.51.100.7:1234"
+	req.Header.Set("Cf-Connecting-Ip", "203.0.113.60")
+	if got := trusted.ClientIP(req); got != "198.51.100.7" {
+		t.Fatalf("不可信对端应忽略 CF 头用 RemoteAddr，got %q", got)
+	}
 }
