@@ -645,7 +645,7 @@ function ProfileForm({ user }: { user: User }) {
               render={({ field }) => (
                 <ToggleSetting
                   label="接受转会"
-                  hint="开启后你会出现在队长的自由选手市场，其他队长可以邀请你转会；真正换队仍需你本人同意。"
+                  hint="在队里时开启：其他队长才能在自由选手市场挖你，真正换队仍需你本人同意。自由身不用开——队长本来就能在市场里邀请你入队。"
                   checked={field.value}
                   onChange={field.onChange}
                   disabled={mutation.isPending}

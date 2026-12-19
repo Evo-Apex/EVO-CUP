@@ -442,13 +442,13 @@ export default function Transfers() {
                   />
                 </div>
                 <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                  {poolQuery.isLoading ? "检索中…" : `${pool.length} 名开放转会的选手`}
+                  {poolQuery.isLoading ? "检索中…" : `${pool.length} 名可邀请选手`}
                 </span>
               </div>
 
               {offerBlockedReason ? (
                 <p className="border border-line/80 bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-muted">
-                  {offerBlockedReason}。发起转会需要你是队长、对方已开启「接受转会」。
+                  {offerBlockedReason}。发起邀请需要你是队长；挖在队里的人需要对方已开启「接受转会」，自由身不需要。
                 </p>
               ) : null}
 
@@ -475,7 +475,7 @@ export default function Transfers() {
                   description={
                     term
                       ? "换个昵称、用户名或 EA ID 再试一次。"
-                      : "选手在个人档案里打开「接受转会」后，就会出现在这里。"
+                      : "自由身选手默认就在市场里；在队的人要打开个人档案里的「接受转会」才会出现在这里。"
                   }
                   icon={<Users className="h-6 w-6" />}
                 />
