@@ -10,15 +10,18 @@
  */
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, UserCheck, Users } from "lucide-react";
+import { BadgeCheck, RefreshCw, Search, UserCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 
+import { AdminOverstatForm, OverstatClaimsPanel, useOverstatClaims } from "@/admin/components/OverstatClaims";
+import { refreshElo } from "@/admin/components/elo/shared";
 import { TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, Label, Select, Textarea } from "@/components/ui/form";
+import { Field, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 import type { TeamView, VerifyStatus } from "@/lib/types";
 import {
   ErrorBlock,
@@ -47,6 +50,10 @@ interface PlayerVerifyRow {
   verifyStatus: string;
   verifyNote: string;
   missingFields: string[];
+  /** 提交 / 重新提交时间（用户表 updated_at 回灌），列表「提交时间」列。 */
+  updatedAt: string;
+  /** 通过资料时没绑上的 Overstat 账号和原因，只有审核那一次的回包带。 */
+  overstatProblems?: string[];
 }
 
 interface TeamsResponse {
@@ -73,6 +80,9 @@ export default function Reviews() {
   const [playerStatus, setPlayerStatus] = useState("pending");
   const [teamStatus, setTeamStatus] = useState("pending");
   const [teamKeyword, setTeamKeyword] = useState("");
+  const [playerKeyword, setPlayerKeyword] = useState("");
+  // Overstat 待确认账号：页签角标把它和选手审核一起算（同一页处理）。
+  const overstatClaims = useOverstatClaims();
   const [playerSelected, setPlayerSelected] = useState<string[]>([]);
   const [teamSelected, setTeamSelected] = useState<string[]>([]);
   const [bulk, setBulk] = useState<{ action: BulkAction; scope: Tab } | null>(null);
@@ -139,8 +149,16 @@ export default function Reviews() {
           : { status: vars.action === "approve" ? "approved" : "rejected", note: vars.note };
       return api.patch<PlayerVerifyRow>(`/admin/player-verifications/${vars.id}`, body);
     },
-    onSuccess: (_row, vars) => {
+    onSuccess: (saved, vars) => {
       invalidate("players");
+      if (vars.action === "approve") {
+        // 通过资料时可能一起绑 Overstat：绑不上的原因在回包 overstatProblems 里。
+        void queryClient.invalidateQueries({ queryKey: ["admin", "overstat-claims"] });
+        refreshElo(queryClient);
+        if (saved?.overstatProblems?.length) {
+          toast.error(`Overstat 账号没绑上：${saved.overstatProblems.join("；")}`);
+        }
+      }
       toast.success(actionLabel(vars.action, "players"));
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "操作失败"),
@@ -162,6 +180,16 @@ export default function Reviews() {
   const [single, setSingle] = useState<{ scope: Tab; id: string; action: BulkAction } | null>(null);
 
   const players = playersQuery.data?.items ?? [];
+  // 搜本页：昵称 / 用户名 / EA ID / QQ 四个字段客户端过滤（队列本身最多 100 条）。
+  const playerKeywordNorm = playerKeyword.trim().toLowerCase();
+  const playersFiltered = useMemo(() => {
+    if (!playerKeywordNorm) return players;
+    return players.filter((row) =>
+      [row.nickname, row.username, row.eaId, row.qq].some((field) =>
+        (field ?? "").toLowerCase().includes(playerKeywordNorm),
+      ),
+    );
+  }, [players, playerKeywordNorm]);
   const teamsFiltered = useMemo(() => {
     const keyword = teamKeyword.trim().toLowerCase();
     return (teamsQuery.data?.items ?? []).filter((team) => {
@@ -188,6 +216,11 @@ export default function Reviews() {
               >
                 <item.icon className="mr-1.5 h-4 w-4" />
                 {item.label}
+                {item.value === "players" && playersFiltered.length + overstatClaims.length > 0 ? (
+                  <span className="ml-1.5 rounded-sm bg-ember/20 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-ember">
+                    {playersFiltered.length + overstatClaims.length}
+                  </span>
+                ) : null}
               </Button>
             ))}
           </div>
@@ -195,7 +228,11 @@ export default function Reviews() {
       />
 
       {tab === "players" ? (
-        <Panel>
+        <div className="space-y-4">
+          {/* 后台填写 Overstat 账号 + 待确认队列：与 Users 页选手审核 tab 同款，不删逻辑。 */}
+          <AdminOverstatForm />
+          <OverstatClaimsPanel />
+          <Panel>
           <div className="flex items-center gap-3 border-b border-line/40 px-4 py-3">
             <Select
               className="w-32"
@@ -208,7 +245,27 @@ export default function Reviews() {
                 </option>
               ))}
             </Select>
-            <span className="text-xs text-muted tabular-nums">共 {players.length} 条</span>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <Input
+                value={playerKeyword}
+                onChange={(event) => setPlayerKeyword(event.target.value)}
+                placeholder="搜昵称 / 用户名 / EA ID / QQ…"
+                className="h-8 w-56 pl-8 text-xs"
+                autoComplete="off"
+              />
+            </div>
+            <span className="text-xs text-muted tabular-nums">共 {playersFiltered.length} 条</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 gap-1.5"
+              disabled={playersQuery.isFetching}
+              onClick={() => void playersQuery.refetch()}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${playersQuery.isFetching ? "animate-spin" : ""}`} />
+              刷新队列
+            </Button>
             {playerSelected.length > 0 ? (
               <span className="ml-auto flex items-center gap-2 text-xs text-ink tabular-nums">
                 已选 {playerSelected.length} 项
@@ -233,29 +290,33 @@ export default function Reviews() {
             />
           ) : playersQuery.isPending ? (
             <SkeletonRows rows={5} />
-          ) : players.length === 0 ? (
-            <div className="px-6 py-10 text-center text-sm text-muted">该档位下没有选手审核条目。</div>
+          ) : playersFiltered.length === 0 ? (
+            <div className="px-6 py-10 text-center text-sm text-muted">
+              {playerKeyword ? "没有匹配的选手。" : "该档位下没有选手审核条目。"}
+            </div>
           ) : (
-            <TableWrap minWidth="min-w-[860px]">
+            <TableWrap minWidth="min-w-[960px]">
               <THead>
                 <TH className="w-8">
                   <input
                     type="checkbox"
-                    checked={players.length > 0 && players.every((row) => playerSelected.includes(row.id))}
+                    checked={playersFiltered.length > 0 && playersFiltered.every((row) => playerSelected.includes(row.id))}
                     onChange={(event) =>
-                      setPlayerSelected(event.target.checked ? players.map((row) => row.id) : [])
+                      setPlayerSelected(event.target.checked ? playersFiltered.map((row) => row.id) : [])
                     }
                   />
                 </TH>
-                <TH className="w-[24%]">选手</TH>
-                <TH className="w-[10%]">段位</TH>
+                <TH className="w-[20%]">选手</TH>
+                <TH className="w-[8%]">段位</TH>
+                <TH className="w-[9%]">QQ</TH>
                 <TH className="w-[10%]">状态</TH>
-                <TH className="w-[26%]">凭证</TH>
-                <TH className="w-[20%]">备注</TH>
+                <TH className="w-[18%]">凭证</TH>
+                <TH className="w-[15%]">备注</TH>
+                <TH className="w-[10%]">提交时间</TH>
                 <TH className="w-[10%] text-right">操作</TH>
               </THead>
               <tbody>
-                {players.map((row) => (
+                {playersFiltered.map((row) => (
                   <TR key={row.id}>
                     <TD>
                       <input
@@ -282,6 +343,7 @@ export default function Reviews() {
                       </div>
                     </TD>
                     <TD className="text-xs text-muted">{row.rankTierLabel || "——"}</TD>
+                    <TD className="font-mono text-xs text-muted">{row.qq || "——"}</TD>
                     <TD>
                       <VerifyBadge status={verifyStatusOf({ verifyStatus: row.verifyStatus as VerifyStatus })} />
                       {row.missingFields.length > 0 ? (
@@ -308,6 +370,9 @@ export default function Reviews() {
                     <TD className="text-xs text-muted">
                       <span className="line-clamp-2">{row.verifyNote || "——"}</span>
                     </TD>
+                    <TD className="whitespace-nowrap text-xs tabular-nums text-muted">
+                      {formatDateTime(row.updatedAt)}
+                    </TD>
                     <TD>
                       <div className="flex justify-end gap-1">
                         <Button size="sm" variant="ghost" onClick={() => reviewPlayer.mutate({ id: row.id, action: "approve", note: "" })}>
@@ -326,7 +391,8 @@ export default function Reviews() {
               </tbody>
             </TableWrap>
           )}
-        </Panel>
+          </Panel>
+        </div>
       ) : (
         <Panel>
           <div className="flex items-center gap-3 border-b border-line/40 px-4 py-3">

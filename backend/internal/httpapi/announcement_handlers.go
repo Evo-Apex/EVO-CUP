@@ -35,7 +35,8 @@ func (h *announcementHandler) adminList(c *gin.Context) {
 // active 是用户端弹窗候选：最新一条已发布公告，没有则 null。公开路由，
 // 游客也能拿到——公告本来就是要让所有人看见的东西。
 func (h *announcementHandler) active(c *gin.Context) {
-	view, err := h.svc.ActiveAnnouncement()
+	// 人群定向要按登录者的资料审核状态过滤，所以这条挂在 /me 组下。
+	view, err := h.svc.ActiveAnnouncement(currentUser(c))
 	if err != nil {
 		respondError(c, err)
 		return

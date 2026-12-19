@@ -37,7 +37,7 @@ export function AnnouncementPopup() {
 
   const { data } = useQuery({
     queryKey: ["public", "announcements", "active"],
-    queryFn: () => api.get<ActiveAnnouncement | null>("/announcements/active"),
+    queryFn: () => api.get<ActiveAnnouncement | null>("/me/announcements/active"),
     staleTime: 60_000,
   });
 

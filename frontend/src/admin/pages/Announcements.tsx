@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Label, Textarea } from "@/components/ui/form";
+import { Field, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -32,6 +32,8 @@ interface AnnouncementRow {
   title: string;
   body: string;
   published: boolean;
+  /** 人群：all 全站 / pending 资料待审核 / approved 资料已通过。 */
+  audience: string;
   createdBy: string;
   createdByName: string;
   createdAt: string;
@@ -42,15 +44,23 @@ interface AnnouncementsResponse {
   items: AnnouncementRow[];
 }
 
+/** 人群徽章的中文名与色调：列表和编辑器共用。 */
+const AUDIENCE_META: Record<string, { label: string; tone: "success" | "ember" | "muted" }> = {
+  all: { label: "全站", tone: "success" },
+  pending: { label: "待审核", tone: "ember" },
+  approved: { label: "已通过", tone: "muted" },
+};
+
 /** 编辑弹窗的草稿态：row 为空 = 新建。 */
 interface EditorState {
   row: AnnouncementRow | null;
   title: string;
   body: string;
   published: boolean;
+  audience: string;
 }
 
-const EMPTY_EDITOR: EditorState = { row: null, title: "", body: "", published: true };
+const EMPTY_EDITOR: EditorState = { row: null, title: "", body: "", published: true, audience: "all" };
 
 export default function Announcements() {
   const queryClient = useQueryClient();
@@ -67,8 +77,8 @@ export default function Announcements() {
   };
 
   const saveMutation = useMutation({
-    mutationFn: async (draft: { row: AnnouncementRow | null; title: string; body: string; published: boolean }) => {
-      const payload = { title: draft.title, body: draft.body, published: draft.published };
+    mutationFn: async (draft: { row: AnnouncementRow | null; title: string; body: string; published: boolean; audience: string }) => {
+      const payload = { title: draft.title, body: draft.body, published: draft.published, audience: draft.audience };
       if (draft.row) {
         return api.patch<AnnouncementRow>(`/admin/announcements/${draft.row.id}`, payload);
       }
@@ -155,7 +165,7 @@ export default function Announcements() {
                       type="button"
                       className="max-w-full truncate text-left font-medium text-ink hover:underline"
                       onClick={() =>
-                        setEditor({ row, title: row.title, body: row.body, published: row.published })
+                        setEditor({ row, title: row.title, body: row.body, published: row.published, audience: row.audience })
                       }
                     >
                       {row.title}
@@ -167,6 +177,9 @@ export default function Announcements() {
                   <TD>
                     <Badge tone={row.published ? "success" : "muted"}>
                       {row.published ? "已发布" : "草稿"}
+                    </Badge>
+                    <Badge tone={AUDIENCE_META[row.audience]?.tone ?? "muted"}>
+                      {AUDIENCE_META[row.audience]?.label ?? row.audience}
                     </Badge>
                   </TD>
                   <TD className="text-xs text-muted">{row.createdByName || "——"}</TD>
@@ -185,7 +198,7 @@ export default function Announcements() {
                         size="sm"
                         variant="ghost"
                         onClick={() =>
-                          setEditor({ row, title: row.title, body: row.body, published: row.published })
+                          setEditor({ row, title: row.title, body: row.body, published: row.published, audience: row.audience })
                         }
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -236,6 +249,17 @@ export default function Announcements() {
                 onChange={(event) => setEditor({ ...editor, body: event.target.value })}
               />
             </Field>
+            <Field>
+              <Label>人群</Label>
+              <Select
+                value={editor.audience}
+                onChange={(event) => setEditor({ ...editor, audience: event.target.value })}
+              >
+                <option value="all">全站——所有登录用户</option>
+                <option value="pending">待审核——资料还没通过审核的用户</option>
+                <option value="approved">已通过——资料审核通过的用户</option>
+              </Select>
+            </Field>
             <label className="flex items-center gap-2 text-sm text-ink">
               <input
                 type="checkbox"
@@ -256,6 +280,7 @@ export default function Announcements() {
                     title: editor.title,
                     body: editor.body,
                     published: editor.published,
+                    audience: editor.audience,
                   })
                 }
               >

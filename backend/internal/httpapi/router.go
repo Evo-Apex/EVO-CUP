@@ -122,8 +122,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 公开：资讯（只返回 published）
 	api.GET("/news", news.list)
 	api.GET("/news/:slug", news.detail)
-	// 公开：公告弹窗候选（最新一条已发布；没有则 null）。
-	api.GET("/announcements/active", announcements.active)
+	// 公告弹窗候选挂 /me 组（人群定向要按登录者审核状态过滤）：见上方 me.GET。
 
 	// 公开：积分中心（跨赛事聚合，空组别返回空数组）
 	api.GET("/points/teams", points.teams)
@@ -176,6 +175,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 
 	// 当前用户
 	me := api.Group("/me", authRequired(svc))
+	me.GET("/announcements/active", announcements.active)
 	me.PATCH("", auth.updateProfile)
 	me.PATCH("/password", auth.changePassword)
 	me.GET("/teams", teams.mine)
