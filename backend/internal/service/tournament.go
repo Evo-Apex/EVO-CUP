@@ -1587,11 +1587,12 @@ func firstNonBlank(values ...string) string {
 	return ""
 }
 
-// normalizeContactQQ 校验并归一化联系 QQ：必填，5-16 位数字。
+// normalizeContactQQ 校验并归一化联系 QQ：选填（波 L2 报名是纯阵容声明，
+// 审核弹窗的 QQ 从每位队员的验证资料里取）；填了就要 5-16 位数字。
 func normalizeContactQQ(raw string) (string, error) {
 	qq := strings.TrimSpace(raw)
 	if qq == "" {
-		return "", BadRequest("请填写联系 QQ")
+		return "", nil
 	}
 	if !contactQQPattern.MatchString(qq) {
 		return "", BadRequest("QQ 号需为 5-16 位数字")

@@ -10,9 +10,11 @@ import { Dialog } from "@/components/ui/dialog";
 import { Label, Textarea } from "@/components/ui/form";
 import { api } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
-import type { RegistrationRosterEntry, TeamView } from "@/lib/types";
+import type { RegistrationRosterEntry, RosterVerifyBrief, TeamView, VerifyStatus } from "@/lib/types";
 
-import { ImageLightbox } from "./ImageLightbox";
+import { ScreenshotThumb, ScreenshotZoom } from "./PlayerVerificationPanel";
+import type { ShotPreview } from "./PlayerVerificationPanel";
+import { VerifyBadge } from "./verifyStatus";
 
 /**
  * 报名审核弹窗（波 L）：赛事战队管理里点「审核」开的那一层。
@@ -57,6 +59,8 @@ export interface ReviewRegRow {
   reviewStatus?: string;
   reviewNote?: string;
   reviewedAt?: string | null;
+  /** 审核材料源（波 L2）：后端随报名行摊平好验证资料快照。 */
+  rosterVerifications?: RosterVerifyBrief[];
   team: { id: string; name: string; tag: string; logoUrl: string } | null;
 }
 
@@ -85,7 +89,7 @@ export function TeamReviewDialog({
   onDone: () => void;
 }) {
   const [note, setNote] = useState("");
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<ShotPreview | null>(null);
 
   const mutation = useMutation({
     mutationFn: (vars: { action: string }) =>
@@ -104,25 +108,27 @@ export function TeamReviewDialog({
     },
   });
 
-  const roster = row?.roster ?? [];
-  // 缺项清单：与选手审核行的「缺项」列同口径，少什么列什么。
-  const missing: string[] = [];
-  if (!row?.lastRankScreenshotUrl) missing.push("队伍段位截图");
-  const noShotCount = roster.filter((entry) => !entry.rankScreenshotUrl).length;
-  if (noShotCount > 0) missing.push(`${noShotCount} 人段位截图`);
-  if (!row?.contactQq) missing.push("联系 QQ");
-
-  // 材料图：队伍段位截图 + 每位队员的段位截图 + 赛季徽章，点开放灯箱。
-  const shots: { url: string; label: string }[] = [];
-  if (row?.lastRankScreenshotUrl) shots.push({ url: row.lastRankScreenshotUrl, label: "队伍段位截图" });
-  for (const entry of roster) {
-    if (entry.rankScreenshotUrl) {
-      shots.push({ url: entry.rankScreenshotUrl, label: entry.nickname || entry.userId || "队员" });
-    }
-  }
-  for (const badge of row?.seasonBadges ?? []) {
-    shots.push({ url: badge, label: "赛季徽章" });
-  }
+  // 材料源（波 L2）：每位上场队员的验证资料快照（两张截图 + 缺项），
+  // 与审核管理同一套算法；旧行没有 rosterVerifications 时按阵容快照兜底。
+  const verifications: RosterVerifyBrief[] = row?.rosterVerifications?.length
+    ? row.rosterVerifications
+    : (row?.roster ?? []).map((entry) => ({
+        userId: entry.userId ?? "",
+        username: "",
+        nickname: entry.nickname,
+        qq: "",
+        eaId: entry.eaId,
+        avatarUrl: "",
+        rankTier: entry.rankTier ?? "",
+        rankTierLabel: "",
+        rankScreenshotUrl: entry.rankScreenshotUrl,
+        historyRankScreenshotUrl: "",
+        verifyStatus: "",
+        verifyNote: "",
+        missingFields: [],
+      }));
+  // 头部缺项徽章：把每个人的缺项去重后摆一行，和审核队列「缺项」列同口径。
+  const missingAll = [...new Set(verifications.flatMap((member) => member.missingFields ?? []))];
 
   return (
     <Dialog
@@ -157,10 +163,10 @@ export function TeamReviewDialog({
                 {row.reviewedAt ? <span>· 上次审核 {formatDateTime(row.reviewedAt)}</span> : null}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {missing.length === 0 ? (
+                {missingAll.length === 0 ? (
                   <Badge tone="success">缺项 齐全</Badge>
                 ) : (
-                  missing.map((item) => (
+                  missingAll.map((item) => (
                     <Badge key={item} tone="ember">
                       缺 {item}
                     </Badge>
@@ -175,51 +181,67 @@ export function TeamReviewDialog({
             </div>
           </div>
 
-          {shots.length > 0 ? (
-            <div>
-              <Label>报名材料（{shots.length} 张）</Label>
-              <div className="mt-1.5 grid grid-cols-4 gap-2">
-                {shots.map((shot) => (
-                  <button
-                    key={shot.url + shot.label}
-                    type="button"
-                    title={shot.label}
-                    onClick={() => setLightboxUrl(shot.url)}
-                    className="border border-line/70 bg-void/40 p-1 transition hover:border-ember/60"
+          <div>
+            <Label>上场队员资料（{verifications.length} 人 · 截图点开放大）</Label>
+            <ul className="mt-1.5 divide-y divide-line/60 border border-line/70 bg-void/30">
+              {verifications.map((member, index) => {
+                const name = member.nickname || member.username || "——";
+                return (
+                  <li
+                    key={member.userId || index}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-2 px-2.5 py-2"
                   >
-                    <img src={shot.url} alt={shot.label} className="h-16 w-full object-cover" />
-                    <span className="mt-1 block truncate font-mono text-[10px] text-muted">{shot.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <p className="border border-ember/30 bg-ember/[0.06] px-3 py-2 text-xs leading-relaxed text-ember">
-              这条报名没带任何截图材料，低段位赛建议要求补充。
-            </p>
-          )}
-
-          {roster.length > 0 ? (
-            <div>
-              <Label>上场阵容与段位</Label>
-              <ul className="mt-1.5 divide-y divide-line/60 border border-line/70 bg-void/30">
-                {roster.map((entry, index) => (
-                  <li key={`${entry.userId ?? index}`} className="flex items-center gap-2 px-2.5 py-1.5">
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
-                      {entry.nickname || entry.userId || "——"}
-                      {entry.mercenary ? (
-                        <span className="ml-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-flare">雇佣兵</span>
-                      ) : null}
+                    <TeamLogo src={member.avatarUrl} name={name} size="xs" />
+                    <span className="w-28 min-w-0">
+                      <span className="block truncate text-[12px] font-medium text-ink">{name}</span>
+                      <span className="block truncate font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
+                        {member.username || member.userId.slice(0, 8) || "——"}
+                      </span>
                     </span>
-                    <span className="font-mono text-[11px] text-muted">{entry.eaId || "——"}</span>
-                    <span className="w-24 truncate text-right font-mono text-[11px] text-muted">
-                      {entry.bestRankTier || entry.rankTier || "——"}
+                    <span className="w-24 truncate font-mono text-[11px] text-muted" title={member.eaId}>
+                      {member.eaId || "——"}
                     </span>
+                    <span className="w-20 truncate font-mono text-[11px] text-muted">{member.qq || "——"}</span>
+                    <span className="flex items-center gap-1.5">
+                      <ScreenshotThumb
+                        src={member.rankScreenshotUrl}
+                        label="上赛季排位截图"
+                        onOpen={() =>
+                          setZoom({
+                            src: (member.rankScreenshotUrl ?? "").trim(),
+                            title: `${name} · 上赛季排位截图`,
+                          })
+                        }
+                      />
+                      <ScreenshotThumb
+                        src={member.historyRankScreenshotUrl}
+                        label="历史段位截图"
+                        onOpen={() =>
+                          setZoom({
+                            src: (member.historyRankScreenshotUrl ?? "").trim(),
+                            title: `${name} · 历史段位截图`,
+                          })
+                        }
+                      />
+                    </span>
+                    {(member.missingFields ?? []).length === 0 ? (
+                      <Badge tone="success">齐全</Badge>
+                    ) : (
+                      <span
+                        className="font-mono text-[11px] text-ember"
+                        title={`还缺：${member.missingFields.join("、")}`}
+                      >
+                        缺 {member.missingFields.length} 项
+                      </span>
+                    )}
+                    {member.verifyStatus ? (
+                      <VerifyBadge status={member.verifyStatus as VerifyStatus} />
+                    ) : null}
                   </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+                );
+              })}
+            </ul>
+          </div>
 
           <div>
             <Label htmlFor="review-note">审核备注（要求补充时必填，随通知发给队长）</Label>
@@ -275,7 +297,7 @@ export function TeamReviewDialog({
         <p className="py-4 text-[12px] text-muted">报名数据加载中…</p>
       )}
 
-      <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
+      <ScreenshotZoom image={zoom} onClose={() => setZoom(null)} />
     </Dialog>
   );
 }

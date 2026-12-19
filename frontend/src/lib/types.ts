@@ -160,6 +160,23 @@ export interface RegistrationRosterEntry {
   mercenary?: boolean;
 }
 
+/** 审核材料源（波 L2）的单人快照：上场队员的验证资料 + 两张截图 + 缺项。 */
+export interface RosterVerifyBrief {
+  userId: string;
+  username: string;
+  nickname: string;
+  qq: string;
+  eaId: string;
+  avatarUrl: string;
+  rankTier: RankTier | "";
+  rankTierLabel: string;
+  rankScreenshotUrl: string;
+  historyRankScreenshotUrl: string;
+  verifyStatus: string;
+  verifyNote: string;
+  missingFields: string[];
+}
+
 export interface RegistrationView {
   id: string;
   status: "pending" | "confirmed" | "waitlist" | "disqualified";
@@ -187,6 +204,8 @@ export interface RegistrationView {
   reviewNote?: string;
   reviewedBy?: string;
   reviewedAt?: string | null;
+  /** 审核材料源（波 L2）：上场队员的验证资料快照，按阵容顺序排。 */
+  rosterVerifications?: RosterVerifyBrief[];
 }
 
 /** 奖励方式：无 / EVO 积分（不写明细）/ 奖品或现金。 */

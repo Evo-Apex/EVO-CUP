@@ -23,7 +23,7 @@ import { Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { RegistrationRosterEntry, TeamView } from "@/lib/types";
+import type { RegistrationRosterEntry, RosterVerifyBrief, TeamView } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -63,19 +63,24 @@ interface ManageRegRow {
   contactQq?: string;
   lastRankScreenshotUrl?: string;
   seasonBadges?: string[];
+  /** 审核材料源（波 L2）：后端摊平的队员验证资料快照。 */
+  rosterVerifications?: RosterVerifyBrief[];
   /** 审核维度（波 L）：空串 = 本场没开审核闸。 */
   reviewStatus?: string;
   reviewNote?: string;
   reviewedAt?: string | null;
 }
 
-/** 列表截图缩略图：队伍段位截图 + 队员段位截图，最多取前两张摆进行里。 */
+/** 列表截图缩略图（波 L2 换源）：队员验证资料的两张截图，行里摆前两张 + 余数。 */
 function rowShots(row: ManageRegRow): { url: string; label: string }[] {
   const shots: { url: string; label: string }[] = [];
-  if (row.lastRankScreenshotUrl) shots.push({ url: row.lastRankScreenshotUrl, label: "队伍段位截图" });
-  for (const entry of row.roster ?? []) {
-    if (entry.rankScreenshotUrl) {
-      shots.push({ url: entry.rankScreenshotUrl, label: entry.nickname || entry.userId || "队员" });
+  for (const member of row.rosterVerifications ?? []) {
+    const name = member.nickname || member.username || "队员";
+    if (member.rankScreenshotUrl) {
+      shots.push({ url: member.rankScreenshotUrl, label: `${name} · 上赛季排位` });
+    }
+    if (member.historyRankScreenshotUrl) {
+      shots.push({ url: member.historyRankScreenshotUrl, label: `${name} · 历史段位` });
     }
   }
   return shots;
@@ -744,6 +749,11 @@ export function TeamManagePanel({
                             <img src={shot.url} alt={shot.label} className="h-8 w-10 object-cover" />
                           </button>
                         ))}
+                        {rowShots(row).length > 2 ? (
+                          <span className="font-mono text-[10px] tabular-nums text-muted">
+                            +{rowShots(row).length - 2}
+                          </span>
+                        ) : null}
                         {rowShots(row).length === 0 ? (
                           <span className="font-mono text-[11px] text-muted">无</span>
                         ) : null}

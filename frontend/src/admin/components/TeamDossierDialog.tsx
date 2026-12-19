@@ -4,7 +4,7 @@ import { TeamLogo } from "@/components/hud";
 import { Dialog } from "@/components/ui/dialog";
 import { formatDateTime } from "@/lib/format";
 import { regStatusLabel } from "@/lib/format";
-import type { TeamView } from "@/lib/types";
+import type { RosterVerifyBrief, TeamView } from "@/lib/types";
 
 import { EmptyBlock, Meta, TD, TH, THead, TR, TableWrap } from "./AdminKit";
 import { ImageLightbox } from "./ImageLightbox";
@@ -63,6 +63,8 @@ export function TeamDossierDialog({
     reviewStatus?: string;
     reviewNote?: string;
     reviewedAt?: string | null;
+    /** 审核材料源（波 L2）：队员验证资料快照，档案里直接摆两张截图。 */
+    rosterVerifications?: RosterVerifyBrief[];
   } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -70,18 +72,16 @@ export function TeamDossierDialog({
   const captain = team?.members.find((member) => member.userId === team.captainId) ?? null;
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  // 报名材料图（波 L）：队伍段位截图 + 每位队员的段位截图 + 赛季徽章。
+  // 报名截图（波 L2 换源）：每位上场队员的验证资料两张图，与审核弹窗同口径。
   const shots: { url: string; label: string }[] = [];
-  if (reg?.lastRankScreenshotUrl) {
-    shots.push({ url: reg.lastRankScreenshotUrl, label: "队伍段位截图" });
-  }
-  for (const entry of reg?.roster ?? []) {
-    if (entry.rankScreenshotUrl) {
-      shots.push({ url: entry.rankScreenshotUrl, label: entry.nickname || entry.userId || "队员" });
+  for (const member of reg?.rosterVerifications ?? []) {
+    const name = member.nickname || member.username || "队员";
+    if (member.rankScreenshotUrl) {
+      shots.push({ url: member.rankScreenshotUrl, label: `${name} · 上赛季排位` });
     }
-  }
-  for (const badge of reg?.seasonBadges ?? []) {
-    shots.push({ url: badge, label: "赛季徽章" });
+    if (member.historyRankScreenshotUrl) {
+      shots.push({ url: member.historyRankScreenshotUrl, label: `${name} · 历史段位` });
+    }
   }
 
   return (
@@ -156,7 +156,7 @@ export function TeamDossierDialog({
 
           {shots.length > 0 ? (
             <div>
-              <Meta>报名截图（{shots.length}）</Meta>
+              <Meta>队员验证截图（{shots.length}）</Meta>
               <div className="mt-1.5 grid grid-cols-4 gap-2">
                 {shots.map((shot) => (
                   <button

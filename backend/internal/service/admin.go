@@ -59,6 +59,28 @@ type AdminRegistrationView struct {
 	RegistrationView
 	TournamentID    string `json:"tournamentId"`
 	TournamentTitle string `json:"tournamentTitle"`
+	// RosterVerifications 是报名审核的材料源（波 L2）：上场阵容里每人一份
+	// 验证资料快照，按阵容顺序排。审核弹窗与战队档案从这里取两张截图
+	// （上赛季排位 + 历史段位）、缺项与资料审核状态，不再看队长报名时报的附件。
+	RosterVerifications []*RosterVerifyBrief `json:"rosterVerifications"`
+}
+
+// RosterVerifyBrief 是审核材料源的单人快照：资料面字段 + 两张截图 + 缺项。
+// 没有 userId 的条目（旧报名 / 手填阵容）截图与缺项留空，昵称 EA ID 用阵容快照兜底。
+type RosterVerifyBrief struct {
+	UserID                   string   `json:"userId"`
+	Username                 string   `json:"username"`
+	Nickname                 string   `json:"nickname"`
+	QQ                       string   `json:"qq"`
+	EAID                     string   `json:"eaId"`
+	AvatarURL                string   `json:"avatarUrl"`
+	RankTier                 string   `json:"rankTier"`
+	RankTierLabel            string   `json:"rankTierLabel"`
+	RankScreenshotURL        string   `json:"rankScreenshotUrl"`
+	HistoryRankScreenshotURL string   `json:"historyRankScreenshotUrl"`
+	VerifyStatus             string   `json:"verifyStatus"`
+	VerifyNote               string   `json:"verifyNote"`
+	MissingFields            []string `json:"missingFields"`
 }
 
 // AdminStats 汇总后台看板所需的计数。
@@ -727,11 +749,13 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 			return nil, err
 		}
 		for _, item := range items {
-			out = append(out, &AdminRegistrationView{
+			view := &AdminRegistrationView{
 				RegistrationView: *item,
 				TournamentID:     t.ID,
 				TournamentTitle:  t.Title,
-			})
+			}
+			view.RosterVerifications = s.rosterVerifyBriefs(item.Roster)
+			out = append(out, view)
 		}
 		return out, nil
 	}
@@ -748,14 +772,70 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 			return nil, err
 		}
 		for _, item := range items {
-			out = append(out, &AdminRegistrationView{
+			view := &AdminRegistrationView{
 				RegistrationView: *item,
 				TournamentID:     t.ID,
 				TournamentTitle:  t.Title,
-			})
+			}
+			view.RosterVerifications = s.rosterVerifyBriefs(item.Roster)
+			out = append(out, view)
 		}
 	}
 	return out, nil
+}
+
+// rosterVerifyBriefs 给审核弹窗与战队档案按阵容顺序摆好验证资料：
+// 一次 IN 查询捞齐 userId，捞不到的（旧报名 / 手填阵容）用阵容快照兜底昵称与 EA ID。
+// 缺项与审核队列同一套算法（missingPlayerVerifyFields），两处口径不会打架。
+func (s *Service) rosterVerifyBriefs(roster []model.RosterEntry) []*RosterVerifyBrief {
+	out := make([]*RosterVerifyBrief, 0, len(roster))
+	if len(roster) == 0 {
+		return out
+	}
+	ids := make([]string, 0, len(roster))
+	seen := make(map[string]bool, len(roster))
+	for _, entry := range roster {
+		uid := strings.TrimSpace(entry.UserID)
+		if uid == "" || seen[uid] {
+			continue
+		}
+		seen[uid] = true
+		ids = append(ids, uid)
+	}
+	users := make(map[string]*model.User, len(ids))
+	if len(ids) > 0 {
+		var rows []model.User
+		if err := s.DB.Where("id IN ?", ids).Find(&rows).Error; err != nil {
+			return nil
+		}
+		for i := range rows {
+			users[rows[i].ID] = &rows[i]
+		}
+	}
+	for _, entry := range roster {
+		brief := &RosterVerifyBrief{
+			UserID:        entry.UserID,
+			Nickname:      entry.Nickname,
+			EAID:          entry.EAID,
+			RankTier:      string(entry.RankTier),
+			MissingFields: []string{},
+		}
+		if user := users[strings.TrimSpace(entry.UserID)]; user != nil {
+			brief.Username = user.Username
+			brief.QQ = user.QQ
+			brief.EAID = user.EAID
+			brief.AvatarURL = user.AvatarURL
+			brief.RankTier = string(user.RankTier)
+			brief.RankTierLabel = user.RankTier.Label()
+			brief.RankScreenshotURL = user.RankScreenshotURL
+			brief.HistoryRankScreenshotURL = user.HistoryRankScreenshotURL
+			brief.VerifyStatus = string(user.VerifyStatus)
+			brief.VerifyNote = user.VerifyNote
+			brief.MissingFields = missingPlayerVerifyFields(user)
+		}
+		out = append(out, brief)
+	}
+	return out
 }
 
 // normalizeAdminLimit 统一后台列表条数：默认 100，上限 200。

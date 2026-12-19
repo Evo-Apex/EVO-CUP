@@ -352,9 +352,10 @@ func (s *Service) adminRegistrationView(t *model.Tournament, reg *model.Registra
 	// 至少让前端能正常关闭对话框，而不是白屏等一个 500。
 	rv := s.registrationView(reg, true)
 	return &AdminRegistrationView{
-		RegistrationView: *rv,
-		TournamentID:     t.ID,
-		TournamentTitle:  t.Title,
+		RegistrationView:    *rv,
+		TournamentID:        t.ID,
+		TournamentTitle:     t.Title,
+		RosterVerifications: s.rosterVerifyBriefs(rv.Roster),
 	}
 }
 

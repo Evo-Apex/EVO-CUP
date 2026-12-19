@@ -123,4 +123,14 @@ Write-Host ("[6] 审核通过 → status={0} reviewStatus={1} waitlistPos={2}" -
 # 7. 库内核对。
 $db = & docker exec apexnexus-postgres psql -U apex -d apexnexus -t -A -c ("select status, review_status, review_note from registrations where id = '" + $row.id + "'")
 Write-Host ("[7] psql → {0}" -f $db)
+
+# 8. 材料源（波 L2）：列表行应摊平 rosterVerifications，每人两张验证截图 + 缺项。
+$regs2 = Unwrap (Invoke-RestMethod -Uri "$Base/admin/registrations?tournamentId=$($tour.id)" -Headers $adminHeaders -Method Get)
+$r2 = if ($regs2.items) { $regs2.items } else { $regs2 }
+$target = $r2 | Where-Object { $_.id -eq $row.id } | Select-Object -First 1
+$briefs = @($target.rosterVerifications)
+Write-Host ("[8] rosterVerifications {0} 条" -f $briefs.Count)
+foreach ($b in ($briefs | Select-Object -First 3)) {
+  Write-Host ("    {0} shots={1}/{2} verify={3} missing={4}" -f $b.nickname, ([bool]$b.rankScreenshotUrl), ([bool]$b.historyRankScreenshotUrl), $b.verifyStatus, (@($b.missingFields).Count))
+}
 Write-Host "[done] 波 L 探针结束"

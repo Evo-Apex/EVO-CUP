@@ -92,7 +92,7 @@ function displayNameOf(row: PlayerVerificationRow): string {
 }
 
 /** 截图缩略图：没图时给一个「缺」占位，别让整格空着让人以为是加载失败。 */
-function ScreenshotThumb({
+export function ScreenshotThumb({
   src,
   label,
   onOpen,
@@ -132,7 +132,7 @@ function ScreenshotThumb({
 }
 
 /** 打开大图时看的是一张哪来的截图（列表缩略图与审核弹窗共用这一份形状）。 */
-interface ShotPreview {
+export interface ShotPreview {
   src: string;
   title: string;
 }
@@ -152,7 +152,7 @@ type ZoomStep = (typeof ZOOM_STEPS)[number];
  * Esc 走 capture 阶段并 stopPropagation：否则按下 Esc 会把下面的审核弹窗一起关掉，
  * 运营刚放大的那张图连「关掉大图」这一步都没有就消失了。
  */
-function ScreenshotZoom({ image, onClose }: { image: ShotPreview | null; onClose: () => void }) {
+export function ScreenshotZoom({ image, onClose }: { image: ShotPreview | null; onClose: () => void }) {
   const [scale, setScale] = useState<ZoomStep>(1);
 
   // 换图重置缩放：上一张调到 2x，换一张仍放大着就看不到新图的整体。

@@ -97,12 +97,13 @@ func TestRegisterNeedsApprovedActiveTeam(t *testing.T) {
 
 // TestContactQQMatchesProfileRule 报名联系 QQ 和个人资料同为 5-16 位数字。
 func TestContactQQMatchesProfileRule(t *testing.T) {
-	for _, qq := range []string{"12345", "1234567890123456", " 123456789 "} {
+	for _, qq := range []string{"", "12345", "1234567890123456", " 123456789 "} {
 		if _, err := normalizeContactQQ(qq); err != nil {
 			t.Fatalf("QQ %q 应该合法：%v", qq, err)
 		}
 	}
-	for _, qq := range []string{"", "1234", "12345678901234567", "12a45"} {
+	// 波 L2 起联系 QQ 选填（报名是纯阵容声明）；填错了仍要被拦。
+	for _, qq := range []string{"1234", "12345678901234567", "12a45"} {
 		if _, err := normalizeContactQQ(qq); err == nil {
 			t.Fatalf("QQ %q 应该被拒绝", qq)
 		}

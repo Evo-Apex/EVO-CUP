@@ -1,23 +1,17 @@
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2, ShieldCheck, Ticket } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, FieldError, Input, Label } from "@/components/ui/form";
 import { eloOrInitial, formatMercenaryElo, mercenaryKeys, mercenaryName } from "@/features/mercenary/shared";
-import { useFreshMe } from "@/features/profile/useFreshMe";
 import { api } from "@/lib/api";
 import { rankLabel } from "@/lib/ranks";
 import type { MercenaryContractView, RegistrationView, TeamMemberView, TeamView } from "@/lib/types";
-import { useAuthStore } from "@/store/auth";
 
 /**
- * 报名表：队长勾上场队员、填联系 QQ，确认后提交。
+ * 报名表：队长勾上场队员，确认后提交（波 L2 起是纯阵容声明）。
  *
  * - 阵容：2026-12-15 起战队人数不限、不分主力替补，队长从队员里勾 3～4 人上场；
  *   提交时只传勾了谁（playerIds），昵称 / EA ID 由后端从队员资料生成，要改请队员去「个人档案」改。
@@ -25,19 +19,11 @@ import { useAuthStore } from "@/store/auth";
  * - 雇佣兵（2026-12-15）：赛事允许雇佣兵时，本队的雇佣兵也列在名单里，最多勾 2 名（和后端一致）。
  * - 参赛门槛（2026-12-16）：赛事设了平均 ELO 时，按勾上的人（含雇佣兵）现算平均分，不够不能提交；
  *   后端报名时会再算一次。
- * - 联系 QQ 默认填队长资料里的 QQ，可以换成别的联系人。
- * - 2026-12-15 起不再填赛季徽章、不再传段位截图（维护者定的）：
- *   后端没收到截图时照旧用队长资料里审核过的上赛季排位截图。
+ * - 材料（波 L2，2026-12-19）：不再填联系 QQ、不再传段位截图 —— 赛事组审核时直接看
+ *   每位上场队员验证资料里的两张截图（上赛季排位 + 历史段位），报名只声明「谁上场」。
+ *   联系 QQ 后端仍选填收着，审核弹窗的 QQ 从队员资料里取。
+ * - 2026-12-15 起不再填赛季徽章、不再传段位截图（维护者定的）。
  */
-
-const registrationSchema = z.object({
-  contactQq: z
-    .string()
-    .trim()
-    .regex(/^\d{5,16}$/, "QQ 号需为 5-16 位数字"),
-});
-
-type RegistrationValues = z.infer<typeof registrationSchema>;
 
 /** 报名时上场人数：和后端 minMembersToRegister / maxRosterEntries 一致。 */
 const MIN_PLAYERS = 3;
@@ -77,14 +63,6 @@ export function RegistrationFormDialog({
   team: TeamView | null;
   onRegistered: () => void;
 }) {
-  // 本地存的账号资料可能是登录那一刻的旧快照，先拉一次最新的，联系 QQ 才能带出资料里的 QQ。
-  useFreshMe();
-  const profileQq = useAuthStore((state) => state.user?.qq ?? "");
-  const defaults: RegistrationValues = { contactQq: profileQq };
-  const form = useForm<RegistrationValues>({
-    resolver: zodResolver(registrationSchema),
-    defaultValues: defaults,
-  });
   const teamId = team?.id ?? "";
   const members = membersOf(team);
   const mercenaryQuery = useQuery({
@@ -125,24 +103,16 @@ export function RegistrationFormDialog({
 
   /**
    * 只在「打开」或「切战队」时重置：面板里有每秒 tick 引发的父级重渲染，
-   * 若把 team 对象塞进依赖，正在填的表会被反复清空。
+   * 若把 team 对象塞进依赖，正在勾的名单会被反复清空。
    */
   useEffect(() => {
     if (!open) return;
-    form.reset(defaults);
     setPicked(defaultPicks(membersOf(team)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, teamId]);
 
-  /* 最新资料晚一步到时补上联系 QQ；队长已经动过这一栏就不覆盖。 */
-  useEffect(() => {
-    if (profileQq && !form.getFieldState("contactQq").isDirty) {
-      form.setValue("contactQq", profileQq);
-    }
-  }, [profileQq, form]);
-
   const mutation = useMutation({
-    mutationFn: (values: RegistrationValues) =>
+    mutationFn: () =>
       api.post<RegistrationView>(`/tournaments/${tournamentId}/register`, {
         teamId,
         // 按名单顺序传（队长在前、雇佣兵在后），后端也会再排一次
@@ -150,11 +120,9 @@ export function RegistrationFormDialog({
           ...members.map((member) => member.userId),
           ...mercenaries.map((item) => item.userId),
         ].filter((id) => picked.includes(id)),
-        contactQq: values.contactQq.trim(),
       }),
     onSuccess: () => {
-      toast.success("报名已提交，等待裁判确认");
-      form.reset(defaults);
+      toast.success("报名已提交");
       onRegistered();
       onOpenChange(false);
     },
@@ -163,7 +131,7 @@ export function RegistrationFormDialog({
 
   if (!team) return null;
 
-  const submit = form.handleSubmit((values) => {
+  const submit = () => {
     if (!eloOk) {
       toast.error(`上场名单的平均 ELO 是 ${averageElo}，本场要求至少 ${minAverageElo}`);
       return;
@@ -172,21 +140,21 @@ export function RegistrationFormDialog({
       toast.error(`请选 ${MIN_PLAYERS}～${MAX_PLAYERS} 名队员上场（当前选了 ${pickedCount} 人）`);
       return;
     }
-    mutation.mutate(values);
-  });
+    mutation.mutate();
+  };
 
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
       title="确认报名"
-      description={`${team.name} · ${team.tag} —— 资料仅队长与裁判可见，不会出现在公开报名列表。`}
+      description={`${team.name} · ${team.tag} —— 只声明上场阵容；开了审核的赛事由赛事组核对队员资料后放行。`}
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button type="submit" form="registration-form" disabled={mutation.isPending || !pickOk}>
+          <Button type="button" disabled={mutation.isPending || !pickOk} onClick={submit}>
             {mutation.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
@@ -197,7 +165,7 @@ export function RegistrationFormDialog({
         </>
       }
     >
-      <form id="registration-form" className="space-y-4" onSubmit={submit}>
+      <div className="space-y-4">
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
@@ -294,20 +262,7 @@ export function RegistrationFormDialog({
             {mercenaries.length > 0 ? ` 雇佣兵最多带 ${MAX_MERCENARIES} 名。` : null}
           </p>
         </div>
-
-        <Field>
-          <Label htmlFor="registration-qq">联系 QQ</Label>
-          <Input
-            id="registration-qq"
-            inputMode="numeric"
-            maxLength={16}
-            placeholder="5-16 位数字"
-            autoComplete="off"
-            {...form.register("contactQq")}
-          />
-          <FieldError>{form.formState.errors.contactQq?.message}</FieldError>
-        </Field>
-      </form>
+      </div>
     </Dialog>
   );
 }
