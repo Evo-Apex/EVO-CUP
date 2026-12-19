@@ -345,7 +345,9 @@ function NavItem({
       end={end}
       className={({ isActive }) =>
         cn(
-          "relative flex h-16 items-center px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] transition-colors",
+          // shrink-0 + nowrap：1024~1280 这一档导航被右侧簇挤压时，
+          // 标签不许折成一字一行的竖排；挤不下交给 nav 的横向滚动。
+          "relative flex h-16 shrink-0 items-center whitespace-nowrap px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] transition-colors",
           isActive ? "text-white" : "text-muted hover:text-ink",
         )
       }
@@ -449,7 +451,7 @@ export function AppShell() {
                 </span>
               </Link>
 
-              <nav className="hidden h-16 flex-1 items-center justify-center lg:flex">
+              <nav className="hidden h-16 flex-1 items-center justify-center overflow-x-auto [scrollbar-width:none] lg:flex [&::-webkit-scrollbar]:hidden">
                 {nav.map((item) => (
                   <NavItem
                     key={item.to}
@@ -464,7 +466,7 @@ export function AppShell() {
                 {admin ? (
                   <a
                     href={ADMIN_HREF}
-                    className="relative flex h-16 items-center px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft"
+                    className="relative flex h-16 shrink-0 items-center whitespace-nowrap px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft"
                   >
                     {t("nav.admin")}
                   </a>

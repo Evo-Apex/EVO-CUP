@@ -483,7 +483,8 @@ function ProfileForm({ user }: { user: User }) {
               )}
             />
             <FieldError>{form.formState.errors.historyRankScreenshotUrl?.message}</FieldError>
-            <div className="mt-2 flex flex-wrap items-center gap-2.5">
+            {/* 一排摆完（Papa 12-19）：按钮 + 两张缩略图不折行，极窄屏横向滚 */}
+            <div className="mt-2 flex flex-nowrap items-center gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <Button
                 type="button"
                 variant="outline"
