@@ -61,6 +61,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	notices := &notificationHandler{svc: svc}
 	hall := &hallHandler{svc: svc}
 	feedback := &feedbackHandler{svc: svc}
+	casualVotes := &casualVoteHandler{svc: svc}
 	analytics := &analyticsHandler{svc: svc}
 	spectators := &spectatorHandler{svc: svc}
 	landing := &landingHandler{svc: svc}
@@ -126,6 +127,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 公开：资讯（只返回 published）
 	api.GET("/news", news.list)
 	api.GET("/news/:slug", news.detail)
+	// 开黑时间投票（波 P8）：热度表公开，投票与我的票要登录。
+	api.GET("/casual-votes/summary", casualVotes.summary)
+	api.POST("/casual-votes", authRequired(svc), casualVotes.create)
+	api.GET("/casual-votes/mine", authRequired(svc), casualVotes.mine)
 	// 公告弹窗候选挂 /me 组（人群定向要按登录者审核状态过滤）：见上方 me.GET。
 
 	// 公开：积分中心（跨赛事聚合，空组别返回空数组）
@@ -388,6 +393,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/news", news.create)
 	admin.PATCH("/news/:id", news.update)
 	admin.DELETE("/news/:id", news.remove)
+	// 娱乐赛投票反馈页（波 P8）：adminOnly 进得来，casualVotes.manage 决定看得到票。
+	admin.GET("/casual-votes", casualVotes.adminList)
+	admin.DELETE("/casual-votes/:id", casualVotes.adminDelete)
 
 	// 管理员：公告增删改 + 发布开关。
 	admin.GET("/announcements", announcements.adminList)

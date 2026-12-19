@@ -27,6 +27,7 @@ import { CalendarLegend } from "@/features/calendar/CalendarLegend";
 import { DayPanel } from "@/features/calendar/DayPanel";
 import { EventChip } from "@/features/calendar/EventChip";
 import { MonthGrid } from "@/features/calendar/MonthGrid";
+import { NewsSection } from "@/features/news/NewsSection";
 import {
   CALENDAR_FILTERS,
   EVENT_TYPE_ORDER,
@@ -463,6 +464,8 @@ export default function Calendar() {
           </div>
         </div>
       </section>
+      {/* 波 P8：资讯页合并进日历，摆在「本月节点分布」之后、页面最底部。 */}
+      <NewsSection />
       </div>
     </div>
   );

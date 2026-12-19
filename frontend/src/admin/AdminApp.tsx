@@ -10,6 +10,7 @@ import {
   Gauge,
   Gavel,
   Inbox,
+  Vote,
   LayoutDashboard,
   Menu,
   MessagesSquare,
@@ -42,6 +43,7 @@ import Audit from "./pages/Audit";
 import EloPage from "./pages/Elo";
 import FeedbackQueue from "./pages/Feedback";
 import Appeals from "./pages/Appeals";
+import CasualVotesAdmin from "./pages/CasualVotes";
 import Backup from "./pages/Backup";
 import Penalties from "./pages/Penalties";
 import SettingsPage from "./pages/Settings";
@@ -126,6 +128,8 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES, perms: ["users.manage", "users.password"] },
       { to: "/admin/feedback", label: "反馈队列", hint: "inbox", icon: Inbox, perms: ["feedback.read", "feedback.manage"] },
       { to: "/admin/appeals", label: "申诉队列", hint: "appeal", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage"] },
+      // 波 P8：娱乐赛投票反馈页——玩家投的开黑档期，主办按热度开赛。
+      { to: "/admin/casual-votes", label: "娱乐赛投票", hint: "casual", icon: Vote, perms: ["casualVotes.manage"] },
     ],
   },
   {
@@ -565,6 +569,7 @@ export function AdminApp() {
             <Route path="audit" element={gate("/admin/audit", <Audit />)} />
             <Route path="feedback" element={gate("/admin/feedback", <FeedbackQueue />)} />
             <Route path="appeals" element={gate("/admin/appeals", <Appeals />)} />
+            <Route path="casual-votes" element={gate("/admin/casual-votes", <CasualVotesAdmin />)} />
             <Route path="backup" element={gate("/admin/backup", <Backup />)} />
             <Route path="permissions" element={gate("/admin/permissions", <PermissionsPage />)} />
             <Route path="admins" element={gate("/admin/admins", <Admins />)} />

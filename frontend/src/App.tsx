@@ -15,6 +15,7 @@ import { usePreferencesStore } from "@/store/preferences";
 const AdminApp = lazy(() => import("@/admin/AdminApp"));
 const AuthPage = lazy(() => import("@/pages/Auth"));
 const CalendarPage = lazy(() => import("@/pages/Calendar"));
+const CasualVotes = lazy(() => import("@/pages/CasualVotes"));
 const ChatPage = lazy(() => import("@/pages/Chat"));
 const Feedback = lazy(() => import("@/pages/Feedback"));
 const Hall = lazy(() => import("@/pages/Hall"));
@@ -74,6 +75,7 @@ export default function App() {
             <Route path="tournaments/:id/drop" element={<LandingRedirect />} />
             <Route path="tournaments/:id" element={<TournamentDetail />} />
             <Route path="calendar" element={<CalendarPage />} />
+            <Route path="casual-votes" element={<CasualVotes />} />
             <Route path="news" element={<News />} />
             <Route path="news/:slug" element={<NewsDetail />} />
             <Route path="points" element={<Points />} />

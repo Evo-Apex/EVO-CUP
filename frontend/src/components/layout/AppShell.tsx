@@ -12,7 +12,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
-  Newspaper,
+  Vote,
   Radio,
   ShieldHalf,
   Trophy,
@@ -69,7 +69,8 @@ const NAV: NavEntry[] = [
   { to: "/", labelKey: "nav.home", icon: LayoutDashboard, end: true },
   { to: "/tournaments", labelKey: "nav.tournaments", icon: Trophy },
   { to: "/calendar", labelKey: "nav.calendar", icon: CalendarDays },
-  { to: "/news", labelKey: "nav.news", icon: Newspaper },
+  // 波 P8：资讯并入作战日历页底部，导航位让给娱乐赛投票。
+  { to: "/casual-votes", labelKey: "nav.casualVotes", icon: Vote },
   { to: "/points", labelKey: "nav.points", icon: BarChart3 },
   { to: "/teams", labelKey: "nav.teams", icon: Users },
   { to: "/transfers", labelKey: "nav.transfers", icon: ArrowLeftRight },
@@ -85,6 +86,7 @@ const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] 
     links: [
       { to: "/tournaments", label: "赛事矩阵" },
       { to: "/calendar", label: "作战日历" },
+      { to: "/casual-votes", label: "娱乐赛投票" },
       { to: "/hall?type=lfg", label: "组队大厅" },
       { to: "/feedback", label: "反馈建议" },
     ],
