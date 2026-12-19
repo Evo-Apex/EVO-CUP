@@ -29,7 +29,7 @@ const (
 // base=admin/maintainer 的角色也算管理员。回包按等级分降序（超管在最上），
 // 同级按创建时间升序（谁是老资格一眼看得到）。
 func (s *Service) AdminAdmins(q string, limit int) ([]*AdminUserView, error) {
-	users, err := s.AdminUsers(q, limit)
+	users, _, _, err := s.AdminUsers(q, limit, 0, "")
 	if err != nil {
 		return nil, err
 	}

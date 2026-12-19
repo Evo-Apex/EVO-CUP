@@ -213,15 +213,41 @@ func (s *Service) bestRankByUser() map[string]model.RankTier {
 }
 
 // AdminUsers 返回用户列表；q 同时匹配用户名、邮箱与 EA ID。
-func (s *Service) AdminUsers(q string, limit int) ([]*AdminUserView, error) {
-	query := s.DB.Model(&model.User{})
+func (s *Service) AdminUsers(q string, limit, offset int, role string) ([]*AdminUserView, int, map[string]int, error) {
+	base := s.DB.Model(&model.User{})
 	if keyword := strings.TrimSpace(q); keyword != "" {
 		like := "%" + strings.ToLower(keyword) + "%"
-		query = query.Where("LOWER(username) LIKE ? OR LOWER(email) LIKE ? OR LOWER(ea_id) LIKE ?", like, like, like)
+		base = base.Where("LOWER(username) LIKE ? OR LOWER(email) LIKE ? OR LOWER(ea_id) LIKE ?", like, like, like)
+	}
+	// total 与角色分布的口径：roleCounts 走「关键词过滤后的全量」（头计数不随
+	// 翻页 / 角色筛选变）；total 走「关键词 + 角色过滤后」的分页全集，
+	// Pager 的页码数才对得上筛选后的行数。
+	var roleRows []struct {
+		Role string `gorm:"column:role"`
+		N    int64  `gorm:"column:n"`
+	}
+	if err := base.Session(&gorm.Session{}).Select("role, COUNT(*) AS n").Group("role").Scan(&roleRows).Error; err != nil {
+		return nil, 0, nil, err
+	}
+	roleCounts := make(map[string]int, len(roleRows))
+	for _, row := range roleRows {
+		roleCounts[row.Role] = int(row.N)
+	}
+
+	scoped := base.Session(&gorm.Session{})
+	if r := strings.TrimSpace(role); r != "" && !strings.EqualFold(r, "all") {
+		scoped = scoped.Where("role = ?", r)
+	}
+	var total int64
+	if err := scoped.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, nil, err
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	var users []model.User
-	if err := query.Order("created_at DESC").Limit(normalizeAdminLimit(limit)).Find(&users).Error; err != nil {
-		return nil, err
+	if err := scoped.Session(&gorm.Session{}).Order("created_at DESC").Offset(offset).Limit(normalizeAdminLimit(limit)).Find(&users).Error; err != nil {
+		return nil, 0, nil, err
 	}
 	out := make([]*AdminUserView, 0, len(users))
 	bests := s.bestRankByUser()
@@ -234,7 +260,7 @@ func (s *Service) AdminUsers(q string, limit int) ([]*AdminUserView, error) {
 		}
 		out = append(out, view)
 	}
-	return out, nil
+	return out, int(total), roleCounts, nil
 }
 
 // AdminUserPatch 是后台用户编辑的入参：全部字段可选，只改传了的。

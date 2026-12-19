@@ -26,12 +26,19 @@ func (h *adminHandler) stats(c *gin.Context) {
 
 // users 返回用户列表，q 支持用户名/邮箱/EA ID 模糊匹配。
 func (h *adminHandler) users(c *gin.Context) {
-	items, err := h.svc.AdminUsers(c.Query("q"), queryInt(c, "limit", 100))
+	// 服务端分页：limit / offset 翻页，role 过滤角色，回包带 total 与角色分布
+	// （头计数用全量口径，不随当前页变）。用户再多也不会被单页上限卡死。
+	items, total, roleCounts, err := h.svc.AdminUsers(
+		c.Query("q"),
+		queryInt(c, "limit", 100),
+		queryInt(c, "offset", 0),
+		c.Query("role"),
+	)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total, "roleCounts": roleCounts})
 }
 
 // suspendUser 停用账号：POST /api/admin/users/:id/suspend（v33 · C9）。

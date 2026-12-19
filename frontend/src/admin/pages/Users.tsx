@@ -2341,11 +2341,21 @@ export default function Users() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
+  // 服务端分页：offset 由 page / pageSize 算好发给后端；
+  // 搜索词 / 角色筛选 / 每页条数任一变化都回到第一页。
+  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [keyword, roleFilter, pageSize]);
+
   const usersQuery = useQuery({
-    queryKey: qk.admin("users", keyword),
+    queryKey: qk.admin("users", `${keyword}|${roleFilter}|${page}|${pageSize}`),
     queryFn: () =>
-      api.get<{ items: AdminUserRow[] }>(
-        `/admin/users${keyword ? `?q=${encodeURIComponent(keyword)}` : ""}${keyword ? "&" : "?"}limit=500`,
+      api.get<{ items: AdminUserRow[]; total: number; roleCounts: Record<string, number> }>(
+        `/admin/users?limit=${pageSize}&offset=${(page - 1) * pageSize}${
+          keyword ? `&q=${encodeURIComponent(keyword)}` : ""
+        }${roleFilter !== "all" ? `&role=${encodeURIComponent(roleFilter)}` : ""}`,
       ),
     placeholderData: keepPreviousData,
   });
@@ -2382,33 +2392,18 @@ export default function Users() {
   }, [teamsQuery.data]);
 
   const users = usersQuery.data?.items ?? [];
-  const filtered = useMemo(
-    () =>
-      roleFilter === "all"
-        ? users
-        : users.filter(
-            (user) => String(user.role ?? "").trim().toLowerCase() === roleFilter,
-          ),
-    [users, roleFilter],
-  );
+  const usersTotal = usersQuery.data?.total ?? 0;
+  // 角色过滤下推到服务端（role 参数）：每页只拿当前页的数据，
+  // 用户涨到几千也不被单页上限卡死。
+  const filtered = users;
 
-  // 客户端分页：列表一次拉全（后端上限 200），分页只切渲染窗口；
-  // 搜索词 / 角色筛选 / 每页条数任一变化都回到第一页。
-  const [pageSize, setPageSize] = useState(25);
-  const [page, setPage] = useState(1);
-  useEffect(() => {
-    setPage(1);
-  }, [keyword, roleFilter, pageSize]);
-  const paged = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page, pageSize],
-  );
+  // 服务端分页：offset 由 page / pageSize 算好发给后端，这里不再切渲染窗口。
+  const paged = filtered;
 
-  // 只数内置角色：自建角色的人数不混进「超管 / 维护」两个数字里，免得越看越对不上。
-  const admins = users.filter((user) => String(user.role ?? "").trim().toLowerCase() === "admin").length;
-  const staff = users.filter(
-    (user) => String(user.role ?? "").trim().toLowerCase() === "maintainer",
-  ).length;
+  // 角色分布来自后端全量口径（roleCounts），翻页 / 换角色筛选都不影响这两个数字。
+  const roleCounts = usersQuery.data?.roleCounts ?? {};
+  const admins = roleCounts.admin ?? 0;
+  const staff = roleCounts.maintainer ?? 0;
   const filtersActive = keyword !== "" || roleFilter !== "all";
 
   /**
@@ -2899,7 +2894,7 @@ export default function Users() {
             )}
 
             <Pager
-              total={filtered.length}
+              total={usersTotal}
               page={page}
               pageSize={pageSize}
               onPage={setPage}
