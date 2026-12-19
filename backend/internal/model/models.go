@@ -329,6 +329,12 @@ const (
 	RegWithdrawn    RegistrationStatus = "withdrawn"
 )
 
+// Registration slot 常量：main 正赛占名额，substitute 替补不占名额等晋升。
+const (
+	RegSlotMain       = "main"
+	RegSlotSubstitute = "substitute"
+)
+
 type MemberRole string
 
 // MemberSub（替补）已停用：2026-12-15 起不分主力替补，启动时把旧数据里的替补改成 member，
@@ -634,7 +640,10 @@ type Registration struct {
 	TournamentID string             `gorm:"type:uuid;uniqueIndex:idx_tournament_team;index:idx_registrations_tournament_status,priority:1;not null" json:"tournamentId"`
 	TeamID       string             `gorm:"type:uuid;uniqueIndex:idx_tournament_team;not null" json:"teamId"`
 	Status       RegistrationStatus `gorm:"size:16;not null;default:pending;index:idx_registrations_tournament_status,priority:2" json:"status"`
-	WaitlistPos  int                `gorm:"not null;default:0" json:"waitlistPos"`
+	// Slot 是赛位类型：main 占正赛名额（分配器判位），substitute 是替补——
+	// 不占名额、不进候补队列，正队没来时由后台「替补顶上」晋升回 main。
+	Slot        string `gorm:"size:16;not null;default:main" json:"slot"`
+	WaitlistPos int    `gorm:"not null;default:0" json:"waitlistPos"`
 	// IsCheckedIn / CheckedInAt：2026-12-15 取消签到后不再写、也不再读，列留着保存以前的记录。
 	IsCheckedIn bool       `gorm:"not null;default:false" json:"isCheckedIn"`
 	CheckedInAt *time.Time `json:"checkedInAt"`

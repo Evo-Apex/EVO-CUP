@@ -181,6 +181,8 @@ func (h *adminHandler) registrations(c *gin.Context) {
 // adminRegisterTeamInput 是 POST /api/admin/tournaments/:id/registrations 的入参。
 type adminRegisterTeamInput struct {
 	TeamID string `json:"teamId"`
+	// Slot 是赛位：main 正赛（默认）/ substitute 替补。老调用方不传即正赛。
+	Slot string `json:"slot"`
 }
 
 // adminRegisterTeam 是后台手动添加战队：运营从战队搜索里点一支，直接放进本场报名。
@@ -189,7 +191,7 @@ func (h *adminHandler) adminRegisterTeam(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	view, err := h.svc.AdminRegisterTeam(currentUser(c), c.Param("id"), in.TeamID)
+	view, err := h.svc.AdminRegisterTeam(currentUser(c), c.Param("id"), in.TeamID, in.Slot)
 	if err != nil {
 		respondError(c, err)
 		return

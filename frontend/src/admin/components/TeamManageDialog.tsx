@@ -15,7 +15,7 @@ import { TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Input, Label } from "@/components/ui/form";
+import { Input, Label, Select } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
 import type { TeamView } from "@/lib/types";
@@ -47,6 +47,8 @@ import { TeamDossierDialog } from "./TeamDossierDialog";
 interface ManageRegRow {
   id: string;
   status: string;
+  /** 赛位：main 正赛 / substitute 替补（后端 RegistrationView.slot）。 */
+  slot?: string;
   createdAt: string;
   team: { id: string; name: string; tag: string; logoUrl: string } | null;
   teamSize?: number;
@@ -77,6 +79,8 @@ export function TeamManagePanel({
   const [pickerPage, setPickerPage] = useState(1);
   const [pickerSelected, setPickerSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTaken, setHideTaken] = useState(false);
+  // 添加区的赛位选择：正赛占名额，替补不占名额等「顶上」。
+  const [addSlot, setAddSlot] = useState<"main" | "substitute">("main");
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(keyword.trim().toLowerCase()), 300);
@@ -177,6 +181,10 @@ export function TeamManagePanel({
     });
   }, [rows, teamFilter]);
 
+  // 赛位计数：正赛占名额的那批 + 替补那批，表头一眼看满没满。
+  const mainSlotCount = useMemo(() => rows.filter((row) => row.slot !== "substitute").length, [rows]);
+  const subSlotCount = rows.length - mainSlotCount;
+
   const pageIds = useMemo(() => filteredRows.map((row) => row.id), [filteredRows]);
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
   const togglePage = () => {
@@ -202,10 +210,10 @@ export function TeamManagePanel({
   };
 
   const addMutation = useMutation({
-    mutationFn: (teamId: string) =>
+    mutationFn: (vars: { teamId: string; slot: "main" | "substitute" }) =>
       api.post<ManageRegRow>(
         `/admin/tournaments/${encodeURIComponent(tournamentId)}/registrations`,
-        { teamId },
+        { teamId: vars.teamId, slot: vars.slot },
       ),
     onSuccess: (saved) => {
       toast.success(`战队「${saved.team?.name ?? ""}」已添加进本场赛事`);
@@ -225,7 +233,7 @@ export function TeamManagePanel({
         try {
           await api.post<ManageRegRow>(
             `/admin/tournaments/${encodeURIComponent(tournamentId)}/registrations`,
-            { teamId: id },
+            { teamId: id, slot: addSlot },
           );
         } catch {
           failed.push(id);
@@ -240,6 +248,21 @@ export function TeamManagePanel({
         toast.success(`${result.ok} 支战队已添加进本场赛事`);
       }
       setPickerSelected(new Set());
+      invalidate();
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
+  // 替补顶上：替补赛位晋升正赛，向分配器要空位（正队没腾位就是满的）。
+  const promoteMutation = useMutation({
+    mutationFn: (registrationId: string) =>
+      api.post<ManageRegRow>(`/admin/registrations/${encodeURIComponent(registrationId)}/actions`, {
+        action: "promote-substitute",
+      }),
+    onSuccess: (saved) => {
+      toast.success(`「${saved.team?.name ?? ""}」已顶上正赛名额`);
       invalidate();
     },
     onError: (error) => {
@@ -311,6 +334,15 @@ export function TeamManagePanel({
             />
             只看可添加
           </label>
+          <Select
+            className="h-7 w-24 text-[12px]"
+            value={addSlot}
+            onChange={(event) => setAddSlot(event.target.value as "main" | "substitute")}
+            aria-label="添加赛位"
+          >
+            <option value="main">正赛</option>
+            <option value="substitute">替补</option>
+          </Select>
           {pickerSelectedCount > 0 ? (
             <Button
               type="button"
@@ -381,7 +413,7 @@ export function TeamManagePanel({
                       variant="ghost"
                       className="h-7 gap-1.5 px-2"
                       disabled={pending}
-                      onClick={() => addMutation.mutate(team.id)}
+                      onClick={() => addMutation.mutate({ teamId: team.id, slot: addSlot })}
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       添加
@@ -426,6 +458,9 @@ export function TeamManagePanel({
         <div className="mb-1.5 flex flex-wrap items-center gap-2">
           <UsersRound className="h-3.5 w-3.5 text-muted" />
           <Meta>当前报名（{filteredRows.length}）</Meta>
+          <span className="font-mono text-[11px] tabular-nums text-muted/70">
+            正 {mainSlotCount} · 补 {subSlotCount}
+          </span>
           {regsQuery.isFetching ? <Loader2 className="h-3 w-3 animate-spin text-muted" /> : null}
           <div className="ml-auto flex items-center gap-2">
             <div className="relative">
@@ -531,6 +566,9 @@ export function TeamManagePanel({
                       >
                         {regStatusLabel(row.status)}
                       </Badge>
+                      {row.slot === "substitute" ? (
+                        <Badge tone="muted">替补</Badge>
+                      ) : null}
                     </TD>
                     <TD className="font-mono text-[12px] tabular-nums text-muted">
                       {row.roster?.length ?? row.teamSize ?? 0} 人
@@ -540,6 +578,20 @@ export function TeamManagePanel({
                       {formatDateTime(row.createdAt)}
                     </TD>
                     <TD className="text-right">
+                      {row.slot === "substitute" &&
+                      row.status !== "withdrawn" &&
+                      row.status !== "disqualified" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-ember"
+                          disabled={pending}
+                          onClick={() => promoteMutation.mutate(row.id)}
+                        >
+                          顶上
+                        </Button>
+                      ) : null}
                       {confirmId === row.id ? (
                         <span className="inline-flex items-center gap-1">
                           <Button

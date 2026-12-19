@@ -29,6 +29,9 @@ const (
 	ActionWithdraw RegistrationAction = "withdraw"
 	// ActionRestore 恢复报名：撤销上面两种处理，按当前名额决定回到正选还是候补。
 	ActionRestore RegistrationAction = "restore"
+	// ActionPromoteSubstitute 替补顶上：替补赛位晋升为正赛，向分配器要一个空位；
+	// 正队没来（被取消资格 / 移出 / 没到）腾出位置后用它把替补扶上位。
+	ActionPromoteSubstitute RegistrationAction = "promote-substitute"
 )
 
 // 后台报名操作的通知类型。
@@ -52,10 +55,10 @@ const registrationActionNoteMax = 120
 func normalizeRegistrationAction(raw string) (RegistrationAction, error) {
 	action := RegistrationAction(strings.ToLower(strings.TrimSpace(raw)))
 	switch action {
-	case ActionDisqualify, ActionWithdraw, ActionRestore:
+	case ActionDisqualify, ActionWithdraw, ActionRestore, ActionPromoteSubstitute:
 		return action, nil
 	default:
-		return "", BadRequest("未知的报名操作：%s（可选 disqualify / withdraw / restore）", strings.TrimSpace(raw))
+		return "", BadRequest("未知的报名操作：%s（可选 disqualify / withdraw / restore / promote-substitute）", strings.TrimSpace(raw))
 	}
 }
 
@@ -69,6 +72,8 @@ func RegistrationActionLabel(action RegistrationAction) string {
 		return "移出报名"
 	case ActionRestore:
 		return "恢复报名"
+	case ActionPromoteSubstitute:
+		return "替补顶上"
 	default:
 		return string(action)
 	}
@@ -138,6 +143,19 @@ func planRegistrationTransition(
 			return model.RegWaitlist, true, nil
 		}
 		return model.RegConfirmed, true, nil
+
+	case ActionPromoteSubstitute:
+		// 替补本身必须在「报名有效」的三种状态里；已退赛 / 已取消资格的替补没有顶上的语义。
+		switch current {
+		case model.RegPending, model.RegConfirmed, model.RegWaitlist:
+		default:
+			return current, false, Conflict(
+				"只有待审核 / 已确认 / 候补中的替补可以顶上（当前状态：%s）",
+				registrationStatusLabel(current),
+			)
+		}
+		// 名额交给分配器实时判：正队没腾出位置就是满的，Reserve 会回 waitlist / 满。
+		return current, true, nil
 
 	default:
 		return current, false, BadRequest("未知的报名操作")
@@ -237,6 +255,11 @@ func (s *Service) AdminRegistrationAction(actor *model.User, registrationID, act
 
 	// 候补位次先置 0，事务提交后统一重排。
 	updates := map[string]any{"status": next, "waitlist_pos": 0}
+	// 替补顶上同时把赛位翻回正赛：名额已经向分配器要到，slot 留在 substitute
+	// 会让列表继续显示「替补」且下次 promote 再白要一次位置。
+	if normalized == ActionPromoteSubstitute {
+		updates["slot"] = model.RegSlotMain
+	}
 
 	if err := s.DB.Transaction(func(tx *gorm.DB) error {
 		return tx.Model(&model.Registration{}).Where("id = ?", reg.ID).Updates(updates).Error
@@ -447,6 +470,10 @@ func (s *Service) notifyRegistrationAction(
 		notifType = notifyRegistrationWithdrawn
 		title = "报名已被移出"
 		body = prefix + "的报名已被工作人员移出，名额已释放，候补队伍将依次递补。"
+	case action == ActionPromoteSubstitute:
+		notifType = NotifyPromoted
+		title = "替补已顶上"
+		body = prefix + "的替补赛位已晋升为正赛，队伍接管正赛名额。"
 	case next == model.RegWaitlist:
 		notifType = NotifyWaitlist
 		title = "报名已恢复（候补）"
@@ -462,15 +489,29 @@ func (s *Service) notifyRegistrationAction(
 	s.notify(captainID, notifType, title, body, link)
 }
 
+// normalizeRegistrationSlot 清洗赛位类型：空串按正赛处理（老调用方不传 slot）。
+func normalizeRegistrationSlot(raw string) (string, error) {
+	slot := strings.ToLower(strings.TrimSpace(raw))
+	if slot == "" {
+		return model.RegSlotMain, nil
+	}
+	switch slot {
+	case model.RegSlotMain, model.RegSlotSubstitute:
+		return slot, nil
+	default:
+		return "", BadRequest("未知赛位类型：%s（可选 main / substitute）", strings.TrimSpace(raw))
+	}
+}
+
 // AdminRegisterTeam 是后台手动添加战队：运营拍板把一支「该上这张板」的队
 // 直接放进 confirmed 报名，管理不符合要求的赛事队伍用。
 //
 // 选手侧的三道闸（报名阶段 / 人数闸 / 观战互斥）这里都不走——人工添加就是
 // 运营判断；名额闸仍走分配器（满了落候补，和选手侧同口径）。
 //
-// 队里已有记录时：pending / confirmed / waitlist 算重复，Conflict 拒绝；
-// withdrawn / disqualified 算复活——翻回 confirmed 并重拍阵容快照。
-func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID string) (*AdminRegistrationView, error) {
+// slot 决定赛位：main 走分配器占正赛名额；substitute 不占名额、不进候补队列，
+// 等正队没来时由「替补顶上」晋升。复活分支沿用本次选择的赛位。
+func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID, slot string) (*AdminRegistrationView, error) {
 	if actor == nil || strings.TrimSpace(actor.ID) == "" {
 		return nil, Unauthorized("请先登录")
 	}
@@ -487,6 +528,10 @@ func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID stri
 	teamID = strings.TrimSpace(teamID)
 	if teamID == "" {
 		return nil, BadRequest("请选择要添加的战队")
+	}
+	slotName, slotErr := normalizeRegistrationSlot(slot)
+	if slotErr != nil {
+		return nil, slotErr
 	}
 	var team model.Team
 	if err := s.DB.Preload("Members.User").First(&team, "id = ?", teamID).Error; err != nil {
@@ -524,13 +569,18 @@ func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID stri
 		screenshotURL = ""
 	}
 
-	outcome, err := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
-	if err != nil {
-		return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
-	}
+	// 赛位判位：只有正赛向分配器要位置；替补不占名额，直接 confirmed。
 	status := model.RegConfirmed
-	if outcome.Status == lobby.StatusWaitlist {
-		status = model.RegWaitlist
+	waitlistPos := 0
+	if slotName == model.RegSlotMain {
+		outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
+		if allocErr != nil {
+			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+		}
+		if outcome.Status == lobby.StatusWaitlist {
+			status = model.RegWaitlist
+		}
+		waitlistPos = outcome.WaitlistPos
 	}
 
 	var reg model.Registration
@@ -539,10 +589,11 @@ func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID stri
 			return nil, Conflict("该战队已有本赛事的报名记录（%s），先移出再添加", registrationStatusLabel(reg.Status))
 		}
 		reg.Status = status
+		reg.Slot = slotName
 		reg.Roster = roster
 		reg.ContactQQ = contactQQ
 		reg.LastRankScreenshotURL = screenshotURL
-		reg.WaitlistPos = outcome.WaitlistPos
+		reg.WaitlistPos = waitlistPos
 		if err := s.DB.Save(&reg).Error; err != nil {
 			return nil, err
 		}
@@ -552,7 +603,8 @@ func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID stri
 			TournamentID:          t.ID,
 			TeamID:                team.ID,
 			Status:                status,
-			WaitlistPos:           outcome.WaitlistPos,
+			Slot:                  slotName,
+			WaitlistPos:           waitlistPos,
 			ContactQQ:             contactQQ,
 			LastRankScreenshotURL: screenshotURL,
 			Roster:                roster,

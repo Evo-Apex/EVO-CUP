@@ -130,6 +130,7 @@ type TournamentPatch struct {
 type RegistrationView struct {
 	ID                    string              `json:"id"`
 	Status                string              `json:"status"`
+	Slot                  string              `json:"slot"`
 	WaitlistPos           int                 `json:"waitlistPos"`
 	CreatedAt             time.Time           `json:"createdAt"`
 	Team                  *TeamBrief          `json:"team"`
@@ -1777,6 +1778,7 @@ func (s *Service) registrationView(reg *model.Registration, includePrivate bool)
 	rv := &RegistrationView{
 		ID:           reg.ID,
 		Status:       string(reg.Status),
+		Slot:         reg.Slot,
 		WaitlistPos:  reg.WaitlistPos,
 		CreatedAt:    reg.CreatedAt,
 		Team:         briefFromTeam(reg.Team),
