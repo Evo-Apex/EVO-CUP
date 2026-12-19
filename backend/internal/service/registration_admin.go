@@ -197,6 +197,12 @@ func (s *Service) AdminRegistrationAction(actor *model.User, registrationID, act
 	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
+	return s.adminRegistrationAction(actor, registrationID, action, note)
+}
+
+// adminRegistrationAction 是去掉后台闸的核：/api/organizer/* 的队长通道在
+// 路由层用「赛事归属 + captain.tournaments.manage」把过关后才进这里（波 P7）。
+func (s *Service) adminRegistrationAction(actor *model.User, registrationID, action, note string) (*AdminRegistrationView, error) {
 	normalized, err := normalizeRegistrationAction(action)
 	if err != nil {
 		return nil, err
@@ -437,6 +443,15 @@ func (s *Service) AdminRegistrationBulkAction(
 	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, nil, err
 	}
+	return s.adminRegistrationBulkAction(actor, ids, action, note)
+}
+
+// adminRegistrationBulkAction 是去掉后台闸的核，队长通道逐条归属校验后进这里。
+func (s *Service) adminRegistrationBulkAction(
+	actor *model.User,
+	ids []string,
+	action, note string,
+) (applied []*AdminRegistrationView, failed []BulkFailure, err error) {
 	unique, err := normalizeRegistrationIDs(ids)
 	if err != nil {
 		return nil, nil, err
@@ -455,7 +470,7 @@ func (s *Service) AdminRegistrationBulkAction(
 	applied = make([]*AdminRegistrationView, 0, len(unique))
 	failed = make([]BulkFailure, 0)
 	for _, id := range unique {
-		view, itemErr := s.AdminRegistrationAction(actor, id, action, note)
+		view, itemErr := s.adminRegistrationAction(actor, id, action, note)
 		if itemErr != nil {
 			failed = append(failed, BulkFailure{ID: id, Message: bulkFailureMessage(itemErr)})
 			continue
@@ -715,14 +730,17 @@ func normalizeRegistrationSlot(raw string) (string, error) {
 // slot 决定赛位：main 走分配器占正赛名额；substitute 不占名额、不进候补队列，
 // 等正队没来时由「替补顶上」晋升。复活分支沿用本次选择的赛位。
 func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID, slot string) (*AdminRegistrationView, error) {
-	if actor == nil || strings.TrimSpace(actor.ID) == "" {
-		return nil, Unauthorized("请先登录")
-	}
-	// 权限闸与报名管理页同一把键：adminOnly 中间件只回答「是不是后台 staff」，
-	// 这里回答「能不能碰报名记录」——删除走 bulk-delete 的 RequireAdminAccess，
-	// 添加走 registrations.manage，超管豁免照旧。
 	if err := s.RequirePermissionForUser(actor, PermRegistrationsManage); err != nil {
 		return nil, err
+	}
+	return s.adminRegisterTeam(actor, tournamentID, teamID, slot)
+}
+
+// adminRegisterTeam 是去掉权限闸的核：队长通道用赛事归属校验换掉
+// registrations.manage（波 P7），名额闸 / 复活分支 / 通知副作用全走同一条路。
+func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slot string) (*AdminRegistrationView, error) {
+	if actor == nil || strings.TrimSpace(actor.ID) == "" {
+		return nil, Unauthorized("请先登录")
 	}
 	t, err := s.loadTournament(tournamentID)
 	if err != nil {

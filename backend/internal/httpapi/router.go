@@ -260,8 +260,16 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 具体归属由 service.AuthorizeTournamentManage 按 created_by 判定。
 	org := api.Group("/organizer", authRequired(svc))
 	org.GET("/tournaments", organizers.list)
+	org.POST("/tournaments", organizers.create)
 	org.PATCH("/tournaments/:id", organizers.update)
 	org.POST("/tournaments/:id/drop-board/reset", organizers.resetDrop)
+	// 波 P7：队长 / 组织者的队伍与报名通道，归属闸在 service 层按 CreatedBy +
+	// captain.tournaments.manage 判，路由只要求登录（与 list / update 同口径）。
+	org.GET("/registrations", organizers.registrations)
+	org.POST("/tournaments/:id/registrations", organizers.registerTeam)
+	org.POST("/registrations/bulk-delete", organizers.bulkDelete)
+	org.POST("/registrations/actions", organizers.registrationBulkAction)
+	org.POST("/registrations/:id/actions", organizers.registrationAction)
 
 	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
 	admin := api.Group("/admin", authRequired(svc), adminOnly(svc))

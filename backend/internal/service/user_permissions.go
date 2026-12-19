@@ -103,12 +103,14 @@ func (s *Service) PermissionsForUser(user *model.User) map[string]bool {
 	permissions := s.PermissionsForRole(role)
 	if s == nil || s.DB == nil {
 		fillPageAccessDefaults(permissions)
+		s.applyCaptainGrants(permissions, user.ID)
 		return permissions
 	}
 	var overrides []model.UserPermission
 	if err := s.DB.Where("user_id = ?", user.ID).Find(&overrides).Error; err != nil {
 		log.Printf("permissions: 读取用户 %s 的个人覆盖失败（按空覆盖处理）: %v", user.ID, err)
 		fillPageAccessDefaults(permissions)
+		s.applyCaptainGrants(permissions, user.ID)
 		return permissions
 	}
 	// 只认目录内的键与页面键：与 applyRoleOverrides 的脏键口径一致 ——
@@ -121,7 +123,30 @@ func (s *Service) PermissionsForUser(user *model.User) map[string]bool {
 		permissions[key] = override.Allowed
 	}
 	fillPageAccessDefaults(permissions)
+	s.applyCaptainGrants(permissions, user.ID)
 	return permissions
+}
+
+// applyCaptainGrants 是波 P7 的队长自动授权：team_members 里只要有一条
+// captain 行，就把两把队长键直接置 true，不经过矩阵与个人覆盖——爸爸口径
+// 「战队队长自动升级为队长权限」，身份是带出来的，不是发牌发出来的。
+// 矩阵里保留这两格（captain 角色默认矩阵也开）只为可见与自建角色打底；
+// 想关死某个人只能靠个人覆盖压不住时移队长位，这是有意取舍。
+func (s *Service) applyCaptainGrants(permissions map[string]bool, userID string) {
+	if s == nil || s.DB == nil || userID == "" || permissions == nil {
+		return
+	}
+	var count int64
+	if err := s.DB.Model(&model.TeamMember{}).
+		Where("user_id = ? AND role = ?", userID, model.MemberCaptain).
+		Count(&count).Error; err != nil {
+		log.Printf("permissions: 用户 %s 的队长授权检查失败（按未授权处理）: %v", userID, err)
+		return
+	}
+	if count > 0 {
+		permissions[PermCaptainTournamentsCreate] = true
+		permissions[PermCaptainTournamentsManage] = true
+	}
 }
 
 // fillPageAccessDefaults 给页面键补默认值：没有覆盖行的页面键 = 开放（true）。
@@ -464,6 +489,7 @@ type pageAccessDef struct {
 // 2026-12-17 回灌：93ca3e8 合并冲突解决把大版本侧「管理员页」整条摘掉
 // （nav + route + 本登记行），父提交 93ca3e8^ 仍有——按原样加回。
 var pageAccessDefs = []pageAccessDef{
+	{Key: "page.admin", Label: "管理后台入口", Path: "/admin"},
 	{Key: "page.admins", Label: "管理员页", Path: "/admin/admins"},
 }
 

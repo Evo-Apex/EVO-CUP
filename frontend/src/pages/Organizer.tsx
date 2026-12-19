@@ -2,10 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   Edit3,
+  Loader2,
   MapPin,
+  Plus,
   ShieldAlert,
   Trophy,
   Users,
+  UsersRound,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
@@ -17,7 +20,7 @@ import { EmptyState, PageHeader, TournamentStatusBadge } from "@/components/hud"
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Label, Textarea } from "@/components/ui/form";
+import { Field, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import {
   LandingSettingField,
@@ -30,6 +33,7 @@ import { landingModeLabel } from "@/features/landing/meta";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { mapLabel } from "@/lib/maps";
+import { TeamManagePanel } from "@/admin/components/TeamManageDialog";
 import type { TournamentView } from "@/lib/types";
 import { isAdmin, useAuthStore } from "@/store/auth";
 
@@ -223,6 +227,9 @@ function TournamentCard({
   tournament: TournamentView;
   onEdit: (tournament: TournamentView) => void;
 }) {
+  // 波 P7：卡片上直接开「战队管理」——邀请队伍进自己的赛事、移出、替补顶上，
+  // 接口走 /organizer/* 前缀，归属闸在服务层按 CreatedBy 判。
+  const [manageOpen, setManageOpen] = useState(false);
   return (
     <article className="hud-frame clip-notch-sm relative overflow-hidden border border-line/70 bg-panel/60 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -242,6 +249,14 @@ function TournamentCard({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            size="sm"
+            variant={manageOpen ? "primary" : "secondary"}
+            onClick={() => setManageOpen((value) => !value)}
+          >
+            <UsersRound className="h-3.5 w-3.5" />
+            战队管理
+          </Button>
           <Button size="sm" variant="secondary" onClick={() => onEdit(tournament)}>
             <Edit3 className="h-3.5 w-3.5" />
             编辑
@@ -288,6 +303,12 @@ function TournamentCard({
           落点
         </Link>
       </div>
+
+      {manageOpen ? (
+        <div className="mt-4 border-t border-line/60 pt-4">
+          <TeamManagePanel tournament={tournament} scope="organizer" />
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -297,8 +318,24 @@ export default function Organizer() {
   const token = useAuthStore((state) => state.token);
   const [editing, setEditing] = useState<TournamentView | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const queryClient = useQueryClient();
 
-  const allowed = Boolean(user && (user.role === "organizer" || isAdmin(user)));
+  // 波 P7：队长自动授权键——带队的真队长 /me/permissions 里会带
+  // captain.tournaments.manage，与 organizer 角色、后台 staff 同开这个工作台。
+  const permsQuery = useQuery({
+    queryKey: ["me", "permissions"],
+    queryFn: () => api.get<{ permissions?: string[] }>("/me/permissions"),
+    enabled: Boolean(token),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const captainAllowed =
+    permsQuery.data?.permissions?.includes("captain.tournaments.manage") ?? false;
+
+  const allowed = Boolean(
+    user && (user.role === "organizer" || isAdmin(user) || captainAllowed),
+  );
 
   const query = useQuery({
     queryKey: qk.organizerTournaments(),
@@ -358,6 +395,13 @@ export default function Organizer() {
         description="仅显示当前账号创建的赛事，可改时间与跳点设置。"
       />
 
+      <div className="flex justify-end">
+        <Button onClick={() => setCreateOpen(true)}>
+          <Plus className="h-4 w-4" />
+          申办赛事
+        </Button>
+      </div>
+
       {query.isLoading ? (
         <div className="space-y-3">
           <Skeleton className="h-40 w-full" />
@@ -400,6 +444,146 @@ export default function Organizer() {
           }}
         />
       ) : null}
+
+      <CreateTournamentDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onCreated={() => {
+          void queryClient.invalidateQueries({ queryKey: qk.organizerTournaments() });
+        }}
+      />
     </div>
+  );
+}
+
+/**
+ * 申办弹窗（波 P7）：队长的「我的赛事 → 申办赛事」。
+ *
+ * 模式只给娱乐与竞技场两档（服务层同判，400 兜底）；来源固定社区赛、
+ * 建完直接开报名，都在 CreateOrganizerTournament 里。staff 走同一弹窗时
+ * 模式不受限（服务层放行），但这两档已经覆盖日常开黑场景，不再分叉。
+ */
+function CreateTournamentDialog({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: () => void;
+}) {
+  const [values, setValues] = useState({
+    title: "",
+    description: "",
+    mode: "casual",
+    startsAt: "",
+    totalMatches: "6",
+  });
+  const [error, setError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const body: Record<string, unknown> = {
+        title: values.title.trim(),
+        description: values.description.trim(),
+        mode: values.mode,
+        totalMatches: Number(values.totalMatches) || 6,
+      };
+      // 后端 CreateTournament 要 startsAt：留空就默认三天后开打，
+      // 别让队长按了创建再吃一条「请选择开赛时间」。
+      body.startsAt = values.startsAt || new Date(Date.now() + 3 * 86400_000).toISOString();
+      return api.post<{ id?: string }>("/organizer/tournaments", body);
+    },
+    onSuccess: () => {
+      onOpenChange(false);
+      setValues((prev) => ({ ...prev, title: "", description: "" }));
+      setError(null);
+      onCreated();
+    },
+    onError: (err: unknown) => {
+      setError((err as Error)?.message || "申办失败，稍后再试。");
+    },
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="申办赛事"
+      description="队长的申办通道：建完直接开放报名，模式只开娱乐与竞技场。"
+    >
+      <div className="space-y-4">
+        <Field>
+          <Label htmlFor="create-title">赛事名称</Label>
+          <Input
+            id="create-title"
+            value={values.title}
+            maxLength={60}
+            placeholder="例：周五夜车队内战"
+            onChange={(event) => setValues({ ...values, title: event.target.value })}
+          />
+        </Field>
+        <Field>
+          <Label htmlFor="create-desc">赛事简介</Label>
+          <Textarea
+            id="create-desc"
+            value={values.description}
+            rows={3}
+            maxLength={2000}
+            onChange={(event) => setValues({ ...values, description: event.target.value })}
+          />
+        </Field>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor="create-mode">模式（队长只开这两种）</Label>
+            <Select
+              id="create-mode"
+              value={values.mode}
+              onChange={(event) => setValues({ ...values, mode: event.target.value })}
+            >
+              <option value="casual">娱乐模式（4 队 × 3）</option>
+              <option value="arena">竞技场（2 队 × 3v3）</option>
+            </Select>
+          </Field>
+          <Field>
+            <Label htmlFor="create-total">总局数（1-20）</Label>
+            <Input
+              id="create-total"
+              type="number"
+              min={1}
+              max={20}
+              value={values.totalMatches}
+              onChange={(event) => setValues({ ...values, totalMatches: event.target.value })}
+            />
+          </Field>
+        </div>
+        <Field>
+          <Label htmlFor="create-starts">开赛时间（留空用默认）</Label>
+          <StartTimePicker
+            id="create-starts"
+            value={values.startsAt}
+            onChange={(startsAt) => setValues({ ...values, startsAt })}
+          />
+        </Field>
+        <p className="text-[12px] leading-relaxed text-muted">
+          建完直接开放报名，之后在卡片上「战队管理」邀请其他队伍参加；
+          房间码赛前在编辑里补。
+        </p>
+        {error ? (
+          <p className="border border-ember/40 bg-ember/10 px-3 py-2 text-[13px] leading-relaxed text-ember">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex justify-end">
+          <Button
+            disabled={mutation.isPending || !values.title.trim()}
+            onClick={() => mutation.mutate()}
+          >
+            {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            创建并开放报名
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }

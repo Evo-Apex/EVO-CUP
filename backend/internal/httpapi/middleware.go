@@ -66,6 +66,13 @@ func authorizeAdmin(svc *service.Service, user *model.User) error {
 	if !allowed {
 		return service.E(http.StatusForbidden, "forbidden", "仅管理员可执行此操作")
 	}
+	// 波 P7：page.admin 页面键——超管在别人的个人权限抽屉里关掉「管理后台入口」
+	// 后，这个人连后台 API 一起被挡（前端侧栏同步收起，双层同口径）。
+	if svc != nil {
+		if err := svc.RequirePageAccess(user, "/admin"); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

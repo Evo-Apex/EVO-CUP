@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   BarChart3,
-  ClipboardCheck,
   ClipboardList,
   FileText,
   DatabaseBackup,
@@ -49,7 +48,6 @@ import SettingsPage from "./pages/Settings";
 import DesignPage from "./pages/Design";
 import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
-import Registrations from "./pages/Registrations";
 import TournamentTeams from "./pages/TournamentTeams";
 import { Seo } from "@/components/Seo";
 import Applications from "./pages/Applications";
@@ -104,8 +102,9 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
       { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage"] },
-      { to: "/admin/registrations", label: "报名", hint: "reg", icon: ClipboardCheck, perms: ["registrations.manage", "tournaments.manage"] },
-    { to: "/admin/tournament-teams", label: "赛事战队管理", hint: "teams", icon: UserRound, perms: ["registrations.manage", "tournaments.manage"] },
+      // 波 P7：报名页并入「赛事战队管理」（同页两个标签：报名与审核 / 战队名单），
+      // 独立入口删除，避免两页各管一半报名。
+      { to: "/admin/tournament-teams", label: "赛事战队管理", hint: "teams", icon: UserRound, perms: ["registrations.manage", "tournaments.manage"] },
       { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList, perms: ["applications.review"] },
       { to: "/admin/elo", label: "ELO 和赛果", hint: "elo", icon: Gauge, perm: "elo.manage" },
       { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read" },
@@ -417,7 +416,10 @@ export function AdminApp() {
   // 自建角色（base=admin/maintainer）在 normalizeRole 里会回落成 player；
   // 这时用「权限非空」判定后台准入，否则建得出来、进不去。
   const staffGate = isStaffRole(role) || (permissions !== null && permissions.size > 0);
-  if (!token || !user || !staffGate) {
+  // 波 P7 page.admin：管理后台入口键。超管在个人权限抽屉里关掉后，
+  // 整个后台壳收成一张无权限卡；API 侧 RequirePageAccess("/admin") 同口径。
+  const panelDenied = Boolean(token && user && staffGate && permissions !== null && !permissions.has("page.admin"));
+  if (!token || !user || !staffGate || panelDenied) {
     const signedIn = Boolean(token && user);
     return (
       <div className="flex min-h-screen items-center justify-center bg-void px-6" data-skin="evo" data-mode="dark">
@@ -429,7 +431,9 @@ export function AdminApp() {
           <p className="mt-2 text-[13px] leading-relaxed text-muted">
             {!signedIn
               ? "请先用管理员账号登录前台，再回到此页面。"
-              : `当前角色：${roleLabel(role)}。后台只对超级管理员与管理维护员开放。`}
+              : panelDenied
+                ? "当前角色有后台能力，但「管理后台入口」（page.admin）被权限矩阵关掉了。超管可在权限页的个人抽屉里开回。"
+                : `当前角色：${roleLabel(role)}。后台只对超级管理员与管理维护员开放。`}
           </p>
           {signedIn ? (
             <p className="mt-1.5 text-[12px] leading-relaxed text-muted/80">
@@ -550,7 +554,6 @@ export function AdminApp() {
             <Route path="announcements" element={gate("/admin/announcements", <Announcements />)} />
             <Route path="reviews" element={gate("/admin/reviews", <Reviews />)} />
             <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
-            <Route path="registrations" element={gate("/admin/registrations", <Registrations />)} />
             <Route path="tournament-teams" element={gate("/admin/tournament-teams", <TournamentTeams />)} />
             <Route path="applications" element={gate("/admin/applications", <Applications />)} />
             <Route path="elo" element={gate("/admin/elo", <EloPage />)} />

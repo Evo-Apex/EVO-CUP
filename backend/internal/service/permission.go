@@ -56,6 +56,13 @@ const (
 	PermTournamentsDelete = "tournaments.delete"
 	// PermTournamentsManage 是旧版粗粒度赛事管理键，保留为别名。
 	PermTournamentsManage = "tournaments.manage"
+	// PermCaptainTournamentsCreate 允许战队队长申办赛事（波 P7）：
+	// 只开娱乐模式与竞技场两种 mode，来源固定社区赛，见 CreateOrganizerTournament。
+	// 队长身份自动授予（applyCaptainGrants），不靠角色矩阵发牌。
+	PermCaptainTournamentsCreate = "captain.tournaments.create"
+	// PermCaptainTournamentsManage 允许队长管理自己名下的赛事：队伍进出、
+	// 报名审核、房间码等组织者工作台操作，闸门同 /api/organizer/*。
+	PermCaptainTournamentsManage = "captain.tournaments.manage"
 	// PermEloManage 允许导入 Overstat 赛果、绑定选手账号、手动改 ELO。
 	PermEloManage          = "elo.manage"
 	PermApplicationsReview = "applications.review"
@@ -139,6 +146,8 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermTournamentsUpdate, Label: "编辑赛事", Group: permissionGroupOps},
 	{Key: PermTournamentsDelete, Label: "删除赛事", Group: permissionGroupOps},
 	{Key: PermTournamentsManage, Label: "赛事管理（旧版）", Group: permissionGroupOps},
+	{Key: PermCaptainTournamentsCreate, Label: "申办赛事（队长）", Group: permissionGroupOps},
+	{Key: PermCaptainTournamentsManage, Label: "管理我的赛事（队长）", Group: permissionGroupOps},
 	{Key: PermRegistrationsManage, Label: "报名管理", Group: permissionGroupOps},
 	{Key: PermApplicationsReview, Label: "办赛申请审核", Group: permissionGroupCommunity},
 	{Key: PermEloManage, Label: "ELO 和赛果导入", Group: permissionGroupOps},
@@ -293,6 +302,12 @@ func defaultPermissionsForRole(role string) map[string]bool {
 		out[PermTournamentsCreate] = true
 		out[PermTournamentsUpdate] = true
 		out[PermAnalyticsRead] = true
+	case string(model.RoleCaptain):
+		// 战队队长：带队的真队长在 PermissionsForUser 里被 applyCaptainGrants
+		// 现场自动授权；这里给 captain 角色与 base=captain 的自建角色打底，
+		// 矩阵页上这一列才不是全灰。
+		out[PermCaptainTournamentsCreate] = true
+		out[PermCaptainTournamentsManage] = true
 	}
 	// 旧键 → 新键的单向展开：维护员显式打开的旧键（以及线上覆盖）都能生效。
 	resolvePermissionAliases(out, nil)

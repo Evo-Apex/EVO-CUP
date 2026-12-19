@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -28,6 +29,7 @@ import { AnnouncementPopup } from "@/components/layout/AnnouncementPopup";
 import { InvitePopup } from "@/components/layout/InvitePopup";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api";
 import { useTranslation } from "react-i18next";
 import { isAdmin, useAuthStore } from "@/store/auth";
 import { setSkinRole, usePreferencesStore } from "@/store/preferences";
@@ -401,8 +403,19 @@ export function AppShell() {
   };
 
   const admin = isAdmin(user);
-  // 顶部导航与侧栏共用同一个口径：能办赛的人才看到「我的赛事」。
-  const organizer = admin || user?.role === "organizer";
+  // 波 P7：顶部导航与侧栏共用同一个口径：能办赛的人才看到「我的赛事」。
+  // 队长自动授权键（captain.tournaments.manage）进来的人同样可见——
+  // 工作台内部再按 create / manage 分档。
+  const permsQuery = useQuery({
+    queryKey: ["me", "permissions"],
+    queryFn: () => api.get<{ permissions?: string[] }>("/me/permissions"),
+    enabled: Boolean(user),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const captainAllowed =
+    permsQuery.data?.permissions?.includes("captain.tournaments.manage") ?? false;
+  const organizer = admin || user?.role === "organizer" || captainAllowed;
 
   // 导航溢出横滚（波 J3）：滚动条藏起来后大众鼠标没有 shift+滚轮可用，
   // 溢出时两端出 Chevron 箭头，点一下平滑滚约七成屏宽。

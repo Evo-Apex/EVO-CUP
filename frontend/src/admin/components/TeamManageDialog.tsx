@@ -92,12 +92,16 @@ const PICKER_PAGE_SIZE = 10;
 export function TeamManagePanel({
   tournament,
   open = true,
+  scope = "admin",
 }: {
   tournament: { id: string; title: string } | null;
   open?: boolean;
+  /** 波 P7：organizer = 队长 / 组织者的我的赛事工作台，接口走 /organizer/* 前缀（归属闸在服务层）。 */
+  scope?: "admin" | "organizer";
 }) {
   const queryClient = useQueryClient();
   const tournamentId = tournament?.id ?? "";
+  const prefix = scope === "organizer" ? "/organizer" : "/admin";
 
   const [keyword, setKeyword] = useState("");
   const [search, setSearch] = useState("");
@@ -147,18 +151,22 @@ export function TeamManagePanel({
   }, [tournamentId, search, hideTaken]);
 
   const regsQuery = useQuery({
-    queryKey: qk.admin("registrations", `manage:${tournamentId}`),
+    queryKey: qk.admin(`${scope}-registrations`, `manage:${tournamentId}`),
     queryFn: () =>
       api.get<{ items: ManageRegRow[] }>(
-        `/admin/registrations?tournamentId=${encodeURIComponent(tournamentId)}`,
+        `${prefix}/registrations?tournamentId=${encodeURIComponent(tournamentId)}`,
       ),
     enabled: open && Boolean(tournamentId),
   });
 
   // 队伍映射：添加区与档案弹窗共用，一次拉全 200 支。
+  // organizer 作用域走公开战队列表（同一个 TeamView 形状），不碰 /admin/teams。
   const teamsMapQuery = useQuery({
-    queryKey: qk.admin("teams", "manage-dossier"),
-    queryFn: () => api.get<{ items: TeamView[] }>("/admin/teams?limit=200"),
+    queryKey: qk.admin(`${scope}-teams`, "manage-dossier"),
+    queryFn: () =>
+      api.get<{ items: TeamView[] }>(
+        scope === "organizer" ? "/teams?limit=200" : "/admin/teams?limit=200",
+      ),
     enabled: open,
   });
 
@@ -268,7 +276,7 @@ export function TeamManagePanel({
   const addMutation = useMutation({
     mutationFn: (vars: { teamId: string; slot: "main" | "substitute" }) =>
       api.post<ManageRegRow>(
-        `/admin/tournaments/${encodeURIComponent(tournamentId)}/registrations`,
+        `${prefix}/tournaments/${encodeURIComponent(tournamentId)}/registrations`,
         { teamId: vars.teamId, slot: vars.slot },
       ),
     onSuccess: (saved) => {
@@ -288,7 +296,7 @@ export function TeamManagePanel({
       for (const id of ids) {
         try {
           await api.post<ManageRegRow>(
-            `/admin/tournaments/${encodeURIComponent(tournamentId)}/registrations`,
+            `${prefix}/tournaments/${encodeURIComponent(tournamentId)}/registrations`,
             { teamId: id, slot: addSlot },
           );
         } catch {
@@ -314,7 +322,7 @@ export function TeamManagePanel({
   // 替补顶上：替补赛位晋升正赛，向分配器要空位（正队没腾位就是满的）。
   const promoteMutation = useMutation({
     mutationFn: (registrationId: string) =>
-      api.post<ManageRegRow>(`/admin/registrations/${encodeURIComponent(registrationId)}/actions`, {
+      api.post<ManageRegRow>(`${prefix}/registrations/${encodeURIComponent(registrationId)}/actions`, {
         action: "promote-substitute",
       }),
     onSuccess: (saved) => {
@@ -328,10 +336,10 @@ export function TeamManagePanel({
 
   const removeMutation = useMutation({
     mutationFn: (registrationId: string) =>
-      api.post<{ deleted?: number }>("/admin/bulk-delete", {
-        resource: "registrations",
-        ids: [registrationId],
-      }),
+      api.post<{ deleted?: number }>(
+        scope === "organizer" ? "/organizer/registrations/bulk-delete" : "/admin/bulk-delete",
+        { resource: "registrations", ids: [registrationId] },
+      ),
     onSuccess: () => {
       toast.success("战队已移出本场赛事");
       setConfirmId(null);
@@ -346,7 +354,7 @@ export function TeamManagePanel({
   // TeamReviewDialog  footer 驳回旁边；行内只留恢复（withdrawn / disqualified）。
   const restoreMutation = useMutation({
     mutationFn: (registrationId: string) =>
-      api.post<ManageRegRow>(`/admin/registrations/${encodeURIComponent(registrationId)}/actions`, {
+      api.post<ManageRegRow>(`${prefix}/registrations/${encodeURIComponent(registrationId)}/actions`, {
         action: "restore",
       }),
     onSuccess: (saved) => {
@@ -360,10 +368,10 @@ export function TeamManagePanel({
 
   const bulkRemoveMutation = useMutation({
     mutationFn: (ids: string[]) =>
-      api.post<{ deleted?: number; failed?: unknown[] }>("/admin/bulk-delete", {
-        resource: "registrations",
-        ids,
-      }),
+      api.post<{ deleted?: number; failed?: unknown[] }>(
+        scope === "organizer" ? "/organizer/registrations/bulk-delete" : "/admin/bulk-delete",
+        { resource: "registrations", ids },
+      ),
     onSuccess: (result, vars) => {
       const failed = Array.isArray(result?.failed) ? result.failed.length : 0;
       toast.success(
@@ -383,7 +391,7 @@ export function TeamManagePanel({
   const bulkReviewMutation = useMutation({
     mutationFn: (vars: { action: string; note?: string }) =>
       api.post<{ items?: ManageRegRow[]; failed?: { id: string; message: string }[] }>(
-        "/admin/registrations/actions",
+        `${prefix}/registrations/actions`,
         { ids: [...selectedIds], action: vars.action, note: vars.note ?? "" },
       ),
     onSuccess: (result, vars) => {

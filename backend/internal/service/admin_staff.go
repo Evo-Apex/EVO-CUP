@@ -3,9 +3,12 @@ package service
 import (
 	"log"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+
+	"gorm.io/gorm"
 )
 
 // admin_staff.go —— 管理员名单与账号停用/恢复（v33 · C9，条目 6）。
@@ -28,16 +31,30 @@ const (
 // 过滤口径与 adminOnly 门禁同源：逐用户走 AdminAccess —— 自建
 // base=admin/maintainer 的角色也算管理员。回包按等级分降序（超管在最上），
 // 同级按创建时间升序（谁是老资格一眼看得到）。
+//
+// 波 P7 修：旧实现拿 AdminUsers（created_at DESC + limit）先截断再过滤，
+// 正式站 211 个用户里超管是最早注册的，直接落在 200 条窗口外，名单页
+// 一片空——「还没有管理员」。现在把管理员角色键集合下推到 SQL 的
+// role IN (...)，先过滤再截断，超管永远在窗口里。
 func (s *Service) AdminAdmins(q string, limit int) ([]*AdminUserView, error) {
-	users, _, _, err := s.AdminUsers(q, limit, 0, "")
-	if err != nil {
-		return nil, err
+	keys := s.adminRoleKeys()
+	base := s.DB.Model(&model.User{})
+	if keyword := strings.TrimSpace(q); keyword != "" {
+		like := "%" + strings.ToLower(keyword) + "%"
+		base = base.Where("LOWER(username) LIKE ? OR LOWER(email) LIKE ? OR LOWER(ea_id) LIKE ?", like, like, like)
+	}
+	var users []model.User
+	if err := base.Session(&gorm.Session{}).
+		Where("role IN ?", keys).
+		Order("created_at ASC").
+		Limit(normalizeAdminLimit(limit)).
+		Find(&users).Error; err != nil {
+		return nil, ErrFromDB(err, "读取管理员名单失败")
 	}
 	out := make([]*AdminUserView, 0, len(users))
-	for _, view := range users {
-		if !s.AdminAccess(view.Role) {
-			continue
-		}
+	for i := range users {
+		view := buildAdminUserView(&users[i])
+		view.Rank = s.RoleRank(view.Role)
 		out = append(out, view)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -48,6 +65,27 @@ func (s *Service) AdminAdmins(q string, limit int) ([]*AdminUserView, error) {
 	})
 	s.fillPageAdmins(out)
 	return out, nil
+}
+
+// adminRoleKeys 是 AdminAccess 闸门的角色键集合：内置 admin / maintainer
+// 加上 base 指向它们的自建角色。查角色定义失败时退回两把内置键兜底——
+// 名单页宁可少显示自建 staff，也不能整页 500。
+func (s *Service) adminRoleKeys() []string {
+	definitions, err := s.roleDefinitions()
+	if err != nil {
+		log.Printf("admin_admins: 读取角色定义失败（退回内置键）: %v", err)
+		return []string{string(model.RoleAdmin), string(model.RoleMaintainer)}
+	}
+	keys := make([]string, 0, len(definitions))
+	for _, definition := range definitions {
+		if adminAccessForDefinition(definition) {
+			keys = append(keys, definition.Key)
+		}
+	}
+	if len(keys) == 0 {
+		keys = append(keys, string(model.RoleAdmin))
+	}
+	return keys
 }
 
 // fillPageAdmins 给名单批量带「管理员页」开放态（v33 页面级开放）。

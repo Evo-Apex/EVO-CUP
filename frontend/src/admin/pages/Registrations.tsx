@@ -618,7 +618,7 @@ function BulkDeleteDialog({
 /* 列表页                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export default function Registrations() {
+export function Registrations() {
   const [tournamentId, setTournamentId] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -1033,3 +1033,7 @@ export default function Registrations() {
     </div>
   );
 }
+
+// 波 P7：报名页并入「赛事战队管理」——命名导出给合并页当标签内容，
+// default 留着给可能的外部引用。
+export default Registrations;
