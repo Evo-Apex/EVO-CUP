@@ -227,6 +227,13 @@ export default function TournamentDetail() {
     enabled: tournamentId.length > 0,
   });
 
+  /*
+   * 波 P12：这两个 hook 必须落在下面的 isLoading / isError 早退**之前**——
+   * 早退分支会少调它们，数据一到 hook 数量对不上就是 React #310（整页黑屏）。
+   */
+  const queryClient = useQueryClient();
+  const me = useAuthStore((state) => state.user);
+
   const refetchAll = () => {
     void detailQuery.refetch();
     void standingsQuery.refetch();
@@ -322,8 +329,7 @@ export default function TournamentDetail() {
     : null;
 
   // 波 P11：队长记分台——创建者 × 娱乐 / 竞技场模式才出现。
-  const queryClient = useQueryClient();
-  const me = useAuthStore((state) => state.user);
+  // （queryClient / me 两个 hook 在组件顶部，早退之前。）
   const isCaptainHost =
     !!me &&
     tournament.createdBy === me.id &&

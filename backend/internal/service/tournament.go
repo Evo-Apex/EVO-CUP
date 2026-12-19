@@ -1093,7 +1093,11 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 	if hasMode {
 		query = query.Where("mode = ?", modeValue)
 	}
-	if err := query.Order("starts_at ASC").Limit(limit).Offset(offset).Find(&tournaments).Error; err != nil {
+	// 波 P12：官方赛事排前面、社区赛排后面（各自仍按开赛时间升序）。
+	if err := query.
+		Order("CASE WHEN kind = 'official' THEN 0 ELSE 1 END").
+		Order("starts_at ASC").
+		Limit(limit).Offset(offset).Find(&tournaments).Error; err != nil {
 		return nil, err
 	}
 	ids := make([]string, 0, len(tournaments))
@@ -1532,11 +1536,24 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	if hasExisting {
 		// 重新提交路径（波 L）：开了审核闸的赛事，被驳回 / 要求补充的报名
 		// 允许队长用新材料原地重交，回到待审核等下一轮；其余状态照旧报冲突。
+		// 波 P12 加「换人重交」：审核已通过但队员有变（有人打不了），
+		// 赛前（报名中 / 已截止未开赛）队长可改阵容重交，重新进审核队列；
+		// 开赛打过之后名单冻结，不再收重交。
 		resubmittable := t.ReviewRequired &&
 			(existing.ReviewStatus == model.RegReviewRejected ||
-				existing.ReviewStatus == model.RegReviewInfoRequests)
+				existing.ReviewStatus == model.RegReviewInfoRequests ||
+				(existing.ReviewStatus == model.RegReviewApproved &&
+					(t.Status == model.TStatusRegistering || t.Status == model.TStatusCheckin)))
 		if !resubmittable {
 			return nil, Conflict("该战队已报名本赛事")
+		}
+		// 重交的阵容与首次报名同规格过闸：不能和别队撞人、平均 ELO 要达标
+		// （波 P12 补——原先重交路径跳过这两道，换人重交后尤其要查）。
+		if err := s.checkRosterNotTaken(t.ID, team.ID, roster); err != nil {
+			return nil, err
+		}
+		if err := s.checkAverageElo(t.MinAverageElo, roster); err != nil {
+			return nil, err
 		}
 		existing.ContactQQ = contactQQ
 		existing.LastRankScreenshotURL = screenshotURL

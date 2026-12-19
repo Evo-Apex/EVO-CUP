@@ -359,15 +359,26 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               ) : null}
             </div>
           ) : null}
+          {/* 波 P12：换人重交——审核已通过但队员有变，赛前队长可改阵容重交，
+              重新进审核队列（席位保住，开赛打过之后名单冻结）。 */}
+          {registration.reviewStatus === "approved" &&
+          isCaptain &&
+          (tournament.status === "registering" || tournament.status === "checkin") ? (
+            <div className="border border-line/70 bg-panel-2/40 px-3 py-2 text-xs leading-relaxed text-muted">
+              <p>报名已通过审核。队员有变（有人打不了）？换人后重新提交，会再走一轮审核；开赛后名单冻结。</p>
+            </div>
+          ) : null}
           {registration.status === "withdrawn" && registration.reviewNote ? (
             <div className="border border-line px-3 py-2 text-xs leading-relaxed text-muted">
               移出说明：{registration.reviewNote}
             </div>
           ) : null}
-          {(registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected") &&
+          {((registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected") ||
+            (registration.reviewStatus === "approved" &&
+              (tournament.status === "registering" || tournament.status === "checkin"))) &&
           isCaptain ? (
             <Button variant="secondary" className="w-full" onClick={() => setFormOpen(true)}>
-              重新提交报名
+              {registration.reviewStatus === "approved" ? "换人重交" : "重新提交报名"}
             </Button>
           ) : null}
 

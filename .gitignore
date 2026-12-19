@@ -30,3 +30,6 @@ dsh-image-gen/
 
 # tsc -b 增量构建信息（构建工件，不进版本库）
 *.tsbuildinfo
+
+# 波 P12：整库物理备份落盘目录（tools/backup-db.ps1）
+backups/
