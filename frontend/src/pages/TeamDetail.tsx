@@ -53,7 +53,7 @@ import { TeamRecord } from "@/features/team/TeamRecord";
 import { EloCell, MemberAvatar, PositionBadge, RoleBadge } from "@/features/team/shared";
 import { ApiError, api, qk } from "@/lib/api";
 import { formatDateTime, formatFullDateTime, fromNow } from "@/lib/format";
-import type { MercenaryContractView, MercenaryLoanView, TeamMemberView, TeamView } from "@/lib/types";
+import type { MercenaryContractView, MercenaryLoanView, InviteView, TeamMemberView, TeamView } from "@/lib/types";
 import { isAdmin, useAuthStore } from "@/store/auth";
 
 type MemberRole = "captain" | "member" | "sub";
@@ -481,6 +481,32 @@ export default function TeamDetail() {
   const isStaff = isAdmin(user);
 
   /*
+   * 波 P6：队页的邀请接受入口。通知中心「战队邀请」的 link 是 /teams/:id，
+   * 而接受 / 拒绝按钮原先只挂在 LFT 页——被邀请人点通知落到队页只能干看着，
+   * 「跳过去了但没加入」就是这么来的。这里拉 /me/invites 取「本队」的 pending
+   * 邀请，在队头横幅上方渲染接受 / 拒绝条；接受后 refresh() 刷队员与档案。
+   */
+  const invitesQuery = useQuery({
+    queryKey: ["me", "invites"],
+    queryFn: () => api.get<{ items: InviteView[] }>("/me/invites"),
+    enabled: Boolean(user),
+  });
+  const pendingInvite = useMemo(
+    () => (invitesQuery.data?.items ?? []).find((item) => item.team?.id === id) ?? null,
+    [invitesQuery.data, id],
+  );
+  const respondMutation = useMutation({
+    mutationFn: (vars: { inviteId: string; accept: boolean }) =>
+      api.post<TeamView>(`/invites/${vars.inviteId}/${vars.accept ? "accept" : "decline"}`),
+    onSuccess: (_data, vars) => {
+      toast.success(vars.accept ? "已加入战队，欢迎入队！" : "已拒绝这条邀请");
+      refresh();
+      void queryClient.invalidateQueries({ queryKey: ["me", "invites"] });
+    },
+    onError: (error) => toast.error((error as Error).message || "操作失败"),
+  });
+
+  /*
    * 本队雇佣兵租借：队长和网站管理员能看（后端 TeamMercenaryLoans 对其他人回 403）。
    * 行类型直接用 lib/types 的 MercenaryLoanView（与后端同口径），
    * 「还在借」只由 releasedAt 判定 —— 后端的 status 也是这么推导的。
@@ -720,6 +746,38 @@ export default function TeamDetail() {
         canonicalPath={`/teams/${team.id}`}
         type="profile"
       />
+      {/* 波 P6：被邀请人接受横幅——通知中心「战队邀请」点进来的落点；
+          已经在队里（别处接受过）就不再显示。 */}
+      {pendingInvite && !isMember ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-ember/40 bg-ember/[0.07] px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Handshake className="h-4 w-4 shrink-0 text-ember" />
+            <p className="text-[13px] leading-relaxed text-ink">
+              <span className="font-semibold">{team.name}</span> 向你发出了入队邀请，接受后立即加入阵容。
+              <span className="ml-2 font-mono text-[11px] text-muted">{fromNow(pendingInvite.createdAt)}</span>
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={respondMutation.isPending}
+              onClick={() => respondMutation.mutate({ inviteId: pendingInvite.id, accept: false })}
+            >
+              拒绝
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={respondMutation.isPending}
+              onClick={() => respondMutation.mutate({ inviteId: pendingInvite.id, accept: true })}
+            >
+              {respondMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              接受邀请
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {/* 队头大横幅 */}
       <header className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/60 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <div className="absolute inset-0 bg-gradient-to-r from-void via-void/88 to-void/45 [[data-mode=light]_&]:via-void/78 [[data-mode=light]_&]:to-void/25" />

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -293,6 +294,20 @@ func (s *Service) RespondInvite(userID, inviteID string, accept bool) (*TeamView
 	}
 	if err := endMercenaryContractsOnJoin(s.DB, team.ID, userID); err != nil {
 		return nil, err
+	}
+	// 波 P6：接受后给队长发一条铃铛——不然队长得自己刷名单才知道进了人。
+	if captainID := s.teamCaptainID(team.ID); captainID != "" {
+		var member model.User
+		if err := s.DB.First(&member, "id = ?", userID).Error; err == nil {
+			name := firstNonBlank(member.Nickname, member.Username)
+			s.notify(
+				captainID,
+				NotifyTeamJoined,
+				name+" 加入了战队",
+				"「"+team.Name+"」接受了入队邀请，队伍现在 "+strconv.Itoa(len(team.Members)+1)+" 人。",
+				"/teams/"+team.ID,
+			)
+		}
 	}
 	return s.TeamDetail(team.ID, userID)
 }
