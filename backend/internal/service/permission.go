@@ -63,6 +63,8 @@ const (
 	PermNewsPublish = "news.publish"
 	// PermNewsManage 是旧版粗粒度资讯管理键，保留为别名。
 	PermNewsManage = "news.manage"
+	// PermAnnouncementsManage 允许后台公告的创建 / 编辑 / 发布 / 下架 / 删除。
+	PermAnnouncementsManage = "announcements.manage"
 	// PermChatDelete 允许撤回任意聊天消息。
 	PermChatDelete = "chat.delete"
 	// PermChatManage 是旧版粗粒度聊天治理键，保留为别名。
@@ -142,6 +144,7 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermEloManage, Label: "ELO 和赛果导入", Group: permissionGroupOps},
 	{Key: PermNewsPublish, Label: "发布资讯", Group: permissionGroupOps},
 	{Key: PermNewsManage, Label: "资讯管理（旧版）", Group: permissionGroupOps},
+	{Key: PermAnnouncementsManage, Label: "公告管理", Group: permissionGroupOps},
 	{Key: PermChatDelete, Label: "撤回消息", Group: permissionGroupCommunity},
 	{Key: PermChatManage, Label: "聊天治理（旧版）", Group: permissionGroupCommunity},
 	// 站点级元权限：谁能改「谁有什么能力」、谁能改站点行为、谁能换皮。
@@ -239,6 +242,7 @@ var maintainerPermissions = []string{
 	PermEloManage,
 	PermNewsPublish,
 	PermNewsManage,
+	PermAnnouncementsManage,
 	PermChatDelete,
 	PermChatManage,
 	PermFeedbackRead,

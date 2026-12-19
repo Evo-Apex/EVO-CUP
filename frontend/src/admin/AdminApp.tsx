@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Menu,
   MessagesSquare,
+  Megaphone,
   Palette,
   ScrollText,
   Settings,
@@ -34,6 +35,7 @@ import { useAuthStore } from "@/store/auth";
 import "./admin.css";
 import Dashboard from "./pages/Dashboard";
 import News from "./pages/News";
+import Announcements from "./pages/Announcements";
 import Analytics from "./pages/Analytics";
 import Audit from "./pages/Audit";
 import EloPage from "./pages/Elo";
@@ -111,6 +113,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "内容",
     items: [
       { to: "/admin/news", label: "资讯", hint: "news", icon: FileText, perms: ["news.publish", "news.manage"] },
+      { to: "/admin/announcements", label: "公告", hint: "news", icon: Megaphone, perms: ["announcements.manage"] },
     ],
   },
   {
@@ -541,6 +544,7 @@ export function AdminApp() {
           <Routes>
             <Route index element={gate("/admin", <Dashboard />)} />
             <Route path="news" element={gate("/admin/news", <News />)} />
+            <Route path="announcements" element={gate("/admin/announcements", <Announcements />)} />
             <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
             <Route path="registrations" element={gate("/admin/registrations", <Registrations />)} />
             <Route path="tournament-teams" element={gate("/admin/tournament-teams", <TournamentTeams />)} />

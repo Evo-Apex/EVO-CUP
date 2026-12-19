@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 
 import { LiveDot } from "@/components/hud";
+import { AnnouncementPopup } from "@/components/layout/AnnouncementPopup";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
@@ -606,6 +607,8 @@ export function AppShell() {
         <main className="relative mx-auto min-h-[calc(100vh-18rem)] w-full max-w-[1680px] px-4 py-8 sm:px-6 sm:py-10 lg:px-10">
           <Outlet />
         </main>
+
+        <AnnouncementPopup />
 
         {skin === "ember" ? <EmberFooter /> : skin === "evo" ? <EvoFooter /> : <ApexFooter />}
       </div>

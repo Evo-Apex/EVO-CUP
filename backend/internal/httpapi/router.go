@@ -48,6 +48,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	tournaments := &tournamentHandler{svc: svc}
 	calendar := &calendarHandler{svc: svc}
 	news := &newsHandler{svc: svc}
+	announcements := &announcementHandler{svc: svc}
 	points := &pointsHandler{svc: svc}
 	siteStats := &siteStatsHandler{svc: svc}
 	adminMgr := &adminHandler{svc: svc}
@@ -121,6 +122,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 公开：资讯（只返回 published）
 	api.GET("/news", news.list)
 	api.GET("/news/:slug", news.detail)
+	// 公开：公告弹窗候选（最新一条已发布；没有则 null）。
+	api.GET("/announcements/active", announcements.active)
 
 	// 公开：积分中心（跨赛事聚合，空组别返回空数组）
 	api.GET("/points/teams", points.teams)
@@ -371,6 +374,12 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/news", news.create)
 	admin.PATCH("/news/:id", news.update)
 	admin.DELETE("/news/:id", news.remove)
+
+	// 管理员：公告增删改 + 发布开关。
+	admin.GET("/announcements", announcements.adminList)
+	admin.POST("/announcements", announcements.create)
+	admin.PATCH("/announcements/:id", announcements.update)
+	admin.DELETE("/announcements/:id", announcements.remove)
 
 	// 管理员：反馈处理与流量看板
 	admin.GET("/feedback", feedback.adminList)

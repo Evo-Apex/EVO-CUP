@@ -44,6 +44,7 @@ func Migrate(db *gorm.DB) error {
 		&model.TeamInvite{},
 		&model.Tournament{},
 		&model.NewsPost{},
+		&model.Announcement{},
 		&model.Registration{},
 		&model.Match{},
 		&model.MatchResult{},
