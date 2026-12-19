@@ -74,10 +74,7 @@ export function tournamentMapLabel(id?: string | null): string {
     .join("、");
 }
 
-/** 某模式地图上限：大逃杀 3（轮转池）、竞技场 1（固定图）、娱乐 3。 */
-export function mapLimitForMode(mode: string): number {
-  return mode === "arena" ? 1 : 3;
-}
+
 
 // ---- 回灌：drop 地图常量 ----
 

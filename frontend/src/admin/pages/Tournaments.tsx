@@ -55,7 +55,7 @@ import {
 import { rewardsLocked } from "@/features/tournament/rewards";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
-import { mapLimitForMode, mapOptionsForMode } from "@/lib/maps";
+import { mapOptionsForMode } from "@/lib/maps";
 import type {
   BulkDeleteResult,
   RewardItem,
@@ -103,7 +103,6 @@ function MapMultiPicker({
       onChange(selected.filter((item) => item !== id).join(","));
       return;
     }
-    if (selected.length >= mapLimitForMode(mode)) return;
     onChange([...selected, id].join(","));
   };
   return (
@@ -128,7 +127,7 @@ function MapMultiPicker({
         })}
       </div>
       <p className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-        大逃杀：最多选 3 张（轮转地图池）；竞技场：最多 1 张（模式固定图）
+        按模式白名单点选，可多选——呼应跳点板的选图
       </p>
     </div>
   );
@@ -668,11 +667,11 @@ function NewTournamentDialog({
               onChange={(event) => {
                 const next = event.target.value as TournamentMode;
                 setValue("mode", next, { shouldDirty: true });
-                // 换模式时旧地图可能不在新白名单里：留下在的、按新上限截断。
+                // 换模式时旧地图可能不在新白名单里：留下在的。
                 const kept = (watch("map") || "")
                   .split(",")
                   .filter((item) => item && mapOptionsForMode(next).some((option) => option.id === item));
-                setValue("map", kept.slice(0, mapLimitForMode(next)).join(","), { shouldDirty: true });
+                setValue("map", kept.join(","), { shouldDirty: true });
                 // 波 P11：切到娱乐 / 竞技场 → 赛制锁常规积分制 + 局数 1。
                 if (next !== "battle_royale") {
                   setValue("format", "points", { shouldDirty: true });
@@ -1106,11 +1105,11 @@ function EditTournamentDialog({
               onChange={(event) => {
                 const next = event.target.value as TournamentMode;
                 setValue("mode", next, { shouldDirty: true });
-                // 换模式时旧地图可能不在新白名单里：留下在的、按新上限截断。
+                // 换模式时旧地图可能不在新白名单里：留下在的。
                 const kept = (getValues("map") || "")
                   .split(",")
                   .filter((item) => item && mapOptionsForMode(next).some((option) => option.id === item));
-                setValue("map", kept.slice(0, mapLimitForMode(next)).join(","), { shouldDirty: true });
+                setValue("map", kept.join(","), { shouldDirty: true });
                 // 波 P11：切到娱乐 / 竞技场 → 赛制锁常规积分制 + 局数 1。
                 if (next !== "battle_royale") {
                   setValue("format", "points", { shouldDirty: true });

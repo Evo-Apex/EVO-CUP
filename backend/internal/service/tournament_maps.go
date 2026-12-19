@@ -68,23 +68,14 @@ func normalizeTournamentMap(mode model.TournamentMode, raw string) (string, erro
 	return "", BadRequest("地图「%s」不在该模式的白名单里", id)
 }
 
-// mapLimitForMode 每模式的地图上限（波 P14 恢复多选）：大逃杀轮转池最多 3 张，
-// 竞技场是模式固定图 1 张，娱乐并集按 3 张走。
-func mapLimitForMode(mode model.TournamentMode) int {
-	if mode == model.ModeArena {
-		return 1
-	}
-	return 3
-}
-
 // normalizeTournamentMaps 多选版：raw 是逗号分隔的地图 id 串（单值也认）。
-// 逐个过模式白名单 + 去重 + 上限校验，返回去重后的 id 列表（调用方 join 回
-// 字符串存 tournaments.map）。空串 = 不选。波 P10 的 normalizeTournamentMap
-// 是单值版，留给办赛申请（一次申请一张图）用。
+// 逐个过模式白名单 + 去重，返回 id 列表（调用方 join 回字符串存
+// tournaments.map）。空串 = 不选。波 P14 爸爸口径「呼应跳点多选」：不另设
+// 张数上限，模式白名单本身就是上限（能勾几张勾几张）。波 P10 的
+// normalizeTournamentMap 是单值版，留给办赛申请（一次申请一张图）用。
 func normalizeTournamentMaps(mode model.TournamentMode, raw string) ([]string, error) {
-	limit := mapLimitForMode(mode)
-	seen := make(map[string]bool, limit)
-	out := make([]string, 0, limit)
+	seen := make(map[string]bool)
+	out := make([]string, 0, 12)
 	for _, part := range strings.Split(raw, ",") {
 		id := strings.TrimSpace(part)
 		if id == "" || seen[id] {
@@ -102,9 +93,6 @@ func normalizeTournamentMaps(mode model.TournamentMode, raw string) ([]string, e
 		}
 		seen[id] = true
 		out = append(out, id)
-		if len(out) > limit {
-			return nil, BadRequest("该模式最多选 %d 张地图", limit)
-		}
 	}
 	return out, nil
 }

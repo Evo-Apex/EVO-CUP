@@ -576,9 +576,11 @@ type Tournament struct {
 	DropOrder StringList `gorm:"type:jsonb" json:"dropOrder"`
 	// DropMode 决定选点顺序怎么生成：random 随机 / algs 上局名次 / weak 弱者优先。
 	DropMode DropMode `gorm:"size:16;not null;default:random" json:"dropMode"`
-	// Map 是本场打的地图（波 P10）：id 取自 tournament_maps.go 的模式白名单，
-	// 空串 = 没选。大逃杀选六张大图、竞技场选竞技场图、娱乐赛取并集。
-	Map      string `gorm:"size:48;not null;default:''" json:"map"`
+	// Map 是本场打的地图（波 P10，P14 恢复多选）：逗号分隔的 id 串，取自
+	// tournament_maps.go 的模式白名单，空串 = 没选。白名单本身就是上限
+	// （大逃杀六图 / 竞技场六图 / 娱乐并集十二图），不再另设张数限制。
+	// 191 够娱乐十二图全勾（12×12+11=155）。
+	Map      string `gorm:"size:191;not null;default:''" json:"map"`
 	TeamSize int    `gorm:"not null;default:3" json:"teamSize"`
 	// MercenaryEnabled 是否允许雇佣兵临时补位（每队首发最多 2 名雇佣兵）。
 	MercenaryEnabled bool `gorm:"not null;default:false" json:"mercenaryEnabled"`
