@@ -245,13 +245,17 @@ func (s *Service) CreateTeam(user *model.User, in CreateTeamInput) (*TeamView, e
 		if err := tx.Create(team).Error; err != nil {
 			return err
 		}
-		return tx.Create(&model.TeamMember{
+		if err := tx.Create(&model.TeamMember{
 			ID:       uuid.NewString(),
 			TeamID:   team.ID,
 			UserID:   user.ID,
 			Role:     model.MemberCaptain,
 			JoinedAt: time.Now().UTC(),
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		// 建队即队长：角色列同步升 captain（player → captain）。
+		return s.syncCaptainRole(tx, user.ID)
 	})
 	if err != nil {
 		return nil, ErrFromDB(err, "创建战队失败")
@@ -499,12 +503,22 @@ func (s *Service) UpdateMemberRole(actorID, teamID, targetUserID, role string) (
 				Update("role", model.MemberCaptain).Error; err != nil {
 				return err
 			}
-			return tx.Model(&model.Team{}).Where("id = ?", teamID).
-				Update("captain_id", targetUserID).Error
+			if err := tx.Model(&model.Team{}).Where("id = ?", teamID).
+				Update("captain_id", targetUserID).Error; err != nil {
+				return err
+			}
+			// 队长身份对齐角色列：目标升 captain；原队长没有别的队就降回 player。
+			if err := s.syncCaptainRole(tx, targetUserID); err != nil {
+				return err
+			}
+			return s.syncCaptainRole(tx, actorID)
 		}
-		return tx.Model(&model.TeamMember{}).
+		if err := tx.Model(&model.TeamMember{}).
 			Where("team_id = ? AND user_id = ?", teamID, targetUserID).
-			Update("role", memberRole).Error
+			Update("role", memberRole).Error; err != nil {
+			return err
+		}
+		return s.syncCaptainRole(tx, targetUserID)
 	})
 	if err != nil {
 		return nil, ErrFromDB(err, "调整队内角色失败")
@@ -531,7 +545,11 @@ func (s *Service) RemoveTeamMember(actorID, teamID, targetUserID string) error {
 			return err
 		}
 		if targetUserID == team.CaptainID {
-			return tx.Where("id = ?", teamID).Delete(&model.Team{}).Error
+			// 队长是最后一名成员，移除即解散：队没了，角色列降回 player。
+			if err := tx.Where("id = ?", teamID).Delete(&model.Team{}).Error; err != nil {
+				return err
+			}
+			return s.syncCaptainRole(tx, targetUserID)
 		}
 		return nil
 	})
@@ -690,8 +708,13 @@ func (s *Service) LeaveTeam(actor *model.User, teamID string) error {
 		if err := authorizeTeamLeave(teamLeaveFacts{Team: &locked, ActorID: actor.ID}); err != nil {
 			return err
 		}
-		return tx.Where("team_id = ? AND user_id = ?", locked.ID, actor.ID).
-			Delete(&model.TeamMember{}).Error
+		if err := tx.Where("team_id = ? AND user_id = ?", locked.ID, actor.ID).
+			Delete(&model.TeamMember{}).Error; err != nil {
+			return err
+		}
+		// 退队的多半是队员（队长得先转让）；万一 captain_id 还指着他就维持队长，
+		// 对齐函数按真身份算，不会误降。
+		return s.syncCaptainRole(tx, actor.ID)
 	})
 	if err != nil {
 		if _, ok := err.(*AppError); ok {
@@ -797,7 +820,11 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 		}
 		// 判罚与审计留着：它们是「对这支队的处置记录」，队伍没了也要能查
 		// 「当时为什么罚它、谁批的」。
-		return tx.Where("id = ?", locked.ID).Delete(&model.Team{}).Error
+		if err := tx.Where("id = ?", locked.ID).Delete(&model.Team{}).Error; err != nil {
+			return err
+		}
+		// 队没了：队长的角色列降回 player（他还带着别的队的话对齐函数会留住）。
+		return s.syncCaptainRole(tx, actor.ID)
 	})
 	if err != nil {
 		if _, ok := err.(*AppError); ok {

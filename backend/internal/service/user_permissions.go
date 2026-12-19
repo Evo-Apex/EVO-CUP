@@ -163,8 +163,18 @@ func (s *Service) userIsTeamCaptain(userID string) (bool, error) {
 	if s == nil || s.DB == nil || userID == "" {
 		return false, nil
 	}
+	return s.userIsTeamCaptainTX(s.DB, userID)
+}
+
+// userIsTeamCaptainTX 是 userIsTeamCaptain 的事务版：队长身份的变更点都在
+// 事务里调 syncCaptainRole，读必须走同一个 tx——否则刚写进去的 captain 行 /
+// captain_id 在别的事务里还读不到，对齐会按旧身份算。
+func (s *Service) userIsTeamCaptainTX(tx *gorm.DB, userID string) (bool, error) {
+	if tx == nil || userID == "" {
+		return false, nil
+	}
 	var rows int64
-	if err := s.DB.Model(&model.TeamMember{}).
+	if err := tx.Model(&model.TeamMember{}).
 		Where("user_id = ? AND role = ?", userID, model.MemberCaptain).
 		Count(&rows).Error; err != nil {
 		return false, err
@@ -173,12 +183,54 @@ func (s *Service) userIsTeamCaptain(userID string) (bool, error) {
 		return true, nil
 	}
 	var teams int64
-	if err := s.DB.Model(&model.Team{}).
+	if err := tx.Model(&model.Team{}).
 		Where("captain_id = ?", userID).
 		Count(&teams).Error; err != nil {
 		return false, err
 	}
 	return teams > 0, nil
+}
+
+// syncCaptainRole 把 users.role 与队长身份对齐（波 P7「身份是带出来的」落到
+// 角色列上）：真队长还是 player → 升 captain；挂着 captain 角色但一支队都不
+// 带了（转让走 / 被移除 / 解散 / 后台删队）→ 降回 player。
+//
+// 只动这两档：staff 线（admin / maintainer / organizer）与别的怪值永不碰——
+// 升级只从 player 起，降级只回 player，队长转让把原队长降队员时不能把他从
+// maintainer 上掀下来。applyCaptainGrants 那两键照旧强置（角色列是给人看的
+// 身份 + 角色矩阵的底座，grants 是热路径的兜底），两边口径一致。
+//
+// 调用点全在队长身份变更的事务里：建队、队长转让、移除队长、退队、注销、
+// 后台删队。历史数据靠一次性 backfill SQL 对齐（见波 P14 交付说明）。
+func (s *Service) syncCaptainRole(tx *gorm.DB, userID string) error {
+	if tx == nil || strings.TrimSpace(userID) == "" {
+		return nil
+	}
+	var user model.User
+	if err := tx.First(&user, "id = ?", userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil // 用户不存在（脏 captain_id）：不是错误
+		}
+		return err
+	}
+	if user.Role != model.RolePlayer && user.Role != model.RoleCaptain {
+		return nil // staff 线与怪值不动
+	}
+	isCaptain, err := s.userIsTeamCaptainTX(tx, userID)
+	if err != nil {
+		return err
+	}
+	target := user.Role
+	if isCaptain && user.Role == model.RolePlayer {
+		target = model.RoleCaptain
+	} else if !isCaptain && user.Role == model.RoleCaptain {
+		target = model.RolePlayer
+	}
+	if target == user.Role {
+		return nil
+	}
+	log.Printf("roles: 用户 %s 角色 %s → %s（队长身份对齐）", user.Username, user.Role, target)
+	return tx.Model(&model.User{}).Where("id = ?", userID).Update("role", target).Error
 }
 
 // fillPageAccessDefaults 给页面键补默认值：没有覆盖行的页面键 = 开放（true）。

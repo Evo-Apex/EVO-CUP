@@ -400,7 +400,11 @@ func (s *Service) DeleteTeamByAdmin(actor *model.User, teamID string) error {
 				return E(500, "internal", "清理%s失败：%v", item.label, err)
 			}
 		}
-		return tx.Where("id = ?", team.ID).Delete(&model.Team{}).Error
+		if err := tx.Where("id = ?", team.ID).Delete(&model.Team{}).Error; err != nil {
+			return err
+		}
+		// 后台删队同样对齐队长的角色列（与 DeleteTeamByAdmin 的用户侧版本一致）。
+		return s.syncCaptainRole(tx, team.CaptainID)
 	})
 	if err != nil {
 		return ErrFromDB(err, "删除战队失败")
