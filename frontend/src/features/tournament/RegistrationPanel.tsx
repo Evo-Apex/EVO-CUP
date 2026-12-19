@@ -391,6 +391,18 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           </p>
         </CardContent>
 
+        {/* 波 P4：重交对话框原先只挂在未报名分支，「已有报名」分支的重新提交按钮
+            setFormOpen(true) 之后没有 dialog 监听——点了毫无反应。补挂在这支。 */}
+        <RegistrationFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          tournamentId={tournament.id}
+          mercenaryEnabled={Boolean(tournament.mercenaryEnabled)}
+          minAverageElo={tournament.minAverageElo ?? 0}
+          team={myTeam ?? null}
+          onRegistered={invalidateAll}
+        />
+
         <Dialog
           open={withdrawOpen}
           onOpenChange={setWithdrawOpen}

@@ -1483,7 +1483,11 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		}
 		existing.ContactQQ = contactQQ
 		existing.LastRankScreenshotURL = screenshotURL
-		existing.SeasonBadges = normalizeSeasonBadges(in.SeasonBadges)
+		// 重交表单只带阵容不带徽章：空数组不覆盖旧徽章，免得重交一次把
+		// 队长攒的赛季徽章清空（要清徽章去个人资料的报名资料改）。
+		if len(in.SeasonBadges) > 0 {
+			existing.SeasonBadges = normalizeSeasonBadges(in.SeasonBadges)
+		}
 		existing.Roster = roster
 		existing.ReviewStatus = model.RegReviewPending
 		existing.ReviewNote = ""
