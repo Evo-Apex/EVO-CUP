@@ -25,6 +25,7 @@ import { toast } from "sonner";
 
 import { LiveDot } from "@/components/hud";
 import { AnnouncementPopup } from "@/components/layout/AnnouncementPopup";
+import { InvitePopup } from "@/components/layout/InvitePopup";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
@@ -670,6 +671,7 @@ export function AppShell() {
         </main>
 
         <AnnouncementPopup />
+        <InvitePopup />
 
         {skin === "ember" ? <EmberFooter /> : skin === "evo" ? <EvoFooter /> : <ApexFooter />}
       </div>
