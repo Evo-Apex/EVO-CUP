@@ -32,7 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, thumbUrl } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { RankTier, VerifyStatus } from "@/lib/types";
 import type { AdminUserRow } from "../pages/Users";
@@ -122,7 +122,7 @@ export function ScreenshotThumb({
       className="group h-9 w-12 shrink-0 overflow-hidden border border-line bg-void/60 transition-colors hover:border-ember/60 focus-visible:border-ember focus-visible:outline-none"
     >
       <img
-        src={url}
+        src={thumbUrl(url)}
         alt={`${label}缩略图`}
         loading="lazy"
         className="h-full w-full object-cover opacity-80 transition-opacity group-hover:opacity-100"

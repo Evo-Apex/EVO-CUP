@@ -22,7 +22,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 
-	"github.com/deepteams/webp"
 	"github.com/google/uuid"
 )
 
@@ -69,6 +68,9 @@ type Result struct {
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	Bytes  int64  `json:"bytes"`
+	// ThumbURL 是 480 长边缩略图的公开路径（波 M）；缩略图写失败时为空串，
+	// 前端按约定路径回退全图，不致裂图。
+	ThumbURL string `json:"thumbUrl"`
 }
 
 // Store 把图片写到 dir 下的 kind 子目录，并返回可公开访问的 URL。
@@ -180,8 +182,8 @@ func (s *Store) Save(kind string, r io.Reader, filename string) (Result, error) 
 	// 全部被丢掉，再统一压成 WebP——同画质下体积只有 PNG 的零头、JPEG 的七八成，
 	// 头像 / 队徽 / 审核截图这类小图收益最大；质量 88 肉眼几乎无损。
 	// 落盘扩展名一律 .webp（老文件不动，静态服务按原扩展名照发）。
-	var encoded bytes.Buffer
-	if err := webp.Encode(&encoded, img, &webp.EncoderOptions{Quality: 88}); err != nil {
+	encoded, err := EncodeWebP(img, FullQuality)
+	if err != nil {
 		return Result{}, fmt.Errorf("重新编码 WebP: %w", err)
 	}
 	ext := ".webp"
@@ -199,15 +201,28 @@ func (s *Store) Save(kind string, r io.Reader, filename string) (Result, error) 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Result{}, fmt.Errorf("创建上传目录: %w", err)
 	}
-	if err := writeFileAtomic(dir, name, encoded.Bytes()); err != nil {
+	if err := writeFileAtomic(dir, name, encoded); err != nil {
 		return Result{}, err
 	}
 
+	// 缩略图（波 M）：480 长边、质量 82、同目录 <name>-thumb.webp。
+	// 列表与审核行读它，放大看图读全图；写失败不连累整次上传——
+	// 全图已经落盘，缩略图缺了前端按约定回退全图即可。
+	thumbURL := ""
+	thumbData, thumbErr := EncodeWebP(ScaleMaxDimension(img, ThumbMaxDimension), ThumbQuality)
+	if thumbErr == nil {
+		thumbErr = writeFileAtomic(dir, ThumbName(name), thumbData)
+	}
+	if thumbErr == nil {
+		thumbURL = s.publicPrefix + "/" + subdir + "/" + ThumbName(name)
+	}
+
 	return Result{
-		URL:    s.publicPrefix + "/" + subdir + "/" + name,
-		Width:  width,
-		Height: height,
-		Bytes:  int64(encoded.Len()),
+		URL:      s.publicPrefix + "/" + subdir + "/" + name,
+		Width:    width,
+		Height:   height,
+		Bytes:    int64(len(encoded)),
+		ThumbURL: thumbURL,
 	}, nil
 }
 

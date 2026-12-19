@@ -31,6 +31,29 @@ type uploadHandler struct {
 	store *upload.Store
 }
 
+// convertUploadsInput 是 POST /api/admin/uploads/convert 的入参：
+// body 可选，dryRun=true 只算账不落盘不改库。
+type convertUploadsInput struct {
+	DryRun bool `json:"dryRun"`
+}
+
+// convert 是回填转化入口（波 M）：走一遍上传目录，老图转 webp、补缩略图、
+// 改写库引用、删原件。幂等，重复跑安全；store 没接上时回 503。
+func (h *uploadHandler) convert(c *gin.Context) {
+	var in convertUploadsInput
+	_ = c.ShouldBindJSON(&in) // body 可选：裸 POST 就是真跑
+	if h.store == nil {
+		respondError(c, service.E(http.StatusInternalServerError, "internal", "上传服务未配置"))
+		return
+	}
+	report, err := h.svc.ConvertUploads(h.store.UploadDir(), in.DryRun)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": report})
+}
+
 // create 接收 multipart 的 file 字段并落盘。
 //
 // 用 MultipartReader 流式读取，而不是 c.FormFile / c.SaveUploadedFile：

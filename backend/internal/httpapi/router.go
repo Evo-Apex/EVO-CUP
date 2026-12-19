@@ -365,6 +365,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 报名判罚/移出/恢复：一个端点带 action，避免为每个动作各开一条路由
 	admin.POST("/registrations/:id/actions", adminMgr.registrationAction)
 	admin.GET("/audit", notices.audit)
+	// 回填转化（波 M）：老图转 webp + 补缩略图 + 改写库引用，幂等可重复跑。
+	admin.POST("/uploads/convert", uploads.convert)
 
 	// 判罚总账
 	admin.GET("/penalties", penalties.list)

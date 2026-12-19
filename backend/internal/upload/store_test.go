@@ -241,6 +241,52 @@ func TestSaveStripsEmbeddedMetadata(t *testing.T) {
 
 // TestSaveStaysInsideRoot 确认所有落盘路径都在上传根目录内，
 // 即使调用方用了带分隔符的 kind（已被白名单挡住，这里验证兜底）。
+// TestSaveWritesThumb 波 M：Save 除全图外还落一张 480 长边缩略图，
+// URL 走 -thumb 约定路径；长边 < 480 的小图缩略图与原图同尺寸。
+func TestSaveWritesThumb(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStore(dir, 0)
+
+	res, err := s.Save("avatar", bytes.NewReader(makePNG(t, 960, 480)), "avatar.png")
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if res.ThumbURL == "" {
+		t.Fatal("ThumbURL 为空")
+	}
+	if !strings.HasSuffix(res.ThumbURL, "-thumb.webp") {
+		t.Fatalf("ThumbURL 没走 -thumb 约定: %s", res.ThumbURL)
+	}
+	thumbData, err := os.ReadFile(filepath.Join(dir, "avatar", ThumbName(filepath.Base(res.URL))))
+	if err != nil {
+		t.Fatalf("缩略图没落盘: %v", err)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(thumbData))
+	if err != nil {
+		t.Fatalf("缩略图解码: %v", err)
+	}
+	if cfg.Width != ThumbMaxDimension || cfg.Height != ThumbMaxDimension/2 {
+		t.Fatalf("缩略图尺寸 %dx%d，期望 %dx%d", cfg.Width, cfg.Height, ThumbMaxDimension, ThumbMaxDimension/2)
+	}
+
+	// 小图：长边不到 480，缩略图原尺寸落盘，不放大。
+	small, err := s.Save("team-logo", bytes.NewReader(makePNG(t, 64, 64)), "logo.png")
+	if err != nil {
+		t.Fatalf("Save small: %v", err)
+	}
+	smallData, err := os.ReadFile(filepath.Join(dir, "team-logo", ThumbName(filepath.Base(small.URL))))
+	if err != nil {
+		t.Fatalf("小图缩略图没落盘: %v", err)
+	}
+	cfg, _, err = image.DecodeConfig(bytes.NewReader(smallData))
+	if err != nil {
+		t.Fatalf("小图缩略图解码: %v", err)
+	}
+	if cfg.Width != 64 || cfg.Height != 64 {
+		t.Fatalf("小图缩略图被放大了: %dx%d", cfg.Width, cfg.Height)
+	}
+}
+
 func TestSaveStaysInsideRoot(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir, DefaultMaxBytes)

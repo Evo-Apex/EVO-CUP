@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { TeamLogo } from "@/components/hud";
 import { Dialog } from "@/components/ui/dialog";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, thumbUrl } from "@/lib/format";
 import { regStatusLabel } from "@/lib/format";
 import type { RosterVerifyBrief, TeamView } from "@/lib/types";
 
@@ -166,7 +166,7 @@ export function TeamDossierDialog({
                     onClick={() => setLightboxUrl(shot.url)}
                     className="border border-line/70 bg-void/40 p-1 transition hover:border-ember/60"
                   >
-                    <img src={shot.url} alt={shot.label} className="h-16 w-full object-cover" />
+                    <img src={thumbUrl(shot.url)} alt={shot.label} className="h-16 w-full object-cover" />
                     <span className="mt-1 block truncate font-mono text-[10px] text-muted">
                       {shot.label}
                     </span>

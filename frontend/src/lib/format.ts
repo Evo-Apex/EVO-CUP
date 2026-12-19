@@ -108,3 +108,17 @@ export function reviewStatusLabel(status?: string | null): string {
   if (!status) return "——";
   return REG_REVIEW_LABELS[status] ?? status;
 }
+
+/**
+ * 列表缩略图约定（波 M）：/uploads/…/<name>.webp → <name>-thumb.webp。
+ *
+ * 上传包与回填转化器都按这个约定落缩略图（480 长边），列表、审核行、
+ * 档案画廊读缩略图省带宽，放大看图读全图。外链（picsum 等演示图）
+ * 或非 webp 一律原样返回，调用方直接塞 src 即可。
+ */
+export function thumbUrl(url?: string | null): string {
+  const value = (url ?? "").trim();
+  if (!value.includes("/uploads/")) return value;
+  if (!/\.webp$/i.test(value)) return value;
+  return value.replace(/\.webp$/i, "-thumb.webp");
+}

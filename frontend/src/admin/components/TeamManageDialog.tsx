@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
-import { formatDateTime, regStatusLabel } from "@/lib/format";
+import { formatDateTime, regStatusLabel, thumbUrl } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { RegistrationRosterEntry, RosterVerifyBrief, TeamView } from "@/lib/types";
 
@@ -746,7 +746,7 @@ export function TeamManagePanel({
                             onClick={() => setLightboxUrl(shot.url)}
                             className="border border-line/70 bg-void/40 p-0.5 transition hover:border-ember/60"
                           >
-                            <img src={shot.url} alt={shot.label} className="h-8 w-10 object-cover" />
+                            <img src={thumbUrl(shot.url)} alt={shot.label} className="h-8 w-10 object-cover" />
                           </button>
                         ))}
                         {rowShots(row).length > 2 ? (
