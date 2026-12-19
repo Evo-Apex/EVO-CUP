@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { CheckCircle2, MessageSquareText, XCircle } from "lucide-react";
+import { CheckCircle2, MessageSquareText, UserMinus, XCircle } from "lucide-react";
 import { toast } from "sonner";
 
 import { TeamLogo } from "@/components/hud";
@@ -69,7 +69,7 @@ const NOTE_MAX = 120;
 
 const ACTION_TOAST: Record<string, string> = {
   "review-approve": "审核通过，队伍进入参赛名单",
-  "review-reject": "审核驳回，名额已释放",
+  "review-reject": "审核驳回，席位保留，队长补齐材料后可重交",
   "review-request-info": "已要求队长补充材料",
 };
 
@@ -90,6 +90,12 @@ export function TeamReviewDialog({
 }) {
   const [note, setNote] = useState("");
   const [zoom, setZoom] = useState<ShotPreview | null>(null);
+  // 移出报名的二次确认（波 M4）：释放席位但保留行与历史，动作端点同审核。
+  const [armedRemove, setArmedRemove] = useState(false);
+
+  useEffect(() => {
+    setArmedRemove(false);
+  }, [row?.id, open]);
 
   const mutation = useMutation({
     mutationFn: (vars: { action: string }) =>
@@ -108,6 +114,22 @@ export function TeamReviewDialog({
     },
   });
 
+  // 移出报名·留行（波 M4）：释放席位、候补递补，行与历史保留；与审核同端点。
+  const removeMutation = useMutation({
+    mutationFn: () =>
+      api.post<unknown>(`/admin/registrations/${encodeURIComponent(row?.id ?? "")}/actions`, {
+        action: "withdraw",
+      }),
+    onSuccess: () => {
+      toast.success("已移出报名，席位释放，行与历史保留");
+      setArmedRemove(false);
+      onOpenChange(false);
+      onDone();
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
   // 材料源（波 L2）：每位上场队员的验证资料快照（两张截图 + 缺项），
   // 与审核管理同一套算法；旧行没有 rosterVerifications 时按阵容快照兜底。
   const verifications: RosterVerifyBrief[] = row?.rosterVerifications?.length
@@ -281,6 +303,45 @@ export function TeamReviewDialog({
               <XCircle className="h-3.5 w-3.5" />
               驳回
             </Button>
+            {row && row.status !== "withdrawn" && row.status !== "disqualified" ? (
+              armedRemove ? (
+                <span className="inline-flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="gap-1.5 text-ember"
+                    disabled={removeMutation.isPending}
+                    title="释放席位、候补递补，行与历史保留"
+                    onClick={() => removeMutation.mutate()}
+                  >
+                    <UserMinus className="h-3.5 w-3.5" />
+                    确认移出
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={removeMutation.isPending}
+                    onClick={() => setArmedRemove(false)}
+                  >
+                    取消
+                  </Button>
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="gap-1.5 text-ember"
+                  title="移出报名：释放席位、行与历史保留（驳回不释放席位，要放席位走这里）"
+                  onClick={() => setArmedRemove(true)}
+                >
+                  <UserMinus className="h-3.5 w-3.5" />
+                  移出报名
+                </Button>
+              )
+            ) : null}
             <Button
               type="button"
               size="sm"

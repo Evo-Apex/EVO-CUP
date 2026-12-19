@@ -521,17 +521,17 @@ func isReviewRegistrationAction(action RegistrationAction) bool {
 	}
 }
 
-// applyRegistrationReview 是审核动作的统一落点（波 L）。
+// applyRegistrationReview 是审核动作的统一落点（波 L，波 M4 改口径）。
 //
 // 名额口径：
-//   - approve：审核通过时若还没占位（待审核、或驳回后重交前的 withdrawn），
+//   - approve：审核通过时若还没占位（待审核、或移出报名后的 withdrawn），
 //     向分配器要一个位置；已经占着的历史数据就只记审核状态。
-//   - reject：审核驳回；若正占着位（confirmed / waitlist）就释放——分配器
-//     Remove 会顺带把候补第一顺位递补上来；状态落 withdrawn，队长可重新提交。
+//   - reject（波 M4）：只驳信息不驳席位——审核状态落 rejected、备注发队长，
+//     占位原样保留，队长补齐材料原地重交再审一轮；要释放席位走独立的
+//     withdraw 动作（审核弹窗「移出报名」按钮 / 队长退出报名）。
 //   - request-info：要求补充材料；不动占位（补材料期间位置保留），备注必填。
 //
-// approve 与 reject 的名额操作互斥（一个要位、一个放位），补偿只需要覆盖
-// 事务失败一种情况，不需要互相回滚。
+// 名额操作只剩 approve 一个方向（要位），补偿只需覆盖事务失败一种情况。
 func (s *Service) applyRegistrationReview(
 	actor *model.User,
 	t *model.Tournament,
@@ -541,7 +541,6 @@ func (s *Service) applyRegistrationReview(
 ) (*AdminRegistrationView, error) {
 	occupied := reg.Status == model.RegConfirmed || reg.Status == model.RegWaitlist
 	reserve := action == ActionReviewApprove && !occupied
-	release := action == ActionReviewReject && occupied
 	if action == ActionReviewRequestInfo && strings.TrimSpace(note) == "" {
 		return nil, BadRequest("要求补充材料必须写备注，告诉队长补什么")
 	}
@@ -562,21 +561,10 @@ func (s *Service) applyRegistrationReview(
 
 	// 名额系统先动、数据库后动，与 AdminRegistrationAction 同一时序：
 	// Redis 分配器才是容量的唯一裁判，库里先改会让补偿方向反掉。
-	promoted := ""
 	slotReserved := false
-	if release && s.Alloc != nil {
-		teamID, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
-		if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
-			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
-		}
-		promoted = teamID
-	}
 	if reserve && s.Alloc != nil {
 		outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
 		if allocErr != nil {
-			if release {
-				_, _ = s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
-			}
 			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
 		}
 		slotReserved = true
@@ -587,20 +575,13 @@ func (s *Service) applyRegistrationReview(
 			updates["waitlist_pos"] = outcome.WaitlistPos
 		}
 	}
-	if release && !reserve {
-		updates["status"] = model.RegWithdrawn
-	}
 
 	if err := s.DB.Transaction(func(tx *gorm.DB) error {
 		return tx.Model(&model.Registration{}).Where("id = ?", reg.ID).Updates(updates).Error
 	}); err != nil {
-		// 事务失败就把刚才对名额系统做的改动倒回去，尽量不留半截状态。
-		if s.Alloc != nil {
-			if slotReserved {
-				_, _ = s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
-			} else if release {
-				_, _ = s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
-			}
+		// 事务失败就把刚才要到的位置倒回去，尽量不留半截状态。
+		if s.Alloc != nil && slotReserved {
+			_, _ = s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
 		}
 		return nil, ErrFromDB(err, "更新审核状态失败")
 	}
@@ -617,10 +598,7 @@ func (s *Service) applyRegistrationReview(
 		reg.WaitlistPos = pos
 	}
 
-	if promoted != "" {
-		s.markPromoted(t.ID, promoted, time.Now().UTC())
-	}
-	if reserve || release {
+	if reserve {
 		s.syncWaitlistPositions(t.ID)
 	}
 	s.InvalidateTournaments(t.ID)
@@ -655,7 +633,7 @@ func (s *Service) notifyRegistrationReview(
 	case ActionReviewReject:
 		notifType = notifyRegistrationReviewRej
 		title = "报名审核未通过"
-		body = prefix + "的报名未通过工作人员审核，名额已释放；补齐材料后可重新提交。"
+		body = prefix + "的报名未通过工作人员审核，席位保留；补齐材料后重新提交再审，席位不再需要时由工作人员移出报名。"
 	default:
 		notifType = notifyRegistrationReviewInfo
 		title = "报名材料待补充"

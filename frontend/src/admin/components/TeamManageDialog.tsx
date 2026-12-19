@@ -10,7 +10,6 @@ import {
   RotateCcw,
   Search,
   Trash2,
-  UserMinus,
   UserPlus,
   UsersRound,
   XCircle,
@@ -104,8 +103,6 @@ export function TeamManagePanel({
   const [search, setSearch] = useState("");
   const [teamFilter, setTeamFilter] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  // 移出报名（留行）的二次确认：与硬删的 confirmId 互斥，一行同时只摆一个确认态。
-  const [confirmKeepId, setConfirmKeepId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [dossierTeamId, setDossierTeamId] = useState<string | null>(null);
   // 审核区状态（波 L）：审核筛选、单条审核弹窗、截图灯箱、批量补充说明。
@@ -345,24 +342,8 @@ export function TeamManagePanel({
     },
   });
 
-  // 移出报名·留行 / 恢复（波 M3）：与审核同一条动作端点。withdraw 把报名改成
-  // 已退赛、释放名额、行与历史留下（赛事进入后期阶段后硬删会被 409 拦下，
-  // 引导的就是这条）；restore 把 withdrawn / disqualified 拉回正赛或候补。
-  const keepRemoveMutation = useMutation({
-    mutationFn: (registrationId: string) =>
-      api.post<ManageRegRow>(`/admin/registrations/${encodeURIComponent(registrationId)}/actions`, {
-        action: "withdraw",
-      }),
-    onSuccess: (saved) => {
-      toast.success(`「${saved.team?.name ?? ""}」已移出报名，行与历史保留`);
-      setConfirmKeepId(null);
-      invalidate();
-    },
-    onError: (error) => {
-      toast.error((error as Error).message);
-    },
-  });
-
+  // 移出报名·留行 / 恢复（波 M3，M4 移进审核弹窗）：withdraw 按钮挪进
+  // TeamReviewDialog  footer 驳回旁边；行内只留恢复（withdrawn / disqualified）。
   const restoreMutation = useMutation({
     mutationFn: (registrationId: string) =>
       api.post<ManageRegRow>(`/admin/registrations/${encodeURIComponent(registrationId)}/actions`, {
@@ -852,45 +833,7 @@ export function TeamManagePanel({
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                         </Button>
-                      ) : confirmKeepId === row.id ? (
-                        <span className="inline-flex items-center gap-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 px-2 text-ion"
-                            disabled={pending || keepRemoveMutation.isPending}
-                            onClick={() => keepRemoveMutation.mutate(row.id)}
-                          >
-                            确认移出·留行
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 px-2"
-                            disabled={pending}
-                            onClick={() => setConfirmKeepId(null)}
-                          >
-                            取消
-                          </Button>
-                        </span>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
-                          title="移出报名（保留行与历史）"
-                          aria-label={`移出《${tournament?.title ?? ""}》的战队 ${row.team?.name ?? ""} 的报名`}
-                          onClick={() => {
-                            setConfirmId(null);
-                            setConfirmKeepId(row.id);
-                          }}
-                        >
-                          <UserMinus className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
+                      ) : null}
                       {confirmId === row.id ? (
                         <span className="inline-flex items-center gap-1">
                           <Button
