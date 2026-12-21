@@ -57,7 +57,7 @@ type teamAgg struct {
 
 // AdminPlayerStats 聚合玩家成绩。tournamentID 为空 = 全部赛事；q 匹配
 // 用户名 / 昵称 / 队名 / 缩写；排序积分↓ 击杀↓ ELO↓；分页 limit 上限 200。
-func (s *Service) AdminPlayerStats(tournamentID, q string, page, limit int) (*AdminPlayerStatsResponse, error) {
+func (s *Service) AdminPlayerStats(tournamentID, q string, page, limit int, sortKey string) (*AdminPlayerStatsResponse, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -170,15 +170,37 @@ func (s *Service) AdminPlayerStats(tournamentID, q string, page, limit int) (*Ad
 		eloN++
 	}
 
-	// 4. 排序：积分 ↓ 击杀 ↓ ELO ↓。
+	// 4. 排序：sortKey 参数（points/kills/elo/matches/best，默认 points↓击杀↓ELO↓）。
+	// 服务端排全量再分页，前端切排序键不会被当前页截断。
 	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].Points != rows[j].Points {
-			return rows[i].Points > rows[j].Points
+		a, b := rows[i], rows[j]
+		switch sortKey {
+		case "kills":
+			if a.Kills != b.Kills {
+				return a.Kills > b.Kills
+			}
+			return a.Points > b.Points
+		case "elo":
+			if a.Elo != b.Elo {
+				return a.Elo > b.Elo
+			}
+			return a.Points > b.Points
+		case "matches":
+			if a.Matches != b.Matches {
+				return a.Matches > b.Matches
+			}
+			return a.Points > b.Points
+		case "best":
+			if a.BestPlacement != b.BestPlacement {
+				return a.BestPlacement < b.BestPlacement // 名次越小越好
+			}
+			return a.Points > b.Points
+		default: // points
+			if a.Points != b.Points {
+				return a.Points > b.Points
+			}
+			return a.Kills > b.Kills
 		}
-		if rows[i].Kills != rows[j].Kills {
-			return rows[i].Kills > rows[j].Kills
-		}
-		return rows[i].Elo > rows[j].Elo
 	})
 
 	// 5. distinct 对局数（数据栏「对局」格）：同一局多队各一条 result，去重到 match 维度。

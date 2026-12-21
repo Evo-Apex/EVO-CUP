@@ -155,10 +155,10 @@ function PlayersView({
   const [adjustRows, setAdjustRows] = useState<AdminPlayerStatRow[] | null>(null);
 
   const statsQuery = useQuery({
-    queryKey: qk.admin("player-stats", `${selected || "all"}|${q}|${page}`),
+    queryKey: qk.admin("player-stats", `${selected || "all"}|${q}|${page}|${sortKey}`),
     queryFn: () =>
       api.get<AdminPlayerStatsResponse>(
-        `/admin/player-stats?tournamentId=${encodeURIComponent(selected)}&q=${encodeURIComponent(q)}&page=${page}&limit=${PAGE_SIZE}`,
+        `/admin/player-stats?tournamentId=${encodeURIComponent(selected)}&q=${encodeURIComponent(q)}&page=${page}&limit=${PAGE_SIZE}&sort=${sortKey}`,
       ),
   });
 
@@ -167,24 +167,10 @@ function PlayersView({
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const cur = Math.min(page, pageCount);
 
-  // D：q / 页码 / 赛事变了清勾选——旧勾选带着走会误导批量改分。
+  // D：q / 页码 / 赛事 / 排序键变了清勾选——旧勾选带着走会误导批量改分。
   useEffect(() => {
     setChecked(new Set());
-  }, [q, page, selected]);
-
-  // G：客户端排序当前页（后端默认积分↓击杀↓ELO↓，这里给切换键）。
-  const sortedRows = useMemo(() => {
-    const arr = [...rows];
-    arr.sort((a, b) => {
-      if (sortKey === "points") return b.points - a.points;
-      if (sortKey === "kills") return b.kills - a.kills;
-      if (sortKey === "elo") return b.elo - a.elo;
-      if (sortKey === "matches") return b.matches - a.matches;
-      if (sortKey === "best") return (a.bestPlacement || 99) - (b.bestPlacement || 99);
-      return 0;
-    });
-    return arr;
-  }, [rows, sortKey]);
+  }, [q, page, selected, sortKey]);
 
   const toggle = (id: string) => {
     setChecked((prev) => {
@@ -194,14 +180,14 @@ function PlayersView({
       return next;
     });
   };
-  const allChecked = sortedRows.length > 0 && sortedRows.every((r) => checked.has(r.userId));
+  const allChecked = rows.length > 0 && rows.every((r) => checked.has(r.userId));
   const toggleAll = () => {
     setChecked((prev) => {
       if (allChecked) return new Set();
-      return new Set(sortedRows.map((r) => r.userId));
+      return new Set(rows.map((r) => r.userId));
     });
   };
-  const selectedRows = sortedRows.filter((r) => checked.has(r.userId));
+  const selectedRows = rows.filter((r) => checked.has(r.userId));
 
   return (
     <Panel>
@@ -281,7 +267,7 @@ function PlayersView({
             <TH className="w-16 text-right">改分</TH>
           </THead>
           <tbody>
-            {sortedRows.map((row) => (
+            {rows.map((row) => (
               <TR key={row.userId}>
                 <TD>
                   <input
@@ -592,6 +578,10 @@ function MatchesView({ selected, onInvalidate }: { selected: string; onInvalidat
         <MatchResultEditDialog
           key={editRow.id}
           row={editRow}
+          takenPlacements={rows
+            .filter((r) => r.matchId === editRow.matchId && r.id !== editRow.id)
+            .map((r) => r.placement)
+            .sort((a, b) => a - b)}
           onOpenChange={(open) => {
             if (!open) setEditRow(null);
           }}
@@ -714,10 +704,12 @@ function EloAdjustDialog({
 
 function MatchResultEditDialog({
   row,
+  takenPlacements,
   onOpenChange,
   onDone,
 }: {
   row: AdminMatchResultRow;
+  takenPlacements: number[];
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
 }) {
@@ -757,6 +749,15 @@ function MatchResultEditDialog({
       }
     >
       <div className="space-y-3 p-5">
+        {takenPlacements.length > 0 ? (
+          <p className="text-[12px] text-muted">
+            同局已占名次：
+            <span className="font-mono tabular-nums text-ink">
+              {takenPlacements.map((p) => `#${p}`).join("、")}
+            </span>{" "}
+            —— 同局唯一，选重会被后端拒。
+          </p>
+        ) : null}
         <div className="grid grid-cols-2 gap-3">
           <label className="block">
             <span className="mb-1 block font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
@@ -768,7 +769,12 @@ function MatchResultEditDialog({
               max={20}
               value={placement}
               onChange={(event) => setPlacement(event.target.value)}
-              className="h-9 text-[13px]"
+              className={cn(
+                "h-9 text-[13px]",
+                takenPlacements.includes(Number(placement)) && placement !== String(row.placement)
+                  ? "border-danger"
+                  : "",
+              )}
             />
           </label>
           <label className="block">

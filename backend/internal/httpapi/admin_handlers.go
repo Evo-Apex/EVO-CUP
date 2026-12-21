@@ -33,6 +33,7 @@ func (h *adminHandler) playerStats(c *gin.Context) {
 		c.Query("q"),
 		queryInt(c, "page", 1),
 		queryInt(c, "limit", 50),
+		c.Query("sort"),
 	)
 	if err != nil {
 		respondError(c, err)

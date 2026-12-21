@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import {
@@ -1065,8 +1066,11 @@ function BulkDeleteTeamsDialog({
 /* -------------------------------------------------------------------------- */
 
 export default function Teams() {
-  const [search, setSearch] = useState("");
-  const [keyword, setKeyword] = useState("");
+  const [searchParams] = useSearchParams();
+  // 档案链接「?q=队名」进来时，搜索框与首轮查询都用它预填——search 是输入框受控值，
+  // keyword 是防抖后的查询键；两者同源 init，否则防抖 effect 会把 keyword 打回空。
+  const [search, setSearch] = useState(searchParams.get("q") ?? "");
+  const [keyword, setKeyword] = useState(searchParams.get("q") ?? "");
   const [verifyFilter, setVerifyFilter] = useState<string>("all");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<TeamView | null>(null);
