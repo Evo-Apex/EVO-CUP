@@ -81,6 +81,9 @@ type RosterVerifyBrief struct {
 	VerifyStatus             string   `json:"verifyStatus"`
 	VerifyNote               string   `json:"verifyNote"`
 	MissingFields            []string `json:"missingFields"`
+	// Mercenary 波 P18：这名选手是本场报名的雇佣兵临时补位（不占本队固定名额）。
+	// 审核弹窗与战队档案据此把雇佣兵和固定队员分开标，不再混着显示成「队员」。
+	Mercenary bool `json:"mercenary"`
 }
 
 // AdminStats 汇总后台看板所需的计数。
@@ -845,6 +848,7 @@ func (s *Service) rosterVerifyBriefs(roster []model.RosterEntry) []*RosterVerify
 			EAID:          entry.EAID,
 			RankTier:      string(entry.RankTier),
 			MissingFields: []string{},
+			Mercenary:     entry.Mercenary,
 		}
 		if user := users[strings.TrimSpace(entry.UserID)]; user != nil {
 			brief.Username = user.Username

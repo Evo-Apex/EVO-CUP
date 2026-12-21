@@ -175,6 +175,8 @@ export interface RosterVerifyBrief {
   verifyStatus: string;
   verifyNote: string;
   missingFields: string[];
+  /** 波 P18：雇佣兵临时补位标记——审核/档案里和固定队员分开标。 */
+  mercenary?: boolean;
 }
 
 export interface RegistrationView {

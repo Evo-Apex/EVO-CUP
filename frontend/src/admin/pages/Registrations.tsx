@@ -24,7 +24,7 @@ import { Field, Input, Label, Select, Textarea } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { BulkDeleteResult, TeamBrief, TournamentView } from "@/lib/types";
+import type { BulkDeleteResult, TeamBrief } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -137,13 +137,6 @@ const ACTION_ENABLED: Record<RegistrationActionKey, (status: string) => boolean>
 /* -------------------------------------------------------------------------- */
 /* 数据                                                                        */
 /* -------------------------------------------------------------------------- */
-
-/** 后端回包是 { items }，同时兼容直接给数组（老版本接口）。 */
-async function fetchAdminTournaments(): Promise<TournamentView[]> {
-  const payload = await api.get<{ items?: TournamentView[] } | TournamentView[]>("/admin/tournaments");
-  if (Array.isArray(payload)) return payload;
-  return payload?.items ?? [];
-}
 
 async function fetchAdminRegistrations(tournamentId: string): Promise<AdminRegistrationRow[]> {
   const query = tournamentId ? `?tournamentId=${encodeURIComponent(tournamentId)}` : "";
@@ -618,8 +611,7 @@ function BulkDeleteDialog({
 /* 列表页                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export function Registrations() {
-  const [tournamentId, setTournamentId] = useState("");
+export function Registrations({ tournamentId }: { tournamentId: string }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -631,6 +623,8 @@ export function Registrations() {
   const [batchBusy, setBatchBusy] = useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const headerCheckboxRef = useRef<HTMLInputElement>(null);
+  // 波 P18：分页——旧版整张表一屏全摆，赛事报名一多就滚不到底。
+  const [page, setPage] = useState(1);
 
   // 关键词只在本地过滤，等 300ms 再算，避免每敲一个字就重排整张表。
   useEffect(() => {
@@ -638,19 +632,13 @@ export function Registrations() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const tournamentsQuery = useQuery({
-    queryKey: qk.admin("tournaments", "registration-filter"),
-    queryFn: fetchAdminTournaments,
-    staleTime: 60_000,
-  });
-
   const registrationsQuery = useQuery({
-    queryKey: qk.admin("registrations", tournamentId || "recent"),
+    queryKey: qk.admin("registrations", tournamentId || "none"),
     queryFn: () => fetchAdminRegistrations(tournamentId),
     placeholderData: keepPreviousData,
+    enabled: tournamentId !== "",
   });
 
-  const tournaments = tournamentsQuery.data ?? [];
   const rows = registrationsQuery.data ?? [];
 
   const filtered = useMemo(() => {
@@ -664,6 +652,20 @@ export function Registrations() {
       return haystack.includes(keyword);
     });
   }, [rows, statusFilter, keyword]);
+
+  // 波 P18：分页切片。换赛事回第一页；筛选把行数压少时收敛页码。
+  const PAGE_SIZE = 20;
+  useEffect(() => {
+    setPage(1);
+  }, [tournamentId]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+  const pageRows = useMemo(
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page],
+  );
 
   // 选中集合始终收敛到「当前可见行」：筛选一变就把看不见的行剔掉，
   // 免得批量操作作用到用户已经看不到的报名上。
@@ -694,11 +696,10 @@ export function Registrations() {
     if (headerCheckboxRef.current) headerCheckboxRef.current.indeterminate = someSelected;
   }, [someSelected]);
 
-  const filtersActive = keyword !== "" || statusFilter !== "all" || tournamentId !== "";
+  const filtersActive = keyword !== "" || statusFilter !== "all";
 
   const resetFilters = () => {
     setSearch("");
-    setTournamentId("");
     setStatusFilter("all");
   };
 
@@ -740,7 +741,7 @@ export function Registrations() {
     setPendingAction(null);
   };
 
-  const refreshing = registrationsQuery.isFetching || tournamentsQuery.isFetching;
+  const refreshing = registrationsQuery.isFetching;
 
   return (
     <div className="space-y-4">
@@ -760,7 +761,6 @@ export function Registrations() {
               size="sm"
               onClick={() => {
                 void registrationsQuery.refetch();
-                void tournamentsQuery.refetch();
               }}
               disabled={refreshing || batchBusy}
             >
@@ -773,22 +773,6 @@ export function Registrations() {
 
       <Panel>
         <Toolbar>
-          <ToolbarField label="赛事" htmlFor="reg-tournament" className="min-w-[12rem] flex-1 sm:max-w-xs">
-            <Select
-              id="reg-tournament"
-              value={tournamentId}
-              onChange={(event) => setTournamentId(event.target.value)}
-              className="h-9 text-[13px]"
-            >
-              <option value="">最近赛事（全部）</option>
-              {tournaments.map((tournament) => (
-                <option key={tournament.id} value={tournament.id}>
-                  {tournament.title}
-                </option>
-              ))}
-            </Select>
-          </ToolbarField>
-
           <ToolbarField label="状态" htmlFor="reg-status" className="w-36">
             <Select
               id="reg-status"
@@ -886,7 +870,7 @@ export function Registrations() {
               <TH className="w-[16rem] text-right">操作</TH>
             </THead>
             <tbody>
-              {filtered.map((row) => (
+              {pageRows.map((row) => (
                 <TR key={row.id}>
                   <TD>
                     <input
@@ -992,11 +976,38 @@ export function Registrations() {
           <Meta>
             POST /api/admin/registrations/:id/actions · 批量 POST /api/admin/registrations/actions
           </Meta>
-          <Meta className="tabular-nums">
-            显示 {filtered.length} 条
-            {filtered.length !== rows.length ? ` / 共 ${rows.length} 条` : ""}
-            {selectedRows.length > 0 ? ` · 已选 ${selectedRows.length}` : ""}
-          </Meta>
+          <div className="flex items-center gap-3">
+            <Meta className="tabular-nums">
+              显示 {filtered.length} 条
+              {filtered.length !== rows.length ? ` / 共 ${rows.length} 条` : ""}
+              {selectedRows.length > 0 ? ` · 已选 ${selectedRows.length}` : ""}
+            </Meta>
+            {pageCount > 1 ? (
+              <span className="flex items-center gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-[12px]"
+                  disabled={page <= 1 || batchBusy}
+                  onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+                >
+                  上一页
+                </Button>
+                <span className="font-mono text-[12px] tabular-nums text-muted">
+                  第 {page} / {pageCount} 页
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-[12px]"
+                  disabled={page >= pageCount || batchBusy}
+                  onClick={() => setPage((prev) => Math.min(pageCount, prev + 1))}
+                >
+                  下一页
+                </Button>
+              </span>
+            ) : null}
+          </div>
         </div>
       </Panel>
 

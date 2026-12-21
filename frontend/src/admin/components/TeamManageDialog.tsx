@@ -77,11 +77,12 @@ function rowShots(row: ManageRegRow): { url: string; label: string }[] {
   const shots: { url: string; label: string }[] = [];
   for (const member of row.rosterVerifications ?? []) {
     const name = member.nickname || member.username || "队员";
+    const suffix = member.mercenary ? " · 雇佣兵" : "";
     if (member.rankScreenshotUrl) {
-      shots.push({ url: member.rankScreenshotUrl, label: `${name} · 上赛季排位` });
+      shots.push({ url: member.rankScreenshotUrl, label: `${name}${suffix} · 上赛季排位` });
     }
     if (member.historyRankScreenshotUrl) {
-      shots.push({ url: member.historyRankScreenshotUrl, label: `${name} · 历史段位` });
+      shots.push({ url: member.historyRankScreenshotUrl, label: `${name}${suffix} · 历史段位` });
     }
   }
   return shots;
@@ -797,6 +798,11 @@ export function TeamManagePanel({
                     </TD>
                     <TD className="font-mono text-[12px] tabular-nums text-muted">
                       {row.roster?.length ?? row.teamSize ?? 0} 人
+                      {(row.roster ?? []).filter((entry) => entry.mercenary).length > 0 ? (
+                        <span className="ml-1 text-flare">
+                          含 {(row.roster ?? []).filter((entry) => entry.mercenary).length} 雇佣兵
+                        </span>
+                      ) : null}
                     </TD>
                     <TD className="font-mono text-[12px] text-muted">{row.contactQq || "——"}</TD>
                     <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">

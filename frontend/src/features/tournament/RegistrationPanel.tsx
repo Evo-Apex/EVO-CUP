@@ -256,6 +256,11 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                     >
                       <span className="min-w-0 truncate text-xs text-ink">
                         {entry.nickname || "—"}
+                        {entry.mercenary ? (
+                          <Badge tone="flare" title="雇佣兵临时补位" className="ml-1.5 align-middle">
+                            雇佣兵
+                          </Badge>
+                        ) : null}
                       </span>
                       <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
                         {entry.eaId || "—"}

@@ -63,7 +63,15 @@ export function TeamDossierDialog({
     createdAt: string;
     lastRankScreenshotUrl?: string;
     seasonBadges?: string[];
-    roster?: { userId?: string; nickname?: string; rankScreenshotUrl?: string }[];
+    roster?: {
+      userId?: string;
+      nickname?: string;
+      rankScreenshotUrl?: string;
+      eaId?: string;
+      rankTier?: string;
+      /** 波 P18：雇佣兵临时补位——成员表里和固定队员分开标。 */
+      mercenary?: boolean;
+    }[];
     reviewStatus?: string;
     reviewNote?: string;
     reviewedAt?: string | null;
@@ -80,13 +88,42 @@ export function TeamDossierDialog({
   const shots: { url: string; label: string }[] = [];
   for (const member of reg?.rosterVerifications ?? []) {
     const name = member.nickname || member.username || "队员";
+    const suffix = member.mercenary ? " · 雇佣兵" : "";
     if (member.rankScreenshotUrl) {
-      shots.push({ url: member.rankScreenshotUrl, label: `${name} · 上赛季排位` });
+      shots.push({ url: member.rankScreenshotUrl, label: `${name}${suffix} · 上赛季排位` });
     }
     if (member.historyRankScreenshotUrl) {
-      shots.push({ url: member.historyRankScreenshotUrl, label: `${name} · 历史段位` });
+      shots.push({ url: member.historyRankScreenshotUrl, label: `${name}${suffix} · 历史段位` });
     }
   }
+
+  // 波 P18：成员表 = 固定队员 + 本场报名的雇佣兵。雇佣兵不是战队成员（是合同），
+  // 但报名阵容里有他，档案里就该看得见、且标成「雇佣兵」而不是混进队员。
+  const mercRows = (reg?.roster ?? [])
+    .filter((entry) => entry.mercenary)
+    .map((entry) => ({
+      key: `merc-${entry.userId ?? entry.nickname}`,
+      name: entry.nickname || "——",
+      username: "",
+      avatarUrl: "",
+      roleLabel: "雇佣兵",
+      roleTone: "flare" as const,
+      rankLabel: entry.rankTier || "——",
+      eaId: entry.eaId || "——",
+      joinedAt: null as string | null,
+    }));
+  const memberRows = (team?.members ?? []).map((member) => ({
+    key: member.userId,
+    name: member.nickname || member.username,
+    username: member.nickname && member.nickname !== member.username ? member.username : "",
+    avatarUrl: member.avatarUrl,
+    roleLabel: ROLE_LABELS[member.role] ?? member.role,
+    roleTone: member.role === "captain" ? ("flare" as const) : ("muted" as const),
+    rankLabel: member.rankTierLabel || member.rankTier || "——",
+    eaId: member.eaId || "——",
+    joinedAt: member.joinedAt,
+  }));
+  const rosterRows = [...memberRows, ...mercRows];
 
   return (
     <Dialog
@@ -201,39 +238,35 @@ export function TeamDossierDialog({
                 <TH className="w-[14%]">加入</TH>
               </THead>
               <tbody>
-                {(team.members ?? []).length === 0 ? (
+                {rosterRows.length === 0 ? (
                   <TR>
                     <TD colSpan={5}>
                       <EmptyBlock title="还没有成员" hint="转会或邀请通过后名单会出现在这里" />
                     </TD>
                   </TR>
                 ) : (
-                  team.members.map((member) => (
-                    <TR key={member.userId}>
+                  rosterRows.map((row) => (
+                    <TR key={row.key}>
                       <TD>
                         <div className="flex items-center gap-2">
-                          <TeamLogo src={member.avatarUrl} name={member.username} size="xs" />
+                          <TeamLogo src={row.avatarUrl} name={row.name} size="xs" />
                           <span className="min-w-0 truncate text-[12px] text-ink">
-                            {member.nickname || member.username}
-                            {member.nickname && member.nickname !== member.username ? (
+                            {row.name}
+                            {row.username ? (
                               <span className="ml-1.5 font-mono text-[11px] text-muted">
-                                {member.username}
+                                {row.username}
                               </span>
                             ) : null}
                           </span>
                         </div>
                       </TD>
                       <TD>
-                        <Badge tone={member.role === "captain" ? "flare" : "muted"}>
-                          {ROLE_LABELS[member.role] ?? member.role}
-                        </Badge>
+                        <Badge tone={row.roleTone}>{row.roleLabel}</Badge>
                       </TD>
-                      <TD className="text-[12px] text-muted">
-                        {member.rankTierLabel || member.rankTier || "——"}
-                      </TD>
-                      <TD className="font-mono text-[12px] text-muted">{member.eaId || "——"}</TD>
+                      <TD className="text-[12px] text-muted">{row.rankLabel}</TD>
+                      <TD className="font-mono text-[12px] text-muted">{row.eaId}</TD>
                       <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
-                        {formatStableDate(member.joinedAt)}
+                        {formatStableDate(row.joinedAt)}
                       </TD>
                     </TR>
                   ))

@@ -154,6 +154,7 @@ export function TeamReviewDialog({
         verifyStatus: "",
         verifyNote: "",
         missingFields: [],
+        mercenary: entry.mercenary,
       }));
   // 头部缺项徽章：把每个人的缺项去重后摆一行，和审核队列「缺项」列同口径。
   const missingAll = [...new Set(verifications.flatMap((member) => member.missingFields ?? []))];
@@ -210,7 +211,13 @@ export function TeamReviewDialog({
           </div>
 
           <div>
-            <Label>上场队员资料（{verifications.length} 人 · 截图点开放大）</Label>
+            <Label>
+              上场名单（{verifications.length} 人
+              {verifications.filter((member) => member.mercenary).length > 0
+                ? ` · 含 ${verifications.filter((member) => member.mercenary).length} 名雇佣兵`
+                : ""}{" "}
+              · 截图点开放大）
+            </Label>
             <ul className="mt-1.5 divide-y divide-line/60 border border-line/70 bg-void/30">
               {verifications.map((member, index) => {
                 const name = member.nickname || member.username || "——";
@@ -220,8 +227,19 @@ export function TeamReviewDialog({
                     className="flex flex-wrap items-center gap-x-3 gap-y-2 px-2.5 py-2"
                   >
                     <TeamLogo src={member.avatarUrl} name={name} size="xs" />
-                    <span className="w-28 min-w-0">
-                      <span className="block truncate text-[12px] font-medium text-ink">{name}</span>
+                    <span className="w-40 min-w-0">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="min-w-0 truncate text-[12px] font-medium text-ink">{name}</span>
+                        {member.mercenary ? (
+                          <Badge
+                            tone="flare"
+                            title="雇佣兵临时补位，不占本队固定名额"
+                            className="shrink-0"
+                          >
+                            雇佣兵
+                          </Badge>
+                        ) : null}
+                      </span>
                       <span className="block truncate font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
                         {member.username || member.userId.slice(0, 8) || "——"}
                       </span>
