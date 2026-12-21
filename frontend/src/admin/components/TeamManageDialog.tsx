@@ -35,6 +35,7 @@ import {
   TR,
   TableWrap,
 } from "../components/AdminKit";
+import { StatCard } from "./AdminStats";
 import { TeamDossierDialog } from "./TeamDossierDialog";
 import { ImageLightbox } from "./ImageLightbox";
 import { ReviewBadge, TeamReviewDialog } from "./TeamReviewDialog";
@@ -187,30 +188,25 @@ export function TeamManagePanel({
 
   // ---- 添加区：过滤 + 分页 + 多选 ----
   const allTeams = teamsMapQuery.data?.items ?? [];
-  const pickerRows = useMemo(() => {
-    const needle = search;
-    return allTeams
-      .filter((team) => {
-        if (needle) {
+  // 波 P19：过滤一次，切片和页数共用——原来 pickerPages 又把同一段 filter 抄了一遍。
+  const pickerFiltered = useMemo(
+    () =>
+      allTeams.filter((team) => {
+        if (search) {
           const name = team.name.toLowerCase();
           const tag = (team.tag ?? "").toLowerCase();
-          if (!name.includes(needle) && !tag.includes(needle)) return false;
+          if (!name.includes(search) && !tag.includes(search)) return false;
         }
         if (hideTaken && takenTeamIds.has(team.id)) return false;
         return true;
-      })
-      .slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE);
-  }, [allTeams, search, hideTaken, takenTeamIds, pickerPage]);
-
-  const pickerPages = Math.max(1, Math.ceil((allTeams.filter((team) => {
-    if (search) {
-      const name = team.name.toLowerCase();
-      const tag = (team.tag ?? "").toLowerCase();
-      if (!name.includes(search) && !tag.includes(search)) return false;
-    }
-    if (hideTaken && takenTeamIds.has(team.id)) return false;
-    return true;
-  }).length) / PICKER_PAGE_SIZE));
+      }),
+    [allTeams, search, hideTaken, takenTeamIds],
+  );
+  const pickerRows = useMemo(
+    () => pickerFiltered.slice((pickerPage - 1) * PICKER_PAGE_SIZE, pickerPage * PICKER_PAGE_SIZE),
+    [pickerFiltered, pickerPage],
+  );
+  const pickerPages = Math.max(1, Math.ceil(pickerFiltered.length / PICKER_PAGE_SIZE));
 
   const togglePicker = (id: string) => {
     setPickerSelected((prev) => {
@@ -968,30 +964,6 @@ export function TeamManagePanel({
 }
 
 /** 数据栏格子：跟用户管理页同款样式，波 L 抄过来放在面板顶部。 */
-function StatCard({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: number;
-  tone?: "warning" | "ember";
-}) {
-  return (
-    <div className="border border-line/70 bg-void/30 px-3 py-2">
-      <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">{label}</div>
-      <div
-        className={cn(
-          "mt-1 font-display text-xl font-bold tabular-nums",
-          tone === "warning" ? "text-flare" : tone === "ember" ? "text-ember" : "text-ink",
-        )}
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
-
 /** 弹窗壳：赛事列表行入口用；独立页 TournamentTeams 直接挂面板，口径不分叉。 */
 export function TeamManageDialog({
   tournament,

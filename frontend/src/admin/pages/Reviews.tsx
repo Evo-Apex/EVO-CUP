@@ -63,7 +63,8 @@ export default function Reviews() {
 
   const teamsQuery = useQuery({
     queryKey: qk.admin("teams", "reviews"),
-    queryFn: () => api.get<TeamsResponse>("/admin/teams?limit=500"),
+    // 波 P19：500 → 200——服务端 normalizeAdminLimit 上限就是 200，写 500 被静默夹掉。
+    queryFn: () => api.get<TeamsResponse>("/admin/teams?limit=200"),
   });
 
   // 待审计数：选手审核页签角标与面板头部计数（limit=1 只拿 total，与 Users 页同口径）。

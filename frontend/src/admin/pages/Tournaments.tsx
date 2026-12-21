@@ -34,6 +34,7 @@ import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/
 import { StartTimePicker, ceilToQuarter } from "@/components/StartTimePicker";
 import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
+import { AdminStatsStrip } from "@/admin/components/AdminStats";
 import { TeamManageDialog } from "@/admin/components/TeamManageDialog";
 import {
   TOURNAMENT_KINDS,
@@ -2025,6 +2026,8 @@ export default function Tournaments() {
           </>
         }
       />
+
+      <AdminStatsStrip />
 
       <Panel>
         <Toolbar>

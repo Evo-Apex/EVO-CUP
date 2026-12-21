@@ -31,6 +31,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AdminStatsStrip } from "@/admin/components/AdminStats";
 import { Pager } from "@/admin/components/Pager";
 import type { BulkDeleteResult, TeamView, VerifyStatus } from "@/lib/types";
 
@@ -1232,6 +1233,8 @@ export default function Teams() {
           </>
         }
       />
+
+      <AdminStatsStrip />
 
       <Panel>
         <Toolbar>
