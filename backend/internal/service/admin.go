@@ -1066,6 +1066,7 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			// 波 P23/P24：后台列表也带名额设置（公开名额/单人开关/单人名额/公布态）。
 			// 波 P25：形态 + 总人数 + 按形态单位的占用。
 			RosterPublished: t.RosterPublishedAt != nil,
+			CaptainQQGroup:  t.CaptainQQGroup,
 			PublicTeamSlots: t.PublicTeamSlots,
 			SoloEnabled:     t.SoloEnabled,
 			SoloCap:         soloCapOrDefault(t.SoloCap),

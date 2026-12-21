@@ -80,6 +80,16 @@ func (h *tournamentHandler) withdraw(c *gin.Context) {
 	noContent(c)
 }
 
+func (h *tournamentHandler) captainQQGroups(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	groups, err := h.svc.CaptainQQGroups(currentUser(c))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"groups": groups})
+}
+
 func (h *tournamentHandler) roomCode(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {
@@ -204,6 +214,12 @@ func (h *tournamentHandler) create(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
+	if in.CaptainQQGroup != "" {
+		if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermTournamentsCreate); err != nil {
+			respondError(c, err)
+			return
+		}
+	}
 	tournament, err := h.svc.CreateTournament(currentUser(c).ID, in)
 	if err != nil {
 		respondError(c, err)
@@ -229,6 +245,12 @@ func (h *tournamentHandler) update(c *gin.Context) {
 	if in.Kind != nil && !service.IsStaff(currentUser(c)) {
 		respondError(c, service.Forbidden("只有管理员可以修改赛事来源（官方 / 社区）"))
 		return
+	}
+	if in.CaptainQQGroup != nil {
+		if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermTournamentsUpdate); err != nil {
+			respondError(c, err)
+			return
+		}
 	}
 	tournament, err := h.svc.UpdateTournament(currentUser(c).ID, id, in)
 	if err != nil {
@@ -606,6 +628,9 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	}
 	if in.RoomCode != nil {
 		parts = append(parts, "房间码已更新")
+	}
+	if in.CaptainQQGroup != nil {
+		parts = append(parts, "队长 QQ 群号已更新")
 	}
 	if in.TotalMatches != nil {
 		parts = append(parts, fmt.Sprintf("总局数→%d", *in.TotalMatches))

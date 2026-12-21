@@ -138,7 +138,7 @@ func TestTeamRosterPostgres(t *testing.T) {
 	if len(initial.EligibleIDs) != 3 || !slices.Contains(initial.EligibleIDs, chosen) || slices.Contains(initial.EligibleIDs, pending) {
 		t.Fatalf("审核后可选范围异常 %+v", initial.EligibleIDs)
 	}
-	rejected("未保存即公布", svc.PublishTeamRoster(admin, tid, initial.Version))
+	rejected("未保存即公布", svc.PublishTeamRoster(admin, tid, initial.Version, nil))
 	for step, ids := range map[string][]string{
 		"选择待审报名": {chosen, pending},
 		"重复选择":   {chosen, chosen},
@@ -152,7 +152,7 @@ func TestTeamRosterPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rejected("公布空草稿", svc.PublishTeamRoster(admin, tid, empty.Version))
+	rejected("公布空草稿", svc.PublishTeamRoster(admin, tid, empty.Version, nil))
 	draft, err := svc.SaveTeamRoster(admin, tid, empty.Version, []string{chosen, later})
 	if err != nil {
 		t.Fatal(err)
@@ -166,21 +166,32 @@ func TestTeamRosterPostgres(t *testing.T) {
 	}
 	_, err = svc.SaveTeamRoster(admin, tid, draft.Version, []string{earlier})
 	rejected("过期版本保存", err)
-	rejected("过期版本公布", svc.PublishTeamRoster(admin, tid, draft.Version))
+	rejected("过期版本公布", svc.PublishTeamRoster(admin, tid, draft.Version, nil))
 	current := view()
 	if !current.Saved || current.Published || !slices.Equal(current.SelectedIDs, []string{chosen}) {
 		t.Fatalf("草稿未保留最新选择 %+v", current)
 	}
 	checkUnassigned()
 	checkNotices(0)
-	if err := svc.PublishTeamRoster(admin, tid, current.Version); err != nil {
+	rejected("错误群号", svc.PublishTeamRoster(admin, tid, current.Version, &RosterGroupChange{Number: "123x"}))
+	rejected("其他管理员修改群号", svc.PublishTeamRoster(admin, tid, current.Version, &RosterGroupChange{Previous: "123456", Number: "987654"}))
+	checkNotices(0)
+	checkUnassigned()
+	if err := svc.PublishTeamRoster(admin, tid, current.Version, &RosterGroupChange{Number: " 123456789 "}); err != nil {
 		t.Fatal(err)
 	}
 	published := view()
 	if !published.Published {
 		t.Fatal("公布后未记录已公布状态")
 	}
-	rejected("重复公布", svc.PublishTeamRoster(admin, tid, published.Version))
+	rejected("重复公布", svc.PublishTeamRoster(admin, tid, published.Version, nil))
+	var groupEvent model.Tournament
+	if err := tx.First(&groupEvent, "id = ?", tid).Error; err != nil || groupEvent.CaptainQQGroup != "123456789" {
+		t.Fatalf("群号未随名单保存，err=%v", err)
+	}
+	t.Run("队长群可见范围", func(t *testing.T) {
+		testCaptainGroup(t, svc, tid, chosen, earlier)
+	})
 	checkNotices(3)
 	public, err := svc.PublicRegistrations(tid)
 	if err != nil || len(public.Items) != 3 {

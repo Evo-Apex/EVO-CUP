@@ -604,6 +604,8 @@ type Tournament struct {
 	// 报满 1/20 的压迫感会劝退队伍，池子先收人，管理员事后圈定名单再公布。
 	// 管理员圈完名单按「公布名单」后写时间戳，名单 + 候补对外可见。
 	RosterPublishedAt *time.Time `json:"rosterPublishedAt"`
+	// 不随报名、邀请等关联赛事序列化，群号只能由授权视图单独返回。
+	CaptainQQGroup string `gorm:"column:captain_qq_group;size:12;not null;default:''" json:"-"`
 	// PublicTeamSlots 公开报名名额（波 P24）：0 = 不限（跟 MaxTeams 一样）。
 	// 例：MaxTeams=20、PublicTeamSlots=15 → 公开池子圈正选最多 15 支，
 	// 剩下 5 格留给后台直接添加的自己人（adminRegisterTeam 仍按 MaxTeams 判位）。

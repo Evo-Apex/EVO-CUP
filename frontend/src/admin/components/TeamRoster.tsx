@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Save, Send } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +16,7 @@ import { fetchAdminRegistrations, Registrations } from "../pages/Registrations";
 import { EmptyBlock, ErrorBlock, Panel, SkeletonRows, TableWrap, TD, TH, THead, TR } from "./AdminKit";
 import { ReviewBadge } from "./TeamReviewDialog";
 import { CopyRosterButton } from "./CopyRosterButton";
+import { CaptainQqGroupField, captainQqGroupField } from "./CaptainQqGroupField";
 import type { TourOption } from "./tournamentSelection";
 
 type Roster = {
@@ -27,8 +29,9 @@ type Roster = {
   published: boolean;
 };
 
-export function TeamRoster({ tournament, onDirtyChange, changeView }: {
+export function TeamRoster({ tournament, canEditGroup, onDirtyChange, changeView }: {
   tournament: TourOption;
+  canEditGroup: boolean;
   onDirtyChange: (dirty: boolean) => void;
   changeView: (action: () => void) => void;
 }) {
@@ -39,7 +42,8 @@ export function TeamRoster({ tournament, onDirtyChange, changeView }: {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [edit, setEdit] = useState<{ ids: Set<string>; version: string }>();
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState<{ previous: string } | null>(null);
+  const groupForm = useForm<{ captainQqGroup: string }>();
   const query = useQuery({
     queryKey,
     queryFn: async () => {
@@ -62,10 +66,10 @@ export function TeamRoster({ tournament, onDirtyChange, changeView }: {
     onError: (e) => toast.error(e.message),
   });
   const publish = useMutation({
-    mutationFn: (input: { version: string }) =>
+    mutationFn: (input: { version: string; captainGroup?: { previous: string; number: string } }) =>
       api.post(endpoint + "/publish", input),
     onSuccess: () => {
-      setPreview(false);
+      setPreview(null);
       toast.success("名单已公布，已向正选和候补发送站内通知");
       for (const key of [queryKey, ["admin", "registrations"], ["admin", "admin-registrations"],
         ["admin", "tournaments"], ["admin", "stats"], ["tournaments"], qk.tournament(id)]) {
@@ -144,7 +148,11 @@ export function TeamRoster({ tournament, onDirtyChange, changeView }: {
             <Save size={15} /> 保存草稿
           </Button>
           <Button size="sm" disabled={busy || outdated || dirty || !view.saved || !starters.length || tooMany}
-            onClick={() => setPreview(true)}><Send size={15} /> 公布名单</Button>
+            onClick={() => {
+              const previous = tournament.captainQqGroup ?? "";
+              groupForm.reset({ captainQqGroup: previous });
+              setPreview({ previous });
+            }}><Send size={15} /> 公布名单</Button>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
@@ -202,15 +210,29 @@ export function TeamRoster({ tournament, onDirtyChange, changeView }: {
       )}
       {preview && (
         <Dialog open title="确认公布名单" description={tournament.title}
-          onOpenChange={() => { if (!publish.isPending) setPreview(false); }}
+          onOpenChange={() => { if (!publish.isPending) setPreview(null); }}
           footer={<>
-            <Button variant="ghost" disabled={publish.isPending} onClick={() => setPreview(false)}>返回核对</Button>
-            <Button disabled={busy || !!outdated || !view.saved} onClick={() => publish.mutate({ version: view.version })}>确认公布并通知</Button>
+            <Button variant="ghost" disabled={publish.isPending} onClick={() => setPreview(null)}>返回核对</Button>
+            <Button disabled={busy || !!outdated || !view.saved} onClick={groupForm.handleSubmit(({ captainQqGroup }) => {
+              publish.mutate({
+                version: view.version,
+                captainGroup: canEditGroup ? { previous: preview.previous, number: captainQqGroup.trim() } : undefined,
+              });
+            })}>确认公布并通知</Button>
           </>}>
           <p className="mb-3 text-sm text-muted">
             {starters.length < view.capacity && <span className="text-flare">正选尚有 {view.capacity - starters.length} 个空位。</span>}
             公布后选手可查看名单，正选和候补将收到站内通知。
           </p>
+          {canEditGroup && (
+            <fieldset disabled={publish.isPending} className="mb-4 border-y border-line py-3">
+              <CaptainQqGroupField id="publish-captain-group"
+                registration={groupForm.register("captainQqGroup", {
+                  validate: (value) => captainQqGroupField.safeParse(value).error?.issues[0]?.message ?? true,
+                })}
+                error={groupForm.formState.errors.captainQqGroup?.message} />
+            </fieldset>
+          )}
           <div className="grid max-h-[46dvh] grid-cols-2 gap-4 overflow-y-auto">
             {[starters, waitlist].map((ids, index) => (
               <div key={index}>

@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import type { MyRegistrationRow, TournamentView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { isAdmin, useAuthStore } from "@/store/auth";
+import { CaptainQqGroup } from "@/features/tournament/CaptainQqGroup";
 
 // 波 P29b：办赛工作台并进本页——能办赛的人第四个 chip，内容就是原 /organizer 页。
 const OrganizerPage = lazy(() => import("@/pages/Organizer"));
@@ -218,10 +219,9 @@ function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: 
       : null;
 
   return (
-    <Link
-      to={`/tournaments/${encodeURIComponent(t.id)}`}
-      className="clip-notch-sm group block border border-line/70 bg-white/[0.02] p-4 transition-colors hover:border-ember/40 hover:bg-white/[0.04]"
-    >
+    <article className="clip-notch-sm group relative space-y-2 border border-line/70 bg-white/[0.02] p-4 transition-colors hover:border-ember/40 hover:bg-white/[0.04]">
+      <Link to={`/tournaments/${encodeURIComponent(t.id)}`} aria-label={`进入赛场 · ${t.title}`}
+        className="absolute inset-0 z-[5] focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ember" />
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-display text-base font-semibold tracking-wide text-ink group-hover:text-ember">
           {t.title}
@@ -266,7 +266,8 @@ function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: 
           {t.champion?.name ? ` · 冠军 ${t.champion.name}` : ""}
         </p>
       ) : null}
-    </Link>
+      <CaptainQqGroup tournamentId={t.id} />
+    </article>
   );
 }
 

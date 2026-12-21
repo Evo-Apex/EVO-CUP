@@ -21,6 +21,7 @@ export interface TourOption {
   kind: string;
   entryMode?: string;
   rosterPublished?: boolean;
+  captainQqGroup?: string;
   reviewRequired?: boolean;
 }
 
@@ -84,6 +85,7 @@ export function useTournamentOptions() {
     kind: item.kind ?? "official",
     entryMode: item.entryMode ?? "teams",
     rosterPublished: item.rosterPublished,
+    captainQqGroup: item.captainQqGroup,
     reviewRequired: item.reviewRequired,
   }));
   return { items, loading: query.isLoading };

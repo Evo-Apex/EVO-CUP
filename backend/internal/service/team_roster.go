@@ -153,10 +153,26 @@ func (s *Service) SaveTeamRoster(actor *model.User, tournamentID, version string
 	return &result, nil
 }
 
-// PublishTeamRoster 在同一事务中提交席位、候补顺序和通知。
-func (s *Service) PublishTeamRoster(actor *model.User, tournamentID, version string) error {
+type RosterGroupChange struct {
+	Previous string `json:"previous"`
+	Number   string `json:"number"`
+}
+
+// PublishTeamRoster 在同一事务中提交席位、候补顺序、队长群和通知。
+func (s *Service) PublishTeamRoster(actor *model.User, tournamentID, version string, group *RosterGroupChange) error {
 	if err := s.RequirePermissionForUser(actor, PermRegistrationsManage); err != nil {
 		return err
+	}
+	var number string
+	if group != nil {
+		if err := s.RequirePermissionForUser(actor, PermTournamentsUpdate); err != nil {
+			return err
+		}
+		var err error
+		number, err = normalizeCaptainQQGroup(group.Number)
+		if err != nil {
+			return err
+		}
 	}
 	var confirmed, waiting []string
 	hydrated := false
@@ -168,6 +184,9 @@ func (s *Service) PublishTeamRoster(actor *model.User, tournamentID, version str
 		v := st.view
 		if !v.Saved || version != v.Version {
 			return Conflict("名单尚未保存或报名已变化，请核对后重新保存")
+		}
+		if group != nil && group.Previous != st.event.CaptainQQGroup {
+			return Conflict("队长 QQ 群号已被修改，请刷新后重新核对")
 		}
 		if len(v.SelectedIDs) == 0 {
 			return BadRequest("请至少勾选一支正选战队")
@@ -240,6 +259,9 @@ func (s *Service) PublishTeamRoster(actor *model.User, tournamentID, version str
 			}
 		}
 		updates := map[string]any{"roster_published_at": time.Now().UTC()}
+		if group != nil {
+			updates["captain_qq_group"] = number
+		}
 		if err := tx.Model(&st.event).Updates(updates).Error; err != nil {
 			return err
 		}

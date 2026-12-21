@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type F
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import { CaptainQqGroupField, captainQqGroupField } from "../components/CaptainQqGroupField";
 import {
   CalendarClock,
   ClipboardList,
@@ -291,6 +292,7 @@ const createSchema = z
       .max(20, "最多 20 局")
       .optional(),
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+    captainQqGroup: captainQqGroupField,
     /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
     map: z.string().max(48, "地图 id 最多 48 个字符"),
     /** 队伍名额（波 P24）：自定义总队数，缺省跟模式默认。 */
@@ -376,6 +378,7 @@ const editSchema = z
       .min(1, "请选择开赛时间")
       .refine((value) => !Number.isNaN(new Date(value).getTime()), "开赛时间格式无效"),
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+    captainQqGroup: captainQqGroupField,
     /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
     map: z.string().max(48, "地图 id 最多 48 个字符"),
     /** 队伍名额（波 P24）：与创建对话框同口径，存量赛事也能改。 */
@@ -481,6 +484,7 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
 interface EditSnapshot {
   title: string;
   description: string;
+  captainQqGroup: string;
   brand: string;
   format: string;
   kind: string;
@@ -499,6 +503,7 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
   return {
     title: tournament?.title ?? "",
     description: tournament?.description ?? "",
+    captainQqGroup: tournament?.captainQqGroup?.trim() ?? "",
     brand: tournament?.brand ?? "apexnexus",
     format: tournament?.format ?? "match_point",
     // 老赛事（改造前落库）没有 kind/mode 字段，按接口默认值兜底：
@@ -539,6 +544,7 @@ function buildCreateDefaults(): CreateValues {
     matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
     totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
+    captainQqGroup: "",
     map: "",
     maxTeams: 20,
     publicTeamSlots: 0,
@@ -574,6 +580,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
       : "battle_royale") as TournamentMode,
     startsAt: snapshot.startsAtLocal,
     roomCode: "",
+    captainQqGroup: snapshot.captainQqGroup,
     map: tournament?.map ?? "",
 
     maxTeams: tournament?.maxTeams ?? 20,
@@ -688,6 +695,7 @@ function NewTournamentDialog({
       matchPointThreshold?: number;
       totalMatches?: number;
       roomCode?: string;
+      captainQqGroup?: string;
       map: string;
       // 波 P24/P25：参赛名额与报名形态（soloEnabled 由后端按形态派生，不再提交）。
       maxTeams: number;
@@ -742,6 +750,7 @@ function NewTournamentDialog({
         : { matchPointThreshold: values.matchPointThreshold }),
       ...(description ? { description } : {}),
       ...(roomCode ? { roomCode } : {}),
+      ...(values.captainQqGroup ? { captainQqGroup: values.captainQqGroup } : {}),
       map: values.map ?? "",
       // 波 P24/P25：参赛名额 —— 形态 / 对应配额字段 / 公开名额（0=不限）。
       maxTeams: values.maxTeams,
@@ -1144,6 +1153,12 @@ function NewTournamentDialog({
           </Field>
         </div>
 
+        <CaptainQqGroupField
+          id="nt-captain-qq-group"
+          registration={register("captainQqGroup")}
+          error={errors.captainQqGroup?.message}
+        />
+
         <RewardsEditor id="nt-reward" form={rewardsForm} />
 
         {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
@@ -1313,6 +1328,9 @@ function EditTournamentDialog({
       payload.startsAt = new Date(values.startsAt).toISOString();
     }
     if (values.roomCode.trim()) payload.roomCode = values.roomCode.trim();
+    if (values.captainQqGroup !== original.captainQqGroup) {
+      payload.captainQqGroup = values.captainQqGroup;
+    }
     // 波 P10：地图改动才提交；空串也是合法改动（清掉已选地图）。
     if ((values.map ?? "") !== (tournament?.map ?? "")) payload.map = values.map ?? "";
     // 波 P24/P25：参赛名额改动才提交（后端 PATCH 已支持形态 + 配额全字段）。
@@ -1793,6 +1811,12 @@ function EditTournamentDialog({
           </Field>
         </div>
 
+        <CaptainQqGroupField
+          id="et-captain-qq-group"
+          registration={register("captainQqGroup")}
+          error={errors.captainQqGroup?.message}
+        />
+
         <RewardsEditor id="et-reward" form={rewardsForm} locked={rewardLocked} />
 
         <EloSettingField
@@ -1981,7 +2005,7 @@ function CloneTournamentDialog({
         </Field>
 
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
-          赛制、模式、参赛门槛、奖励、跳点设置等配置会按服务端实现从原赛事带过来；报名名单、对局与已录成绩不会跟着复制。
+          复制赛制、模式、参赛门槛、奖励和跳点等设置。报名名单、对局和已录成绩不会复制。队长 QQ 群号请在新赛事中另行填写。
         </p>
       </form>
     </Dialog>

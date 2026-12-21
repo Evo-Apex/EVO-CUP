@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 
+	"github.com/YtMour/ApexNexus/backend/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -45,12 +46,13 @@ func (h *adminHandler) publishTeamRoster(c *gin.Context) {
 		return
 	}
 	var in struct {
-		Version string `json:"version" binding:"required"`
+		Version string                     `json:"version" binding:"required"`
+		Group   *service.RosterGroupChange `json:"captainGroup"`
 	}
 	if !bindJSON(c, &in) {
 		return
 	}
-	if err := h.svc.PublishTeamRoster(currentUser(c), id, in.Version); err != nil {
+	if err := h.svc.PublishTeamRoster(currentUser(c), id, in.Version, in.Group); err != nil {
 		respondError(c, err)
 		return
 	}

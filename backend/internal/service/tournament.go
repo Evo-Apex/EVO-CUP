@@ -128,6 +128,7 @@ type CreateTournamentInput struct {
 	TotalMatches        int    `json:"totalMatches"`
 	CustomPoints        []int  `json:"customPoints"`
 	RoomCode            string `json:"roomCode"`
+	CaptainQQGroup      string `json:"captainQqGroup"`
 	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
 	Map string `json:"map"`
 	// 落点设置，空的按默认（跳伞）。
@@ -181,6 +182,7 @@ type TournamentPatch struct {
 	Status              *string `json:"status"`
 	MinAverageElo       *int    `json:"minAverageElo"`
 	RoomCode            *string `json:"roomCode"`
+	CaptainQQGroup      *string `json:"captainQqGroup"`
 	TotalMatches        *int    `json:"totalMatches"`
 	KillsCapPerMatch    *int    `json:"killsCapPerMatch"`
 	MatchPointThreshold *int    `json:"matchPointThreshold"`
@@ -297,6 +299,8 @@ type TournamentView struct {
 	// RosterPublished 名单是否已公布（波 P23）：false 时公开侧只露摘要
 	// （队数 + 平均 ELO），名单与候补不公开。
 	RosterPublished bool `json:"rosterPublished"`
+	// 仅后台编辑列表设置。公开详情还用于共享缓存和 SSE，不能写入私人群号。
+	CaptainQQGroup string `json:"captainQqGroup,omitempty"`
 	// RegistrationAvgElo 报名平均 ELO（波 P23，四舍五入取整）：
 	// 各队「队均 ELO」的平均，公开侧摘要卡显示。
 	RegistrationAvgElo int `json:"registrationAvgElo"`
@@ -337,6 +341,10 @@ func normalizeTournamentBrand(raw string) (string, error) {
 
 // CreateTournament 管理员建赛。
 func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*TournamentView, error) {
+	group, err := normalizeCaptainQQGroup(in.CaptainQQGroup)
+	if err != nil {
+		return nil, err
+	}
 	title := strings.TrimSpace(in.Title)
 	if len([]rune(title)) < 4 || len([]rune(title)) > 60 {
 		return nil, BadRequest("赛事标题需为 4-60 个字符")
@@ -530,6 +538,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		RewardType:           rewardType,
 		Rewards:              rewards,
 		RoomCode:             strings.TrimSpace(in.RoomCode),
+		CaptainQQGroup:       group,
 		Map:                  mapID,
 
 		LandingMode:    landing.Mode,
@@ -854,6 +863,13 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	}
 	if patch.RoomCode != nil {
 		updates["room_code"] = strings.TrimSpace(*patch.RoomCode)
+	}
+	if patch.CaptainQQGroup != nil {
+		group, err := normalizeCaptainQQGroup(*patch.CaptainQQGroup)
+		if err != nil {
+			return nil, err
+		}
+		updates["captain_qq_group"] = group
 	}
 	if patch.Map != nil {
 		// 地图按「目标模式」验白名单：arena→casual 换图时旧 arena id 也在并集里，

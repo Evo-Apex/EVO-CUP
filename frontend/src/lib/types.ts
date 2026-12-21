@@ -286,6 +286,8 @@ export interface TournamentView {
   poolCount?: number;
   /** 波 P23：名单是否已公布——false 时公开侧只露摘要（队数 + 平均 ELO）。 */
   rosterPublished?: boolean;
+  /** 仅后台编辑列表返回。选手端通过登录用户的队长权限单独读取。 */
+  captainQqGroup?: string;
   /** 波 P23：报名平均 ELO（取整），公开侧摘要卡显示。 */
   registrationAvgElo?: number;
   /** 波 P24：公开报名名额——0 = 不限（跟 maxTeams 一样）。波 P25：solo/mixed 形态下单位是「人」。 */

@@ -15,7 +15,7 @@ import { AdminTabs, EmptyBlock, PageHeader, Panel, SkeletonRows } from "../compo
 import { Registrations } from "./Registrations";
 import { TeamRoster } from "../components/TeamRoster";
 
-export default function TournamentTeams() {
+export default function TournamentTeams({ canEditGroup }: { canEditGroup: boolean }) {
   const [params, setParams] = useSearchParams();
   const [selected, setSelected] = useSelectedTournament();
   const { items, loading } = useTournamentOptions();
@@ -79,7 +79,7 @@ export default function TournamentTeams() {
       {tab === "review" ? (
         <TeamManagePanel key={current.id} tournament={current} />
       ) : editing && tab === "roster" ? (
-        <TeamRoster key={current.id} tournament={current} onDirtyChange={setDirty} changeView={changeView} />
+        <TeamRoster key={current.id} tournament={current} canEditGroup={canEditGroup} onDirtyChange={setDirty} changeView={changeView} />
       ) : (
         <Registrations key={current.id} tournamentId={current.id} manual={manual} />
       )}
