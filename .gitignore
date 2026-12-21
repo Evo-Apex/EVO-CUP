@@ -36,3 +36,6 @@ backups/
 
 # 审查截图（playwright 产物，不入库）
 .shots/
+
+# 数据探针脚本（playwright/宽限验证）
+.probe*.mjs

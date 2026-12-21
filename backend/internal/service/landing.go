@@ -488,7 +488,15 @@ func (s *Service) PickLanding(user *model.User, identifier, mapID, spot string) 
 				myTeams, _ := s.userTeamIDs(user.ID)
 				ok := false
 				for _, id := range myTeams {
-					if id == b.prevCurrent && id != st.Current && !b.picked(id, mapID) && now.Sub(b.prevTurnAt) <= grace {
+					if id == st.Current || b.picked(id, mapID) {
+						continue
+					}
+					// 两条宽限通道：① prevCurrent——本次请求自己触发超时推进时成立；
+					// ② ExpiredTeam——轮询 / 定时任务先推了轮次，请求里的 prevCurrent
+					// 已经是下一支，靠状态里持久化的刚超时那支认领。
+					justHere := id == b.prevCurrent && now.Sub(b.prevTurnAt) <= grace
+					justThere := id == st.ExpiredTeam && !st.ExpiredAt.IsZero() && now.Sub(st.ExpiredAt) <= grace
+					if justHere || justThere {
 						picker, ok = id, true
 						break
 					}

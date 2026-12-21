@@ -108,6 +108,11 @@ func advanceLanding(st *model.LandingState, now time.Time, turn time.Duration) b
 				st.Miss = map[string]int{}
 			}
 			st.Miss[st.Current]++
+			// 波 P16 审查补：持久化「刚超时那支」——轮询/定时任务先推轮次时，
+			// PickLanding 请求里的 prevCurrent 已经是下一支，被推走那支的身份
+			// 只剩这里记的这份；宽限双通道都认，边界提交不再丢。
+			st.ExpiredTeam = st.Current
+			st.ExpiredAt = end
 			deferLandingTurn(st, st.Current) // 顺延到本轮最后一个选择
 		} else if !slices.Contains(st.Away, st.Current) {
 			st.Away = append(st.Away, st.Current) // 补选又超时的，标成离开等回来
