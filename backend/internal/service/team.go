@@ -245,13 +245,17 @@ func (s *Service) CreateTeam(user *model.User, in CreateTeamInput) (*TeamView, e
 		if err := tx.Create(team).Error; err != nil {
 			return err
 		}
-		return tx.Create(&model.TeamMember{
+		if err := tx.Create(&model.TeamMember{
 			ID:       uuid.NewString(),
 			TeamID:   team.ID,
 			UserID:   user.ID,
 			Role:     model.MemberCaptain,
 			JoinedAt: time.Now().UTC(),
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		// 建队即队长：角色列同步升 captain（player → captain）。
+		return s.syncCaptainRole(tx, user.ID)
 	})
 	if err != nil {
 		return nil, ErrFromDB(err, "创建战队失败")
@@ -499,12 +503,22 @@ func (s *Service) UpdateMemberRole(actorID, teamID, targetUserID, role string) (
 				Update("role", model.MemberCaptain).Error; err != nil {
 				return err
 			}
-			return tx.Model(&model.Team{}).Where("id = ?", teamID).
-				Update("captain_id", targetUserID).Error
+			if err := tx.Model(&model.Team{}).Where("id = ?", teamID).
+				Update("captain_id", targetUserID).Error; err != nil {
+				return err
+			}
+			// 队长身份对齐角色列：目标升 captain；原队长没有别的队就降回 player。
+			if err := s.syncCaptainRole(tx, targetUserID); err != nil {
+				return err
+			}
+			return s.syncCaptainRole(tx, actorID)
 		}
-		return tx.Model(&model.TeamMember{}).
+		if err := tx.Model(&model.TeamMember{}).
 			Where("team_id = ? AND user_id = ?", teamID, targetUserID).
-			Update("role", memberRole).Error
+			Update("role", memberRole).Error; err != nil {
+			return err
+		}
+		return s.syncCaptainRole(tx, targetUserID)
 	})
 	if err != nil {
 		return nil, ErrFromDB(err, "调整队内角色失败")
@@ -531,7 +545,11 @@ func (s *Service) RemoveTeamMember(actorID, teamID, targetUserID string) error {
 			return err
 		}
 		if targetUserID == team.CaptainID {
-			return tx.Where("id = ?", teamID).Delete(&model.Team{}).Error
+			// 队长是最后一名成员，移除即解散：队没了，角色列降回 player。
+			if err := tx.Where("id = ?", teamID).Delete(&model.Team{}).Error; err != nil {
+				return err
+			}
+			return s.syncCaptainRole(tx, targetUserID)
 		}
 		return nil
 	})
@@ -571,12 +589,21 @@ func registrationStatusOpen(status model.RegistrationStatus) bool {
 // 为什么在事务里重查一次而不是用事务外读到的数：注销与报名可以同时到达，
 // 事务外读到 0 之后、真删之前，队长完全可能刚提交了一场赛事；
 // 判据必须和删库发生在同一个事务里，才谈得上「先退赛」这条闸门。
+//
+// 波 P26 修：还得看赛事本身有没有结束——已打完 / 已取消的赛事里，
+// 报名永远停在 confirmed 不动，老口径把它也数成「未结束的报名」，
+// 队长打完一场想注销战队就被 409 挡住，退出报名按钮又只挂在报名中的赛事上，
+// 等于永远退不干净。已结束 / 已取消的赛事不再挡注销。
 func openRegistrationCount(tx *gorm.DB, teamID string) (int64, error) {
 	var count int64
 	err := tx.Model(&model.Registration{}).
 		Where("team_id = ? AND status IN ?", teamID, []model.RegistrationStatus{
 			model.RegPending, model.RegConfirmed, model.RegWaitlist,
 		}).
+		Where(
+			"tournament_id IN (SELECT id FROM tournaments WHERE status NOT IN ?)",
+			[]model.TournamentStatus{model.TStatusFinished, model.TStatusCancelled},
+		).
 		Count(&count).Error
 	return count, err
 }
@@ -690,8 +717,13 @@ func (s *Service) LeaveTeam(actor *model.User, teamID string) error {
 		if err := authorizeTeamLeave(teamLeaveFacts{Team: &locked, ActorID: actor.ID}); err != nil {
 			return err
 		}
-		return tx.Where("team_id = ? AND user_id = ?", locked.ID, actor.ID).
-			Delete(&model.TeamMember{}).Error
+		if err := tx.Where("team_id = ? AND user_id = ?", locked.ID, actor.ID).
+			Delete(&model.TeamMember{}).Error; err != nil {
+			return err
+		}
+		// 退队的多半是队员（队长得先转让）；万一 captain_id 还指着他就维持队长，
+		// 对齐函数按真身份算，不会误降。
+		return s.syncCaptainRole(tx, actor.ID)
 	})
 	if err != nil {
 		if _, ok := err.(*AppError); ok {
@@ -782,6 +814,9 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 			{"落点", &model.LandingPick{}, "team_id = ?", []any{locked.ID}},
 			{"雇佣兵租借", &model.MercenaryLoan{}, "team_id = ?", []any{locked.ID}},
 			{"雇佣兵关系", &model.MercenaryContract{}, "team_id = ?", []any{locked.ID}},
+			// 赛事战队邀请（波 P10）：队级邀请也挂 team_id 外键，波 P26 修 bug ②
+			// 时发现它没进清理表——注销闸门放行后删队就撞这张表的 FK。
+			{"赛事战队邀请", &model.TournamentTeamInvite{}, "team_id = ?", []any{locked.ID}},
 			// 转会报价与转会记录同时挂「从哪来」和「到哪去」两列，两个方向都要清。
 			{"转会报价", &model.TransferOffer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
 			{"转会记录", &model.Transfer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
@@ -797,7 +832,11 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 		}
 		// 判罚与审计留着：它们是「对这支队的处置记录」，队伍没了也要能查
 		// 「当时为什么罚它、谁批的」。
-		return tx.Where("id = ?", locked.ID).Delete(&model.Team{}).Error
+		if err := tx.Where("id = ?", locked.ID).Delete(&model.Team{}).Error; err != nil {
+			return err
+		}
+		// 队没了：队长的角色列降回 player（他还带着别的队的话对齐函数会留住）。
+		return s.syncCaptainRole(tx, actor.ID)
 	})
 	if err != nil {
 		if _, ok := err.(*AppError); ok {
@@ -1014,6 +1053,19 @@ func teamUpdateColumns(team *model.Team, in UpdateTeamInput) (map[string]any, er
 			columns["description"] = desc
 		}
 	}
+	// 波 P27 整改重提：被驳回的队，队长只要真改了任何一项资料，就视为
+	// 「照着驳回理由改完了」——状态打回 pending、清掉上一轮 verify_note、
+	// 抹掉审核时间戳，后台队列里这支队才会重新冒头。没有这个分支，驳回
+	// 是这条链路的死胡同：队长改了资料，状态还挂着 rejected，运营永远
+	// 不知道有人整改过。注意只动 rejected——approved 的队改资料不自动
+	// 打回（想重审的运营在后台手动改）；一个字段都没改的空提交不算
+	// 整改（上面 columns 为空时早就直接回视图了）。
+	if len(columns) > 0 && team.VerifyStatus == model.VerifyRejected {
+		columns["verify_status"] = string(model.VerifyPending)
+		columns["verify_note"] = ""
+		columns["verified_at"] = nil
+		columns["verified_by"] = nil
+	}
 	if len(columns) == 0 {
 		return nil, nil
 	}
@@ -1087,10 +1139,13 @@ func (s *Service) UpdateTeam(actor *model.User, teamID string, in UpdateTeamInpu
 		return nil, err
 	}
 	// 空 patch / 全是原值：连事务都不必开，直接回当前视图。
+	resubmitted := false
 	if columns, err := teamUpdateColumns(&team, in); err != nil {
 		return nil, err
 	} else if len(columns) == 0 {
 		return s.TeamDetail(team.ID, actor.ID)
+	} else {
+		resubmitted = team.VerifyStatus == model.VerifyRejected
 	}
 
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
@@ -1135,6 +1190,14 @@ func (s *Service) UpdateTeam(actor *model.User, teamID string, in UpdateTeamInpu
 			return nil, Conflict("战队名称或标签已被占用")
 		}
 		return nil, ErrFromDB(err, "更新战队资料失败")
+	}
+	// 波 P27：驳回 → 整改 → 重提这条链路要给队长一句准信。复用审核通知的
+	// pending 分支（「资料已重新进入待审核队列」），事务后发：回滚时不响。
+	if resubmitted {
+		var fresh model.Team
+		if err := s.DB.First(&fresh, "id = ?", team.ID).Error; err == nil {
+			s.notifyTeamVerify(&fresh)
+		}
 	}
 	return s.TeamDetail(team.ID, actor.ID)
 }

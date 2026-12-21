@@ -1,9 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RankMedalWall } from "@/features/profile/RankMedalWall";
+import { RANK_TIERS, normalizeRank } from "@/lib/ranks";
 import {
   ArrowUpRight,
   CheckCircle2,
   IdCard,
+  ImageIcon,
   ImageOff,
   Loader2,
   Megaphone,
@@ -16,6 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
+import { Dialog } from "@/components/ui/dialog";
 import { Controller, useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -276,6 +280,7 @@ function VerifyCard({
 function ProfileForm({ user }: { user: User }) {
   const updateUser = useAuthStore((state) => state.setUser);
   const queryClient = useQueryClient();
+  const [rankExamplesOpen, setRankExamplesOpen] = useState(false);
 
   const form = useForm<ProfileFormValues>({
     resolver: zodResolver(profileSchema),
@@ -437,6 +442,30 @@ function ProfileForm({ user }: { user: User }) {
             <FieldError>{form.formState.errors.avatarUrl?.message}</FieldError>
           </Field>
           <Field>
+            <Label htmlFor="profile-best-rank">最高段位（历史到过最高）</Label>
+            <Controller
+              control={form.control}
+              name="bestRankTier"
+              render={({ field }) => (
+                <Select
+                  id="profile-best-rank"
+                  value={field.value}
+                  onChange={(event) => field.onChange(event.target.value)}
+                  onBlur={field.onBlur}
+                  disabled={mutation.isPending}
+                >
+                  <option value="">未填写</option>
+                  {RANK_TIERS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            />
+            <FieldError>{form.formState.errors.bestRankTier?.message}</FieldError>
+          </Field>
+          <Field>
             {/* 审核材料按目录分开存：history-rank 与上赛季的 rank-proof 各归各的，
                 赛事组在后台能按目录比对，以后清理某一类也不会误删另一类 */}
             <Controller
@@ -449,12 +478,61 @@ function ProfileForm({ user }: { user: User }) {
                   value={field.value}
                   onChange={field.onChange}
                   disabled={mutation.isPending}
-                  hint="历史赛季的段位截图，赛事组用它判断长期水平；单张不超过 2MB"
+                  hint="历史赛季的段位截图，赛事组用它判断长期水平；单张不超过 2MB。截图应为历史段位、角色、旗帜、排位勋章页里面的各赛季段位勋章。"
                 />
               )}
             />
             <FieldError>{form.formState.errors.historyRankScreenshotUrl?.message}</FieldError>
+            {/* 一排摆完（Papa 12-19）：按钮 + 两张缩略图不折行，极窄屏横向滚 */}
+            <div className="mt-2 flex flex-nowrap items-center gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => setRankExamplesOpen(true)}
+              >
+                <ImageIcon className="h-4 w-4" />
+                查看示例图
+              </Button>
+              {[1, 2].map((index) => (
+                <button
+                  key={index}
+                  type="button"
+                  title={`点击放大示例${index}`}
+                  aria-label={`点击放大示例${index}`}
+                  onClick={() => setRankExamplesOpen(true)}
+                  className="group relative cursor-zoom-in border border-line/60"
+                >
+                  <img
+                    src={`/examples/history-rank-${index}.png`}
+                    alt={`历史段位截图示例${index}（点击放大）`}
+                    className="h-16 w-auto object-cover transition-opacity group-hover:opacity-75"
+                  />
+                </button>
+              ))}
+            </div>
           </Field>
+          <Dialog
+            open={rankExamplesOpen}
+            onOpenChange={setRankExamplesOpen}
+            title="历史段位截图示例"
+            description="历史段位、角色、旗帜、排位勋章页里面的各赛季段位勋章"
+            className="max-w-3xl"
+          >
+            <div className="space-y-3">
+              <img
+                src="/examples/history-rank-1.png"
+                alt="历史段位截图示例一"
+                className="w-full border border-line/60"
+              />
+              <img
+                src="/examples/history-rank-2.png"
+                alt="历史段位截图示例二"
+                className="w-full border border-line/60"
+              />
+            </div>
+          </Dialog>
         </div>
 
         <Field>
@@ -567,7 +645,7 @@ function ProfileForm({ user }: { user: User }) {
               render={({ field }) => (
                 <ToggleSetting
                   label="接受转会"
-                  hint="开启后你会出现在队长的自由选手市场，其他队长可以邀请你转会；真正换队仍需你本人同意。"
+                  hint="在队里时开启：其他队长才能在自由选手市场挖你，真正换队仍需你本人同意。自由身不用开——队长本来就能在市场里邀请你入队。"
                   checked={field.value}
                   onChange={field.onChange}
                   disabled={mutation.isPending}
@@ -832,6 +910,10 @@ export default function Profile() {
                 {user.rankScreenshotUrl && user.historyRankScreenshotUrl ? "已上传" : "待补齐"}
               </Badge>
             </div>
+            <RankMedalWall
+              best={normalizeRank(user.bestRankTier) || normalizeRank(user.rankTier)}
+              className="mt-3"
+            />
             <div className="mt-3 space-y-3">
               <RankShot title="上赛季排位" url={user.rankScreenshotUrl} />
               <RankShot title="历史段位" url={user.historyRankScreenshotUrl ?? ""} />

@@ -138,3 +138,179 @@ func (s *Service) UpdateOrganizerTournament(actor *model.User, id string, patch 
 	// 委托给后台同一套更新逻辑：校验、报名截止时间重算、缓存失效与 SSE publish 都不重复实现。
 	return s.UpdateTournament(actor.ID, t.ID, patch)
 }
+
+// ---------------------------------------------------------------------------
+// 波 P7：队长申办通道（captain.tournaments.* 自动授权键驱动）
+// ---------------------------------------------------------------------------
+
+// authorizeOrgTournament 在 AuthorizeTournamentManage 之上补一档队长：
+// 赛事是本人创的（CreatedBy），且 /me/permissions 里有 captain.tournaments.manage
+// （带队的真队长由 applyCaptainGrants 自动授予）。staff / organizer 老口径不变。
+func (s *Service) authorizeOrgTournament(actor *model.User, t *model.Tournament) error {
+	err := AuthorizeTournamentManage(actor, t)
+	if err == nil {
+		return nil
+	}
+	if actor != nil && t != nil && t.CreatedBy == actor.ID &&
+		s.PermissionsForUser(actor)[PermCaptainTournamentsManage] {
+		return nil
+	}
+	return err
+}
+
+// loadOrgTournament 读赛事并过队长 / 组织者 / staff 闸。
+func (s *Service) loadOrgTournament(actor *model.User, id string) (*model.Tournament, error) {
+	var t model.Tournament
+	if err := s.DB.First(&t, "id = ?", id).Error; err != nil {
+		return nil, NotFound("赛事不存在")
+	}
+	if err := s.authorizeOrgTournament(actor, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// CreateOrganizerTournament 是队长 / 组织者的申办入口（POST /api/organizer/tournaments）。
+//
+// 资格三档：staff（admin / maintainer / 自建 staff 角色）全开；organizer 全开；
+// 其余角色要持有 captain.tournaments.create——带队的真队长自动拿（波 P7）。
+// 队长申办只开两种模式（爸爸 2026-12-19 口径）：娱乐模式与竞技场，
+// 来源固定社区赛，等于不给队长自助「转正」成官方赛的口子。
+// 建完直接开报名：队长申办跳过办赛申请审核流，draft 状态前台看不见、
+// 也邀不了队，所以当场翻 registering。
+func (s *Service) CreateOrganizerTournament(user *model.User, in CreateTournamentInput) (*TournamentView, error) {
+	if user == nil || user.ID == "" {
+		return nil, Unauthorized("请先登录")
+	}
+	captainPath := false
+	if !IsStaff(user) && user.Role != model.RoleOrganizer {
+		if !s.PermissionsForUser(user)[PermCaptainTournamentsCreate] {
+			return nil, Forbidden("仅管理员、维护员、组织者或持有申办权限的战队队长可办赛")
+		}
+		if in.Mode != string(model.ModeCasual) && in.Mode != string(model.ModeArena) {
+			return nil, BadRequest("队长申办只开放娱乐模式与竞技场")
+		}
+		// 波 P9：队长档没有赛制选择——场次写死 1，前端弹窗也不给选。
+		in.TotalMatches = 1
+		in.Kind = string(model.KindCommunity)
+		captainPath = true
+	}
+	view, err := s.CreateTournament(user.ID, in)
+	if err != nil {
+		return nil, err
+	}
+	if captainPath && view != nil && view.Status == string(model.TStatusDraft) {
+		if err := s.DB.Model(&model.Tournament{}).
+			Where("id = ?", view.ID).
+			Update("status", model.TStatusRegistering).Error; err != nil {
+			return nil, ErrFromDB(err, "开放报名失败")
+		}
+		s.InvalidateTournaments(view.ID)
+		view.Status = string(model.TStatusRegistering)
+	}
+	// 波 P16：队长申办通道建完赛把自己的战队静默报进去（波 P11 第 7 条从
+	// CreateTournament 挪到这里）——队长建赛不用自己邀请自己；管理员 / 维护员
+	// 在后台建赛时创建者往往只是工作人员，不再自动塞队。
+	if captainPath && view != nil {
+		var created model.Tournament
+		if err := s.DB.First(&created, "id = ?", view.ID).Error; err == nil {
+			s.autoRegisterCaptainTeam(&created, user.ID)
+		}
+	}
+	return view, nil
+}
+
+// OrganizerRegistrations 是队长 / 组织者读自己赛事报名列表：归属闸 + 后台同一查询。
+func (s *Service) OrganizerRegistrations(actor *model.User, tournamentID string) ([]*AdminRegistrationView, error) {
+	if _, err := s.loadOrgTournament(actor, tournamentID); err != nil {
+		return nil, err
+	}
+	return s.AdminRegistrations(tournamentID)
+}
+
+// OrganizerRegisterTeam 是队长邀请队伍进自己赛事：归属闸换掉 registrations.manage，
+// 名额 / 复活 / 通知副作用走后台同一条核；成功后给被邀队队长发铃铛。
+func (s *Service) OrganizerRegisterTeam(actor *model.User, tournamentID, teamID, slot string) (*AdminRegistrationView, error) {
+	t, err := s.loadOrgTournament(actor, tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	view, err := s.adminRegisterTeam(actor, t.ID, teamID, slot)
+	if err != nil {
+		return nil, err
+	}
+	if view != nil && strings.TrimSpace(teamID) != "" {
+		if captainID := s.teamCaptainID(teamID); captainID != "" {
+			slotLabel := "正赛"
+			if slot == model.RegSlotSubstitute {
+				slotLabel = "替补"
+			}
+			s.notify(
+				captainID,
+				NotifyTournamentInvite,
+				"受邀参加「"+t.Title+"」",
+				"主办人把你们的队放进了参赛名单（"+slotLabel+"赛位），进赛事页确认阵容或处理邀请。",
+				"/tournaments/"+t.ID,
+			)
+		}
+	}
+	return view, nil
+}
+
+// OrganizerRegistrationAction 单条报名动作（审核 / 移出 / 恢复 / 替补顶上）的队长通道。
+func (s *Service) OrganizerRegistrationAction(actor *model.User, registrationID, action, note string) (*AdminRegistrationView, error) {
+	var reg model.Registration
+	if err := s.DB.Select("id, tournament_id").First(&reg, "id = ?", registrationID).Error; err != nil {
+		return nil, NotFound("报名不存在")
+	}
+	if _, err := s.loadOrgTournament(actor, reg.TournamentID); err != nil {
+		return nil, err
+	}
+	return s.adminRegistrationAction(actor, reg.ID, action, note)
+}
+
+// OrganizerRegistrationBulkAction 批量动作的队长通道：逐条归属校验后进后台同一条核。
+func (s *Service) OrganizerRegistrationBulkAction(actor *model.User, ids []string, action, note string) ([]*AdminRegistrationView, []BulkFailure, error) {
+	var regs []model.Registration
+	if len(ids) > 0 {
+		if err := s.DB.Select("id, tournament_id").Where("id IN ?", ids).Find(&regs).Error; err != nil {
+			return nil, nil, ErrFromDB(err, "读取报名失败")
+		}
+	}
+	tourIDs := make([]string, 0, len(regs))
+	for _, reg := range regs {
+		tourIDs = append(tourIDs, reg.TournamentID)
+	}
+	checked := make(map[string]bool, len(tourIDs))
+	for _, tourID := range tourIDs {
+		if checked[tourID] {
+			continue
+		}
+		checked[tourID] = true
+		if _, err := s.loadOrgTournament(actor, tourID); err != nil {
+			return nil, nil, err
+		}
+	}
+	return s.adminRegistrationBulkAction(actor, ids, action, note)
+}
+
+// OrganizerBulkDeleteRegistrations 移出 / 删除报名的队长通道：逐条归属校验后走后台批量核。
+func (s *Service) OrganizerBulkDeleteRegistrations(actor *model.User, ids []string) ([]BulkResult, error) {
+	var regs []model.Registration
+	if len(ids) > 0 {
+		if err := s.DB.Select("id, tournament_id").Where("id IN ?", ids).Find(&regs).Error; err != nil {
+			return nil, ErrFromDB(err, "读取报名失败")
+		}
+	}
+	checked := make(map[string]bool, len(regs))
+	for _, reg := range regs {
+		if checked[reg.TournamentID] {
+			continue
+		}
+		checked[reg.TournamentID] = true
+		if _, err := s.loadOrgTournament(actor, reg.TournamentID); err != nil {
+			return nil, err
+		}
+	}
+	return s.bulkDelete(actor, "registrations", ids)
+}

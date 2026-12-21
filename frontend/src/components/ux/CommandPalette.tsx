@@ -5,7 +5,6 @@ import {
   ArrowDown,
   ArrowUp,
   BarChart3,
-  CalendarDays,
   ChevronRight,
   CornerDownLeft,
   LayoutDashboard,
@@ -48,8 +47,8 @@ interface PageEntry {
 /** 页面组：与 AppShell 导航一一对应（含后台）。 */
 const PAGES: PageEntry[] = [
   { to: "/", labelKey: "nav.home", icon: LayoutDashboard, extra: "home index 首页 指挥中心 主页" },
-  { to: "/tournaments", labelKey: "nav.tournaments", icon: Trophy, extra: "tournament tournaments events 赛事 比赛 报名" },
-  { to: "/calendar", labelKey: "nav.calendar", icon: CalendarDays, extra: "calendar schedule 日历 赛程 报名截止" },
+  { to: "/tournaments", labelKey: "nav.tournaments", icon: Trophy, extra: "tournament tournaments events 赛事 比赛 报名 日历 赛程 calendar" },
+  { to: "/my-tournaments", labelKey: "nav.myTournaments", icon: Trophy, extra: "my-tournaments organizer 参与的赛事 我的赛事 审核中 待开始" },
   { to: "/news", labelKey: "nav.news", icon: Newspaper, extra: "news posts 资讯 新闻 公告" },
   { to: "/points", labelKey: "nav.points", icon: BarChart3, extra: "points standings ranking 积分 排名 榜单" },
   { to: "/teams", labelKey: "nav.teams", icon: Users, extra: "teams squad 战队 小队 队伍" },
@@ -255,7 +254,7 @@ export function CommandPalette() {
       <CommandDialog
         open={open}
         onOpenChange={setOpen}
-        label={`${t("common.search")} · EVO CUP`}
+        label={`${t("common.search")} · ApexNexus`}
         filter={filter}
         vimBindings={false}
         overlayClassName="fixed inset-0 z-[110] bg-void/80 backdrop-blur-sm"

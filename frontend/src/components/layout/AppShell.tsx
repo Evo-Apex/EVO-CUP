@@ -1,15 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
-  CalendarDays,
   ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageSquare,
-  Newspaper,
+  Vote,
+  Radio,
   ShieldHalf,
   Trophy,
   UserRound,
@@ -21,18 +24,26 @@ import {
 import { toast } from "sonner";
 
 import { LiveDot } from "@/components/hud";
+import { AnnouncementPopup } from "@/components/layout/AnnouncementPopup";
+import { InvitePopup } from "@/components/layout/InvitePopup";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api";
 import { useTranslation } from "react-i18next";
 import { isAdmin, useAuthStore } from "@/store/auth";
+import { setSkinRole, usePreferencesStore } from "@/store/preferences";
+import { EVO_LOGO, useSkinIcon } from "@/lib/skinIcon";
+import { useBrand } from "@/lib/brand";
 import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { GlobalRefresh } from "@/components/notifications/GlobalRefresh";
+import { useFreshMe } from "@/features/profile/useFreshMe";
 
 /* --------------------------------------------------------------------------
- * 品牌资源：站点只有一套 EVO 三平面图标
+ * 品牌资源：EVO 三平面图标来自 skinIcon，apex / ember 用品牌 app 图标
  * -------------------------------------------------------------------------- */
 
-const EVO_LOGO = "/assets/evo/evo.svg";
+const BRAND_ICON = "/assets/brand/apexnexus.png";
 
 /**
  * 不做的模块：组队大厅。
@@ -58,8 +69,9 @@ interface NavEntry {
 const NAV: NavEntry[] = [
   { to: "/", labelKey: "nav.home", icon: LayoutDashboard, end: true },
   { to: "/tournaments", labelKey: "nav.tournaments", icon: Trophy },
-  { to: "/calendar", labelKey: "nav.calendar", icon: CalendarDays },
-  { to: "/news", labelKey: "nav.news", icon: Newspaper },
+  // 波 P29：作战日历并进赛事页顶部，导航位让出来；「我的赛事」升级为全员
+  // 可见的「参与的赛事」（审核中 / 待开始 / 已结束三段归档）。
+  { to: "/casual-votes", labelKey: "nav.casualVotes", icon: Vote },
   { to: "/points", labelKey: "nav.points", icon: BarChart3 },
   { to: "/teams", labelKey: "nav.teams", icon: Users },
   { to: "/transfers", labelKey: "nav.transfers", icon: ArrowLeftRight },
@@ -74,7 +86,8 @@ const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] 
     title: "竞技",
     links: [
       { to: "/tournaments", label: "赛事矩阵" },
-      { to: "/calendar", label: "作战日历" },
+      { to: "/my-tournaments", label: "参与的赛事" },
+      { to: "/casual-votes", label: "娱乐赛投票" },
       { to: "/hall?type=lfg", label: "组队大厅" },
       { to: "/feedback", label: "反馈建议" },
     ],
@@ -97,8 +110,162 @@ const EVO_FOOTER_LINKS = FOOTER_LINKS.map((group) => ({
   links: group.links.filter((link) => !isEvoHidden(link.to)),
 })).filter((group) => group.links.length > 0);
 
+function FooterStatusList({ className }: { className?: string }) {
+  return (
+    <ul className={cn("space-y-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted", className)}>
+      <li className="flex items-center gap-2">
+        <Radio className="h-3 w-3 shrink-0 text-ion" /> SSE 实时积分 · 免刷新跳分
+      </li>
+      <li className="flex items-center gap-2">
+        <ShieldHalf className="h-3 w-3 shrink-0 text-flare" /> 房间码仅对已签到队伍可见
+      </li>
+      <li className="flex items-center gap-2">
+        <Trophy className="h-3 w-3 shrink-0 text-ember" /> ALGS 名次分 + 击杀分 + 赛点制
+      </li>
+    </ul>
+  );
+}
+
+/** APEX：4 列遥测风格 */
+function ApexFooter() {
+  return (
+    <footer className="relative border-t border-line/70 bg-panel">
+      <div className="fx-tel-line h-px w-full opacity-50" />
+      <div className="mx-auto w-full max-w-[1680px] px-4 py-10 sm:px-6 lg:px-10">
+        <div className="grid gap-8 md:grid-cols-12">
+          <div className="md:col-span-6 lg:col-span-5">
+            <div className="flex items-center gap-3">
+              <img src="/assets/brand/apexnexus.png" alt="" className="h-8 w-8 opacity-80" loading="lazy" decoding="async" />
+              <div>
+                <div className="font-display text-base font-bold uppercase tracking-[0.2em] text-ink">
+                  Apex<span className="text-ember">Nexus</span>
+                </div>
+                <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.24em] text-muted">
+                  20 队 · 60 席 · 一个指挥中枢
+                </p>
+              </div>
+            </div>
+            <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted">
+              为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。名额锁定、自动签到、房间码保险箱与 ALGS
+              计分引擎，一套流程跑完整个赛季。
+            </p>
+            <p className="mt-3 text-[12px] text-muted/80">
+              社区驱动 · 非官方粉丝项目 · 与 EA / Respawn 无隶属关系
+            </p>
+          </div>
+
+          {FOOTER_LINKS.map((group) => (
+            <div key={group.title} className="md:col-span-3 lg:col-span-2">
+              <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ember/80">
+                {group.title}
+              </div>
+              <ul className="mt-3 space-y-2">
+                {group.links.map((link) => (
+                  <li key={`${group.title}-${link.label}`}>
+                    <Link
+                      to={link.to}
+                      className="font-display text-[13px] tracking-[0.08em] text-muted transition-colors hover:text-ink"
+                    >
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+
+          <div className="md:col-span-12 lg:col-span-3">
+            <div className="font-mono text-[12px] uppercase tracking-[0.28em] text-ion/80">系统状态</div>
+            <FooterStatusList className="mt-3" />
+          </div>
+        </div>
+
+        <div className="mt-8 flex flex-col gap-2 border-t border-line/60 pt-5 font-mono text-[12px] uppercase tracking-[0.2em] text-muted sm:flex-row sm:items-center sm:justify-between">
+          <span>© {new Date().getFullYear()} ApexNexus · Community Ops System</span>
+          <span>Build for the drop · 20 teams / 60 seats</span>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+/** EMBER：居中品牌 + 缎带分隔 + 两列链接 + 暖色大圆角 */
+function EmberFooter() {
+  return (
+    <footer className="relative mt-6 overflow-hidden border-t border-line/70 bg-panel [border-top-left-radius:var(--radius-lg)] [border-top-right-radius:var(--radius-lg)]">
+      <div className="ember-divider h-[3px] w-full opacity-80" />
+      <div className="mx-auto w-full max-w-[1100px] px-4 py-14 text-center sm:px-6 lg:px-10">
+        <div className="flex flex-col items-center gap-3">
+          <img src="/assets/brand/apexnexus.png" alt="" className="h-11 w-11 opacity-90" loading="lazy" decoding="async" />
+          <div className="font-display text-xl font-bold uppercase tracking-[0.3em] text-ink">
+            Apex<span className="text-ember">Nexus</span>
+          </div>
+          <p className="font-mono text-[12px] uppercase tracking-[0.3em] text-muted">
+            20 队 · 60 席 · 一个指挥中枢
+          </p>
+        </div>
+
+        <div className="ember-divider mx-auto my-8 h-px w-full max-w-lg opacity-60" />
+
+        <p className="mx-auto max-w-xl text-[13px] leading-relaxed text-muted">
+          为 Apex 英雄社区赛而生的报名、集结与赛事实时指挥平台。名额锁定、自动签到、房间码保险箱与 ALGS
+          计分引擎，一套流程跑完整个赛季。
+        </p>
+
+        <div className="mx-auto mt-8 grid max-w-xl gap-8 text-left sm:grid-cols-2 sm:gap-6">
+          {FOOTER_LINKS.map((group) => (
+            <div key={group.title} className="[border-radius:var(--radius-lg)] bg-panel-2 px-5 py-5">
+              <div className="font-mono text-[12px] uppercase tracking-[0.3em] text-ember">
+                {group.title}
+              </div>
+              <ul className="mt-3.5 space-y-2.5">
+                {group.links.map((link) => (
+                  <li key={`${group.title}-${link.label}`}>
+                    <Link
+                      to={link.to}
+                      className="font-display text-sm tracking-[0.06em] text-muted transition-colors hover:text-ink"
+                    >
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
+          {[
+            { icon: Radio, text: "SSE 实时积分", tone: "text-ion" },
+            { icon: ShieldHalf, text: "房间码保险箱", tone: "text-flare" },
+            { icon: Trophy, text: "ALGS 计分引擎", tone: "text-ember" },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <span
+                key={item.text}
+                className="inline-flex items-center gap-2 bg-panel-2 px-4 py-2 font-mono text-[12px] uppercase tracking-[0.18em] text-muted [border-radius:999px]"
+              >
+                <Icon className={cn("h-3 w-3", item.tone)} /> {item.text}
+              </span>
+            );
+          })}
+        </div>
+
+        <p className="mt-8 text-[13px] leading-relaxed text-muted/80">
+          社区驱动 · 非官方粉丝项目 · 与 EA / Respawn 无隶属关系
+        </p>
+        <div className="mt-3 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
+          © {new Date().getFullYear()} ApexNexus · Community Ops System
+        </div>
+      </div>
+    </footer>
+  );
+}
+
 /** EVO：黑 / 白 / 蓝 三平面横条，0 圆角、左对齐大字号 */
 function EvoFooter() {
+  const brand = useBrand();
   return (
     <footer className="relative border-t border-line/70">
       <div className="mx-auto w-full max-w-[1680px] border-x border-line/60">
@@ -108,7 +275,7 @@ function EvoFooter() {
             <div className="flex items-center gap-3">
               <img src={EVO_LOGO} alt="" className="h-9 w-9" loading="lazy" decoding="async" />
               <div className="font-display text-3xl font-bold uppercase leading-none tracking-[0.08em] sm:text-4xl">
-                EVO CUP
+                {brand.name}
               </div>
             </div>
             <p className="mt-5 max-w-md text-[13px] leading-relaxed opacity-75">
@@ -162,7 +329,7 @@ function EvoFooter() {
               <li>20 队 · 名额锁定</li>
             </ul>
             <div className="mt-6 font-mono text-[12px] uppercase tracking-[0.2em] opacity-90">
-              © {new Date().getFullYear()} EVO CUP
+              © {new Date().getFullYear()} ApexNexus
             </div>
           </div>
         </div>
@@ -186,7 +353,9 @@ function NavItem({
       end={end}
       className={({ isActive }) =>
         cn(
-          "relative flex h-16 items-center px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] transition-colors",
+          // shrink-0 + nowrap：1024~1280 这一档导航被右侧簇挤压时，
+          // 标签不许折成一字一行的竖排；挤不下交给 nav 的横向滚动。
+          "relative flex h-16 shrink-0 items-center whitespace-nowrap px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] transition-colors",
           isActive ? "text-white" : "text-muted hover:text-ink",
         )
       }
@@ -213,7 +382,17 @@ export function AppShell() {
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
+  // 主题×角色矩阵闸：登录态变化时把角色喂进偏好模块，重算 SKINS 并弹走越权皮肤。
+  const skinRole = user?.role ?? null;
+  useEffect(() => {
+    setSkinRole(skinRole);
+  }, [skinRole]);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // 页签图标跟皮肤走：切到 evo 换三平面图标，切回 apex / ember 换品牌 favicon。
+  const skin = usePreferencesStore((state) => state.skin);
+  useSkinIcon(skin);
+  const isEvo = skin === "evo";
 
   useEffect(() => {
     setMenuOpen(false);
@@ -227,8 +406,54 @@ export function AppShell() {
   };
 
   const admin = isAdmin(user);
-  // 顶部导航与侧栏共用同一个口径：能办赛的人才看到「我的赛事」。
-  const organizer = admin || user?.role === "organizer";
+  // 波 P28：/auth/me 提到全局挂载——审核状态是运营在后台改的，store 里的
+  // user 原本只在 Profile / Teams 两页才刷；提到 AppShell 后任何页面
+  // （建队按钮、报名闸）都在 60s 保鲜 + 标签页回焦时跟进审核结果。
+  useFreshMe();
+  // 波 P7：顶部导航与侧栏共用同一个口径：能办赛的人才看到「我的赛事」。
+  // 队长自动授权键（captain.tournaments.manage）进来的人同样可见——
+  // 工作台内部再按 create / manage 分档。
+  const permsQuery = useQuery({
+    queryKey: ["me", "permissions"],
+    queryFn: () => api.get<{ permissions?: string[] }>("/me/permissions"),
+    enabled: Boolean(user),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const captainAllowed =
+    permsQuery.data?.permissions?.includes("captain.tournaments.manage") ?? false;
+  const organizer = admin || user?.role === "organizer" || captainAllowed;
+
+  // 导航溢出横滚（波 J3）：滚动条藏起来后大众鼠标没有 shift+滚轮可用，
+  // 溢出时两端出 Chevron 箭头，点一下平滑滚约七成屏宽。
+  const navRef = useRef<HTMLDivElement | null>(null);
+  const [navScroll, setNavScroll] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const update = () => {
+      const overflow = el.scrollWidth > el.clientWidth + 2;
+      setNavScroll({
+        left: overflow && el.scrollLeft > 2,
+        right: overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
+      });
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("resize", update);
+    return () => {
+      el.removeEventListener("scroll", update);
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  const scrollByNav = (dir: number) => {
+    const el = navRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * Math.max(240, el.clientWidth * 0.7), behavior: "smooth" });
+  };
   // 组队大厅不在这个站点：导航不渲染，路由层兜底 —— 旧收藏夹、分享出去的
   // 链接点进来也只会落到首页，不会停在一个没有入口的空壳页面上。
   if (EVO_HIDDEN_ROUTES.has(location.pathname.replace(/\/+$/, "") || "/")) {
@@ -251,12 +476,13 @@ export function AppShell() {
               <Link
                 to="/"
                 className="group flex shrink-0 items-center gap-3"
-                aria-label="EVO CUP 玩家社区首页"
+                aria-label={isEvo ? "EVO CUP 玩家社区首页" : "ApexNexus 首页"}
               >
                 <span className="relative flex h-10 w-10 items-center justify-center">
                   <span className="absolute inset-0 bg-ember/25 blur-lg opacity-60 transition-opacity duration-300 group-hover:opacity-100" />
                   <img
-                    src={EVO_LOGO}
+                    // EVO 分站换三平面图标；这里不给 alt，旁边的字标已经把品牌念出来了
+                    src={isEvo ? EVO_LOGO : BRAND_ICON}
                     alt=""
                     className="relative h-9 w-9"
                     loading="lazy"
@@ -265,35 +491,67 @@ export function AppShell() {
                 </span>
                 <span className="leading-none">
                   <span className="block font-display text-lg font-bold uppercase tracking-[0.18em] text-white">
-                    EVO CUP
+                    {isEvo ? (
+                      "EVO CUP"
+                    ) : (
+                      <>
+                        Apex<span className="text-ember">Nexus</span>
+                      </>
+                    )}
                   </span>
                   <span className="mt-1 hidden font-mono text-[11px] uppercase tracking-[0.32em] text-muted sm:block">
-                    玩家社区 · player community
+                    {isEvo ? "玩家社区 · player community" : "指挥中枢 · community ops"}
                   </span>
                 </span>
               </Link>
 
-              <nav className="hidden h-16 flex-1 items-center justify-center lg:flex">
-                {nav.map((item) => (
-                  <NavItem
-                    key={item.to}
-                    to={item.to}
-                    label={t(item.labelKey)}
-                    end={item.end}
-                  />
-                ))}
-                {organizer ? (
-                  <NavItem to="/organizer" label={t("nav.organizer", "我的赛事")} />
-                ) : null}
-                {admin ? (
-                  <a
-                    href={ADMIN_HREF}
-                    className="relative flex h-16 items-center px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft"
+              <div ref={navRef} className="relative hidden min-w-0 flex-1 lg:block">
+                <nav className="flex h-16 w-full items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {/* mx-auto 内衬：内容窄时居中；超宽时 auto 边距归零，
+                      左端也能滚到（justify-center + overflow 左端不可达的老坑）。 */}
+                  <div className="mx-auto flex items-center">
+                    {nav.map((item) => (
+                      <NavItem
+                        key={item.to}
+                        to={item.to}
+                        label={t(item.labelKey)}
+                        end={item.end}
+                      />
+                    ))}
+                    {/* 波 P29：参与的赛事对全员可见。波 P29b：办赛工作台撤出导航，
+                        并进参与的赛事页当第四个 chip（能办赛的人才出那个 chip）。 */}
+                    <NavItem to="/my-tournaments" label={t("nav.myTournaments", "参与的赛事")} />
+                    {admin ? (
+                      <a
+                        href={ADMIN_HREF}
+                        className="relative flex h-16 shrink-0 items-center whitespace-nowrap px-3 font-display text-[13px] font-semibold uppercase tracking-[0.18em] text-ember transition-colors hover:text-ember-soft"
+                      >
+                        {t("nav.admin")}
+                      </a>
+                    ) : null}
+                  </div>
+                </nav>
+                {navScroll.left ? (
+                  <button
+                    type="button"
+                    aria-label="向左滚动导航"
+                    onClick={() => scrollByNav(-1)}
+                    className="absolute left-0 top-0 z-10 flex h-16 w-9 items-center justify-center bg-gradient-to-r from-void via-void/85 to-transparent text-muted transition-colors hover:text-ink"
                   >
-                    {t("nav.admin")}
-                  </a>
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
                 ) : null}
-              </nav>
+                {navScroll.right ? (
+                  <button
+                    type="button"
+                    aria-label="向右滚动导航"
+                    onClick={() => scrollByNav(1)}
+                    className="absolute right-0 top-0 z-10 flex h-16 w-9 items-center justify-center bg-gradient-to-l from-void via-void/85 to-transparent text-muted transition-colors hover:text-ink"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
 
                 <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
                   <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[12px] uppercase tracking-[0.2em] text-muted 2xl:flex">
@@ -301,6 +559,8 @@ export function AppShell() {
                   </div>
 
                   <NotificationBell />
+                  {/* 波 P28：顶栏全局刷新（手动一键 + 1/5/15 分钟自动档）。 */}
+                  <GlobalRefresh />
                   <PreferencesMenu />
 
                   {user ? (
@@ -432,7 +692,10 @@ export function AppShell() {
           <Outlet />
         </main>
 
-        <EvoFooter />
+        <AnnouncementPopup />
+        <InvitePopup />
+
+        {skin === "ember" ? <EmberFooter /> : skin === "evo" ? <EvoFooter /> : <ApexFooter />}
       </div>
     </div>
   );

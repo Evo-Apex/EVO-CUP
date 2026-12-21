@@ -94,6 +94,12 @@ func TestAuthorizeTransferOffer(t *testing.T) {
 			code:  0,
 		},
 		{
+			// 波 O3：自由身 + 没开开关 = 入队不是转会，开关只管在队被挖角。
+			name:  "目标自由身且未开放转会也能收（入队不走开关）",
+			facts: transferOfferFacts{ActorID: "cap-a", TargetID: "u2", MyTeam: transferTestTeam("t1", "cap-a"), TargetTeam: nil, TargetOpenToTransfer: false},
+			code:  0,
+		},
+		{
 			name:  "目标就在自己队里",
 			facts: transferOfferFacts{ActorID: "cap-a", TargetID: "a1", MyTeam: transferTestTeam("t1", "cap-a", "a1"), TargetTeam: transferTestTeam("t1", "cap-a", "a1"), TargetOpenToTransfer: true},
 			code:  http.StatusConflict,

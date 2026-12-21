@@ -110,6 +110,7 @@ export function NotificationBell() {
 
   const items = listQuery.data?.items ?? [];
   const unread = listQuery.data?.unread ?? 0;
+  const total = listQuery.data?.total ?? 0;
   const badge = unread > 99 ? "99+" : String(unread);
 
   const openItem = (item: Notification) => {
@@ -142,7 +143,10 @@ export function NotificationBell() {
               通知中心
             </span>
             <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
+              {/* 波 P27：total 到手后把「就这些」和「后面还有」分开说——
+                  列表只拉最近 20 条，历史更深的别让用户以为丢了。 */}
               {unread > 0 ? `${badge} 条未读` : "全部已读"}
+              {total > items.length ? ` · 最近 ${items.length}/${total}` : ""}
             </span>
           </div>
 

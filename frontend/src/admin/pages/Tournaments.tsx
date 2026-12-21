@@ -20,6 +20,7 @@ import {
   TriangleAlert,
   Trophy,
   Upload,
+  UsersRound,
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -33,6 +34,8 @@ import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/
 import { StartTimePicker, ceilToQuarter } from "@/components/StartTimePicker";
 import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
+import { AdminStatsStrip } from "@/admin/components/AdminStats";
+import { TeamManageDialog } from "@/admin/components/TeamManageDialog";
 import {
   TOURNAMENT_KINDS,
   TOURNAMENT_MODES,
@@ -53,6 +56,7 @@ import {
 import { rewardsLocked } from "@/features/tournament/rewards";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
+import { mapOptionsForMode } from "@/lib/maps";
 import type {
   BulkDeleteResult,
   RewardItem,
@@ -79,6 +83,62 @@ import {
   Toolbar,
   ToolbarField,
 } from "../components/AdminKit";
+
+/**
+ * 地图多选 chips（波 P14 恢复）：大逃杀轮转池最多 3 张、竞技场固定图 1 张、
+ * 娱乐并集 3 张。值存逗号分隔的 id 串（与 tournaments.map 同构）。
+ * 波 P10 把这里收成单选下拉时，连内部波次标记一起漏进了标签。
+ */
+function MapMultiPicker({
+  mode,
+  value,
+  onChange,
+}: {
+  mode: TournamentMode;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const selected = value ? value.split(",").filter(Boolean) : [];
+  const toggle = (id: string) => {
+    if (selected.includes(id)) {
+      onChange(selected.filter((item) => item !== id).join(","));
+      return;
+    }
+    onChange([...selected, id].join(","));
+  };
+  return (
+    <div>
+      <div className="flex flex-wrap gap-2">
+        {mapOptionsForMode(mode).map((option) => {
+          const active = selected.includes(option.id);
+          return (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => toggle(option.id)}
+              className={cn(
+                "inline-flex h-9 items-center border px-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40",
+                active ? "border-ember bg-ember/10 text-ink" : "border-line/70 text-muted hover:text-ink",
+              )}
+            >
+              {option.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+        按模式白名单点选，可多选——呼应跳点板的选图
+      </p>
+    </div>
+  );
+}
+
+/**
+ * 逐局地图排期（波 P15）：总局数 N 个槽，每局一个白名单下拉。值存位置串
+ * （第 i 段 = 第 i+1 局，空段 = 不指定），建局时 CreateMatch 按局号自动填进
+ * 这局比赛；不指定的局回落到地图池第一张。总局数改小只截断显示，改大补空槽。
+ */
 import { EloSettingField } from "../components/EloSettingField";
 import { EntryEloField, entryEloError, entryEloNumber, entryEloOf } from "../components/EntryEloField";
 import { RewardsEditor, useRewardsForm } from "../components/RewardsEditor";
@@ -197,6 +257,8 @@ const createSchema = z
   .object({
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
+    /** 品牌主题：站点默认 ApexNexus 或专门主题 EVO CUP。 */
+    brand: z.enum(["apexnexus", "evo-cup"]),
     startsAt: startsAtField,
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
@@ -210,6 +272,12 @@ const createSchema = z
     }),
     /** 雇佣兵开关：只影响报名校验，建赛时一次定死。 */
     mercenaryEnabled: z.boolean(),
+    /** 报名审核闸（波 L）：低段位赛先审后占位。 */
+    reviewRequired: z.boolean(),
+    /** 报名关闭方式（波 P16）：fill 报满即停 / deadline 截止时间。 */
+    registrationMode: z.enum(["fill", "deadline"]),
+    /** 显式报名截止时间（波 P16）：空串 = 开赛前 3 小时。 */
+    registrationDeadline: z.string(),
     /** 只有赛点制才提交；积分制下字段隐藏，必填在 superRefine 里按赛制判断。 */
     matchPointThreshold: z
       .number({ invalid_type_error: "请填写赛点门槛" })
@@ -225,10 +293,63 @@ const createSchema = z
       .max(20, "最多 20 局")
       .optional(),
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+    /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
+    map: z.string().max(48, "地图 id 最多 48 个字符"),
+    /** 队伍名额（波 P24）：自定义总队数，缺省跟模式默认。 */
+    maxTeams: z
+      .number({ invalid_type_error: "请填写队伍名额" })
+      .int("队伍名额必须是整数")
+      .min(1, "至少 1 队")
+      .max(200, "最多 200 队"),
+    /** 公开报名名额（波 P24）：0 = 不限；例总 20 队公开 15，留 5 格给自己人。 */
+    publicTeamSlots: z
+      .number({ invalid_type_error: "请填写公开名额" })
+      .int("公开名额必须是整数")
+      .min(0, "0 表示不限")
+      .max(200, "最多 200 队"),
+    /** 单人报名（波 P24）：没有队的玩家也能以个人身份报名。 */
+    soloEnabled: z.boolean(),
+    /** 单人名额（波 P24）：单人正选上限，满了落候补，缺省 60。 */
+    soloCap: z
+      .number({ invalid_type_error: "请填写单人名额" })
+      .int("单人名额必须是整数")
+      .min(1, "至少 1 人")
+      .max(500, "最多 500 人"),
+    /** 报名形态（波 P25）：只战队 / 只单人 / 混合（总人数池，队占 3 人）。 */
+    entryMode: z.enum(["teams", "solo", "mixed"]),
+    /** 混合形态总人数（波 P25）：6-600（至少 2 队）。 */
+    totalSlots: z
+      .number({ invalid_type_error: "请填写总人数" })
+      .int("总人数必须是整数")
+      .min(6, "至少 6 人（2 队）")
+      .max(600, "最多 600 人"),
+    /** 名额公开时机（波 P26）：开赛前 N 小时公开已确认数据，0 = 全程公开。 */
+    revealLeadHours: z
+      .number({ invalid_type_error: "请填写公开时机" })
+      .int("公开时机必须是整数")
+      .min(0, "0 = 全程公开")
+      .max(168, "最多 168 小时（7 天）"),
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
     requireThresholdWhenMatchPoint(values, ctx);
+    // 波 P25：公开名额上限跟形态走——teams 按队数、solo 按单人名额、mixed 按总人数。
+    const pubLimit =
+      values.entryMode === "teams"
+        ? values.maxTeams
+        : values.entryMode === "solo"
+          ? values.soloCap
+          : values.totalSlots;
+    if (values.publicTeamSlots > 0 && values.publicTeamSlots > pubLimit) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["publicTeamSlots"],
+        message:
+          values.entryMode === "teams"
+            ? "公开名额不能大于队伍名额"
+            : "公开名额不能大于总人数",
+      });
+    }
   });
 
 type CreateValues = z.infer<typeof createSchema>;
@@ -237,6 +358,7 @@ const editSchema = z
   .object({
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
+    brand: z.enum(["apexnexus", "evo-cup"]),
     format: z.enum(["points", "match_point"]),
     entryElo: entryEloField,
     eloEnabled: z.boolean(),
@@ -246,6 +368,9 @@ const editSchema = z
       if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
     }),
     mercenaryEnabled: z.boolean(),
+    reviewRequired: z.boolean(),
+    registrationMode: z.enum(["fill", "deadline"]),
+    registrationDeadline: z.string(),
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
     startsAt: z
@@ -253,6 +378,43 @@ const editSchema = z
       .min(1, "请选择开赛时间")
       .refine((value) => !Number.isNaN(new Date(value).getTime()), "开赛时间格式无效"),
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+    /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
+    map: z.string().max(48, "地图 id 最多 48 个字符"),
+    /** 队伍名额（波 P24）：与创建对话框同口径，存量赛事也能改。 */
+    maxTeams: z
+      .number({ invalid_type_error: "请填写队伍名额" })
+      .int("队伍名额必须是整数")
+      .min(1, "至少 1 队")
+      .max(200, "最多 200 队"),
+    /** 公开报名名额（波 P24）：0 = 不限。 */
+    publicTeamSlots: z
+      .number({ invalid_type_error: "请填写公开名额" })
+      .int("公开名额必须是整数")
+      .min(0, "0 表示不限")
+      .max(200, "最多 200 队"),
+    /** 单人报名（波 P24）。 */
+    soloEnabled: z.boolean(),
+    /** 单人名额（波 P24）：缺省 60。 */
+    soloCap: z
+      .number({ invalid_type_error: "请填写单人名额" })
+      .int("单人名额必须是整数")
+      .min(1, "至少 1 人")
+      .max(500, "最多 500 人"),
+    /** 报名形态（波 P25）：只战队 / 只单人 / 混合。 */
+    entryMode: z.enum(["teams", "solo", "mixed"]),
+    /** 混合形态总人数（波 P25）：6-600。 */
+    totalSlots: z
+      .number({ invalid_type_error: "请填写总人数" })
+      .int("总人数必须是整数")
+      .min(6, "至少 6 人（2 队）")
+      .max(600, "最多 600 人"),
+    /** 名额公开时机（波 P26）：开赛前 N 小时公开已确认数据，0 = 全程公开。 */
+    revealLeadHours: z
+      .number({ invalid_type_error: "请填写公开时机" })
+      .int("公开时机必须是整数")
+      .min(0, "0 = 全程公开")
+      .max(168, "最多 168 小时（7 天）"),
+
     totalMatches: z
       .number({ invalid_type_error: "请填写总局数" })
       .int("总局数必须是整数")
@@ -269,6 +431,22 @@ const editSchema = z
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
+    const pubLimit =
+      values.entryMode === "teams"
+        ? values.maxTeams
+        : values.entryMode === "solo"
+          ? values.soloCap
+          : values.totalSlots;
+    if (values.publicTeamSlots > 0 && values.publicTeamSlots > pubLimit) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["publicTeamSlots"],
+        message:
+          values.entryMode === "teams"
+            ? "公开名额不能大于队伍名额"
+            : "公开名额不能大于总人数",
+      });
+    }
   });
 
 type EditValues = z.infer<typeof editSchema>;
@@ -280,6 +458,7 @@ type EditValues = z.infer<typeof editSchema>;
  */
 const cloneSchema = z.object({
   title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
+  brand: z.enum(["apexnexus", "evo-cup"]),
   startsAt: startsAtField,
 });
 
@@ -295,6 +474,7 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
   const title = base ? `${base.slice(0, 60 - CLONE_SUFFIX.length)}${CLONE_SUFFIX}` : "";
   return {
     title,
+    brand: tournament?.brand === "evo-cup" ? "evo-cup" : "apexnexus",
     startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + CLONE_START_OFFSET_MS))),
   };
 }
@@ -303,10 +483,14 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
 interface EditSnapshot {
   title: string;
   description: string;
+  brand: string;
   format: string;
   kind: string;
   mode: string;
   mercenaryEnabled: boolean;
+  reviewRequired: boolean;
+  registrationMode: "fill" | "deadline";
+  registrationDeadline: string;
   startsAtLocal: string;
   totalMatches: number;
   matchPointThreshold: number;
@@ -317,12 +501,18 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
   return {
     title: tournament?.title ?? "",
     description: tournament?.description ?? "",
+    brand: tournament?.brand ?? "apexnexus",
     format: tournament?.format ?? "match_point",
     // 老赛事（改造前落库）没有 kind/mode 字段，按接口默认值兜底：
     // 社区 + 大逃杀，和创建接口的默认值一致。
     kind: tournament?.kind ?? "community",
     mode: tournament?.mode ?? "battle_royale",
     mercenaryEnabled: tournament?.mercenaryEnabled ?? false,
+    reviewRequired: tournament?.reviewRequired ?? false,
+    registrationMode: tournament?.registrationMode ?? "fill",
+    registrationDeadline: tournament?.registrationDeadline
+      ? toLocalInput(new Date(tournament.registrationDeadline))
+      : "",
     startsAtLocal: tournament?.startsAt ? toLocalInput(new Date(tournament.startsAt)) : "",
     totalMatches: tournament?.totalMatches ?? DEFAULT_TOTAL_MATCHES,
     matchPointThreshold: tournament?.matchPointThreshold ?? 50,
@@ -334,6 +524,7 @@ function buildCreateDefaults(): CreateValues {
   return {
     title: "",
     description: "",
+    brand: "apexnexus",
     startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + 24 * 60 * 60 * 1000))),
     // 后台是官方控制台，默认建官方赛；社区赛走办赛申请流程，也能在这里手动改。
     kind: "official",
@@ -344,9 +535,22 @@ function buildCreateDefaults(): CreateValues {
     eloWeight: 1,
     landing: DEFAULT_LANDING,
     mercenaryEnabled: false,
+    reviewRequired: false,
+    registrationMode: "fill",
+    registrationDeadline: "",
     matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
     totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
+    map: "",
+    maxTeams: 20,
+    publicTeamSlots: 0,
+    soloEnabled: false,
+    soloCap: 60,
+    // 波 P25：形态默认只战队；混合总人数默认 60（20 队折算）。
+    entryMode: "teams",
+    totalSlots: 60,
+    // 波 P26：名额公开时机默认开赛前 24 小时。
+    revealLeadHours: 24,
   };
 }
 
@@ -356,18 +560,44 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
   return {
     title: snapshot.title,
     description: snapshot.description,
+    brand: snapshot.brand === "evo-cup" ? "evo-cup" : "apexnexus",
     format: snapshot.format === "points" ? "points" : "match_point",
     entryElo: entryEloOf(tournament?.minAverageElo),
     eloEnabled: tournament?.eloEnabled ?? false,
     eloWeight: tournament?.eloWeight ?? 1,
     landing: landingSettingOf(tournament),
     mercenaryEnabled: snapshot.mercenaryEnabled,
+    reviewRequired: snapshot.reviewRequired,
+    registrationMode: snapshot.registrationMode,
+    registrationDeadline: snapshot.registrationDeadline,
     kind: snapshot.kind === "official" ? "official" : "community",
     mode: (["battle_royale", "casual", "arena"].includes(snapshot.mode)
       ? snapshot.mode
       : "battle_royale") as TournamentMode,
     startsAt: snapshot.startsAtLocal,
     roomCode: "",
+    map: tournament?.map ?? "",
+
+    maxTeams: tournament?.maxTeams ?? 20,
+    publicTeamSlots: tournament?.publicTeamSlots ?? 0,
+    soloEnabled: tournament?.soloEnabled ?? false,
+    soloCap: tournament?.soloCap ?? 60,
+    // 波 P25：形态回显（缺省按 soloEnabled 派生）；总人数缺省按 20 队折算。
+    entryMode:
+      tournament?.entryMode === "teams" ||
+      tournament?.entryMode === "solo" ||
+      tournament?.entryMode === "mixed"
+        ? tournament.entryMode
+        : tournament?.soloEnabled
+          ? "mixed"
+          : "teams",
+    totalSlots:
+      tournament?.totalSlots && tournament.totalSlots > 0
+        ? tournament.totalSlots
+        : (tournament?.maxTeams ?? 20) * 3 + (tournament?.soloCap ?? 60),
+    // 波 P26：公开时机回显（后端缺省 24）。
+    revealLeadHours: tournament?.revealLeadHours ?? 24,
+
     totalMatches: snapshot.totalMatches,
     matchPointThreshold: snapshot.matchPointThreshold,
     status: status && isPatchableStatus(status) ? (status as EditValues["status"]) : "",
@@ -405,8 +635,8 @@ function NewTournamentDialog({
     if (!eloTouched) setValue("eloEnabled", eloDefault);
   }, [eloDefault, eloTouched, setValue]);
 
-  // 队伍上限跟着比赛模式走，不用填（2026-12-16 维护者定的）
-  const rewardsForm = useRewardsForm(tournamentModeDefaultTeams(watch("mode")));
+  // 波 P24：队伍名额可自定义了，奖励名次表跟着表单里的名额走（不再跟模式默认）。
+  const rewardsForm = useRewardsForm(watch("maxTeams"));
 
   useEffect(() => {
     if (!open) return;
@@ -439,6 +669,7 @@ function NewTournamentDialog({
   const mutation = useMutation({
     mutationFn: (payload: {
       title: string;
+      brand: string;
       description?: string;
       startsAt: string;
       kind: TournamentKind;
@@ -453,9 +684,21 @@ function NewTournamentDialog({
       landingLead: number;
       landingSeconds: number;
       mercenaryEnabled: boolean;
+      reviewRequired: boolean;
+      registrationMode: "fill" | "deadline";
+      registrationDeadline?: string;
       matchPointThreshold?: number;
       totalMatches?: number;
       roomCode?: string;
+      map: string;
+      // 波 P24/P25：参赛名额与报名形态（soloEnabled 由后端按形态派生，不再提交）。
+      maxTeams: number;
+      publicTeamSlots: number;
+      soloCap?: number;
+      entryMode: "teams" | "solo" | "mixed";
+      totalSlots?: number;
+      revealLeadHours: number;
+
       rewardType: RewardType;
       rewards: RewardItem[];
     }) => api.post<TournamentView>("/admin/tournaments", payload),
@@ -479,6 +722,7 @@ function NewTournamentDialog({
     mutation.mutate({
       ...rewardsForm.payload(),
       title: values.title.trim(),
+      brand: values.brand,
       startsAt: new Date(values.startsAt).toISOString(),
       kind: values.kind,
       mode: values.mode,
@@ -488,6 +732,11 @@ function NewTournamentDialog({
       eloWeight: values.eloWeight,
       ...values.landing,
       mercenaryEnabled: values.mercenaryEnabled,
+      reviewRequired: values.reviewRequired,
+      registrationMode: values.registrationMode,
+      ...(values.registrationDeadline
+        ? { registrationDeadline: new Date(values.registrationDeadline).toISOString() }
+        : {}),
       // 赛点制不提交总局数：留空后端会按默认 6 落库，传旧值反而会凭空改赛程长度。
       // 积分制不提交赛点门槛：计分用不到它。
       ...(values.format === "points"
@@ -495,6 +744,15 @@ function NewTournamentDialog({
         : { matchPointThreshold: values.matchPointThreshold }),
       ...(description ? { description } : {}),
       ...(roomCode ? { roomCode } : {}),
+      map: values.map ?? "",
+      // 波 P24/P25：参赛名额 —— 形态 / 对应配额字段 / 公开名额（0=不限）。
+      maxTeams: values.maxTeams,
+      publicTeamSlots: values.publicTeamSlots,
+      entryMode: values.entryMode,
+      ...(values.entryMode === "solo" ? { soloCap: values.soloCap } : {}),
+      ...(values.entryMode === "mixed" ? { totalSlots: values.totalSlots } : {}),
+      // 波 P26：名额公开时机（开赛前 N 小时公开已确认数据，0 = 全程公开）。
+      revealLeadHours: values.revealLeadHours,
     });
   });
   // 别的字段填错时 handleSubmit 不会往下走，先查一遍奖励，报错才能一次都显示出来
@@ -536,6 +794,18 @@ function NewTournamentDialog({
         </Field>
 
         <Field>
+          <Label htmlFor="nt-brand">品牌主题</Label>
+          <Select id="nt-brand" {...register("brand")}>
+            <option value="apexnexus">ApexNexus（站点默认）</option>
+            <option value="evo-cup">EVO CUP（专门主题）</option>
+          </Select>
+          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+            专门主题的赛事页与 SEO 用 EVO CUP 的名称 / logo / 文案
+          </p>
+          <FieldError>{errors.brand?.message}</FieldError>
+        </Field>
+
+        <Field>
           <Label htmlFor="nt-desc">赛事说明</Label>
           <Textarea
             id="nt-desc"
@@ -571,7 +841,22 @@ function NewTournamentDialog({
             <Select
               id="nt-mode"
               value={mode}
-              onChange={(event) => setValue("mode", event.target.value as TournamentMode, { shouldDirty: true })}
+              onChange={(event) => {
+                const next = event.target.value as TournamentMode;
+                setValue("mode", next, { shouldDirty: true });
+                // 换模式时旧地图可能不在新白名单里：留下在的。
+                const kept = (watch("map") || "")
+                  .split(",")
+                  .filter((item) => item && mapOptionsForMode(next).some((option) => option.id === item));
+                setValue("map", kept.join(","), { shouldDirty: true });
+                // 波 P11：切到娱乐 / 竞技场 → 赛制锁常规积分制 + 局数 1。
+                if (next !== "battle_royale") {
+                  setValue("format", "points", { shouldDirty: true });
+                  setValue("totalMatches", 1, { shouldDirty: true });
+                }
+                // 波 P24：换模式把队伍名额拉回新模式默认（可再手改）。
+                setValue("maxTeams", tournamentModeDefaultTeams(next), { shouldDirty: true });
+              }}
             >
               {TOURNAMENT_MODES.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -581,7 +866,19 @@ function NewTournamentDialog({
             </Select>
             <FieldError>{errors.mode?.message}</FieldError>
           </Field>
+
+          <Field>
+            <Label>地图</Label>
+            <MapMultiPicker
+              mode={mode}
+              value={watch("map") ?? ""}
+              onChange={(next) => setValue("map", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+            />
+            <FieldError>{errors.map?.message}</FieldError>
+          </Field>
         </div>
+
+
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
@@ -604,19 +901,204 @@ function NewTournamentDialog({
           />
         </div>
 
+        {/* 波 P16：报名关闭方式——fill 报满即停（老行为）/ deadline 截止时间模式。
+            波 P17 审查：挪到开赛时间正下方——截止默认锚在开赛前，两者联动放一起才不忽略。 */}
+        <div className="space-y-2 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-medium text-ink">报名关闭方式</span>
+            <div className="ml-auto flex overflow-hidden border border-line/70">
+              {([["fill", "报满即停"], ["deadline", "截止时间"]] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`px-2.5 py-1 text-[12px] ${
+                    watch("registrationMode") === value
+                      ? "bg-[color:var(--accent)] text-white"
+                      : "text-muted hover:text-ink"
+                  }`}
+                  onClick={() => setValue("registrationMode", value, { shouldDirty: true })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="text-[12px] leading-relaxed text-muted">
+            {watch("registrationMode") === "fill"
+              ? "报满自动截止：确认队伍到上限就关报名。截止时间模式报满转候补，审核剔除释放席位后还能继续报、继续补。"
+              : "截止时间模式：窗口内不封顶，报满转候补；审核剔除释放席位后，后面的人还能继续补位。"}
+          </p>
+          {watch("registrationMode") === "deadline" ? (
+            <input
+              type="datetime-local"
+              className="w-full border border-line/70 bg-panel-2 px-3 py-2 text-[13px] text-ink"
+              {...register("registrationDeadline")}
+            />
+          ) : (
+            <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
+          )}
+        </div>
+
+        {/* 波 P25：参赛名额 —— 三态报名形态 + 按形态出对应配额字段。 */}
+        <div className="space-y-3 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <span className="text-[13px] font-medium text-ink">参赛名额</span>
+          <div className="grid grid-cols-3 gap-1">
+            {([
+              ["teams", "只战队报名", "按队数配额"],
+              ["solo", "只单人报名", "按人数配额"],
+              ["mixed", "混合报名", "总人数 · 队占 3 人"],
+            ] as const).map(([val, label, hint]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setValue("entryMode", val, { shouldDirty: true })}
+                className={`border px-2 py-1.5 text-left transition-colors ${
+                  watch("entryMode") === val
+                    ? "border-ember/70 bg-ember/10"
+                    : "border-line/70 hover:border-line"
+                }`}
+              >
+                <span className="block text-[12px] font-medium text-ink">{label}</span>
+                <span className="block text-[10px] text-muted">{hint}</span>
+              </button>
+            ))}
+          </div>
+          {watch("entryMode") === "teams" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="nt-max-teams">队伍名额</Label>
+                <Input
+                  id="nt-max-teams"
+                  type="number"
+                  min={1}
+                  max={200}
+                  className="font-mono tabular-nums"
+                  {...register("maxTeams", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  队伍总名额
+                </p>
+                <FieldError>{errors.maxTeams?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="nt-public-slots">公开报名名额</Label>
+                <Input
+                  id="nt-public-slots"
+                  type="number"
+                  min={0}
+                  max={200}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：队 · 留几格给自己人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          ) : watch("entryMode") === "solo" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="nt-solo-cap">单人名额</Label>
+                <Input
+                  id="nt-solo-cap"
+                  type="number"
+                  min={1}
+                  max={500}
+                  className="font-mono tabular-nums"
+                  {...register("soloCap", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  总人数 · 满了落候补 · 默认 60
+                </p>
+                <FieldError>{errors.soloCap?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="nt-public-slots">公开报名名额</Label>
+                <Input
+                  id="nt-public-slots"
+                  type="number"
+                  min={0}
+                  max={500}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="nt-total-slots">总人数</Label>
+                <Input
+                  id="nt-total-slots"
+                  type="number"
+                  min={6}
+                  max={600}
+                  className="font-mono tabular-nums"
+                  {...register("totalSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  队占 3 人 · 单人占 1 人 · 6-600
+                </p>
+                <FieldError>{errors.totalSlots?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="nt-public-slots">公开报名名额</Label>
+                <Input
+                  id="nt-public-slots"
+                  type="number"
+                  min={0}
+                  max={600}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：人 · 留几格给自己人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          )}
+          {/* 波 P26：名额公开时机 —— 三形态共用；0 = 全程公开已确认数据。 */}
+          <div className="max-w-52 border-t border-line/60 pt-2.5">
+            <Label htmlFor="nt-reveal">名额公开时机</Label>
+            <Input
+              id="nt-reveal"
+              type="number"
+              min={0}
+              max={168}
+              className="font-mono tabular-nums"
+              {...register("revealLeadHours", { valueAsNumber: true })}
+            />
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              开赛前 N 小时公开已确认数据 · 0 = 全程公开 · 默认 24
+            </p>
+            <FieldError>{errors.revealLeadHours?.message}</FieldError>
+          </div>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-3">
           <Field>
             <Label htmlFor="nt-format">赛制</Label>
             <Select
               id="nt-format"
               value={format}
+              disabled={mode !== "battle_royale"}
               onChange={(event) => changeFormat(event.target.value as CreateValues["format"])}
             >
               <option value="match_point">ALGS 赛点制</option>
               <option value="points">常规积分制</option>
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              {format === "points" ? `积分制需填总局数 · 默认 ${DEFAULT_TOTAL_MATCHES}` : "赛点制不设总局数"}
+              {mode !== "battle_royale"
+                ? "娱乐 / 竞技场固定常规积分制"
+                : format === "points"
+                  ? `积分制需填总局数 · 默认 ${DEFAULT_TOTAL_MATCHES}`
+                  : "赛点制不设总局数"}
             </p>
             <FieldError>{errors.format?.message}</FieldError>
           </Field>
@@ -666,12 +1148,15 @@ function NewTournamentDialog({
 
         <RewardsEditor id="nt-reward" form={rewardsForm} />
 
-        <LandingSettingField
-          id="nt-landing"
-          value={watch("landing")}
-          error={isSubmitted ? (errors.landing?.message as string | undefined) : undefined}
-          onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: isSubmitted })}
-        />
+        {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
+        {mode === "battle_royale" ? (
+          <LandingSettingField
+            id="nt-landing"
+            value={watch("landing")}
+            error={isSubmitted ? (errors.landing?.message as string | undefined) : undefined}
+            onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+          />
+        ) : null}
 
         <EloSettingField
           id="nt-elo-weight"
@@ -694,6 +1179,20 @@ function NewTournamentDialog({
             <span className="block text-[13px] font-medium text-ink">启用雇佣兵</span>
             <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
               每队首发最多 2 名雇佣兵。关闭后报名校验要求 3 名本队成员。
+            </span>
+          </span>
+        </label>
+
+        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+            {...register("reviewRequired")}
+          />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+              低段位赛要人工过材料：开了之后新报名先审后占位；后台手动添加的队直接记通过。
             </span>
           </span>
         </label>
@@ -785,6 +1284,7 @@ function EditTournamentDialog({
     const original = snapshotOf(tournament);
     const payload: Record<string, unknown> = {};
     if (values.title.trim() !== original.title) payload.title = values.title.trim();
+    if (values.brand !== original.brand) payload.brand = values.brand;
     if (values.description.trim() !== original.description) {
       payload.description = values.description.trim();
     }
@@ -798,10 +1298,54 @@ function EditTournamentDialog({
     if (values.mercenaryEnabled !== original.mercenaryEnabled) {
       payload.mercenaryEnabled = values.mercenaryEnabled;
     }
+    if (values.reviewRequired !== original.reviewRequired) {
+      payload.reviewRequired = values.reviewRequired;
+    }
+    if (values.registrationMode !== original.registrationMode) {
+      payload.registrationMode = values.registrationMode;
+    }
+    // 波 P16：截止时间改动才提交；空串 = 清除显式截止时间（回到开赛前 3 小时）。
+    const deadlineISO = values.registrationDeadline
+      ? new Date(values.registrationDeadline).toISOString()
+      : "";
+    if (deadlineISO !== (original.registrationDeadline ?? "")) {
+      payload.registrationDeadline = deadlineISO || null;
+    }
     if (values.startsAt !== original.startsAtLocal) {
       payload.startsAt = new Date(values.startsAt).toISOString();
     }
     if (values.roomCode.trim()) payload.roomCode = values.roomCode.trim();
+    // 波 P10：地图改动才提交；空串也是合法改动（清掉已选地图）。
+    if ((values.map ?? "") !== (tournament?.map ?? "")) payload.map = values.map ?? "";
+    // 波 P24/P25：参赛名额改动才提交（后端 PATCH 已支持形态 + 配额全字段）。
+    if (values.maxTeams !== (tournament?.maxTeams ?? 20)) payload.maxTeams = values.maxTeams;
+    if (values.publicTeamSlots !== (tournament?.publicTeamSlots ?? 0)) {
+      payload.publicTeamSlots = values.publicTeamSlots;
+    }
+    // 波 P25：形态 diff——派生当前形态（缺省按 soloEnabled），改了才提交。
+    const currentMode =
+      tournament?.entryMode === "teams" ||
+      tournament?.entryMode === "solo" ||
+      tournament?.entryMode === "mixed"
+        ? tournament.entryMode
+        : tournament?.soloEnabled
+          ? "mixed"
+          : "teams";
+    if (values.entryMode !== currentMode) payload.entryMode = values.entryMode;
+    if (
+      values.entryMode === "mixed" &&
+      values.totalSlots !== (tournament?.totalSlots ?? 0)
+    ) {
+      payload.totalSlots = values.totalSlots;
+    }
+    if (values.entryMode === "solo" && values.soloCap !== (tournament?.soloCap ?? 60)) {
+      payload.soloCap = values.soloCap;
+    }
+    // 波 P26：名额公开时机改动才提交（0 = 全程公开）。
+    if (values.revealLeadHours !== (tournament?.revealLeadHours ?? 24)) {
+      payload.revealLeadHours = values.revealLeadHours;
+    }
+
     // 只有积分制才提交总局数：赛点制下列表里的局数只用来显示「已打 X 局」，
     // 回写会把赛点封盘的赛程长度改掉。
     if (values.format === "points" && values.totalMatches !== original.totalMatches) {
@@ -886,6 +1430,15 @@ function EditTournamentDialog({
         </Field>
 
         <Field>
+          <Label htmlFor="et-brand">品牌主题</Label>
+          <Select id="et-brand" {...register("brand")}>
+            <option value="apexnexus">ApexNexus（站点默认）</option>
+            <option value="evo-cup">EVO CUP（专门主题）</option>
+          </Select>
+          <FieldError>{errors.brand?.message}</FieldError>
+        </Field>
+
+        <Field>
           <Label htmlFor="et-desc">赛事说明</Label>
           <Textarea
             id="et-desc"
@@ -903,13 +1456,18 @@ function EditTournamentDialog({
             <Select
               id="et-format"
               value={format}
+              disabled={mode !== "battle_royale"}
               onChange={(event) => changeFormat(event.target.value as EditValues["format"])}
             >
               <option value="match_point">ALGS 赛点制</option>
               <option value="points">常规积分制</option>
             </Select>
             <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-              {format === "points" ? "积分制按总局数排满赛程" : "赛点制达到门槛即封盘，不设总局数"}
+              {mode !== "battle_royale"
+                ? "娱乐 / 竞技场固定常规积分制"
+                : format === "points"
+                  ? "积分制按总局数排满赛程"
+                  : "赛点制达到门槛即封盘，不设总局数"}
             </p>
             <FieldError>{errors.format?.message}</FieldError>
           </Field>
@@ -944,7 +1502,20 @@ function EditTournamentDialog({
             <Select
               id="et-mode"
               value={mode}
-              onChange={(event) => setValue("mode", event.target.value as TournamentMode, { shouldDirty: true })}
+              onChange={(event) => {
+                const next = event.target.value as TournamentMode;
+                setValue("mode", next, { shouldDirty: true });
+                // 换模式时旧地图可能不在新白名单里：留下在的。
+                const kept = (getValues("map") || "")
+                  .split(",")
+                  .filter((item) => item && mapOptionsForMode(next).some((option) => option.id === item));
+                setValue("map", kept.join(","), { shouldDirty: true });
+                // 波 P11：切到娱乐 / 竞技场 → 赛制锁常规积分制 + 局数 1。
+                if (next !== "battle_royale") {
+                  setValue("format", "points", { shouldDirty: true });
+                  setValue("totalMatches", 1, { shouldDirty: true });
+                }
+              }}
             >
               {TOURNAMENT_MODES.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -954,7 +1525,19 @@ function EditTournamentDialog({
             </Select>
             <FieldError>{errors.mode?.message}</FieldError>
           </Field>
+
+          <Field>
+            <Label>地图</Label>
+            <MapMultiPicker
+              mode={mode}
+              value={watch("map") ?? ""}
+              onChange={(next) => setValue("map", next, { shouldDirty: true, shouldValidate: isSubmitted })}
+            />
+            <FieldError>{errors.map?.message}</FieldError>
+          </Field>
         </div>
+
+
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
@@ -966,6 +1549,186 @@ function EditTournamentDialog({
             />
             <FieldError>{errors.startsAt?.message}</FieldError>
           </Field>
+        </div>
+
+        {/* 波 P16：报名关闭方式——fill 报满即停（老行为）/ deadline 截止时间模式。
+            波 P17 审查：挪到开赛时间正下方——截止默认锚在开赛前，两者联动放一起才不忽略。 */}
+        <div className="space-y-2 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-medium text-ink">报名关闭方式</span>
+            <div className="ml-auto flex overflow-hidden border border-line/70">
+              {([["fill", "报满即停"], ["deadline", "截止时间"]] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`px-2.5 py-1 text-[12px] ${
+                    watch("registrationMode") === value
+                      ? "bg-[color:var(--accent)] text-white"
+                      : "text-muted hover:text-ink"
+                  }`}
+                  onClick={() => setValue("registrationMode", value, { shouldDirty: true })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="text-[12px] leading-relaxed text-muted">
+            {watch("registrationMode") === "fill"
+              ? "报满自动截止：确认队伍到上限就关报名。截止时间模式报满转候补，审核剔除释放席位后还能继续报、继续补。"
+              : "截止时间模式：窗口内不封顶，报满转候补；审核剔除释放席位后，后面的人还能继续补位。"}
+          </p>
+          {watch("registrationMode") === "deadline" ? (
+            <input
+              type="datetime-local"
+              className="w-full border border-line/70 bg-panel-2 px-3 py-2 text-[13px] text-ink"
+              {...register("registrationDeadline")}
+            />
+          ) : (
+            <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
+          )}
+        </div>
+
+        {/* 波 P25：参赛名额 —— 存量赛事也能改形态与配额（队/人单位跟形态走）。 */}
+        <div className="space-y-3 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <span className="text-[13px] font-medium text-ink">参赛名额</span>
+          <div className="grid grid-cols-3 gap-1">
+            {([
+              ["teams", "只战队报名", "按队数配额"],
+              ["solo", "只单人报名", "按人数配额"],
+              ["mixed", "混合报名", "总人数 · 队占 3 人"],
+            ] as const).map(([val, label, hint]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setValue("entryMode", val, { shouldDirty: true })}
+                className={`border px-2 py-1.5 text-left transition-colors ${
+                  watch("entryMode") === val
+                    ? "border-ember/70 bg-ember/10"
+                    : "border-line/70 hover:border-line"
+                }`}
+              >
+                <span className="block text-[12px] font-medium text-ink">{label}</span>
+                <span className="block text-[10px] text-muted">{hint}</span>
+              </button>
+            ))}
+          </div>
+          {watch("entryMode") === "teams" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="et-max-teams">队伍名额</Label>
+                <Input
+                  id="et-max-teams"
+                  type="number"
+                  min={1}
+                  max={200}
+                  className="font-mono tabular-nums"
+                  {...register("maxTeams", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  队伍总名额
+                </p>
+                <FieldError>{errors.maxTeams?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="et-public-slots">公开报名名额</Label>
+                <Input
+                  id="et-public-slots"
+                  type="number"
+                  min={0}
+                  max={200}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：队 · 留几格给自己人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          ) : watch("entryMode") === "solo" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="et-solo-cap">单人名额</Label>
+                <Input
+                  id="et-solo-cap"
+                  type="number"
+                  min={1}
+                  max={500}
+                  className="font-mono tabular-nums"
+                  {...register("soloCap", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  总人数 · 满了落候补 · 默认 60
+                </p>
+                <FieldError>{errors.soloCap?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="et-public-slots">公开报名名额</Label>
+                <Input
+                  id="et-public-slots"
+                  type="number"
+                  min={0}
+                  max={500}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="et-total-slots">总人数</Label>
+                <Input
+                  id="et-total-slots"
+                  type="number"
+                  min={6}
+                  max={600}
+                  className="font-mono tabular-nums"
+                  {...register("totalSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  队占 3 人 · 单人占 1 人 · 6-600
+                </p>
+                <FieldError>{errors.totalSlots?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="et-public-slots">公开报名名额</Label>
+                <Input
+                  id="et-public-slots"
+                  type="number"
+                  min={0}
+                  max={600}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：人 · 留几格给自己人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          )}
+          {/* 波 P26：名额公开时机 —— 三形态共用；0 = 全程公开已确认数据。 */}
+          <div className="max-w-52 border-t border-line/60 pt-2.5">
+            <Label htmlFor="et-reveal">名额公开时机</Label>
+            <Input
+              id="et-reveal"
+              type="number"
+              min={0}
+              max={168}
+              className="font-mono tabular-nums"
+              {...register("revealLeadHours", { valueAsNumber: true })}
+            />
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              开赛前 N 小时公开已确认数据 · 0 = 全程公开 · 默认 24
+            </p>
+            <FieldError>{errors.revealLeadHours?.message}</FieldError>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -1059,14 +1822,31 @@ function EditTournamentDialog({
           </span>
         </label>
 
-        <LandingSettingField
-          id="et-landing"
-          value={watch("landing")}
-          teams={tournament?.maxTeams}
-          locked={!landingOpen}
-          error={errors.landing?.message as string | undefined}
-          onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: true })}
-        />
+        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+            {...register("reviewRequired")}
+          />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+              低段位赛要人工过材料：开了之后新报名先审后占位；后台手动添加的队直接记通过。
+            </span>
+          </span>
+        </label>
+
+        {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
+        {mode === "battle_royale" ? (
+          <LandingSettingField
+            id="et-landing"
+            value={watch("landing")}
+            teams={tournament?.maxTeams}
+            locked={!landingOpen}
+            error={errors.landing?.message as string | undefined}
+            onChange={(next) => setValue("landing", next, { shouldDirty: true, shouldValidate: true })}
+          />
+        ) : null}
 
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
           只提交改动过的字段 · PATCH /api/admin/tournaments/:id
@@ -1112,7 +1892,7 @@ function CloneTournamentDialog({
   }, [open, tournament?.id, reset]);
 
   const mutation = useMutation({
-    mutationFn: (vars: { id: string; payload: { title: string; startsAt: string } }) =>
+    mutationFn: (vars: { id: string; payload: { title: string; brand: string; startsAt: string } }) =>
       api.post<TournamentView>(`/admin/tournaments/${vars.id}/clone`, vars.payload),
     onSuccess: (created) => {
       toast.success(`已复制为《${created.title}》，准备好后在列表里点「开放报名」`);
@@ -1133,6 +1913,7 @@ function CloneTournamentDialog({
       id: tournament.id,
       payload: {
         title: values.title.trim(),
+        brand: values.brand,
         startsAt: new Date(values.startsAt).toISOString(),
       },
     });
@@ -1554,9 +2335,12 @@ export default function Tournaments() {
 
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [kindFilter, setKindFilter] = useState<string>("all");
+  // 波 P11：默认只看官方赛事，社区 / 全部手动切。
+  const [kindFilter, setKindFilter] = useState<string>("official");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<AdminTournament | null>(null);
+  /** 战队管理弹窗的目标赛事：手动添加 / 删除参赛队用。 */
+  const [manage, setManage] = useState<AdminTournament | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminTournament | null>(null);
   const [opening, setOpening] = useState<AdminTournament | null>(null);
@@ -1611,7 +2395,7 @@ export default function Tournaments() {
   const resetFilters = () => {
     setKeyword("");
     setStatusFilter("all");
-    setKindFilter("all");
+    setKindFilter("official");
   };
 
   const openEdit = (tournament: AdminTournament) => {
@@ -1620,7 +2404,7 @@ export default function Tournaments() {
   };
 
   const filtersActive =
-    keyword.trim() !== "" || statusFilter !== "all" || kindFilter !== "all";
+    keyword.trim() !== "" || statusFilter !== "all" || kindFilter !== "official";
   const loading = tournamentsQuery.isLoading;
   const error = tournamentsQuery.isError ? (tournamentsQuery.error as Error) : null;
 
@@ -1699,6 +2483,8 @@ export default function Tournaments() {
         }
       />
 
+      <AdminStatsStrip variant="tournaments" />
+
       <Panel>
         <Toolbar>
           <ToolbarField label="搜索" htmlFor="tour-search" className="min-w-[12rem] flex-1 sm:max-w-xs">
@@ -1715,20 +2501,29 @@ export default function Tournaments() {
           </ToolbarField>
 
 
-          <ToolbarField label="来源" htmlFor="tour-kind" className="w-28">
-            <Select
-              id="tour-kind"
-              value={kindFilter}
-              onChange={(event) => setKindFilter(event.target.value)}
-              className="h-9 text-[13px]"
-            >
-              <option value="all">全部</option>
-              {TOURNAMENT_KINDS.map((item) => (
-                <option key={item.value} value={item.value}>
+          <ToolbarField label="来源" className="w-auto">
+            {/* 波 P11：官方 / 社区分开看，默认官方；要混看切「全部」。 */}
+            <div className="flex h-9 items-center border border-line/70">
+              {([
+                { value: "official", label: "官方赛事" },
+                { value: "community", label: "社区赛事" },
+                { value: "all", label: "全部" },
+              ] as const).map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => setKindFilter(item.value)}
+                  className={cn(
+                    "h-full px-3 font-mono text-[12px] uppercase tracking-[0.12em] transition-colors",
+                    kindFilter === item.value
+                      ? "bg-ember/15 text-ember"
+                      : "text-muted hover:text-ink",
+                  )}
+                >
                   {item.label}
-                </option>
+                </button>
               ))}
-            </Select>
+            </div>
           </ToolbarField>
 
           <ToolbarField label="状态" htmlFor="tour-status" className="w-28">
@@ -1911,6 +2706,16 @@ export default function Tournaments() {
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8"
+                        title="赛事战队管理"
+                        aria-label={`管理《${tournament.title}》的参赛战队`}
+                        onClick={() => setManage(tournament)}
+                      >
+                        <UsersRound className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
                         title="复制"
                         aria-label={`复制《${tournament.title}》为一场新赛事`}
                         onClick={() => setCloning(tournament)}
@@ -2061,6 +2866,17 @@ export default function Tournaments() {
           {scoreTarget ? <ScoreEntryPanel tournament={scoreTarget} /> : null}
         </div>
       </Dialog>
+
+      {/* 波 P16：赛事战队管理弹窗原先嵌在录分 Dialog 里面——录分弹窗关着的时候
+          Radix 不渲染子节点，点按钮设了 manage 也永远弹不出来（「点了没反应」）。
+          挪到页面根上，和录分弹窗平级，各弹各的。 */}
+      <TeamManageDialog
+        tournament={manage}
+        open={Boolean(manage)}
+        onOpenChange={(open) => {
+          if (!open) setManage(null);
+        }}
+      />
     </div>
   );
 }

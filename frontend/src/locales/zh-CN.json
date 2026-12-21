@@ -1,12 +1,13 @@
 {
     "nav":  {
-    "transfers": "转会大厅",
+    "transfers": "招募大厅",
                 "home":  "指挥中心",
                 "tournaments":  "赛事",
                 "calendar":  "日历",
                 "teams":  "战队",
                 "lft":  "自由人",
                 "news":  "资讯",
+                "casualVotes": "娱乐赛投票",
                 "points":  "积分中心",
                 "admin":  "管理后台",
                 "profile":  "个人档案",
@@ -42,6 +43,7 @@
                },
     "theme":  {
                   "title":  "外观与语言",
+                  "skin":  "界面风格",
                   "mode":  "显示模式",
                   "dark":  "暗色",
                   "light":  "亮色",

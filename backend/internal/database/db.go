@@ -33,9 +33,38 @@ func Open(url string) (*gorm.DB, error) {
 	return db, nil
 }
 
+// backfillCaptainRoles 启动自愈（波 P14a 补）：service.syncCaptainRole 只在
+// 「队长身份变化」那一刻触发，部署前就当上队长的人没有事件可挂——角色列永远
+// 停在玩家（后台授权键靠 applyCaptainGrants 热补看着像队长，角色却还是玩家）。
+// 每次 api 启动把全量对齐一遍，与 syncCaptainRole 同一套规则、批量版：
+//   升：role=player 且（team_members 里有 captain 行 或 teams.captain_id 指他）
+//   降：role=captain 且两条都不满足
+// admin / maintainer / organizer 是别的角色值，天然不在升降范围里。幂等，
+// 重复启动 no-op；有动作才打日志，docker compose logs api 一眼看见。
+func backfillCaptainRoles(db *gorm.DB) error {
+	realCaptain := `(
+		SELECT user_id FROM team_members WHERE role = 'captain'
+		UNION
+		SELECT captain_id FROM teams WHERE captain_id IS NOT NULL
+	)`
+	resUp := db.Exec(`UPDATE users SET role = 'captain' WHERE role = 'player' AND id IN ` + realCaptain)
+	if resUp.Error != nil {
+		return resUp.Error
+	}
+	resDown := db.Exec(`UPDATE users SET role = 'player' WHERE role = 'captain' AND id NOT IN ` + realCaptain)
+	if resDown.Error != nil {
+		return resDown.Error
+	}
+	if resUp.RowsAffected > 0 || resDown.RowsAffected > 0 {
+		log.Printf("captain backfill: 升 %d 人 / 降 %d 人（队长身份对齐）", resUp.RowsAffected, resDown.RowsAffected)
+	}
+	return nil
+}
+
 // Migrate 执行 AutoMigrate；生产环境可替换为独立迁移工具。
 func Migrate(db *gorm.DB) error {
 	hadEloSwitch := db.Migrator().HasTable(&model.Tournament{}) && db.Migrator().HasColumn(&model.Tournament{}, "elo_enabled")
+	hadRosterPublished := db.Migrator().HasTable(&model.Tournament{}) && db.Migrator().HasColumn(&model.Tournament{}, "roster_published_at")
 	if err := db.AutoMigrate(
 		&model.User{},
 		&model.Team{},
@@ -44,11 +73,30 @@ func Migrate(db *gorm.DB) error {
 		&model.TeamInvite{},
 		&model.Tournament{},
 		&model.NewsPost{},
+		&model.Announcement{},
+		// 开黑时间投票（波 P8）：玩家投哪天哪段打娱乐赛，后台按热度开赛。
+		&model.CasualVote{},
+		&model.TournamentTeamInvite{},
 		&model.Registration{},
 		&model.Match{},
 		&model.MatchResult{},
 		// 每局每人用的传奇（录分时选填）：紧跟成绩表，两张表同生同灭。
 		&model.MatchLegendPick{},
+		// 跳点板选点（drop_picks）：0023 留下的表，老库才有；下面那条裸 DDL
+		// idx_drop_picks_tournament 无条件往上建索引，新库 relation 不存在会让
+		// Migrate 直接崩（api 容器起不来，CI 新卷每次必踩）——模型归队 AutoMigrate，
+		// 表跟库同生，索引才有落点。
+		&model.DropPick{},
+		// 赛事报名申请（赛事页队长提交入口）：表名 tournament_applications，
+		// 跟 team_applications（入队 / 转会申请）一字之差，之前只靠老库里的表活着。
+		&model.TournamentApplication{},
+		// 聊天六件套：消息 / 禁言 / 审核事件 / 屏蔽词库 / 举报。同样只靠老库，
+		// 新库上整族 chat 接口 500（CI 干净卷每次必踩）。
+		&model.ChatMessage{},
+		&model.ChatMute{},
+		&model.ChatModerationEvent{},
+		&model.ChatBlocklist{},
+		&model.ChatReport{},
 		&model.Notification{},
 		&model.AuditLog{},
 		&model.HallPost{},
@@ -92,6 +140,14 @@ func Migrate(db *gorm.DB) error {
 			return err
 		}
 	}
+	// 波 P23：第一次加上「名单公布」列时，存量赛事一律视为已公布（保留老行为——
+	// 名单一直是公开的）；新建赛事默认未公布，管理员圈完名单与候补再按「公布名单」。
+	// 只在加列那一次跑，之后 hadRosterPublished 为真不再动，新建赛事的 nil 不会被误填。
+	if !hadRosterPublished {
+		if err := db.Exec(`UPDATE tournaments SET roster_published_at = created_at WHERE roster_published_at IS NULL`).Error; err != nil {
+			return err
+		}
+	}
 	// 赛事列表默认查询是「status NOT IN (draft, cancelled) ORDER BY starts_at LIMIT n」，
 	// 走 (status, starts_at) 复合索引会退化成全表扫 + top-N 排序；部分索引才是它的正解。
 	// GORM 的 index 标签表达不了 WHERE 谓词，所以在这里补一条幂等 DDL。
@@ -100,6 +156,10 @@ func Migrate(db *gorm.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_tournaments_active_starts_at
 		 ON tournaments (starts_at) WHERE status NOT IN ('draft', 'cancelled')`,
 	).Error; err != nil {
+		return err
+	}
+	// 队长角色启动自愈（波 P14a 补）：部署前就当上队长的人靠这个对齐。
+	if err := backfillCaptainRoles(db); err != nil {
 		return err
 	}
 
@@ -124,12 +184,58 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 
+	// 波 P24 单人报名：一个玩家只有一支单人队（队名取昵称、tag=SOLO、无成员行，
+	// CaptainID 即本人）。部分唯一索引只约束非空归属，普通队不受影响。
+	// AutoMigrate 建不了部分索引，这里补；重复归属由 ensureSoloTeam 的重试兜底。
+	if err := db.Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_solo_owner
+		 ON teams (solo_owner_id) WHERE solo_owner_id <> ''`,
+	).Error; err != nil {
+		return err
+	}
+
+	// 波 P25 报名形态：三态 EntryMode + 混合总人数（同 migrations/0029_entry_mode.sql，
+	// 幂等）。AutoMigrate 先建列，这里补存量回填：solo_enabled 的按 mixed 迁。
+	if err := db.Exec(
+		`UPDATE tournaments SET entry_mode = CASE WHEN solo_enabled THEN 'mixed' ELSE 'teams' END
+		 WHERE entry_mode = ''`,
+	).Error; err != nil {
+		return err
+	}
+	if err := db.Exec(
+		`UPDATE tournaments SET total_slots = max_teams * 3 + CASE WHEN solo_cap < 1 THEN 60 ELSE solo_cap END
+		 WHERE entry_mode = 'mixed' AND total_slots = 0`,
+	).Error; err != nil {
+		return err
+	}
+
+	// 波 P26 名额公开时机：reveal_lead_hours（同 migrations/0030_reveal_lead_hours.sql）。
+	// AutoMigrate 建列（默认 0 —— 列默认 24 会被 GORM 的零值省略吃掉显式 0）。
+	// 带截止日回填一次：P26 上线（2026-12-26）前建的赛事一律 24 小时公开；
+	// 上线后管理员显式设的 0 不受影响。
+	if err := db.Exec(
+		`UPDATE tournaments SET reveal_lead_hours = 24
+		 WHERE reveal_lead_hours = 0 AND created_at < '2026-12-26T00:00:00Z'`,
+	).Error; err != nil {
+		return err
+	}
+
 	// 选手卡片按队伍聚合成绩：loadPlayerMatchRows 的谓词是 `mr.team_id IN (...)`
 	// （见 service/player.go）。match_results 现有索引都以 match_id / tournament_id
 	// 打头，(match_id, team_id) 唯一索引的第二列用不上 —— 查一个选手的历史战绩
 	// 只能全表扫。补 team_id 单列索引后按队伍直接走 index scan。
 	if err := db.Exec(
 		`CREATE INDEX IF NOT EXISTS idx_match_results_team ON match_results (team_id)`,
+	).Error; err != nil {
+		return err
+	}
+
+	// 跳点板整场重置与「清理残留选点」都是 `WHERE tournament_id = ?` 的批量删/全量读
+	// （见 service/drop.go resetDrop / loadDropState）。唯一索引 idx_drop_pick_team
+	// 虽然以 tournament_id 打头，但它服务于「一队一赛事一点」的约束，planner 对它做
+	// 单列前缀过滤的代价估算不稳；补独立单列索引让 tournament_id 条件稳定命中。
+	if err := db.Exec(
+		`CREATE INDEX IF NOT EXISTS idx_drop_picks_tournament ON drop_picks (tournament_id)`,
 	).Error; err != nil {
 		return err
 	}

@@ -95,7 +95,7 @@ func landingPatch(t *model.Tournament, patch TournamentPatch, now time.Time) (ma
 	if patch.LandingMode == nil && patch.LandingMaps == nil && patch.LandingOrder == nil && patch.LandingLead == nil && patch.LandingSeconds == nil {
 		return nil, nil
 	}
-	open := t.Status == model.TStatusDraft || (t.Status == model.TStatusRegistering && now.Before(registrationCloseTime(t.StartsAt)))
+	open := t.Status == model.TStatusDraft || (t.Status == model.TStatusRegistering && now.Before(effectiveRegistrationClose(t)))
 	if !open {
 		return nil, Conflict("报名已经截止，落点方式不能再改")
 	}
@@ -125,12 +125,14 @@ func landingPatch(t *model.Tournament, patch TournamentPatch, now time.Time) (ma
 
 // LandingTeamView 是选点顺序里的一支队；Picks 是 地图编号 → 落点编号。
 type LandingTeamView struct {
-	TeamID  string            `json:"teamId"`
-	Name    string            `json:"name"`
-	Tag     string            `json:"tag"`
-	LogoURL string            `json:"logoUrl"`
-	Away    bool              `json:"away"`
-	Picks   map[string]string `json:"picks"`
+	TeamID  string `json:"teamId"`
+	Name    string `json:"name"`
+	Tag     string `json:"tag"`
+	LogoURL string `json:"logoUrl"`
+	Away    bool   `json:"away"`
+	// Miss 是轮到没选的次数（轮空）；满 landingMissLimit 系统代选。
+	Miss  int               `json:"miss"`
+	Picks map[string]string `json:"picks"`
 	// Random 里是网站分的那几张图。
 	Random []string `json:"random"`
 }
@@ -166,6 +168,11 @@ type landingBoard struct {
 	picks      []model.LandingPick
 	teams      map[string]*model.Team
 	confirmed  []string
+	// prevCurrent / prevTurnAt 是本次读取「推进超时之前」的轮次归属（波 P16）：
+	// 队长在倒计时边界提交时，POST 到达时轮次可能刚好被超时顺延或系统代选，
+	// PickLanding 用这两值做宽限判定，不再把合法提交当成「还没轮到你们队」吞掉。
+	prevCurrent string
+	prevTurnAt  time.Time
 }
 
 func (b *landingBoard) startAt() time.Time {
@@ -221,6 +228,58 @@ func (b *landingBoard) fillRandom(tx *gorm.DB, now time.Time) error {
 	return nil
 }
 
+// autoAssign 系统替 team 选一个：它没选过的图里随机拿一个落点；只剩一个落点就是被动拿最后一个。
+// 返回选了哪张图、哪个点。它没图可选了（都选过了）返回 false。
+func (b *landingBoard) autoAssign(tx *gorm.DB, team string, now time.Time) (string, string, bool) {
+	for _, mapID := range b.setting.Maps {
+		if b.picked(team, mapID) {
+			continue
+		}
+		free := b.freeSpots(mapID)
+		if len(free) == 0 {
+			continue
+		}
+		rand.Shuffle(len(free), func(i, j int) { free[i], free[j] = free[j], free[i] })
+		if err := b.addPick(tx, team, mapID, free[0], true, now); err != nil {
+			return "", "", false
+		}
+		return mapID, free[0], true
+	}
+	return "", "", false
+}
+
+// resolveAutoPicks 轮到就轮空满 landingMissLimit 次的队：不给窗口，系统直接代选，选完接着往下轮。
+// 在 advanceLandingBoard 和 PickLanding 里调；纯函数引擎只管数轮空，落点在这里写。
+func (s *Service) resolveAutoPicks(b *landingBoard, tx *gorm.DB, st *model.LandingState, now time.Time) {
+	for st.Current != "" && !st.Makeup && st.Miss[st.Current] >= landingMissLimit {
+		team := st.Current
+		if mapID, spot, ok := b.autoAssign(tx, team, now); ok {
+			s.notifyLandingAuto(b, team, mapID, spot)
+		}
+		finishLandingTurn(st, now)
+	}
+}
+
+// notifyLandingAuto 告诉队长：轮到没选，轮空满三次了，系统替你们队选了。
+func (s *Service) notifyLandingAuto(b *landingBoard, team, mapID, spot string) {
+	t := b.teams[team]
+	if t == nil || t.CaptainID == "" {
+		return
+	}
+	mapName, spotName := mapID, spot
+	if m := model.LandingMapByID(mapID); m != nil {
+		mapName = m.Name
+		for _, s := range m.Spots {
+			if s.ID == spot {
+				spotName = s.Name
+			}
+		}
+	}
+	s.notify(t.CaptainID, NotifyLanding, "系统替你们队选了落点",
+		"轮到没选，轮空满三次了。"+mapName+" 自动选了「"+spotName+"」。",
+		"/tournaments/"+b.tournament.ID+"#landing")
+}
+
 // withLanding 锁住这场比赛的落点，推进到现在，再执行 act（可以为空）。
 func (s *Service) withLanding(identifier string, act func(tx *gorm.DB, b *landingBoard, now time.Time) error) (*landingBoard, error) {
 	t, err := s.loadTournament(identifier)
@@ -252,6 +311,11 @@ func (s *Service) withLanding(identifier string, act func(tx *gorm.DB, b *landin
 		if draft.TournamentID != "" {
 			b.draft = &draft
 		}
+		// 波 P16：记下推进前的轮次归属，PickLanding 的宽限判定要用。
+		if b.draft != nil {
+			b.prevCurrent = b.draft.State.Current
+			b.prevTurnAt = b.draft.State.TurnAt
+		}
 		if err := s.advanceLandingBoard(tx, b, now); err != nil {
 			return err
 		}
@@ -272,7 +336,7 @@ func (s *Service) withLanding(identifier string, act func(tx *gorm.DB, b *landin
 func (s *Service) advanceLandingBoard(tx *gorm.DB, b *landingBoard, now time.Time) error {
 	t := b.tournament
 	live := t.Status == model.TStatusRegistering || t.Status == model.TStatusCheckin
-	if !live || now.Before(registrationCloseTime(t.StartsAt)) || len(b.confirmed) == 0 {
+	if !live || now.Before(effectiveRegistrationClose(t)) || len(b.confirmed) == 0 {
 		return nil // 还在报名，或者比赛已经开始、结束：不再变
 	}
 	if b.draft == nil {
@@ -307,6 +371,10 @@ func (s *Service) advanceLandingBoard(tx *gorm.DB, b *landingBoard, now time.Tim
 		if b.draft.StartedAt != nil {
 			before := st.TurnAt
 			open := advanceLanding(st, now, b.turn())
+			s.resolveAutoPicks(b, tx, st, now) // 轮到就轮空满三次的：系统代选
+			if st.Current == "" {
+				open = false
+			}
 			dirty = dirty || !st.TurnAt.Equal(before) || !open
 			if !open || !now.Before(t.StartsAt.Add(-landingFinishLead)) {
 				b.draft.FinishedAt, dirty = &now, true
@@ -405,25 +473,70 @@ func (s *Service) PickLanding(user *model.User, identifier, mapID, spot string) 
 		if err != nil {
 			return err
 		}
-		if b.teams[st.Current].CaptainID != user.ID && AuthorizeTournamentManage(user, b.tournament) != nil {
-			return Forbidden("还没轮到你们队，或者你不是队长")
+		// 波 P16：谁在选。正常是 st.Current 那支的队长（或主办 / 管理员代选）；
+		// 如果这次请求的超时推进把轮次刚推走，而请求方正是被推走那支、它还没选
+		// 这张图、超时不超过一个轮次时限加 15 秒宽限，就认它——边界提交不再被吞。
+		picker := st.Current
+		current := b.teams[st.Current]
+		if current == nil || current.CaptainID != user.ID {
+			if AuthorizeTournamentManage(user, b.tournament) == nil {
+				if current == nil {
+					picker = b.prevCurrent // 极端竞态：当前队不在名单里，按推进前的算
+				}
+			} else {
+				grace := b.turn() + 15*time.Second
+				myTeams, _ := s.userTeamIDs(user.ID)
+				ok := false
+				for _, id := range myTeams {
+					if id == st.Current || b.picked(id, mapID) {
+						continue
+					}
+					// 两条宽限通道：① prevCurrent——本次请求自己触发超时推进时成立；
+					// ② ExpiredTeam——轮询 / 定时任务先推了轮次，请求里的 prevCurrent
+					// 已经是下一支，靠状态里持久化的刚超时那支认领。
+					justHere := id == b.prevCurrent && now.Sub(b.prevTurnAt) <= grace
+					justThere := id == st.ExpiredTeam && !st.ExpiredAt.IsZero() && now.Sub(st.ExpiredAt) <= grace
+					if justHere || justThere {
+						picker, ok = id, true
+						break
+					}
+				}
+				if !ok {
+					return Forbidden("还没轮到你们队，或者你不是队长")
+				}
+			}
+		}
+		if picker == "" {
+			return Conflict("选点已经结束")
 		}
 		if !slices.Contains(b.setting.Maps, mapID) || !model.LandingMapByID(mapID).HasSpot(spot) {
 			return BadRequest("没有这个落点")
 		}
-		if b.picked(st.Current, mapID) {
+		if b.picked(picker, mapID) {
 			return Conflict("这张图已经选过了，请换一张图")
 		}
 		if !slices.Contains(b.freeSpots(mapID), spot) {
 			return Conflict("这个落点刚被别的队选走了，请换一个")
 		}
-		if err := b.addPick(tx, st.Current, mapID, spot, false, now); err != nil {
+		if err := b.addPick(tx, picker, mapID, spot, false, now); err != nil {
 			return err
 		}
-		if !finishLandingTurn(st, now) {
+		if picker != st.Current {
+			// 宽限路径：轮次已经推给下一支了，这次提交只落点、不再推轮次——
+			// picker 顺延到的那一轮还会再选一张图，选完正常轮转。
+			log.Printf("landing: %s grace pick for %s on %s/%s", b.tournament.ID, picker, mapID, spot)
+		} else if !finishLandingTurn(st, now) {
 			b.draft.FinishedAt = &now
 			if err := b.fillRandom(tx, now); err != nil {
 				return err
+			}
+		} else {
+			s.resolveAutoPicks(b, tx, st, now)
+			if st.Current == "" {
+				b.draft.FinishedAt = &now
+				if err := b.fillRandom(tx, now); err != nil {
+					return err
+				}
 			}
 		}
 		return tx.Save(b.draft).Error
@@ -431,7 +544,18 @@ func (s *Service) PickLanding(user *model.User, identifier, mapID, spot string) 
 	if err != nil {
 		return nil, err
 	}
-	return s.landingView(b, user)
+	return s.publishLanding(b, user)
+}
+
+// publishLanding 渲染视图并广播（波 P16）：选点 / 回来 / 重抽之后各客户端的板子
+// 立刻换新轮次，不再等 2 秒轮询——旧板子上连点会撞「还没轮到你们队」。
+func (s *Service) publishLanding(b *landingBoard, viewer *model.User) (*LandingView, error) {
+	view, err := s.landingView(b, viewer)
+	if err != nil {
+		return nil, err
+	}
+	s.publish(b.tournament.ID, "landing", view)
+	return view, nil
 }
 
 // ReturnLanding 让被标成离开的队回来，等正在选的队选完就补选。
@@ -454,7 +578,7 @@ func (s *Service) ReturnLanding(user *model.User, identifier string) (*LandingVi
 	if err != nil {
 		return nil, err
 	}
-	return s.landingView(b, user)
+	return s.publishLanding(b, user)
 }
 
 // ResetLanding 清空重来：重新抽签；选点的话已经到点就马上重新开始。
@@ -495,7 +619,7 @@ func (s *Service) ResetLanding(user *model.User, identifier string) (*LandingVie
 		return nil, err
 	}
 	s.RecordAudit(user, "tournament.landing_reset", "tournament", t.ID, "重新抽落点："+t.Title)
-	return s.landingView(b, user)
+	return s.publishLanding(b, user)
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -522,8 +646,13 @@ func (b *landingBoard) picking() (*model.LandingState, error) {
 func (s *Service) landingView(b *landingBoard, viewer *model.User) (*LandingView, error) {
 	t := b.tournament
 	view := &LandingView{Mode: b.setting.Mode, Phase: "ship", Maps: []model.LandingMap{}, Order: b.setting.Order, Seconds: b.setting.Seconds,
-		DrawAt: registrationCloseTime(t.StartsAt), StartAt: b.startAt(), Now: time.Now().UTC(), Teams: []LandingTeamView{}, Upcoming: []string{}}
+		DrawAt: effectiveRegistrationClose(t), StartAt: b.startAt(), Now: time.Now().UTC(), Teams: []LandingTeamView{}, Upcoming: []string{}}
 	if b.setting.Mode == model.LandingShip {
+		// 跳伞期没有选点板，但地图面板不能对着空 maps 硬渲染：把模板全图
+		// 塞进 view 当预览，前端 MapStage 拿得到 spots，跳点图露脸不断链。
+		for _, preview := range model.LandingMaps {
+			view.Maps = append(view.Maps, preview)
+		}
 		return view, nil
 	}
 	for _, id := range b.setting.Maps {
@@ -562,7 +691,8 @@ func (s *Service) landingView(b *landingBoard, viewer *model.User) (*LandingView
 			current := b.teams[st.Current]
 			view.CanPick = view.CanManage || (current != nil && current.CaptainID == viewer.ID)
 			my := b.teams[view.MyTeamID]
-			view.CanReturn = my != nil && my.CaptainID == viewer.ID && slices.Contains(st.Away, my.ID)
+			view.CanReturn = my != nil && my.CaptainID == viewer.ID &&
+				(slices.Contains(st.Away, my.ID) || (st.Miss[my.ID] > 0 && st.Current != my.ID && !slices.Contains(st.Ready, my.ID)))
 		}
 	default:
 		view.Phase = "scheduled"
@@ -573,7 +703,7 @@ func (s *Service) landingView(b *landingBoard, viewer *model.User) (*LandingView
 			continue
 		}
 		row := LandingTeamView{TeamID: id, Name: team.Name, Tag: team.Tag, LogoURL: team.LogoURL, Picks: map[string]string{}, Random: []string{},
-			Away: view.Phase == "picking" && slices.Contains(st.Away, id)}
+			Away: view.Phase == "picking" && slices.Contains(st.Away, id), Miss: st.Miss[id]}
 		for _, mapID := range b.setting.Maps { // 按打图的顺序，每次返回都一样
 			for _, pick := range b.picks {
 				if pick.TeamID == id && pick.Map == mapID {

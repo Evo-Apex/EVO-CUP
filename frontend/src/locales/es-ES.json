@@ -7,6 +7,7 @@
                 "teams":  "Equipos",
                 "lft":  "Agentes libres",
                 "news":  "Noticias",
+                "casualVotes": "Votos Casual",
                 "points":  "Centro de puntos",
                 "admin":  "Administración",
                 "profile":  "Perfil",
@@ -42,6 +43,7 @@
                },
     "theme":  {
                   "title":  "Apariencia e idioma",
+                  "skin":  "Tema",
                   "mode":  "Modo de visualización",
                   "dark":  "Oscuro",
                   "light":  "Claro",

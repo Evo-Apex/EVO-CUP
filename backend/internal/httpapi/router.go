@@ -27,6 +27,9 @@ import (
 func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Store) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	// 波 K：gin 自带的 c.ClientIP()（分析埋点在用）与自定义 resolver 对齐同一份
+	// 可信网段——CF 边缘进列表后，gin 的 XFF 剥跳也才会跳过边缘取真实客户端。
+	router.SetTrustedProxies(cfg.TrustedProxies)
 
 	resolver := newIPResolver(cfg.TrustedProxies)
 	limiter := newRateLimiter(resolver, cfg.RateLimitEnabled)
@@ -48,17 +51,23 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	tournaments := &tournamentHandler{svc: svc}
 	calendar := &calendarHandler{svc: svc}
 	news := &newsHandler{svc: svc}
+	announcements := &announcementHandler{svc: svc}
 	points := &pointsHandler{svc: svc}
 	siteStats := &siteStatsHandler{svc: svc}
 	adminMgr := &adminHandler{svc: svc}
+	applications := &applicationHandler{svc: svc}
+	drops := &dropHandler{svc: svc}
+	chats := &chatHandler{svc: svc}
 	notices := &notificationHandler{svc: svc}
 	hall := &hallHandler{svc: svc}
 	feedback := &feedbackHandler{svc: svc}
+	casualVotes := &casualVoteHandler{svc: svc}
 	analytics := &analyticsHandler{svc: svc}
 	spectators := &spectatorHandler{svc: svc}
 	landing := &landingHandler{svc: svc}
 	players := &playerHandler{svc: svc}
 	organizers := &organizerHandler{svc: svc}
+	teamInvites := &tournamentTeamInviteHandler{svc: svc}
 	adminExtra := &adminExtraHandler{svc: svc}
 	adminTeam := &adminTeamHandler{svc: svc}
 	adminVerify := &adminVerifyHandler{svc: svc}
@@ -97,7 +106,11 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/calendar.ics", authOptional(svc), calendar.ics)
 	api.GET("/lft", lft.list)
 	api.GET("/invite-codes/:code", teams.lookup)
+	// 回灌(2026-12-17)：组别汇总(公开只读,列表页组别筛选用)。
+	api.GET("/tournaments/divisions", tournaments.divisions)
 	// 选手卡片：公开只读（只暴露公开资料，邮箱/Steam/密码一律不出网）。
+	// 站点设置公开投影：EVO 域名与锁定开关，前端首开据此决定皮肤
+	api.GET("/public/settings", siteSettings.public)
 	// 租借名单公开只读：战队页与赛事详情都要显示「本场雇佣兵」
 	api.GET("/tournaments/:id/mercenaries", tournaments.mercenaries)
 	api.GET("/tournaments/:id/elo-standings", tournaments.eloStandings)
@@ -107,6 +120,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 转会：大厅公开只读，池子与报价需要登录
 	api.GET("/transfers", transfers.hall)
 	api.GET("/transfers/pool", authRequired(svc), transfers.pool)
+	api.GET("/mercenary-market", merc.market)
 	api.POST("/transfers/offers", authRequired(svc), transfers.createOffer)
 	api.POST("/transfers/offers/:id/accept", authRequired(svc), transfers.accept)
 	api.POST("/transfers/offers/:id/decline", authRequired(svc), transfers.decline)
@@ -114,9 +128,17 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 公开：资讯（只返回 published）
 	api.GET("/news", news.list)
 	api.GET("/news/:slug", news.detail)
+	// 开黑时间投票（波 P8）：热度表公开，投票与我的票要登录。
+	api.GET("/casual-votes/summary", casualVotes.summary)
+	api.POST("/casual-votes", authRequired(svc), casualVotes.create)
+	api.GET("/casual-votes/mine", authRequired(svc), casualVotes.mine)
+	// 公告弹窗候选挂 /me 组（人群定向要按登录者审核状态过滤）：见上方 me.GET。
 
 	// 公开：积分中心（跨赛事聚合，空组别返回空数组）
 	api.GET("/points/teams", points.teams)
+	// 回灌(2026-12-17)：积分中心总览与总榜(前端 PointsOverview/StandingsBoard 在用)。
+	api.GET("/points/overview", points.overview)
+	api.GET("/points/standings", points.standings)
 	api.GET("/points/players", points.players)
 
 	// 公开：首页「赛事统计」三个数字（战队、选手、已举办的比赛）
@@ -129,6 +151,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/hall/:id/like", authRequired(svc), hall.like)
 	api.POST("/hall/:id/comments", authRequired(svc), hall.comment)
 	api.DELETE("/hall/:id", authRequired(svc), hall.remove)
+
+	// 社区办赛申请：提交需登录，个人列表在 /me 下，审核在 /admin 下
+	api.POST("/tournament-applications", authRequired(svc), applications.create)
 
 	// 反馈：登录可选（支持匿名）；埋点：无需登录
 	api.POST("/feedback", authOptional(svc), feedback.create)
@@ -160,9 +185,11 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 
 	// 当前用户
 	me := api.Group("/me", authRequired(svc))
+	me.GET("/announcements/active", announcements.active)
 	me.PATCH("", auth.updateProfile)
 	me.PATCH("/password", auth.changePassword)
 	me.GET("/teams", teams.mine)
+	me.GET("/registrations", tournaments.myRegistrations) // 波 P29：参与的赛事（我的报名 + 赛事快照）
 	me.GET("/lft", lft.me)
 	me.PUT("/lft", lft.upsert)
 	me.DELETE("/lft", lft.close)
@@ -178,6 +205,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 反馈已读水位（v33 · E-2）：角标读未读数，反馈页把运营回复刷成已读
 	me.GET("/feedback/unread", feedback.unread)
 	me.POST("/feedback/seen", feedback.markSeen)
+	me.GET("/tournament-applications", applications.mine) // 社区办赛申请（大版本功能）；入队申请 2026-12-15 已删
 
 	// 战队
 	api.GET("/teams", teams.list)
@@ -208,6 +236,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/lft/invites", authRequired(svc), lft.invite)
 	api.POST("/invites/:id/accept", authRequired(svc), lft.accept)
 	api.POST("/invites/:id/decline", authRequired(svc), lft.decline)
+	// 波 P10：战队级赛事邀请（队长回应）。
+	api.GET("/me/tournament-invites", authRequired(svc), teamInvites.list)
+	api.POST("/me/tournament-invites/:id/accept", authRequired(svc), teamInvites.accept)
+	api.POST("/me/tournament-invites/:id/decline", authRequired(svc), teamInvites.decline)
 
 	// 报名 / 房间码（签到 2026-12-15 取消，/tournaments/:id/checkin 一起删了）
 	api.POST("/tournaments/:id/register", authRequired(svc), tournaments.register)
@@ -218,6 +250,16 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/tournaments/:id/spectate", authRequired(svc), spectators.apply)
 	api.GET("/tournaments/:id/spectate", authRequired(svc), spectators.status)
 	api.DELETE("/tournaments/:id/spectate", authRequired(svc), spectators.withdraw)
+	api.GET("/chat/messages", authRequired(svc), chats.list)
+	api.POST("/chat/messages", authRequired(svc), chats.send)
+	api.DELETE("/chat/messages/:id", authRequired(svc), chats.remove)
+	api.POST("/chat/messages/:id/report", authRequired(svc), chats.report)
+	api.GET("/chat/state", authRequired(svc), chats.state)
+	api.GET("/chat/stream", authRequired(svc), chats.stream)
+	api.GET("/chat/presence", authRequired(svc), chats.presence)
+	api.GET("/chat/unread", authRequired(svc), chats.unread)
+	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
+	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
 
 	// 通知中心（需登录）
 	notifications := api.Group("/notifications", authRequired(svc))
@@ -229,7 +271,24 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 具体归属由 service.AuthorizeTournamentManage 按 created_by 判定。
 	org := api.Group("/organizer", authRequired(svc))
 	org.GET("/tournaments", organizers.list)
+	org.POST("/tournaments", organizers.create)
 	org.PATCH("/tournaments/:id", organizers.update)
+	org.POST("/tournaments/:id/drop-board/reset", organizers.resetDrop)
+	// 波 P7：队长 / 组织者的队伍与报名通道，归属闸在 service 层按 CreatedBy +
+	// captain.tournaments.manage 判，路由只要求登录（与 list / update 同口径）。
+	org.GET("/registrations", organizers.registrations)
+	org.POST("/tournaments/:id/registrations", organizers.registerTeam)
+	org.POST("/registrations/bulk-delete", organizers.bulkDelete)
+	org.POST("/registrations/actions", organizers.registrationBulkAction)
+	org.POST("/registrations/:id/actions", organizers.registrationAction)
+	// 波 P10：主办在「我的赛事」里邀请战队，对方队长回应。
+	org.GET("/tournaments/:id/invites", teamInvites.listOrg)
+	org.POST("/tournaments/:id/invites", teamInvites.create)
+	// 队长通道（波 P11）：创建者对自建娱乐 / 竞技场赛事记分 + 手动收尾。
+	captains := &captainHandler{svc: svc}
+	org.POST("/tournaments/:id/matches", captains.createMatch)
+	org.POST("/matches/:id/results", captains.submitResults)
+	org.POST("/tournaments/:id/finish", captains.finish)
 
 	// 管理员：所有 /api/admin/* 一律 authRequired + adminOnly，两者缺一不可
 	admin := api.Group("/admin", authRequired(svc), adminOnly(svc))
@@ -237,7 +296,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.PATCH("/tournaments/:id", tournaments.update)
 	admin.DELETE("/tournaments/:id", tournaments.remove)
 	admin.POST("/tournaments/:id/clone", tournaments.clone)
+	admin.GET("/tournaments/:id/team-stats", tournaments.teamStats)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
+	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
 	admin.GET("/matches/:id/legends", tournaments.matchLegends)
 	admin.DELETE("/matches/:id", tournaments.deleteMatch)
@@ -266,9 +327,15 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/tournaments", adminMgr.tournaments)
 	admin.GET("/tournaments/:id/spectators", spectators.adminList)
 	admin.GET("/stats", adminMgr.stats)
+	admin.GET("/player-stats", adminMgr.playerStats)
+	admin.GET("/match-results", adminMgr.matchResults)
+	admin.PUT("/match-results/:id", adminMgr.updateMatchResult)
+	admin.GET("/team-stats", adminMgr.teamStats)
+	admin.GET("/legend-stats", adminMgr.legendStats)
 	admin.GET("/users", adminMgr.users)
 	admin.PATCH("/users/:id", adminMgr.updateUser)
 	admin.DELETE("/users/:id", adminMgr.deleteUser)
+	// 管理员名单与停用/恢复（v33 · C9）
 	admin.POST("/users/:id/suspend", adminMgr.suspendUser)
 	admin.POST("/users/:id/resume", adminMgr.resumeUser)
 	admin.GET("/teams", adminMgr.teams)
@@ -290,8 +357,18 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.PATCH("/users/:id/password", adminMgr.setPassword)
 	admin.GET("/settings", siteSettings.admin)
 	admin.PATCH("/settings", siteSettings.update)
+	admin.GET("/settings/theme", siteSettings.theme)
+	admin.PATCH("/settings/theme", siteSettings.updateTheme)
 
-	// 角色定义只读：内置五级 + 运营自建（用户页的角色选项靠它）
+	// 回灌(2026-12-17)：站点设置别名组——合作方/主播只拿 theme.manage 时
+	// 也要能改域名与主题：/api/admin 组仍是 staff 门禁,这里单独开一条
+	// 「登录即可进、权限在 handler 里判」的别名。
+	site := api.Group("", authRequired(svc))
+	site.GET("/site/settings", siteSettings.siteRead)
+	site.PATCH("/site/settings", siteSettings.update)
+
+	// 角色定义只读：内置五级 + 运营自建（用户页的角色选项靠它）。
+	// EVO 剥除：建/改/删与角色抽屉随「权限矩阵」页一起下线，只留列表读面。
 	admin.GET("/roles", roles.list)
 
 	admin.GET("/appeals", appeals.adminList)
@@ -300,12 +377,14 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/audit/export.csv", adminBulk.auditExportCSV)
 	admin.GET("/feedback/:id", feedback.adminDetail)
 	admin.POST("/feedback/:id/replies", feedback.adminReply)
-	admin.GET("/role-templates", roles.templates)
 	admin.GET("/backup/estimate", backups.estimate)
 	admin.GET("/backup", backups.export)
 	admin.POST("/restore", backups.restore)
 	admin.POST("/users", adminBulk.createUser)
 	admin.GET("/registrations", adminMgr.registrations)
+	admin.POST("/tournaments/:id/registrations", adminMgr.adminRegisterTeam)
+	// 波 P23：圈完名单按「公布名单」，名单 + 候补对外可见；撤回回到只露摘要。
+	admin.POST("/tournaments/:id/roster-publish", adminMgr.rosterPublish)
 	// 批量判罚 / 审计检索 / 今日待办：后台运营三件套
 	admin.POST("/registrations/actions", adminExtra.registrationBulkAction)
 	admin.GET("/audit/filtered", adminExtra.auditFiltered)
@@ -313,21 +392,58 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 报名判罚/移出/恢复：一个端点带 action，避免为每个动作各开一条路由
 	admin.POST("/registrations/:id/actions", adminMgr.registrationAction)
 	admin.GET("/audit", notices.audit)
+	// 回填转化（波 M）：老图转 webp + 补缩略图 + 改写库引用，幂等可重复跑。
+	admin.POST("/uploads/convert", uploads.convert)
 
 	// 判罚总账
 	admin.GET("/penalties", penalties.list)
 	admin.POST("/penalties/:id/revoke", penalties.revoke)
+	// 回灌(2026-12-17)：举报账本与处置(聊天治理页在用)。
+	admin.GET("/chat/reports", penalties.reports)
+	admin.POST("/chat/reports/:id/actions", penalties.resolveReport)
 
 	// 管理员：资讯增删改（含草稿）
 	admin.GET("/news", news.adminList)
 	admin.POST("/news", news.create)
 	admin.PATCH("/news/:id", news.update)
 	admin.DELETE("/news/:id", news.remove)
+	// 娱乐赛投票反馈页（波 P8）：adminOnly 进得来，casualVotes.manage 决定看得到票。
+	admin.GET("/casual-votes", casualVotes.adminList)
+	admin.DELETE("/casual-votes/:id", casualVotes.adminDelete)
+	admin.POST("/casual-votes/bulk-delete", casualVotes.adminBulkDelete)
+
+	// 管理员：公告增删改 + 发布开关。
+	admin.GET("/announcements", announcements.adminList)
+	admin.POST("/announcements", announcements.create)
+	admin.PATCH("/announcements/:id", announcements.update)
+	admin.DELETE("/announcements/:id", announcements.remove)
 
 	// 管理员：反馈处理与流量看板
 	admin.GET("/feedback", feedback.adminList)
 	admin.PATCH("/feedback/:id", feedback.adminUpdateStatus)
 	admin.GET("/analytics", analytics.report)
+
+	// 管理员：社区办赛申请审核（通过即自动建 draft 赛事）
+	admin.GET("/tournament-applications", applications.adminList)
+	admin.PATCH("/tournament-applications/:id", applications.adminReview)
+	admin.DELETE("/tournament-applications/:id", applications.adminDelete)
+	admin.POST("/tournament-applications/bulk-review", applications.adminBulkReview)
+	admin.POST("/tournament-applications/bulk-delete", applications.adminBulkDelete)
+	admin.GET("/chat/messages", chats.adminMessages)
+	admin.DELETE("/chat/messages/:id", chats.adminDeleteMessage)
+	admin.GET("/chat/mutes", chats.adminMutes)
+	admin.POST("/chat/mutes", chats.adminMute)
+	admin.DELETE("/chat/mutes/:userId", chats.adminUnmute)
+	admin.GET("/chat/moderation-events", chats.adminModerationEvents)
+	admin.GET("/chat/blocklist", chats.adminBlocklist)
+	admin.POST("/chat/blocklist", chats.adminAddBlock)
+	admin.DELETE("/chat/blocklist/:id", chats.adminRemoveBlock)
+	admin.GET("/chat/word-suggestions", chats.adminWordSuggestions)
+
+	// EVO 剥除记录：权限矩阵管理面（GET/PATCH /admin/permissions）、
+	// 按人覆盖（GET/PUT/DELETE /admin/users/:id/permissions）与角色写面
+	// （PUT/DELETE /admin/roles/:key/permissions）随「权限矩阵」「管理员」
+	// 两页一起下线。/api/me/permissions 读面与 GET /api/admin/roles 保留。
 
 	return router
 }

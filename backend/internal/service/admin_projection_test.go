@@ -12,7 +12,7 @@ import (
 // 最容易破的就是这条契约（字段漏填 / 计数口径漂移），所以单独锁死。
 
 func TestBuildAdminTournamentViewsEmpty(t *testing.T) {
-	views := buildAdminTournamentViews(nil, nil, nil, nil)
+	views := buildAdminTournamentViews(nil, nil, nil, nil, nil)
 	if views == nil {
 		t.Fatal("空输入应返回空切片而不是 nil（JSON 里要保持 []）")
 	}
@@ -37,7 +37,7 @@ func TestBuildAdminTournamentViewsDraftOnly(t *testing.T) {
 	}}
 
 	// 聚合结果为空：draft 赛事没有任何报名与成绩。
-	views := buildAdminTournamentViews(list, nil, nil, nil)
+	views := buildAdminTournamentViews(list, nil, nil, nil, nil)
 	if len(views) != 1 {
 		t.Fatalf("应输出 1 个视图，got %d", len(views))
 	}
@@ -85,7 +85,7 @@ func TestBuildAdminTournamentViewsWithChampion(t *testing.T) {
 	}
 	rounds := map[string]int{"t-final": 4}
 
-	view := buildAdminTournamentViews(list, nil, rounds, champions)[0]
+	view := buildAdminTournamentViews(list, nil, nil, rounds, champions)[0]
 	if view.Champion == nil {
 		t.Fatal("冠军队伍应在视图里回填")
 	}
@@ -102,7 +102,7 @@ func TestBuildAdminTournamentViewsWithChampion(t *testing.T) {
 
 	// 冠军队伍已被删（championTeamID 有值但聚合结果里查不到）：与详情一致，留 nil。
 	list[0].Status = model.TStatusOngoing
-	view = buildAdminTournamentViews(list, nil, rounds, nil)[0]
+	view = buildAdminTournamentViews(list, nil, nil, rounds, nil)[0]
 	if view.Champion != nil {
 		t.Fatalf("冠军队伍缺失时应为 nil，got %+v", view.Champion)
 	}
@@ -122,7 +122,7 @@ func TestBuildAdminTournamentViewsCounts(t *testing.T) {
 	}}
 	counts := map[string][3]int{"t-counts": {7, 3, 9}}
 
-	view := buildAdminTournamentViews(list, counts, nil, nil)[0]
+	view := buildAdminTournamentViews(list, counts, nil, nil, nil)[0]
 	if view.ConfirmedCount != 7 {
 		t.Fatalf("confirmedCount 应为 7，got %d", view.ConfirmedCount)
 	}
@@ -147,7 +147,7 @@ func TestBuildAdminTournamentViewsPreservesOrder(t *testing.T) {
 		{ID: "c", Slug: "c", Title: "C", StartsAt: base, Status: model.TStatusFinished},
 	}
 
-	views := buildAdminTournamentViews(list, nil, nil, nil)
+	views := buildAdminTournamentViews(list, nil, nil, nil, nil)
 	if len(views) != 3 {
 		t.Fatalf("应输出 3 个视图，got %d", len(views))
 	}

@@ -1,0 +1,45 @@
+Evo Evaluator v6.0.1 安装包
+2026-12-21
+=========================================================
+
+【这是什么】
+Apex 选手 Elo 评分模型（名次 58 / 表现 42，λ=0.42，八列三核）的参考实现 + 自检 + 说明文档。
+v6.0.1 相对 v6.0 的唯一变化：净伤害（dmg_diff）缺失时，模型自动按 造成伤害 − 承受伤害 反算。
+规则、权重、参数、λ、p_relative 全部没动。
+
+【安装（三步）】
+1. 把整个文件夹解压到任意位置。
+2. 需要 Python 3.9 以上（纯标准库，不用 pip install 任何东西）。
+3. 双击 自检.bat —— 两个自检都通过（最后显示 ALL PASSED）就是装好了。
+
+手动自检：
+   python tests\test_elo_model.py          20 组，exit 0
+   cd pipeline && python tests_elo_core.py  全部通过
+
+【包里有什么】
+   code\elo_model.py                     模型参考实现（对外就这一个文件）
+   tests\test_elo_model.py               20 组纯计算自检
+   docs\Evo_Evaluator评分规则.md          完整规则
+   docs\Evo_Evaluator线下赛验证.md        线下赛验证结论
+   pipeline\elo_core.py                  数据流水线版内核（Params / Entry / Lobby / rate）
+   pipeline\lan_loader.py, resolve.py     读职业赛数据的解析工具
+   pipeline\tests_elo_core.py             内核自检
+   自检.bat                               一键自检
+   使用说明_EvoEvaluator_v6.0.1.docx        详细说明
+
+【调用示例】
+   import elo_model
+   rows = elo_model.rate_lobby(players, n_teams=20, stage_weight=1.0)
+   # players：每人一个 dict，字段见 rate_lobby 的 docstring
+   # dmg_diff 可以不写，给 dmg（造成伤害）和 dmg_taken（承受伤害）就会自动算
+   print(rows[0]["name"], rows[0]["dR"])
+
+【参数速查】
+   初始 2400 / 标尺 400 / λ 0.42 / p_relative 0.40
+   K = 40（生涯 <30 局）· 20（<2400 分）· 10，赛事内锁定；K × G ≤ 700
+   W = 常规 1.00 · 半决赛/赛区决赛 1.20 · 分组循环 1.25 · 淘汰/胜败者组 1.40 · 总决赛 1.50
+   上榜门槛 ≥ 24 局
+
+【注意】
+   pipeline 里只带了内核和读数据的工具；dump_* / make_* / sim_* 那些分析脚本
+   写死了开发机的路径，没有随包。

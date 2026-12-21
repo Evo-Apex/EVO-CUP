@@ -8,9 +8,9 @@ import { PageHeader } from "@/components/hud";
 import { ShareMenu } from "@/components/share/ShareMenu";
 import { PlayersBoard } from "@/features/points/PlayersBoard";
 import { TeamsBoard } from "@/features/points/TeamsBoard";
+import { useBrand } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
-const DESCRIPTION = "EVO CUP 社区的战队和选手 ELO 排名，以及击杀、助攻、伤害等数据之最。";
 
 /**
  * 积分中心（2026-12-16 维护者定的重做）：只有战队榜和选手榜两部分，都按 ELO 排。
@@ -18,6 +18,8 @@ const DESCRIPTION = "EVO CUP 社区的战队和选手 ELO 排名，以及击杀�
  */
 export default function Points() {
   const { t } = useTranslation();
+  const brand = useBrand();
+  const DESCRIPTION = `${brand.name} 社区的战队和选手 ELO 排名，以及击杀、助攻、伤害等数据之最。`;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") === "players" ? "players" : "teams";
   const url = typeof window === "undefined" ? "/points" : `${window.location.origin}/points`;
@@ -27,11 +29,11 @@ export default function Points() {
     () => ({
       "@context": "https://schema.org",
       "@type": "CollectionPage",
-      name: `${title} · EVO CUP`,
+      name: `${title} · ${brand.name}`,
       description: DESCRIPTION,
       url,
     }),
-    [title, url],
+    [title, url, brand.name],
   );
 
   const tabs = [

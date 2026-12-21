@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
-  CalendarDays,
+  ChevronDown,
+  FilePlus2,
   Filter,
   Radio,
   RefreshCw,
@@ -23,7 +25,10 @@ import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
+import { ApplicationFormDialog } from "@/features/applications/ApplicationFormDialog";
 import { TOURNAMENT_KINDS } from "@/features/applications/meta";
+import { CalendarStrip } from "@/features/calendar/CalendarStrip";
+import type { NewsListResponse } from "@/features/news/NewsCard";
 import { api, qk } from "@/lib/api";
 import { TOURNAMENT_STATUS_LABELS, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -49,12 +54,14 @@ function readKindParam(raw: string | null): TournamentKind | "" {
   return raw === "official" || raw === "community" ? raw : "";
 }
 
-const BRIEF_ITEMS = [
-  { icon: Trophy, label: "模式名额", value: "20 / 4 / 2 队" },
-  { icon: Timer, label: "报名截止", value: "开赛前 3 小时" },
-  { icon: ShieldHalf, label: "自动递补", value: "有队退赛候补顶上" },
-  { icon: Radio, label: "积分同步", value: "SSE 免刷新跳分" },
-];
+// 波 P29d：OPS BRIEF 看板隐藏（速报面板接管日历右栏）。常量留着，
+// 哪天爸爸想让它回来，删掉下面这行注释恢复 JSX 就行。
+// const BRIEF_ITEMS = [
+//   { icon: Trophy, label: "模式名额", value: "20 / 4 / 2 队" },
+//   { icon: Timer, label: "报名截止", value: "开赛前 3 小时" },
+//   { icon: ShieldHalf, label: "自动递补", value: "有队退赛候补顶上" },
+//   { icon: Radio, label: "积分同步", value: "SSE 免刷新跳分" },
+// ];
 
 const PLACEMENT_POINTS = [12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
 
@@ -63,7 +70,31 @@ export default function Tournaments() {
   const [status, setStatus] = useState(() => searchParams.get("status") ?? "");
   const [kind, setKind] = useState<TournamentKind | "">(() => readKindParam(searchParams.get("kind")));
   const [keyword, setKeyword] = useState("");
+  // 波 P28：已结束赛事默认收起，点「已结束 N」条才展开（挂在主列表末尾）。
+  // 显式点筛选条的「已结束」时不隐藏——那个筛选本身就是「只看已结束」。
+  const [showFinished, setShowFinished] = useState(
+    () => window.localStorage.getItem("anx.showFinished") === "1",
+  );
+  const toggleFinished = () => {
+    setShowFinished((value) => {
+      const next = !value;
+      window.localStorage.setItem("anx.showFinished", next ? "1" : "0");
+      return next;
+    });
+  };
   const token = useAuthStore((state) => state.token);
+  const navigate = useNavigate();
+  // 波 P9：申请办赛只对队长及以上露——tournaments.create（staff 线）或
+  // 身份带出的 captain 键；普通玩家与未登录都看不见按钮。
+  const permsQuery = useQuery({
+    queryKey: qk.admin("page-perms"),
+    queryFn: () => api.get<{ permissions: string[] }>("/me/permissions"),
+    enabled: Boolean(token),
+  });
+  const canApply = (permsQuery.data?.permissions ?? []).some(
+    (key) => key === "tournaments.create" || key === "captain.tournaments.create",
+  );
+  const [applyOpen, setApplyOpen] = useState(false);
 
   useEffect(() => {
     setStatus(searchParams.get("status") ?? "");
@@ -92,6 +123,16 @@ export default function Tournaments() {
     }, { replace: true });
   };
 
+  // 未登录先引导去登录，登录后才弹办赛申请表。
+  const openApply = () => {
+    if (!token) {
+      toast.info("登录后才能提交办赛申请");
+      navigate("/login");
+      return;
+    }
+    setApplyOpen(true);
+  };
+
   const listQuery = [
     status ? `status=${status}` : "",
     kind ? `kind=${kind}` : "",
@@ -113,6 +154,13 @@ export default function Tournaments() {
     queryKey: qk.tournaments(),
     queryFn: () => api.get<{ items: TournamentView[] }>("/tournaments"),
     enabled: filtersActive,
+  });
+
+  // 波 P29：资讯区（页面最底部）取 4 条已发布资讯。
+  const newsQuery = useQuery({
+    queryKey: ["news", "tournaments-strip"],
+    queryFn: () => api.get<NewsListResponse>("/news?limit=4"),
+    staleTime: 120_000,
   });
 
   const items = data?.items ?? [];
@@ -138,6 +186,15 @@ export default function Tournaments() {
       )
     : scopedItems;
 
+  // 波 P28：已结束赛事拆出来垫底。默认「不显示」——运营看列表时前中后状态
+  // 混排太吵，翻历史去点筛选或展开这条；显式筛选 finished / 搜索命中的
+  // 除外（搜索是为了找旧赛，已结束就该在场）。
+  const finishedCount = filtered.filter((item) => item.status === "finished").length;
+  const collapseFinished = status !== "finished" && finishedCount > 0 && !normalizedKeyword;
+  const visibleItems = collapseFinished && !showFinished
+    ? filtered.filter((item) => item.status !== "finished")
+    : filtered;
+
   const confirmedSeats = overviewItems.reduce((sum, item) => sum + item.confirmedCount, 0);
   const liveCount = overviewItems.filter((item) => item.status === "ongoing").length;
 
@@ -152,10 +209,11 @@ export default function Tournaments() {
     <div className="space-y-6">
       <Seo
         title="赛事矩阵 · 官方/社区赛事与报名"
-        description="浏览 EVO CUP 官方与社区赛事：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3，候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。"
+        description="浏览 ApexNexus 官方与社区赛事：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3，候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。"
         canonicalPath="/tournaments"
       />
-      {/* 全宽页头 */}
+      {/* 全宽页头：波 P29c——标题 / 数据看板 / 按钮吃满全宽，
+          日历挪到数据看板正下方（页尾 section 之后）。 */}
       <section className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/70 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <div aria-hidden className="pointer-events-none absolute inset-0">
           <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/45 [[data-mode=light]_&]:via-void/76 [[data-mode=light]_&]:to-void/30" />
@@ -165,82 +223,60 @@ export default function Tournaments() {
         <Aurora className="pointer-events-none absolute inset-0" intensity={0.6} />
 
         <div className="relative px-4 pb-8 pt-9 sm:px-6 sm:pb-10 sm:pt-12 lg:px-10">
-          <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
-            <div className="lg:col-span-8">
-              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.35em] text-ember">
-                <span className="h-px w-8 bg-ember" />
-                TOURNAMENT BOARD / 赛事矩阵
-              </div>
-              <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-ink sm:text-5xl lg:text-6xl">
-                <GradientText>赛事矩阵</GradientText>
-              </h1>
-              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-                官方与社区赛事同场收录：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3。候补自动递补、开赛前 3 小时截止报名与 ALGS 计分。
-              </p>
+          {/* 波 P29c：OPS BRIEF 从页头右列搬走（挪到日历右侧），页头吃满全宽。 */}
+          <div>
+            <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.35em] text-ember">
+              <span className="h-px w-8 bg-ember" />
+              TOURNAMENT BOARD / 赛事矩阵
+            </div>
+            <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-ink sm:text-5xl lg:text-6xl">
+              <GradientText>赛事矩阵</GradientText>
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
+              官方与社区赛事同场收录：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3。候补自动递补、开赛前 3 小时截止报名与 ALGS 计分。
+            </p>
 
-              <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
-                {stats.map((stat) => (
-                  <div key={stat.label} className="bg-void/60 px-3.5 py-3">
-                    <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">{stat.label}</div>
-                    <div className={cn("mt-1.5 flex items-baseline gap-1 font-display text-2xl font-bold leading-none tabular-nums", stat.accent)}>
-                      {overviewReady ? <CountUp to={stat.value} duration={900} /> : <span>—</span>}
-                      <span className="text-[12px] font-medium text-muted">{stat.suffix}</span>
-                    </div>
+            <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
+              {stats.map((stat) => (
+                <div key={stat.label} className="bg-void/60 px-3.5 py-3">
+                  <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">{stat.label}</div>
+                  <div className={cn("mt-1.5 flex items-baseline gap-1 font-display text-2xl font-bold leading-none tabular-nums", stat.accent)}>
+                    {overviewReady ? <CountUp to={stat.value} duration={900} /> : <span>—</span>}
+                    <span className="text-[12px] font-medium text-muted">{stat.suffix}</span>
                   </div>
-                ))}
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => (window.location.href = "/teams")}
-                >
-                  组建小队
-                </Button>
-                <Link to="/calendar">
-                  <Button size="sm" variant="outline">
-                    <CalendarDays className="h-3.5 w-3.5" />
-                    作战日历
-                  </Button>
-                </Link>
-                <Button size="sm" variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
-                  <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
-                  刷新榜单
-                </Button>
-              </div>
+                </div>
+              ))}
             </div>
 
-            <div className="lg:col-span-4">
-              <div className="hud-frame clip-notch-sm border border-line/70 bg-void/70 p-4 backdrop-blur-sm">
-                <div className="flex items-center justify-between border-b border-line/60 pb-2">
-                  <span className="font-mono text-[12px] uppercase tracking-[0.28em] text-muted">OPS BRIEF</span>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-ion">
-                    <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ion" />
-                    ONLINE
-                  </span>
-                </div>
-                <ul className="mt-2 divide-y divide-line/50">
-                  {BRIEF_ITEMS.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <li key={item.label} className="flex items-center gap-2.5 py-2">
-                        <Icon className="h-3.5 w-3.5 shrink-0 text-ember" />
-                        <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
-                          {item.label}
-                        </span>
-                        <span className="ml-auto font-display text-xs tracking-[0.06em] text-ink">
-                          {item.value}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              {/* 波 P8 恢复：申请办赛不再吃皮肤闸；波 P9 收紧到人——
+                  队长及以上（tournaments.create / captain 键）才露出。
+                  波 P29c：作战日历按钮撤了——日历就在数据看板正下方，不用跳。 */}
+              {canApply ? (
+                <Button size="sm" onClick={openApply}>
+                  <FilePlus2 className="h-3.5 w-3.5" />
+                  申请办赛
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => (window.location.href = "/teams")}
+              >
+                组建小队
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
+                <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
+                刷新榜单
+              </Button>
             </div>
           </div>
         </div>
       </section>
+
+      {/* 波 P29b/P29c/P29d：数据看板正下方——日历全宽（右栏自带选中日
+          事件 + 近期赛事速报）；OPS BRIEF 看板隐藏（数据都在看板与详情里）。 */}
+      <CalendarStrip />
 
 
       {/* 紧凑筛选条 */}
@@ -333,7 +369,7 @@ export default function Tournaments() {
             </Button>
           }
         />
-      ) : filtered.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <EmptyState
           title={
             keyword
@@ -365,12 +401,42 @@ export default function Tournaments() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          {filtered.map((tournament) => (
-            <TiltCard key={tournament.id} className="h-full" max={4}>
-              <TournamentCard tournament={tournament} className="h-full" />
-            </TiltCard>
-          ))}
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+            {visibleItems.map((tournament) => (
+              <TiltCard key={tournament.id} className="h-full" max={4}>
+                <TournamentCard tournament={tournament} className="h-full" />
+              </TiltCard>
+            ))}
+          </div>
+
+          {/* 波 P28：已结束赛事折叠条——默认收起垫底，点开展开（状态记住）。 */}
+          {collapseFinished ? (
+            <div className="border border-line/70 bg-void/60">
+              <button
+                type="button"
+                onClick={toggleFinished}
+                aria-expanded={showFinished}
+                className="flex w-full items-center justify-center gap-2 px-4 py-3 font-mono text-[12px] uppercase tracking-[0.22em] text-muted transition-colors hover:bg-white/[0.03] hover:text-ink"
+              >
+                <ChevronDown
+                  className={cn("h-3.5 w-3.5 transition-transform", showFinished && "rotate-180")}
+                />
+                已结束赛事 {finishedCount} 场 · {showFinished ? "点击收起" : "点击展开"}
+              </button>
+              {showFinished ? (
+                <div className="grid gap-4 border-t border-line/70 p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                  {filtered
+                    .filter((item) => item.status === "finished")
+                    .map((tournament) => (
+                      <TiltCard key={tournament.id} className="h-full" max={4}>
+                        <TournamentCard tournament={tournament} className="h-full" />
+                      </TiltCard>
+                    ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -435,6 +501,38 @@ export default function Tournaments() {
         </div>
       </div>
 
+      {/* 波 P29：资讯区垫底——原独立日历页撤掉后，资讯也搬进赛事页最下方。 */}
+      <section className="cv-auto pt-2">
+        <SectionTitle index="// NEWS" title="赛事资讯" hint="赛事公告与社区动态" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {newsQuery.isLoading ? (
+            [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-40 w-full" />)
+          ) : (newsQuery.data?.items ?? []).length === 0 ? (
+            <p className="col-span-full py-6 text-center text-xs text-muted">还没有资讯，静候编辑开笔。</p>
+          ) : (
+            (newsQuery.data?.items ?? []).map((post) => (
+              <Link
+                key={post.id}
+                to={`/news/${encodeURIComponent(post.slug)}`}
+                className="clip-notch-sm group block border border-line/70 bg-white/[0.02] p-4 transition-colors hover:border-ember/40"
+              >
+                <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                  {post.publishedAt ? new Date(post.publishedAt).toLocaleDateString("zh-CN") : ""}
+                  {post.pinned ? <span className="text-ember">置顶</span> : null}
+                </div>
+                <h3 className="mt-2 line-clamp-2 font-display text-sm font-semibold tracking-wide text-ink group-hover:text-ember">
+                  {post.title}
+                </h3>
+                {post.summary ? (
+                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted">{post.summary}</p>
+                ) : null}
+              </Link>
+            ))
+          )}
+        </div>
+      </section>
+
+      <ApplicationFormDialog open={applyOpen} onOpenChange={setApplyOpen} />
     </div>
   );
 }

@@ -83,7 +83,7 @@ func TestRateLimitRouteRules(t *testing.T) {
 		limit int
 	}{
 		{path: "/api/auth/login", limit: 10},
-		{path: "/api/auth/register", limit: 5},
+		{path: "/api/auth/register", limit: 20},
 		{path: "/api/feedback", limit: 10},
 		{path: "/api/analytics/track", limit: 60},
 	}

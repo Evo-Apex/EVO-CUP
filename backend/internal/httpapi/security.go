@@ -476,6 +476,15 @@ func (r *ipResolver) ClientIP(req *http.Request) string {
 		return peer
 	}
 
+	// 波 K：CF 边缘会覆写 CF-Connecting-IP，直连对端可信时直接采信它——
+	// 比逐跳剥 XFF 更稳：CF 边缘 IP 一个 PoP 就那几个，边缘不在可信列表时
+	// 旧逻辑右往左停在边缘，注册日配额按边缘计数，同边缘用户互相误伤。
+	if cf := strings.TrimSpace(req.Header.Get("Cf-Connecting-Ip")); cf != "" {
+		if ip := net.ParseIP(cf); ip != nil {
+			return ip.String()
+		}
+	}
+
 	if raw := req.Header.Get("X-Forwarded-For"); raw != "" {
 		parts := strings.Split(raw, ",")
 		candidates := make([]string, 0, len(parts))

@@ -84,7 +84,9 @@ export function formatLabel(format?: string | null): string {
 }
 
 export const REG_STATUS_LABELS: Record<string, string> = {
-  pending: "待审核",
+  // 波 P23 池化报名：pending 是「进了报名池、等管理员圈名单」，
+  // 审核闸赛事的 pending 也是同一个池子语义，统一叫「在池子」。
+  pending: "在池子",
   confirmed: "已确认",
   waitlist: "候补中",
   disqualified: "已取消资格",
@@ -94,4 +96,31 @@ export const REG_STATUS_LABELS: Record<string, string> = {
 export function regStatusLabel(status?: string | null): string {
   if (!status) return "未知";
   return REG_STATUS_LABELS[status] ?? status;
+}
+
+const REG_REVIEW_LABELS: Record<string, string> = {
+  pending: "待审核",
+  approved: "审核通过",
+  rejected: "已驳回",
+  info_requested: "待补充",
+};
+
+/** 报名审核状态（波 L）的中文：空串 = 没开审核闸，由调用方决定显示什么。 */
+export function reviewStatusLabel(status?: string | null): string {
+  if (!status) return "——";
+  return REG_REVIEW_LABELS[status] ?? status;
+}
+
+/**
+ * 列表缩略图约定（波 M）：/uploads/…/<name>.webp → <name>-thumb.webp。
+ *
+ * 上传包与回填转化器都按这个约定落缩略图（480 长边），列表、审核行、
+ * 档案画廊读缩略图省带宽，放大看图读全图。外链（picsum 等演示图）
+ * 或非 webp 一律原样返回，调用方直接塞 src 即可。
+ */
+export function thumbUrl(url?: string | null): string {
+  const value = (url ?? "").trim();
+  if (!value.includes("/uploads/")) return value;
+  if (!/\.webp$/i.test(value)) return value;
+  return value.replace(/\.webp$/i, "-thumb.webp");
 }

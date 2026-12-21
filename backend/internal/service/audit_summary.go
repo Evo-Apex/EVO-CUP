@@ -463,6 +463,7 @@ var auditSensitiveActions = map[string]bool{
 	"user.resume":              true,
 	"backup.restore":           true,
 	"settings.update":          true,
+	"settings.theme":           true,
 	"tournaments.delete":       true,
 	"registration.bulk_action": true,
 }

@@ -2,13 +2,10 @@ package service
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"strings"
-	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
@@ -38,42 +35,6 @@ import (
 // 纯函数：目标矩阵 → 覆盖表的写 / 删两组
 // ---------------------------------------------------------------------------
 
-// userPermissionDiff 把「目标矩阵」与「角色生效列」折成覆盖表的写删两组。
-//
-// 规则与 rolePermissionDiff 同构，只是基准从「内置默认」换成「角色生效列」：
-//   - 目标 true、角色列 false → upsert allowed=true（个人开一格）；
-//   - 目标 false、角色列 true → upsert allowed=false（个人关一格）；
-//   - 目标与角色列相同（无论 true/false）→ 进 deletes，有覆盖行就删掉
-//     （回跟随角色）；没有覆盖行时 DELETE 命中 0 行，无害 —— 幂等就靠这条。
-//
-// 目录外的键直接跳过（手写错的 / 已下线的脏 key）：与 applyRoleOverrides、
-// rolePermissionDiff 的脏键口径一致，不让它变成永远清不掉的行。
-//
-// 测试全靠它：四象限（相等跳过 / 开 / 关 / 目录外）都不需要数据库。
-// 返回 (要 upsert 的键 → 目标布尔, 要删的键列表)。
-func userPermissionDiff(rolePerms, target map[string]bool) (map[string]bool, []string) {
-	upserts := make(map[string]bool, len(permissionCatalog)+len(pageAccessDefs))
-	deletes := make([]string, 0, 8)
-	for _, key := range diffablePermissionKeys() {
-		want, known := target[key]
-		if !known {
-			// 目标里没给的键不碰：语义是「这次没动它」，不是「回到角色列」。
-			// 目录外的键（手写错的 / 已下线的）天然进不来：遍历的是目录+页面键。
-			continue
-		}
-		if want == rolePerms[key] {
-			deletes = append(deletes, key)
-			continue
-		}
-		upserts[key] = want
-	}
-	return upserts, deletes
-}
-
-// ---------------------------------------------------------------------------
-// 读取：user 感知的权限判定
-// ---------------------------------------------------------------------------
-
 // PermissionsForUser 返回某用户实际拥有的完整矩阵：角色生效列叠上个人覆盖。
 //
 // 三条短路，全是为了热路径不多付一次数据库往返：
@@ -100,15 +61,25 @@ func (s *Service) PermissionsForUser(user *model.User) map[string]bool {
 		fillPageAccessDefaults(permissions)
 		return permissions
 	}
+	// 波 P9 验真：角色列的 captain 只是门面——没有真队长队（team_members
+	// 无 captain 行、teams.captain_id 也不指他）就按玩家底座降级：正式站
+	// 有一批人挂着 captain 角色列但队位早被摘了，不该还拿着队长两键。
+	if role == string(model.RoleCaptain) {
+		if ok, err := s.userIsTeamCaptain(user.ID); err == nil && !ok {
+			role = string(model.RolePlayer)
+		}
+	}
 	permissions := s.PermissionsForRole(role)
 	if s == nil || s.DB == nil {
 		fillPageAccessDefaults(permissions)
+		s.applyCaptainGrants(permissions, user.ID)
 		return permissions
 	}
 	var overrides []model.UserPermission
 	if err := s.DB.Where("user_id = ?", user.ID).Find(&overrides).Error; err != nil {
 		log.Printf("permissions: 读取用户 %s 的个人覆盖失败（按空覆盖处理）: %v", user.ID, err)
 		fillPageAccessDefaults(permissions)
+		s.applyCaptainGrants(permissions, user.ID)
 		return permissions
 	}
 	// 只认目录内的键与页面键：与 applyRoleOverrides 的脏键口径一致 ——
@@ -121,7 +92,106 @@ func (s *Service) PermissionsForUser(user *model.User) map[string]bool {
 		permissions[key] = override.Allowed
 	}
 	fillPageAccessDefaults(permissions)
+	s.applyCaptainGrants(permissions, user.ID)
 	return permissions
+}
+
+// applyCaptainGrants 是波 P7 的队长自动授权：team_members 里只要有一条
+// captain 行，就把两把队长键直接置 true，不经过矩阵与个人覆盖——爸爸口径
+// 「战队队长自动升级为队长权限」，身份是带出来的，不是发牌发出来的。
+// 矩阵里保留这两格（captain 角色默认矩阵也开）只为可见与自建角色打底；
+// 想关死某个人只能靠个人覆盖压不住时移队长位，这是有意取舍。
+func (s *Service) applyCaptainGrants(permissions map[string]bool, userID string) {
+	if s == nil || s.DB == nil || userID == "" || permissions == nil {
+		return
+	}
+	ok, err := s.userIsTeamCaptain(userID)
+	if err != nil {
+		log.Printf("permissions: 用户 %s 的队长授权检查失败（按未授权处理）: %v", userID, err)
+		return
+	}
+	if ok {
+		permissions[PermCaptainTournamentsCreate] = true
+		permissions[PermCaptainTournamentsManage] = true
+	}
+}
+
+// userIsTeamCaptain 是波 P9 的验真：team_members 有一条 role=captain 的行，
+// 或 teams.captain_id 指着本人——任一命中算真·战队队长。正式站有一批队
+// 靠 captain_id 定队长、member 行还挂着 member，只数 team_members 会漏掉
+// 一整队真队长；captain 角色列的降级验真同用这一口径。
+func (s *Service) userIsTeamCaptain(userID string) (bool, error) {
+	if s == nil || s.DB == nil || userID == "" {
+		return false, nil
+	}
+	return s.userIsTeamCaptainTX(s.DB, userID)
+}
+
+// userIsTeamCaptainTX 是 userIsTeamCaptain 的事务版：队长身份的变更点都在
+// 事务里调 syncCaptainRole，读必须走同一个 tx——否则刚写进去的 captain 行 /
+// captain_id 在别的事务里还读不到，对齐会按旧身份算。
+func (s *Service) userIsTeamCaptainTX(tx *gorm.DB, userID string) (bool, error) {
+	if tx == nil || userID == "" {
+		return false, nil
+	}
+	var rows int64
+	if err := tx.Model(&model.TeamMember{}).
+		Where("user_id = ? AND role = ?", userID, model.MemberCaptain).
+		Count(&rows).Error; err != nil {
+		return false, err
+	}
+	if rows > 0 {
+		return true, nil
+	}
+	var teams int64
+	if err := tx.Model(&model.Team{}).
+		Where("captain_id = ?", userID).
+		Count(&teams).Error; err != nil {
+		return false, err
+	}
+	return teams > 0, nil
+}
+
+// syncCaptainRole 把 users.role 与队长身份对齐（波 P7「身份是带出来的」落到
+// 角色列上）：真队长还是 player → 升 captain；挂着 captain 角色但一支队都不
+// 带了（转让走 / 被移除 / 解散 / 后台删队）→ 降回 player。
+//
+// 只动这两档：staff 线（admin / maintainer / organizer）与别的怪值永不碰——
+// 升级只从 player 起，降级只回 player，队长转让把原队长降队员时不能把他从
+// maintainer 上掀下来。applyCaptainGrants 那两键照旧强置（角色列是给人看的
+// 身份 + 角色矩阵的底座，grants 是热路径的兜底），两边口径一致。
+//
+// 调用点全在队长身份变更的事务里：建队、队长转让、移除队长、退队、注销、
+// 后台删队。历史数据靠一次性 backfill SQL 对齐（见波 P14 交付说明）。
+func (s *Service) syncCaptainRole(tx *gorm.DB, userID string) error {
+	if tx == nil || strings.TrimSpace(userID) == "" {
+		return nil
+	}
+	var user model.User
+	if err := tx.First(&user, "id = ?", userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil // 用户不存在（脏 captain_id）：不是错误
+		}
+		return err
+	}
+	if user.Role != model.RolePlayer && user.Role != model.RoleCaptain {
+		return nil // staff 线与怪值不动
+	}
+	isCaptain, err := s.userIsTeamCaptainTX(tx, userID)
+	if err != nil {
+		return err
+	}
+	target := user.Role
+	if isCaptain && user.Role == model.RolePlayer {
+		target = model.RoleCaptain
+	} else if !isCaptain && user.Role == model.RoleCaptain {
+		target = model.RolePlayer
+	}
+	if target == user.Role {
+		return nil
+	}
+	log.Printf("roles: 用户 %s 角色 %s → %s（队长身份对齐）", user.Username, user.Role, target)
+	return tx.Model(&model.User{}).Where("id = ?", userID).Update("role", target).Error
 }
 
 // fillPageAccessDefaults 给页面键补默认值：没有覆盖行的页面键 = 开放（true）。
@@ -197,256 +267,6 @@ func (s *Service) RequirePermissionForUser(user *model.User, key string) error {
 // 抽屉：按人看 / 改 / 清个人覆盖
 // ---------------------------------------------------------------------------
 
-// UserAdminBrief 是抽屉回包里「在给谁改权限」的一块：
-// 身份字段只给这五个，不再带 email / 状态 —— 权限抽屉不需要它们。
-// Rank 用 role_admin.go 的 builtinRoleRanks 那套折算（与等级闸门同表）。
-type UserAdminBrief struct {
-	ID        string `json:"id"`
-	Username  string `json:"username"`
-	Role      string `json:"role"`
-	RoleLabel string `json:"roleLabel"`
-	Rank      int    `json:"rank"`
-}
-
-// UserPermissionsDetail 是个人权限抽屉的完整回包
-// （GET / PUT / DELETE /api/admin/users/:id/permissions 共用同一形状）。
-//
-// 三个矩阵口径必须分清（与角色抽屉同一条纪律）：
-//   - RolePermissions：角色生效列 —— 抽屉里画「基线」的那一列；
-//   - Overrides：稀疏，只回「有覆盖行的键」—— 前端据此标「这几格是个人改过的」；
-//   - Effective：角色列叠覆盖 —— 抽屉里当前生效的值。
-//
-// 只给 Effective 看不出哪几格是个人改的；只给 Overrides 看不出
-// 「没勾的格是角色本来没有还是被个人关了」。
-type UserPermissionsDetail struct {
-	User            *UserAdminBrief `json:"user"`
-	RolePermissions map[string]bool `json:"rolePermissions"`
-	Overrides       map[string]bool `json:"overrides"`
-	Effective       map[string]bool `json:"effective"`
-	// Locked 是「目标 role 恰为 admin」：超管列只读，PUT/DELETE 回 409。
-	Locked bool `json:"locked"`
-	// OverrideCount 是覆盖行数（稀疏 Overrides 的长度）：admins 页
-	// 用它标「这个人的权限被单独改过几格」。
-	OverrideCount int `json:"overrideCount"`
-	// Pages 是页面级开关（跟权限矩阵同层、独立成块）：谁能打开哪个后台页面。
-	// 覆盖行与权限键同表同差集，只是键是合成的 page.*、默认开放。
-	Pages []PageAccessView `json:"pages"`
-}
-
-// UserPermissionsDetail 返回某个人的个人权限抽屉（permissions.manage）。
-//
-// 闸门是 RequirePermissionForUser 而不是 RequirePermission：改「谁的」权限
-// 与改「角色矩阵」是同一格元权限，个人覆盖对它的使用者也必须按人判定。
-// 目标不存在（含空 id）→ 404；查不到角色的怪 key 由 PermissionsForRole
-// 兜成全 false，不在这里另设一道。
-func (s *Service) UserPermissionsDetail(actor *model.User, userID string) (*UserPermissionsDetail, error) {
-	if err := s.RequirePermissionForUser(actor, PermPermissionsManage); err != nil {
-		return nil, err
-	}
-	target, err := s.loadPermissionTarget(userID)
-	if err != nil {
-		return nil, err
-	}
-	return s.userPermissionsDetail(target)
-}
-
-// loadPermissionTarget 按 id 读目标用户；空 id 与查无此人都回 404「用户不存在」。
-// Set / Reset / Detail 三条路径共用，404 文案必须一致。
-func (s *Service) loadPermissionTarget(userID string) (*model.User, error) {
-	if s.DB == nil {
-		return nil, databaseUnavailable()
-	}
-	userID = strings.TrimSpace(userID)
-	if userID == "" {
-		return nil, NotFound("用户不存在")
-	}
-	var user model.User
-	if err := s.DB.First(&user, "id = ?", userID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, NotFound("用户不存在")
-		}
-		return nil, ErrFromDB(err, "读取用户失败")
-	}
-	return &user, nil
-}
-
-// userPermissionsDetail 组装抽屉回包（已确认目标存在，不再过闸门）。
-func (s *Service) userPermissionsDetail(target *model.User) (*UserPermissionsDetail, error) {
-	rolePerms := s.PermissionsForRole(string(target.Role))
-	detail := &UserPermissionsDetail{
-		User: &UserAdminBrief{
-			ID:        target.ID,
-			Username:  target.Username,
-			Role:      string(target.Role),
-			RoleLabel: target.Role.Label(),
-			Rank:      s.RoleRank(string(target.Role)),
-		},
-		RolePermissions: rolePerms,
-		Overrides:       map[string]bool{},
-		Effective:       map[string]bool{},
-		// locked 在构造处一次赋值：下面超管分支直接 return，
-		// 走两处赋值迟早漏一处。
-		Locked: target.Role == model.RoleAdmin,
-	}
-	if target.Role == model.RoleAdmin {
-		// 超管列只读：effective 就是角色列（全 true），overrides 恒空、
-		// overrideCount=0 —— 写路径已经被 409 挡住，读路径不再查库确认
-		// 「历史上有没有写过行」，省一次查询也少一种「locked 却有覆盖」的怪状态。
-		for key, allowed := range rolePerms {
-			detail.Effective[key] = allowed
-		}
-		for _, def := range pageAccessDefs {
-			detail.Effective[def.Key] = true
-			detail.Pages = append(detail.Pages, PageAccessView{
-				Key: def.Key, Label: def.Label, Path: def.Path, Allowed: true,
-			})
-		}
-		return detail, nil
-	}
-	var overrides []model.UserPermission
-	if err := s.DB.Where("user_id = ?", target.ID).Find(&overrides).Error; err != nil {
-		return nil, ErrFromDB(err, "读取个人覆盖失败")
-	}
-	for _, override := range overrides {
-		key := strings.TrimSpace(override.Permission)
-		if _, ok := permissionIndex[key]; !ok && !isPageAccessKey(key) {
-			continue // 目录与页面之外的脏行不进回包（与 PermissionsForUser 同口径）
-		}
-		detail.Overrides[key] = override.Allowed
-	}
-	// effective = 角色列逐格叠覆盖：角色列是完整形状，遍历它保证回包里
-	// 每个目录键都有布尔，前端不必补「缺键当 false」。
-	for key, allowed := range rolePerms {
-		if overridden, ok := detail.Overrides[key]; ok {
-			allowed = overridden
-		}
-		detail.Effective[key] = allowed
-	}
-	// 页面键：覆盖行优先，没行的默认开放（与 fillPageAccessDefaults 同一条口径）。
-	for _, def := range pageAccessDefs {
-		allowed := true
-		if overridden, ok := detail.Overrides[def.Key]; ok {
-			allowed = overridden
-		}
-		detail.Effective[def.Key] = allowed
-		detail.Pages = append(detail.Pages, PageAccessView{
-			Key: def.Key, Label: def.Label, Path: def.Path, Allowed: allowed,
-		})
-	}
-	detail.OverrideCount = len(detail.Overrides)
-	return detail, nil
-}
-
-// SetUserPermissions 按「目标矩阵」整体保存某人的个人覆盖（permissions.manage）。
-//
-// 差集基准是角色生效列（userPermissionDiff）：目标 == 角色列 → 删覆盖行；
-// ≠ → upsert true/false；目录外键忽略。抽屉提交的是完整矩阵，差集写法让
-// 「批量保存」天然幂等：同一份矩阵提交 N 次，覆盖表收敛到同一状态。
-//
-// locked（目标 role 恰为 admin）→ 409「超管列只读」：能改超管的个人权限
-// 等于能收放超管的全部能力，这格的闸门应该和「改超管本人」同级 ——
-// 超管列因此只读，想调就调角色（降成 maintainer 再开格）。
-//
-// upserts 用 ON CONFLICT DO UPDATE 而不是先查后插：两个 admin 同时保存
-// 同一个人时唯一键 (user_id, permission) 会撞，后写的赢；写删两组在
-// 同一事务里，半状态（写了新的、没删旧的）不会出现。
-//
-// 审计只记摘要不抄全表：detail 有 500 字上限，28 格的矩阵会把
-// 「改了几格、开几关几」这条真正要看的信息挤掉（与 describeSettings
-// 只列前 5 个域名是同一条纪律）。
-func (s *Service) SetUserPermissions(actor *model.User, userID string, target map[string]bool) (*UserPermissionsDetail, error) {
-	if err := s.RequirePermissionForUser(actor, PermPermissionsManage); err != nil {
-		return nil, err
-	}
-	user, err := s.loadPermissionTarget(userID)
-	if err != nil {
-		return nil, err
-	}
-	if user.Role == model.RoleAdmin {
-		return nil, Conflict("超管列只读")
-	}
-	// 差集基准：角色生效列 + 页面键默认值。页面键不在角色列里（默认开放），
-	// 不补默认的话「目标 false」会撞上基准缺省的 false 被当成相等——关掉页面
-	// 变成「删一个不存在的行」，覆盖永远写不进去（实测踩过）。
-	rolePerms := s.PermissionsForRole(string(user.Role))
-	diffBase := make(map[string]bool, len(rolePerms)+len(pageAccessDefs))
-	for key, allowed := range rolePerms {
-		diffBase[key] = allowed
-	}
-	fillPageAccessDefaults(diffBase)
-	upserts, deletes := userPermissionDiff(diffBase, target)
-
-	now := time.Now().UTC()
-	err = s.DB.Transaction(func(tx *gorm.DB) error {
-		for key, allowed := range upserts {
-			row := &model.UserPermission{
-				UserID:     user.ID,
-				Permission: key,
-				Allowed:    allowed,
-				UpdatedAt:  now,
-			}
-			if err := tx.Clauses(clause.OnConflict{
-				Columns:   []clause.Column{{Name: "user_id"}, {Name: "permission"}},
-				DoUpdates: clause.AssignmentColumns([]string{"allowed", "updated_at"}),
-			}).Create(row).Error; err != nil {
-				return err
-			}
-		}
-		if len(deletes) > 0 {
-			if err := tx.Where("user_id = ? AND permission IN ?", user.ID, deletes).
-				Delete(&model.UserPermission{}).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, ErrFromDB(err, "保存个人权限覆盖失败")
-	}
-
-	enabled, disabled := 0, 0
-	for _, allowed := range upserts {
-		if allowed {
-			enabled++
-			continue
-		}
-		disabled++
-	}
-	s.RecordAudit(actor, "user_permissions.set", "user", user.ID,
-		fmt.Sprintf("设置个人覆盖（%s）：写入 %d 格（开 %d / 关 %d），回收 %d 格",
-			user.Username, len(upserts), enabled, disabled, len(deletes)))
-	return s.userPermissionsDetail(user)
-}
-
-// ResetUserPermissions 清掉某人的全部覆盖行、回到角色生效列（permissions.manage）。
-//
-// 与「提交一份等于角色列的矩阵」的 SetUserPermissions 等价，但审计语义
-// 更直白：一条「重置」记录，而不是「写入 0 格、回收 N 格」（与
-// BulkSetRolePermissions / ResetRolePermissions 的关系同款）。
-func (s *Service) ResetUserPermissions(actor *model.User, userID string) (*UserPermissionsDetail, error) {
-	if err := s.RequirePermissionForUser(actor, PermPermissionsManage); err != nil {
-		return nil, err
-	}
-	user, err := s.loadPermissionTarget(userID)
-	if err != nil {
-		return nil, err
-	}
-	if user.Role == model.RoleAdmin {
-		return nil, Conflict("超管列只读")
-	}
-	result := s.DB.Where("user_id = ?", user.ID).Delete(&model.UserPermission{})
-	if result.Error != nil {
-		return nil, ErrFromDB(result.Error, "重置个人权限失败")
-	}
-	s.RecordAudit(actor, "user_permissions.reset", "user", user.ID,
-		fmt.Sprintf("重置个人覆盖（%s）：回收 %d 行，回到角色生效列", user.Username, result.RowsAffected))
-	return s.userPermissionsDetail(user)
-}
-
-// ---------------------------------------------------------------------------
-// 页面级开放：page.* 合成键，同表同差集，默认开放、按人关死
-// ---------------------------------------------------------------------------
-
 // pageAccessDef 是一个「可按人开关」的后台页面。键是合成的 page.*（不进
 // permissionCatalog——它不是能力格，是页面对象），覆盖行存同一张
 // user_permissions 表、走同一套差集与解析，只是差集基准恒为 false
@@ -461,9 +281,11 @@ type pageAccessDef struct {
 // pageAccessDefs 页面开关登记表：新页面要按人开关时在这里加一行，
 // 解析 / 差集 / 抽屉块 / 闸门全部自动跟上（唯一要手工同步的是前端
 // AdminApp 的 PAGE_ACCESS 与 NAV item.page）。
-// 分离批次摘掉了「管理员名单页」，登记表随之清空；基建留在原处，
-// 下一个要按人开关的页面加一行就能用。
-var pageAccessDefs = []pageAccessDef{}
+// 2026-12-17 回灌：93ca3e8 合并冲突解决把大版本侧「管理员页」整条摘掉
+// （nav + route + 本登记行），父提交 93ca3e8^ 仍有——按原样加回。
+var pageAccessDefs = []pageAccessDef{
+	{Key: "page.admin", Label: "管理后台入口", Path: "/admin"},
+}
 
 func isPageAccessKey(key string) bool {
 	for _, def := range pageAccessDefs {
@@ -481,27 +303,6 @@ func pageAccessDefByPath(path string) (pageAccessDef, bool) {
 		}
 	}
 	return pageAccessDef{}, false
-}
-
-// diffablePermissionKeys 目录键 + 页面键：userPermissionDiff 的遍历清单。
-// 页面键不在目录里（不是能力格），但差集规则完全同构，并进同一清单。
-func diffablePermissionKeys() []string {
-	keys := make([]string, 0, len(permissionCatalog)+len(pageAccessDefs))
-	for _, info := range permissionCatalog {
-		keys = append(keys, info.Key)
-	}
-	for _, def := range pageAccessDefs {
-		keys = append(keys, def.Key)
-	}
-	return keys
-}
-
-// PageAccessView 抽屉「页面开放」块的一行。
-type PageAccessView struct {
-	Key     string `json:"key"`
-	Label   string `json:"label"`
-	Path    string `json:"path"`
-	Allowed bool   `json:"allowed"`
 }
 
 // RequirePageAccess 页面级闸门：管理员页两个 handler（名单 + 计数卡）

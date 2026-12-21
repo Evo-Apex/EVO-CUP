@@ -3,18 +3,20 @@ package service
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/YtMour/ApexNexus/backend/internal/scoring"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
 const (
 	adminListDefault = 100
-	adminListMax     = 200
+	adminListMax     = 500
 	adminRecentLimit = 8
 	adminRecentTours = 10
 )
@@ -49,6 +51,9 @@ type AdminStats struct {
 	News                int64                     `json:"news"`
 	Ongoing             int64                     `json:"ongoing"`
 	Waitlist            int64                     `json:"waitlist"`
+	// MercenaryOpen 佣兵市场开放人数（波 P19）：赛事/战队域数据栏用——
+	// 那几页不该看用户域的超管/维护者计数，看的是「有多少自由雇佣兵可挖」。
+	MercenaryOpen       int64                     `json:"mercenaryOpen"`
 	RecentRegistrations []AdminRecentRegistration `json:"recentRegistrations"`
 	StatusBreakdown     []AdminStatusCount        `json:"statusBreakdown"`
 }
@@ -59,6 +64,34 @@ type AdminRegistrationView struct {
 	RegistrationView
 	TournamentID    string `json:"tournamentId"`
 	TournamentTitle string `json:"tournamentTitle"`
+	// RosterVerifications 是报名审核的材料源（波 L2）：上场阵容里每人一份
+	// 验证资料快照，按阵容顺序排。审核弹窗与战队档案从这里取两张截图
+	// （上赛季排位 + 历史段位）、缺项与资料审核状态，不再看队长报名时报的附件。
+	RosterVerifications []*RosterVerifyBrief `json:"rosterVerifications"`
+	// TeamAvgElo 是队均 ELO（波 P23）：报名阵容上场队员的平均分（0 分回落 2400），
+	// 后台圈名单时按它防炸鱼——分高得离谱的队先按住，别让公开摘要的平均分被一支鱼队拉爆。
+	TeamAvgElo int `json:"teamAvgElo"`
+}
+
+// RosterVerifyBrief 是审核材料源的单人快照：资料面字段 + 两张截图 + 缺项。
+// 没有 userId 的条目（旧报名 / 手填阵容）截图与缺项留空，昵称 EA ID 用阵容快照兜底。
+type RosterVerifyBrief struct {
+	UserID                   string   `json:"userId"`
+	Username                 string   `json:"username"`
+	Nickname                 string   `json:"nickname"`
+	QQ                       string   `json:"qq"`
+	EAID                     string   `json:"eaId"`
+	AvatarURL                string   `json:"avatarUrl"`
+	RankTier                 string   `json:"rankTier"`
+	RankTierLabel            string   `json:"rankTierLabel"`
+	RankScreenshotURL        string   `json:"rankScreenshotUrl"`
+	HistoryRankScreenshotURL string   `json:"historyRankScreenshotUrl"`
+	VerifyStatus             string   `json:"verifyStatus"`
+	VerifyNote               string   `json:"verifyNote"`
+	MissingFields            []string `json:"missingFields"`
+	// Mercenary 波 P18：这名选手是本场报名的雇佣兵临时补位（不占本队固定名额）。
+	// 审核弹窗与战队档案据此把雇佣兵和固定队员分开标，不再混着显示成「队员」。
+	Mercenary bool `json:"mercenary"`
 }
 
 // AdminStats 汇总后台看板所需的计数。
@@ -117,6 +150,10 @@ func (s *Service) AdminStats() (*AdminStats, error) {
 	if breakdown != nil {
 		stats.StatusBreakdown = breakdown
 	}
+	// 波 P19：佣兵市场开放人数进同一份回包，赛事/战队域数据栏不用再多打一次用户接口。
+	if mercOpen, err := s.MercenaryOpenCount(); err == nil {
+		stats.MercenaryOpen = mercOpen
+	}
 	return stats, nil
 }
 
@@ -130,14 +167,18 @@ type AdminUserView struct {
 	RoleLabel string `json:"roleLabel"`
 	// Rank 是角色等级分（v33 · C9，与等级闸门同一张表）：
 	// 由 service 层填充（buildAdminUserView 是纯函数，解析不到自定义角色的 base）。
-	Rank            int      `json:"rank"`
-	EAID            string   `json:"eaId"`
-	RankTier        string   `json:"rankTier"`
-	RankTierLabel   string   `json:"rankTierLabel"`
-	PreferredRoles  []string `json:"preferredRoles"`
-	FavoriteLegends []string `json:"favoriteLegends"`
-	AvatarURL       string   `json:"avatarUrl"`
-	Bio             string   `json:"bio"`
+	Rank          int    `json:"rank"`
+	EAID          string `json:"eaId"`
+	RankTier      string `json:"rankTier"`
+	RankTierLabel string `json:"rankTierLabel"`
+	// BestRankTier 是历史上到过的最高段位（勋章墙口径）：
+	// 后台 dossier 弹窗跟当前段位并排展示，空串 = 老用户没补填。
+	BestRankTier      string   `json:"bestRankTier"`
+	BestRankTierLabel string   `json:"bestRankTierLabel"`
+	PreferredRoles    []string `json:"preferredRoles"`
+	FavoriteLegends   []string `json:"favoriteLegends"`
+	AvatarURL         string   `json:"avatarUrl"`
+	Bio               string   `json:"bio"`
 	// LastLoginAt / Status / SuspendedAt 是 v33 · C9 的账号状态三件套：
 	// 管理员页、Users 页列与前台「账号与安全」卡片都读它们。
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
@@ -182,24 +223,81 @@ func buildAdminUserView(user *model.User) *AdminUserView {
 	}
 }
 
+// bestRankByUser 现算每人最高段位：RosterEntry.BestRankTier 散在各场报名的
+// 阵容 jsonb 里，User 表上没有这一列；报名表不大，一次捞全在 Go 里取最大。
+func (s *Service) bestRankByUser() map[string]model.RankTier {
+	out := make(map[string]model.RankTier)
+	order := make(map[model.RankTier]int, 8)
+	for i, tier := range model.RankTiers() {
+		order[tier] = i
+	}
+	regs := make([]model.Registration, 0, 64)
+	if err := s.DB.Model(&model.Registration{}).Select("roster").Find(&regs).Error; err != nil {
+		return out
+	}
+	for _, reg := range regs {
+		for _, entry := range reg.Roster {
+			if entry.UserID == "" || entry.BestRankTier == "" {
+				continue
+			}
+			cur := out[entry.UserID]
+			if cur == "" || order[entry.BestRankTier] > order[cur] {
+				out[entry.UserID] = entry.BestRankTier
+			}
+		}
+	}
+	return out
+}
+
 // AdminUsers 返回用户列表；q 同时匹配用户名、邮箱与 EA ID。
-func (s *Service) AdminUsers(q string, limit int) ([]*AdminUserView, error) {
-	query := s.DB.Model(&model.User{})
+func (s *Service) AdminUsers(q string, limit, offset int, role string) ([]*AdminUserView, int, map[string]int, error) {
+	base := s.DB.Model(&model.User{})
 	if keyword := strings.TrimSpace(q); keyword != "" {
 		like := "%" + strings.ToLower(keyword) + "%"
-		query = query.Where("LOWER(username) LIKE ? OR LOWER(email) LIKE ? OR LOWER(ea_id) LIKE ?", like, like, like)
+		base = base.Where("LOWER(username) LIKE ? OR LOWER(email) LIKE ? OR LOWER(ea_id) LIKE ?", like, like, like)
+	}
+	// total 与角色分布的口径：roleCounts 走「关键词过滤后的全量」（头计数不随
+	// 翻页 / 角色筛选变）；total 走「关键词 + 角色过滤后」的分页全集，
+	// Pager 的页码数才对得上筛选后的行数。
+	var roleRows []struct {
+		Role string `gorm:"column:role"`
+		N    int64  `gorm:"column:n"`
+	}
+	if err := base.Session(&gorm.Session{}).Select("role, COUNT(*) AS n").Group("role").Scan(&roleRows).Error; err != nil {
+		return nil, 0, nil, err
+	}
+	roleCounts := make(map[string]int, len(roleRows))
+	for _, row := range roleRows {
+		roleCounts[row.Role] = int(row.N)
+	}
+
+	scoped := base.Session(&gorm.Session{})
+	if r := strings.TrimSpace(role); r != "" && !strings.EqualFold(r, "all") {
+		scoped = scoped.Where("role = ?", r)
+	}
+	var total int64
+	if err := scoped.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return nil, 0, nil, err
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	var users []model.User
-	if err := query.Order("created_at DESC").Limit(normalizeAdminLimit(limit)).Find(&users).Error; err != nil {
-		return nil, err
+	if err := scoped.Session(&gorm.Session{}).Order("created_at DESC").Offset(offset).Limit(normalizeAdminLimit(limit)).Find(&users).Error; err != nil {
+		return nil, 0, nil, err
 	}
 	out := make([]*AdminUserView, 0, len(users))
+	bests := s.bestRankByUser()
 	for i := range users {
 		view := buildAdminUserView(&users[i])
 		view.Rank = s.RoleRank(view.Role)
+		if tier, ok := bests[view.ID]; ok && tier != "" {
+			view.BestRankTier = string(tier)
+			view.BestRankTierLabel = tier.Label()
+		}
 		out = append(out, view)
 	}
-	return out, nil
+	return out, int(total), roleCounts, nil
 }
 
 // AdminUserPatch 是后台用户编辑的入参：全部字段可选，只改传了的。
@@ -620,6 +718,32 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 			Update("user_id", nil).Error; err != nil {
 			return err
 		}
+		// 聊天六件套：chat_messages / chat_mutes / chat_moderation_events 的 user_id
+		// 外键当年是 AutoMigrate 裸建的（没有 ON DELETE CASCADE），chat_reports 挂在
+		// 举报人与被举报消息上。不先清干净，删用户直接 23503 —— e2e 的聊天段会
+		// 给测试用户留下消息，干净卷上必踩。
+		if err := tx.Where("reporter_id = ?", user.ID).Delete(&model.ChatReport{}).Error; err != nil {
+			return err
+		}
+		var chatMsgIDs []string
+		if err := tx.Model(&model.ChatMessage{}).Where("user_id = ?", user.ID).
+			Pluck("id", &chatMsgIDs).Error; err != nil {
+			return err
+		}
+		if len(chatMsgIDs) > 0 {
+			if err := tx.Where("message_id IN ?", chatMsgIDs).Delete(&model.ChatReport{}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatMessage{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatModerationEvent{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", user.ID).Delete(&model.ChatMute{}).Error; err != nil {
+			return err
+		}
 		return tx.Where("id = ?", user.ID).Delete(&model.User{}).Error
 	})
 	if err != nil {
@@ -634,15 +758,32 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 	return nil
 }
 
-// AdminTeams 返回战队列表（含成员与邀请码）；q 匹配队名或缩写。
-func (s *Service) AdminTeams(q string, limit int) ([]*TeamView, error) {
+// AdminTeams 返回战队列表（含成员与邀请码）；q 匹配队名或缩写；
+// verify 为空或 all 时不过滤，否则只回该审核状态的队（波 P27：与
+// 前端「审核状态」筛选共用同一口径，队多起来后不再依赖单页取全再筛）。
+func (s *Service) AdminTeams(q string, verify string, limit int) ([]*TeamView, error) {
 	query := s.DB.Model(&model.Team{}).Preload("Members.User")
 	if keyword := strings.TrimSpace(q); keyword != "" {
 		like := "%" + strings.ToLower(keyword) + "%"
 		query = query.Where("LOWER(name) LIKE ? OR LOWER(tag) LIKE ?", like, like)
 	}
+	if v := strings.ToLower(strings.TrimSpace(verify)); v != "" && v != "all" {
+		status := model.VerifyStatus(v)
+		if !status.Valid() {
+			return nil, E(400, "bad_request", "未知审核状态：%s（可选 all / none / pending / approved / rejected）", verify)
+		}
+		if v == "none" {
+			query = query.Where("verify_status IS NULL OR verify_status = ''")
+		} else {
+			query = query.Where("verify_status = ?", status)
+		}
+	}
 	var teams []model.Team
-	if err := query.Order("created_at DESC").Limit(normalizeAdminLimit(limit)).Find(&teams).Error; err != nil {
+	// 波 P27：pending 永远排最前（与选手审核队列同一口径，admin_verify.go 的
+	// CASE 排序）。运营进战队页第一眼就是没审的队；整改重提的队也会立刻
+	// 顶到最上面，而不是沉在一堆 created_at 相近的老队中间。
+	if err := query.Order("CASE WHEN verify_status = 'pending' THEN 0 ELSE 1 END ASC, updated_at DESC").
+		Limit(normalizeAdminLimit(limit)).Find(&teams).Error; err != nil {
 		return nil, err
 	}
 	views := make([]*TeamView, 0, len(teams))
@@ -666,12 +807,15 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 			return nil, err
 		}
 		for _, item := range items {
-			out = append(out, &AdminRegistrationView{
+			view := &AdminRegistrationView{
 				RegistrationView: *item,
 				TournamentID:     t.ID,
 				TournamentTitle:  t.Title,
-			})
+			}
+			view.RosterVerifications = s.rosterVerifyBriefs(item.Roster)
+			out = append(out, view)
 		}
+		s.attachTeamAvgElo(out)
 		return out, nil
 	}
 
@@ -687,14 +831,131 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 			return nil, err
 		}
 		for _, item := range items {
-			out = append(out, &AdminRegistrationView{
+			view := &AdminRegistrationView{
 				RegistrationView: *item,
 				TournamentID:     t.ID,
 				TournamentTitle:  t.Title,
-			})
+			}
+			view.RosterVerifications = s.rosterVerifyBriefs(item.Roster)
+			out = append(out, view)
 		}
 	}
+	s.attachTeamAvgElo(out)
 	return out, nil
+}
+
+// attachTeamAvgElo 给后台报名行补队均 ELO（波 P23）：把所有行的阵容 userId
+// 收齐后一次 IN 查询取分，圈名单时按它识别炸鱼队，不是一行一条查询。
+// 查不到分（旧阵容没账号 ID）的行留 0，前端显示「——」。
+func (s *Service) attachTeamAvgElo(views []*AdminRegistrationView) {
+	if len(views) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(views)*4)
+	seen := map[string]bool{}
+	for _, view := range views {
+		for _, entry := range view.Roster {
+			id := strings.TrimSpace(entry.UserID)
+			if id != "" && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	ratings := make(map[string]float64, len(ids))
+	if len(ids) > 0 {
+		var rows []model.User
+		if err := s.DB.Select("id", "elo_rating").Where("id IN ?", ids).Find(&rows).Error; err == nil {
+			for i := range rows {
+				rating := rows[i].EloRating
+				if rating <= 0 {
+					rating = scoring.EloInitRating
+				}
+				ratings[rows[i].ID] = rating
+			}
+		}
+	}
+	for _, view := range views {
+		total, count := 0.0, 0
+		for _, entry := range view.Roster {
+			if rating, ok := ratings[strings.TrimSpace(entry.UserID)]; ok {
+				total += rating
+				count++
+			}
+		}
+		if count > 0 {
+			view.TeamAvgElo = int(math.Round(total / float64(count)))
+		}
+	}
+}
+
+// AdminRegistrationMeta 返回后台报名页的赛事元信息（波 P23）：
+// 名单是否公布 + 池子读数（队数 / 平均 ELO），公布开关旁边显示。
+func (s *Service) AdminRegistrationMeta(tournamentID string) (published bool, count int, avgElo int, err error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return false, 0, 0, err
+	}
+	summary, err := s.registrationSummary(t)
+	if err != nil {
+		return false, 0, 0, err
+	}
+	return t.RosterPublishedAt != nil, summary.Count, summary.AvgElo, nil
+}
+
+// rosterVerifyBriefs 给审核弹窗与战队档案按阵容顺序摆好验证资料：
+// 一次 IN 查询捞齐 userId，捞不到的（旧报名 / 手填阵容）用阵容快照兜底昵称与 EA ID。
+// 缺项与审核队列同一套算法（missingPlayerVerifyFields），两处口径不会打架。
+func (s *Service) rosterVerifyBriefs(roster []model.RosterEntry) []*RosterVerifyBrief {
+	out := make([]*RosterVerifyBrief, 0, len(roster))
+	if len(roster) == 0 {
+		return out
+	}
+	ids := make([]string, 0, len(roster))
+	seen := make(map[string]bool, len(roster))
+	for _, entry := range roster {
+		uid := strings.TrimSpace(entry.UserID)
+		if uid == "" || seen[uid] {
+			continue
+		}
+		seen[uid] = true
+		ids = append(ids, uid)
+	}
+	users := make(map[string]*model.User, len(ids))
+	if len(ids) > 0 {
+		var rows []model.User
+		if err := s.DB.Where("id IN ?", ids).Find(&rows).Error; err != nil {
+			return nil
+		}
+		for i := range rows {
+			users[rows[i].ID] = &rows[i]
+		}
+	}
+	for _, entry := range roster {
+		brief := &RosterVerifyBrief{
+			UserID:        entry.UserID,
+			Nickname:      entry.Nickname,
+			EAID:          entry.EAID,
+			RankTier:      string(entry.RankTier),
+			MissingFields: []string{},
+			Mercenary:     entry.Mercenary,
+		}
+		if user := users[strings.TrimSpace(entry.UserID)]; user != nil {
+			brief.Username = user.Username
+			brief.QQ = user.QQ
+			brief.EAID = user.EAID
+			brief.AvatarURL = user.AvatarURL
+			brief.RankTier = string(user.RankTier)
+			brief.RankTierLabel = user.RankTier.Label()
+			brief.RankScreenshotURL = user.RankScreenshotURL
+			brief.HistoryRankScreenshotURL = user.HistoryRankScreenshotURL
+			brief.VerifyStatus = string(user.VerifyStatus)
+			brief.VerifyNote = user.VerifyNote
+			brief.MissingFields = missingPlayerVerifyFields(user)
+		}
+		out = append(out, brief)
+	}
+	return out
 }
 
 // normalizeAdminLimit 统一后台列表条数：默认 100，上限 200。
@@ -732,6 +993,10 @@ func (s *Service) AdminTournaments() ([]*TournamentView, error) {
 	if err != nil {
 		return nil, err
 	}
+	soloConfirmed, err := s.confirmedSoloByTournament(ids)
+	if err != nil {
+		return nil, err
+	}
 	rounds, err := s.roundsFor(ids)
 	if err != nil {
 		return nil, err
@@ -740,7 +1005,7 @@ func (s *Service) AdminTournaments() ([]*TournamentView, error) {
 	if err != nil {
 		return nil, err
 	}
-	return buildAdminTournamentViews(list, counts, rounds, champions), nil
+	return buildAdminTournamentViews(list, counts, soloConfirmed, rounds, champions), nil
 }
 
 // buildAdminTournamentViews 把「赛事行 + 聚合结果」组装成后台列表视图（纯函数，便于单测）。
@@ -757,7 +1022,7 @@ func (s *Service) AdminTournaments() ([]*TournamentView, error) {
 //
 // champions 的键是「冠军队伍 ID」而不是赛事 ID（championBriefs 的契约，与
 // TournamentDetail 按 championTeamID 查队伍一致）；用空串去查必然 miss，自然落到 nil。
-func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string][3]int, rounds map[string]int, champions map[string]*TeamBrief) []*TournamentView {
+func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string][3]int, solos map[string]int, rounds map[string]int, champions map[string]*TeamBrief) []*TournamentView {
 	views := make([]*TournamentView, 0, len(tournaments))
 	for i := range tournaments {
 		t := &tournaments[i]
@@ -769,7 +1034,9 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			Description:          t.Description,
 			CoverURL:             t.CoverURL,
 			StartsAt:             t.StartsAt,
-			RegistrationClosesAt: registrationCloseTime(t.StartsAt),
+			RegistrationClosesAt: effectiveRegistrationClose(t),
+			RegistrationMode:     regModeOf(t.RegistrationMode),
+			RegistrationDeadline: t.RegistrationDeadline,
 			MaxTeams:             t.MaxTeams,
 			// 来源与模式：后台列表要能筛选/展示「官方 vs 社区」「大逃杀/娱乐/竞技场」。
 			Kind:                string(t.Kind),
@@ -794,7 +1061,17 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			ConfirmedCount:      c[0],
 			WaitlistCount:       c[1],
 			RegisteredCount:     c[0] + c[1],
-			RoundsPlayed:        rounds[t.ID],
+			// 波 P23/P24：后台列表也带名额设置（公开名额/单人开关/单人名额/公布态）。
+			// 波 P25：形态 + 总人数 + 按形态单位的占用。
+			RosterPublished: t.RosterPublishedAt != nil,
+			PublicTeamSlots: t.PublicTeamSlots,
+			SoloEnabled:     t.SoloEnabled,
+			SoloCap:         soloCapOrDefault(t.SoloCap),
+			EntryMode:       entryModeOf(t),
+			TotalSlots:      t.TotalSlots,
+			RevealLeadHours: t.RevealLeadHours,
+			UsedSlots:       usedSlotsOfView(t, c[0], soloConfirmedOf(solos, t.ID)),
+			RoundsPlayed:    rounds[t.ID],
 			// championBriefs 的键是「赛事 ID」（v13 修过：之前按队伍 ID 存导致永远是 nil）。
 			Champion:         champions[t.ID],
 			RoomCodeUnlocked: t.Status == model.TStatusOngoing || t.Status == model.TStatusFinished,

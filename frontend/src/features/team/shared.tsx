@@ -1,3 +1,4 @@
+import { rankMeta } from "@/lib/ranks";
 import { INITIAL_ELO, eloOrInitial } from "@/features/mercenary/shared";
 import { Badge } from "@/components/ui/badge";
 import { positionLabel } from "@/lib/format";
@@ -135,5 +136,31 @@ export function EloCell({ rating, games }: { rating?: number | null; games?: num
         {value}
       </div>
     </div>
+  );
+}
+
+// ---- 回灌：RankTag ----
+
+export function RankTag({
+  tier,
+  rp: _rp,
+  className,
+}: {
+  tier?: string | null;
+  rp?: number | null;
+  className?: string;
+}) {
+  const meta = rankMeta(tier);
+  if (!meta) {
+    return (
+      <span className={cn("font-mono text-[12px] tracking-wide text-muted/70", className)}>
+        未填写
+      </span>
+    );
+  }
+  return (
+    <Badge tone={meta.tone} className={cn("normal-case tracking-[0.08em]", className)}>
+      {meta.label}
+    </Badge>
   );
 }

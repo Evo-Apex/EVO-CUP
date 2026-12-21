@@ -98,13 +98,51 @@ func (h *tournamentHandler) registrations(c *gin.Context) {
 	if !ok {
 		return
 	}
-	items, err := h.svc.Registrations(id)
+	out, err := h.svc.PublicRegistrations(id)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	// 公开报名名单：QQ / 段位截图 / 徽章 / 阵容一律是空值，可安全地做 ETag 复用。
+	// 公开报名名单（波 P23）：名单未公布时 items 为空、只带摘要（队数 + 平均 ELO）；
+	// 公布后 items 才是完整列表。摘要两种状态都带，前端圈定前后都要显示。
+	// QQ / 段位截图 / 徽章 / 阵容一律是空值，可安全地做 ETag 复用。
+	respondPublicJSON(c, http.StatusOK, gin.H{
+		"items":     out.Items,
+		"count":     out.Count,
+		"avgElo":    out.AvgElo,
+		"published": out.Published,
+	})
+}
+
+// myRegistrations 处理 GET /api/me/registrations（波 P29）：
+// 「参与的赛事」页——我的全部报名 + 赛事快照，分组在前端算。
+func (h *tournamentHandler) myRegistrations(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		respondError(c, service.Unauthorized("请先登录"))
+		return
+	}
+	items, err := h.svc.MyRegistrations(user.ID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
 	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
+}
+
+// teamStats 是后台「赛事战队管理 / 审核」弹窗里的选手战绩（波 P16）：
+// 逐局整队成绩 + 每位队员的出场 / 传奇 / Overstat 个人累计。
+func (h *tournamentHandler) teamStats(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := h.svc.TournamentTeamStats(id, c.Query("teamId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
 }
 
 func (h *tournamentHandler) standings(c *gin.Context) {
@@ -548,6 +586,9 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	}
 	if in.Kind != nil {
 		parts = append(parts, "来源→"+*in.Kind)
+	}
+	if in.Brand != nil {
+		parts = append(parts, "品牌→"+*in.Brand)
 	}
 	if in.Mode != nil {
 		parts = append(parts, "模式→"+*in.Mode)

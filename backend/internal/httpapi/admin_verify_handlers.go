@@ -54,6 +54,7 @@ func (h *adminVerifyHandler) submit(c *gin.Context) {
 func (h *adminVerifyHandler) list(c *gin.Context) {
 	items, total, err := h.svc.AdminPlayerVerifications(
 		c.Query("status"),
+		c.Query("userId"),
 		queryInt(c, "limit", 50),
 		queryInt(c, "offset", 0),
 	)

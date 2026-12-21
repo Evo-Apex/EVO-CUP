@@ -52,7 +52,9 @@ services:
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       # 本地联调用：设置后任何有效验证码 id + 该固定答案可通过（生产必须留空）
       CAPTCHA_DEV_CODE: ${CAPTCHA_DEV_CODE:-}
-      SIGNUP_DAILY_LIMIT: ${SIGNUP_DAILY_LIMIT:-5}
+      # 每 IP 每日注册配额；缺省跟 config 默认 10 对齐（波 K 放宽后 compose 这层
+      # 兜底原来是 5，会把 config 的 10 盖回去——真实 IP 修好后 NAT 出口仍可能撞 5）。
+      SIGNUP_DAILY_LIMIT: ${SIGNUP_DAILY_LIMIT:-10}
       # 端到端压测时可临时关掉限流（生产必须为 true）
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       # 用户上传（头像 / 队徽 / 资讯封面）的落盘目录与单文件上限。
@@ -77,6 +79,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # uploads-init 必须等成功退出：api 启动就 mkdir /app/uploads/avatar，
+      # 干净卷第一次是 root:root 0755，chown 晚到一步首张头像就 500（CI 新卷必踩）。
+      uploads-init:
+        condition: service_completed_successfully
 
   web:
     build:

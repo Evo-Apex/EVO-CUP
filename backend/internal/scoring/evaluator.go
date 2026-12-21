@@ -6,10 +6,11 @@ import (
 	"strconv"
 )
 
-// Evo Evaluator v6.0：整场比赛结算一次的 ELO（2026-12-16 起网站只用这一套）。
+// Evo Evaluator v6.0.1：整场比赛结算一次的 ELO（2026-12-16 起网站只用这一套；
+// 2026-12-21 参考实现升到 v6.0.1：规则一字未动，只加了净伤害的反算）。
 //
-// 规则见 design/Evo_Evaluator_v6.0/docs/Evo_Evaluator评分规则.md，
-// 这里逐步照搬参考实现 design/Evo_Evaluator_v6.0/code/elo_model.py 的 rate_lobby：
+// 规则见 design/Evo_Evaluator_v6.0.1/docs/Evo_Evaluator评分规则.md，
+// 这里逐步照搬参考实现 design/Evo_Evaluator_v6.0.1/code/elo_model.py 的 rate_lobby：
 // 赛果图（graphics/）用的就是那份 Python，两边算出来的分必须一样，
 // 所以连求和方式、取两位小数的方式都和 Python 一致；乘积外面套的 float64() 是为了
 // 不让编译器在别的处理器上合并乘加、算出不一样的尾数。改这里之前先改规则和 Python 版。
@@ -51,9 +52,11 @@ type LobbyPlayer struct {
 	LobbyGames int
 
 	Kills, Damage, Assists, Knocks, Survival, Revives float64
-	// Participation 击杀参与率、DamageDiff 净伤害：没有数据时为 nil，按中间值算。
+	// Participation 击杀参与率、DamageDiff 净伤害、DmgTaken 承受伤害：没有数据时为 nil，按中间值算。
+	// v6.0.1：DamageDiff 缺了而 DmgTaken 在，净伤害按 Damage − DmgTaken 反算（fill_dmg_diff）。
 	Participation *float64
 	DamageDiff    *float64
+	DmgTaken      *float64
 }
 
 // LobbyResult 是一名选手的结算结果；Delta 保留两位小数。
@@ -157,6 +160,20 @@ func lobbyK(p *LobbyPlayer) float64 {
 	}
 }
 
+// fillDamageDiff 是 v6.0.1 加的一环：净伤害缺失（导出表 Dmg. Diff 列常见整列 "-"）
+// 按 造成伤害 − 承受伤害 反算，和 Python 的 fill_dmg_diff 一致。
+// 有导出值（DamageDiff 不为 nil）的行一律用导出值；承伤也缺时保持 nil，分位按中性算。
+func fillDamageDiff(players []LobbyPlayer) {
+	for i := range players {
+		p := &players[i]
+		if p.DamageDiff != nil || p.DmgTaken == nil {
+			continue
+		}
+		value := p.Damage - *p.DmgTaken
+		p.DamageDiff = &value
+	}
+}
+
 func lobbyExpected(players []LobbyPlayer, order []string, members map[string][]int) map[string]float64 {
 	means := make([]float64, len(order))
 	for i, team := range order {
@@ -183,6 +200,7 @@ func lobbyExpected(players []LobbyPlayer, order []string, members map[string][]i
 func lobbyPerformance(players []LobbyPlayer, order []string, members map[string][]int) []float64 {
 	rows := append([]LobbyPlayer(nil), players...)
 	fillParticipation(rows, order, members)
+	fillDamageDiff(rows)
 
 	// 有人单独一队时没有队友可比，全场都只看全场分位。
 	compare := true

@@ -105,19 +105,23 @@ export function refreshElo(queryClient: QueryClient) {
   }
 }
 
-/** ELO 系数：越重要的比赛加减分越大（规则 v6.0 的阶段权重）。 */
+/** ELO 系数：规则 v7.0 的阶段权重（2026-12-19 维护者定的）：
+ *  0.5 训练赛、1 小组赛/普通比赛、1.2 B组常规赛/半决赛、1.5 决赛组/总决赛、2 封顶。
+ *  阶梯外的值（旧 1.4 淘汰赛、手动自定义）由 eloWeightOptions 透传保留。 */
+export const ELO_WEIGHT_MIN = 0.5;
+export const ELO_WEIGHT_MAX = 2;
 export const ELO_WEIGHTS = [
-  { value: 1, label: "普通比赛" },
-  { value: 1.2, label: "半决赛" },
-  { value: 1.4, label: "淘汰赛" },
-  { value: 1.5, label: "总决赛" },
-  { value: 2, label: "最高" },
+  { value: 0.5, label: "训练赛" },
+  { value: 1, label: "小组赛 · 普通比赛" },
+  { value: 1.2, label: "B组常规赛 · 半决赛" },
+  { value: 1.5, label: "决赛组 · 总决赛" },
+  { value: 2, label: "最高 · 巅峰赛" },
 ];
 
 export function eloWeightOptions(current: number) {
   return ELO_WEIGHTS.some((item) => item.value === current)
     ? ELO_WEIGHTS
-    : [...ELO_WEIGHTS, { value: current, label: "现在的" }].sort((a, b) => a.value - b.value);
+    : [...ELO_WEIGHTS, { value: current, label: "自定义" }].sort((a, b) => a.value - b.value);
 }
 
 export const formatElo = (value: number) => value.toFixed(2);

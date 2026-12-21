@@ -35,9 +35,9 @@ func TestLandingOrder(t *testing.T) {
 	}
 }
 
-// TestLandingTimeout：超时跳过并标成离开，后面的轮次直接跳过；没人打开页面时时间照样往前走。
+// TestLandingTimeout：超时记一次轮空、顺延到本轮最后一个选择；本轮其他队选完还给它机会。
 func TestLandingTimeout(t *testing.T) {
-	st := startLanding([]string{"a", "b", "c"}, 2, true)
+	st := startLanding([]string{"a", "b", "c"}, 2, true) // 第一轮 a b c，第二轮 c b a
 	if !advanceLanding(st, landingT0.Add(59*time.Second), time.Minute) || st.Current != "a" {
 		t.Fatalf("没到时间不该跳，got %s", st.Current)
 	}
@@ -47,60 +47,75 @@ func TestLandingTimeout(t *testing.T) {
 	if want := landingT0.Add(time.Minute); !st.TurnAt.Equal(want) {
 		t.Errorf("b 从 a 到点那一刻开始计时，want %v，got %v", want, st.TurnAt)
 	}
+	if want := []string{"c", "a", "c", "b"}; !slices.Equal(st.Queue, want) {
+		t.Errorf("a 顺延到本轮最后（b 已轮走），队列该 %v，got %v", want, st.Queue)
+	}
+	if st.Miss["a"] != 1 {
+		t.Errorf("a 该记一次轮空，got %d", st.Miss["a"])
+	}
 	finishLandingTurn(st, landingT0.Add(100*time.Second)) // b 选了
-	var rest []string
-	for open := true; open; open = finishLandingTurn(st, landingT0) {
-		rest = append(rest, st.Current)
-	}
-	if !slices.Equal(rest, []string{"c", "c", "b"}) {
-		t.Errorf("a 离开后第二轮不该再等它，got %v", rest)
-	}
-	if !slices.Equal(st.Owed, []string{"a", "a"}) {
-		t.Errorf("a 欠两轮，got %v", st.Owed)
-	}
-	// 全场没人：一路超时到结束
-	st = startLanding([]string{"a", "b"}, 3, true)
-	if advanceLanding(st, landingT0.Add(time.Hour), time.Minute) || len(st.Owed) != 6 {
-		t.Errorf("没人选时应该结束，欠 6 轮，got %v", st.Owed)
+	if st.Current != "c" {
+		t.Fatalf("b 选完该 c（a 顺延在 c 后面），got %s", st.Current)
 	}
 }
 
-// TestLandingReturn：回来以后等当前的队选完就补选；同时回来的按原来的顺序；欠几轮补几轮。
+// TestLandingDefer：顺延是把它最近的未来轮次挪到本轮最后；没有未来轮次就是真轮空。
+func TestLandingDefer(t *testing.T) {
+	st := startLanding([]string{"a", "b", "c"}, 2, true) // 蛇形两轮 a b c / c b a
+	advanceLanding(st, landingT0.Add(90*time.Second), time.Minute)
+	// a 超时：Done=1，本轮还剩 b、c，把 a 的第二轮挪到它们后面；b 轮走当当前
+	if want := []string{"c", "a", "c", "b"}; !slices.Equal(st.Queue, want) {
+		t.Errorf("a 该顺延到本轮最后（b 已轮走），队列该 %v，got %v", want, st.Queue)
+	}
+	if st.Current != "b" {
+		t.Fatalf("该 b，got %s", st.Current)
+	}
+	// b 也超时：把 b 的第二轮挪到本轮最后（c 后面）
+	advanceLanding(st, landingT0.Add(150*time.Second), time.Minute)
+	if want := []string{"b", "a", "c"}; !slices.Equal(st.Queue, want) {
+		t.Errorf("b 该挪到本轮最后，队列该 %v，got %v", want, st.Queue)
+	}
+	if st.Current != "c" {
+		t.Fatalf("该 c，got %s", st.Current)
+	}
+}
+
+// TestLandingMissLimit：没人选时一路超时，每队每轮记一次轮空，三轮各三次。
+func TestLandingMissLimit(t *testing.T) {
+	st := startLanding([]string{"a", "b"}, 3, false)
+	if advanceLanding(st, landingT0.Add(time.Hour), time.Minute) {
+		t.Errorf("没人选应该一路超时走到底")
+	}
+	if st.Miss["a"] != landingMissLimit || st.Miss["b"] != landingMissLimit {
+		t.Errorf("各该轮空 %d 次，got %v", landingMissLimit, st.Miss)
+	}
+	if st.Current != "" || len(st.Queue) != 0 {
+		t.Errorf("该走干净，got %+v", st)
+	}
+}
+
+// TestLandingReturn：顺延/轮空过的队点「我回来了」排进补选，按原来的顺序；补选消掉它顺延的那一轮。
 func TestLandingReturn(t *testing.T) {
 	st := startLanding([]string{"a", "b", "c", "d"}, 2, true)
-	advanceLanding(st, landingT0.Add(2*time.Minute), time.Minute) // a、b 超时，轮到 c
+	advanceLanding(st, landingT0.Add(2*time.Minute), time.Minute) // a、b 超时顺延
 	if !returnLandingTeam(st, "b") || !returnLandingTeam(st, "a") {
-		t.Fatal("离开的队应该能回来")
+		t.Fatal("顺延的队应该能回来")
 	}
 	if st.Current != "c" {
 		t.Fatalf("不打断正在选的队，got %s", st.Current)
+	}
+	if want := []string{"a", "b"}; !slices.Equal(st.Ready, want) {
+		t.Errorf("按原顺序 a 前 b 后，got %v", st.Ready)
 	}
 	var got []string
 	for open := true; open; open = finishLandingTurn(st, landingT0) {
 		got = append(got, st.Current)
 	}
-	if !slices.Equal(got, []string{"c", "a", "b", "d", "d", "c", "b", "a"}) {
-		t.Errorf("got %v", got)
+	if want := []string{"c", "a", "b", "d", "d", "c"}; !slices.Equal(got, want) {
+		t.Errorf("got %v，want %v", got, want)
 	}
-	if len(st.Owed) != 0 || returnLandingTeam(st, "c") {
-		t.Errorf("都补上了，没离开的队不能点回来，欠 %v", st.Owed)
-	}
-
-	// 欠了两轮才回来，连着补两次；补选又超时，再标成离开，不多记
-	st = startLanding([]string{"a", "b"}, 2, false)
-	advanceLanding(st, landingT0.Add(time.Minute), time.Minute)
-	finishLandingTurn(st, landingT0) // b 选第一轮，第二轮 a 直接跳过，轮到 b
-	returnLandingTeam(st, "a")
-	finishLandingTurn(st, landingT0)
-	if st.Current != "a" || !st.Makeup || len(st.Owed) != 2 {
-		t.Fatalf("该 a 补选，got %+v", st)
-	}
-	finishLandingTurn(st, landingT0)
-	if st.Current != "a" || len(st.Owed) != 1 {
-		t.Fatalf("a 还欠一轮，got %+v", st)
-	}
-	if advanceLanding(st, landingT0.Add(time.Hour), time.Minute) || !slices.Equal(st.Owed, []string{"a"}) {
-		t.Errorf("补选超时后应该结束，仍欠一轮，got %+v", st)
+	if returnLandingTeam(st, "c") {
+		t.Errorf("没轮空过的队不能点回来")
 	}
 }
 

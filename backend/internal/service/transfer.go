@@ -175,7 +175,10 @@ func authorizeTransferOffer(f transferOfferFacts) error {
 	if isTeamSuspended(f.MyTeam) {
 		return Conflict("战队已停用，暂停发出转会邀请")
 	}
-	if !f.TargetOpenToTransfer {
+	// 波 O3：开关只治「在队被挖」。自由身（TargetTeam=nil）是入队不是转会，
+	// 不该要求对方先在档案里翻开关——12-15 入队申请停用后，队长在市场里
+	// 邀请自由身就是入队主入口；开关留给在队的人做「可被挖角」的 opt-in。
+	if f.TargetTeam != nil && !f.TargetOpenToTransfer {
 		return Conflict("该玩家当前未开放转会")
 	}
 	// 没有战队（TargetTeam == nil）的自由身照样能收：接受时不用从原队删人，
@@ -300,7 +303,11 @@ func (s *Service) TransferPool(actor *model.User, q string, limit int) ([]*Trans
 		limit = transferPoolMaxLimit
 	}
 
-	query := s.DB.Model(&model.User{}).Where("open_to_transfer = ?", true)
+	// 波 O3：池子两类人——自由身（没队，全员可见，队长挑人的主面板）
+	// 加开了「接受转会」的在队选手（被挖角位）。自由身不再要求先翻开关。
+	query := s.DB.Model(&model.User{}).
+		Where("open_to_transfer = ? OR id NOT IN (?)", true,
+			s.DB.Model(&model.TeamMember{}).Select("user_id"))
 	// 排除已在我队的人：队长自己的阵容不该出现在「可挖名单」里。
 	myTeamIDs, err := s.userTeamIDs(actor.ID)
 	if err != nil {

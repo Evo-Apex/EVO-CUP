@@ -80,7 +80,7 @@ export default function Feedback() {
     <div className="space-y-6">
       <Seo
         title="反馈中心 · SIGNAL CHANNEL"
-        description="EVO CUP 反馈中心：功能建议、Bug、体验问题与开挂举报都收，无需登录即可提交，页面路径自动带入，按「提交 → 分诊 → 处理」推进。"
+        description="ApexNexus 反馈中心：功能建议、Bug、体验问题与开挂举报都收，无需登录即可提交，页面路径自动带入，按「提交 → 分诊 → 处理」推进。"
         canonicalPath="/feedback"
         jsonLd={FAQ_JSON_LD}
       />

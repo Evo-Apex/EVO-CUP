@@ -8,11 +8,11 @@
 #   · 前端包管理器统一用 npm（仓库里提交的是 package-lock.json，因此用 npm ci 保证可复现）。
 name: CI
 
+# 波 O：CI 搬回本地。每推一次 GitHub 就发一封 run 邮件占邮箱，而日常验证
+# 本来就该在本地做完（tools/ci-local.ps1：go vet/test/build + tsc/build +
+# 干净卷 compose 起栈跑 api-e2e）。GitHub 侧只留手动触发：想复查某次提交
+# 或本地机器不在手边时，去 Actions 页点 Run workflow。
 on:
-  push:
-    branches: ["main", "master"]
-  pull_request:
-  # 允许手动触发，排查问题方便
   workflow_dispatch:
 
 # 同一个分支连续推送时，取消上一轮还在跑的流水线，省 runner
@@ -39,10 +39,10 @@ jobs:
         working-directory: backend
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 安装 Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: "1.25"
           # 缓存 key 绑在 go.sum 上，依赖变了才重新下载
@@ -71,10 +71,10 @@ jobs:
         working-directory: frontend
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 安装 Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
           # 复用 npm 缓存，key 绑在 lockfile 上
@@ -105,10 +105,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 安装 Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
 
@@ -118,6 +118,9 @@ jobs:
           WEB_PORT: "49773"
           POSTGRES_PORT: "49532"
           REDIS_PORT: "49379"
+          # 端到端脚本要种子用户（referee / ops / caster）与阶梯赛种子，
+          # 跟 smoke 同一份演示数据；不塞 SEED_DEMO 管理员登录直接空 token。
+          SEED_DEMO: "true"
           # 端到端期间关掉限流、打开联调固定验证码，避免 5 次/分钟的注册配额卡住脚本
           RATE_LIMIT_ENABLED: "false"
           CAPTCHA_DEV_CODE: "246810"

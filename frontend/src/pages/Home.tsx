@@ -33,6 +33,7 @@ import {
   type NewsListResponse,
 } from "@/features/news/NewsCard";
 import { api, qk } from "@/lib/api";
+import { entrySlots } from "@/lib/entry_slots";
 import {
   countdown,
   formatDateTime,
@@ -201,6 +202,8 @@ const SITE_STAT_ITEMS: { key: keyof SiteStats; unit: string; label: string }[] =
  * EVO · 首屏：黑白蓝三平面 + 左侧超大标题 7 列 + 右侧数据面板 + 通栏条带
  * ========================================================================== */
 function EvoHero({ live }: { live: LiveProps }) {
+  // EVO 三平面英雄区所有皮肤共用，但大字品牌跟皮肤走：evo 分站念 EVO CUP。
+  const skin = usePreferencesStore((state) => state.skin);
   const { t } = useTranslation();
   const { ongoing, open, rows, connected, playingCount, registeringCount, eventCount, nextEventAt } = live;
   /* 「赛事统计」三个大数字；没取到时显示「—」，不拿假数字占位。 */
@@ -226,7 +229,7 @@ function EvoHero({ live }: { live: LiveProps }) {
               </div>
 
               <h1 className="mt-6 font-display text-[clamp(2.5rem,8vw,6.8rem)] font-bold uppercase leading-[1.02] tracking-[0.01em]">
-                EVO CUP
+                {skin === "evo" ? "EVO CUP" : "ApexNexus"}
                 <br />
                 <span className="text-ember">玩家社区</span>
               </h1>
@@ -246,11 +249,13 @@ function EvoHero({ live }: { live: LiveProps }) {
               </div>
 
               <div className="mt-6 flex flex-wrap items-center gap-3 font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
-                <span>EVO CUP · PLAYER COMMUNITY</span>
+                <span>
+                  {skin === "evo" ? "EVO CUP · PLAYER COMMUNITY" : "ApexNexus · PLAYER COMMUNITY"}
+                </span>
                 <span className="hidden h-3 w-px bg-line sm:block" />
                 <span>SSE 实时跳分</span>
                 <span className="hidden h-3 w-px bg-line sm:block" />
-                <Link to="/calendar" className="inline-flex items-center gap-1 text-ember hover:opacity-80">
+                <Link to="/tournaments" className="inline-flex items-center gap-1 text-ember hover:opacity-80">
                   {t("home.openCalendar")} <ChevronRight className="h-3 w-3" />
                 </Link>
               </div>
@@ -422,7 +427,21 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
                 <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted">{ongoing.description}</p>
                 <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                   <span>局数 {ongoing.roundsPlayed}/{ongoing.totalMatches}</span>
-                  <span>队伍 {ongoing.confirmedCount}/{ongoing.maxTeams}</span>
+                  {(() => {
+                    // 波 P25/P26：占用按形态带单位；未到公开时机只露总名额。
+                    const s = entrySlots(ongoing);
+                    return s.revealed ? (
+                      <span>
+                        {s.isTeams ? "队伍" : "人数"} {s.used}/{s.publicCap}
+                        {s.isTeams ? " 队" : " 人"}
+                      </span>
+                    ) : (
+                      <span>
+                        总名额 {s.total}
+                        {s.isTeams ? " 队" : " 人"}
+                      </span>
+                    );
+                  })()}
                   <span>赛制 {formatLabel(ongoing.format)}</span>
                   <span>开赛 {formatDateTime(ongoing.startsAt)}</span>
                 </div>
@@ -577,18 +596,27 @@ export default function Home() {
   };
 
   /*
-    首页 meta：<Seo /> 会自动补「 · EVO CUP」后缀，这里只传品牌名前半段。
+    首页 meta：EVO 分站的品牌是 EVO CUP，页签与分享卡不能继续写「20 队 / 指挥中枢」。
+    <Seo /> 会自动补「 · ApexNexus」后缀，这里只传品牌名前半段。
   */
+  const skin = usePreferencesStore((state) => state.skin);
   const seo = (
     <Seo
-      title="EVO CUP 玩家社区"
-      description="Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录与积分榜。"
+      title={skin === "evo" ? "EVO CUP 玩家社区" : "ApexNexus · 20 队社区赛指挥中枢"}
+      description={
+        skin === "evo"
+          ? "Apex 英雄玩家的社区赛事平台：赛事矩阵、作战日历、战队名录与积分榜。"
+          : "三人小队集结、20 队名额锁定、自动签到递补、ALGS 实时计分与赛点夺冠判定。"
+      }
       canonicalPath="/"
       jsonLd={{
         "@context": "https://schema.org",
         "@type": "WebSite",
-        name: "EVO CUP",
-        description: "EVO CUP 玩家社区：Apex 英雄社区赛事、战队与积分",
+        name: skin === "evo" ? "EVO CUP" : "ApexNexus",
+        description:
+          skin === "evo"
+            ? "EVO CUP 玩家社区：Apex 英雄社区赛事、战队与积分"
+            : "Apex 英雄社区赛报名、战队管理与 ALGS 实时积分平台",
         inLanguage: "zh-CN",
       }}
     />
@@ -663,7 +691,7 @@ export default function Home() {
           hint="最近 5 个关键节点。"
           action={
             <Link
-              to="/calendar"
+              to="/tournaments"
               className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
             >
               打开作战日历 <ChevronRight className="h-3 w-3" />

@@ -47,9 +47,9 @@ func (s *Service) Tick(ctx context.Context) {
 func (s *Service) advance(ctx context.Context, t *model.Tournament, now time.Time) {
 	switch t.Status {
 	case model.TStatusRegistering:
-		// 开赛前 3 小时报名截止：状态切到 checkin（现在表示「报名已截止」）。
-		// 按 startsAt 现算，不读旧列 checkin_opens_at，以前建的赛事也按新规则走。
-		if !now.Before(registrationCloseTime(t.StartsAt)) {
+		// 报名截止：状态切到 checkin（现在表示「报名已截止」）。
+		// 波 P16：设了显式截止时间读它，没设按开赛前 3 小时（effectiveRegistrationClose）。
+		if !now.Before(effectiveRegistrationClose(t)) {
 			if err := s.DB.Model(&model.Tournament{}).Where("id = ?", t.ID).
 				Update("status", model.TStatusCheckin).Error; err != nil {
 				log.Printf("jobs: close registration %s: %v", t.ID, err)

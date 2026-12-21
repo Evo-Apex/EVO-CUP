@@ -142,7 +142,7 @@ func (s *Service) Calendar(from, to time.Time, viewerID string) (*CalendarView, 
 		closing.Type = "registration_close"
 		closing.Title = "报名截止"
 		closing.Subtitle = t.Title
-		closing.StartsAt = registrationCloseTime(t.StartsAt)
+		closing.StartsAt = effectiveRegistrationClose(t)
 		add(closing)
 
 		start := base
@@ -190,7 +190,7 @@ func (s *Service) CalendarICS(from, to time.Time, viewerID string) (string, erro
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//EVO CUP//Calendar//CN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:EVO CUP 赛事日历\r\n")
+	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//ApexNexus//Calendar//CN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:EVO CUP 赛事日历\r\n")
 	for _, ev := range view.Items {
 		b.WriteString("BEGIN:VEVENT\r\n")
 		b.WriteString("UID:" + icsEscape(ev.ID) + "@apexnexus\r\n")

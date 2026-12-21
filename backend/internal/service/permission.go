@@ -1,13 +1,10 @@
 package service
 
 import (
-	"fmt"
 	"log"
 	"strings"
 	"sync"
 	"time"
-
-	"gorm.io/gorm/clause"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
@@ -56,12 +53,30 @@ const (
 	PermTournamentsDelete = "tournaments.delete"
 	// PermTournamentsManage 是旧版粗粒度赛事管理键，保留为别名。
 	PermTournamentsManage = "tournaments.manage"
+	// PermCaptainTournamentsCreate 允许战队队长申办赛事（波 P7）：
+	// 只开娱乐模式与竞技场两种 mode，来源固定社区赛，见 CreateOrganizerTournament。
+	// 队长身份自动授予（applyCaptainGrants），不靠角色矩阵发牌。
+	PermCaptainTournamentsCreate = "captain.tournaments.create"
+	// PermCaptainTournamentsManage 允许队长管理自己名下的赛事：队伍进出、
+	// 报名审核、房间码等组织者工作台操作，闸门同 /api/organizer/*。
+	PermCaptainTournamentsManage = "captain.tournaments.manage"
 	// PermEloManage 允许导入 Overstat 赛果、绑定选手账号、手动改 ELO。
-	PermEloManage = "elo.manage"
+	PermEloManage          = "elo.manage"
+	PermApplicationsReview = "applications.review"
 	// PermNewsPublish 允许发布 / 下架资讯（含草稿流转）。
 	PermNewsPublish = "news.publish"
 	// PermNewsManage 是旧版粗粒度资讯管理键，保留为别名。
 	PermNewsManage = "news.manage"
+	// PermAnnouncementsManage 允许后台公告的创建 / 编辑 / 发布 / 下架 / 删除。
+	PermAnnouncementsManage = "announcements.manage"
+	// PermChatDelete 允许撤回任意聊天消息。
+	PermChatDelete = "chat.delete"
+	// PermChatManage 是旧版粗粒度聊天治理键，保留为别名。
+	PermChatManage = "chat.manage"
+	// PermCasualVotesManage 是「娱乐赛投票管理」（波 P8）：后台反馈页看票 / 删票的闸，
+	// 与前台投票页的登录闸分开——投不投票跟登录走，管不管票跟这把键走。
+	// 键名全小写（权限键契约）；波 P8 刚上时写的是 casualVotes.manage，旧覆盖走别名展开。
+	PermCasualVotesManage = "casualvotes.manage"
 	// PermFeedbackRead 允许查看反馈详情（只读）。
 	PermFeedbackRead = "feedback.read"
 	// PermFeedbackManage 允许推进反馈状态（处置）。
@@ -78,6 +93,10 @@ const (
 	PermAnalyticsRead = "analytics.read"
 	// PermSettingsManage 允许改站点通用设置（站点级配置）。
 	PermSettingsManage = "settings.manage"
+	// PermThemeManage 是「设计设置」的闸门：默认主题 / 屏蔽主题 / EVO 分站域名。
+	// 维护员默认拿不到（见 maintainerPermissions 的有意排除清单），只有超管与
+	// 矩阵里单独勾过的角色能改 —— 主题决定全站玩家看到什么门面。
+	PermThemeManage = "theme.manage"
 	// PermPermissionsManage 允许改角色权限矩阵本身。
 	PermPermissionsManage = "permissions.manage"
 )
@@ -128,14 +147,22 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermTournamentsUpdate, Label: "编辑赛事", Group: permissionGroupOps},
 	{Key: PermTournamentsDelete, Label: "删除赛事", Group: permissionGroupOps},
 	{Key: PermTournamentsManage, Label: "赛事管理（旧版）", Group: permissionGroupOps},
+	{Key: PermCaptainTournamentsCreate, Label: "申办赛事（队长）", Group: permissionGroupOps},
+	{Key: PermCaptainTournamentsManage, Label: "管理我的赛事（队长）", Group: permissionGroupOps},
 	{Key: PermRegistrationsManage, Label: "报名管理", Group: permissionGroupOps},
+	{Key: PermApplicationsReview, Label: "办赛申请审核", Group: permissionGroupCommunity},
 	{Key: PermEloManage, Label: "ELO 和赛果导入", Group: permissionGroupOps},
 	{Key: PermNewsPublish, Label: "发布资讯", Group: permissionGroupOps},
 	{Key: PermNewsManage, Label: "资讯管理（旧版）", Group: permissionGroupOps},
+	{Key: PermAnnouncementsManage, Label: "公告管理", Group: permissionGroupOps},
+	{Key: PermChatDelete, Label: "撤回消息", Group: permissionGroupCommunity},
+	{Key: PermChatManage, Label: "聊天治理（旧版）", Group: permissionGroupCommunity},
+	{Key: PermCasualVotesManage, Label: "娱乐赛投票管理", Group: permissionGroupCommunity},
 	// 站点级元权限：谁能改「谁有什么能力」、谁能改站点行为、谁能换皮。
 	// 放最后：这些是低频的「配置权限」，日常运营不该先看到它们。
 	{Key: PermRolesManage, Label: "角色管理", Group: permissionGroupSite},
 	{Key: PermPermissionsManage, Label: "权限管理", Group: permissionGroupSite},
+	{Key: PermThemeManage, Label: "主题设置", Group: permissionGroupSite},
 	{Key: PermSettingsManage, Label: "站点设置", Group: permissionGroupSite},
 	{Key: PermAnalyticsRead, Label: "站点分析", Group: permissionGroupSite},
 }
@@ -174,6 +201,7 @@ var permissionAliases = []permissionAlias{
 	{PermUsersManage, []string{PermUsersPassword}},
 	{PermTeamsManage, []string{PermTeamsMembers}},
 	{PermNewsManage, []string{PermNewsPublish}},
+	{PermChatManage, []string{PermChatDelete}},
 	// 处置类能力天然包含「看」：给 manage 就等于给 read，但反过来不成立。
 	{PermFeedbackManage, []string{PermFeedbackRead}},
 	{PermAppealsManage, []string{PermAppealsRead, PermAppealsReview}},
@@ -212,6 +240,7 @@ func resolvePermissionAliases(permissions map[string]bool, explicit map[string]b
 // 它们仍是 BulkManagePermission 与历史 handler 的闸门，维护员此前的批量
 // 删除 / 报名处理能力不能因为细分而凭空消失。
 var maintainerPermissions = []string{
+	PermApplicationsReview,
 	PermRegistrationsManage,
 	PermUsersPassword,
 	PermUsersManage,
@@ -224,11 +253,15 @@ var maintainerPermissions = []string{
 	PermEloManage,
 	PermNewsPublish,
 	PermNewsManage,
+	PermAnnouncementsManage,
+	PermChatDelete,
+	PermChatManage,
 	PermFeedbackRead,
 	PermFeedbackManage,
 	PermAppealsRead,
 	PermAppealsReview,
 	PermAppealsManage,
+	PermCasualVotesManage,
 	PermAnalyticsRead,
 	PermAuditRead,
 }
@@ -272,6 +305,15 @@ func defaultPermissionsForRole(role string) map[string]bool {
 		out[PermTournamentsCreate] = true
 		out[PermTournamentsUpdate] = true
 		out[PermAnalyticsRead] = true
+		// 波 P8：主办按投票热度开娱乐赛，投票反馈页对组织者开放。
+		out[PermCasualVotesManage] = true
+	case string(model.RoleCaptain):
+		// 战队队长：带队的真队长在 PermissionsForUser 里被 applyCaptainGrants
+		// 现场自动授权；这里给 captain 角色与 base=captain 的自建角色打底，
+		// 矩阵页上这一列才不是全灰。
+		out[PermCaptainTournamentsCreate] = true
+		out[PermCaptainTournamentsManage] = true
+		out[PermCasualVotesManage] = true
 	}
 	// 旧键 → 新键的单向展开：维护员显式打开的旧键（以及线上覆盖）都能生效。
 	resolvePermissionAliases(out, nil)
@@ -491,26 +533,6 @@ func (s *Service) PermissionKeysForRole(role string) []string {
 	return keys
 }
 
-// PermissionMatrix 返回完整矩阵：全部角色（内置 + 自建）× 全部键的最终布尔。
-//
-// 角色列表是动态的（见 role_admin.go 的 roleDefinitions）：自建角色也要
-// 出现在权限页上，否则刚建出来的角色在矩阵里没有列，运营根本没法给它勾能力。
-//
-// roles 表读失败时退回五个内置角色并记日志：权限页宁可少几列，也不该整页 500；
-// 内置角色的矩阵不依赖数据库，仍然可以看与改。
-func (s *Service) PermissionMatrix() map[string]map[string]bool {
-	definitions, err := s.roleDefinitions()
-	if err != nil {
-		log.Printf("permissions: 读取自建角色失败，矩阵退回内置角色: %v", err)
-		definitions = builtinRoleDefinitions()
-	}
-	matrix := make(map[string]map[string]bool, len(definitions))
-	for _, definition := range definitions {
-		matrix[definition.Key] = s.PermissionsForRole(definition.Key)
-	}
-	return matrix
-}
-
 // BulkManagePermission 返回「批量删除某资源」所需的权限键。
 //
 // 这些仍是旧版粗粒度键：批量删除是历史接口，它的闸门口径与单条编辑
@@ -546,72 +568,6 @@ func BulkManagePermission(resource string) (string, bool) {
 // ---------------------------------------------------------------------------
 // 写入：改一格权限
 // ---------------------------------------------------------------------------
-
-// SetRolePermission 修改某角色的某一格权限（UPSERT 覆盖）。
-//
-// 权限：要 permissions.manage —— 这是「谁能改谁能做什么」的元权限，
-// 默认只有 admin 有；让 maintainer 也能改权限，等于让它给自己提权。
-//
-// 参数校验全部在写库之前：角色必须是内置角色或 roles 表里的自建角色、
-// 键必须在 catalog 里。不校验这两条会让后台存进「role=admmin」
-// 「permission=backup.readd」这种永远不生效的脏行，而运营会以为「已经改好了」。
-//
-// 旧键是别名：置 true 会同时打开它覆盖的整族细分键；置 false 只关旧闸门，
-// 不会回收已经给出的细分能力（要收能力请逐格关新键）。
-//
-// UPSERT 而不是先查后插：两个 admin 同时点同一格时，先查后插会唯一键冲突；
-// 一条 ON CONFLICT DO UPDATE 让「后点的赢」，不会把第二个人卡在 500。
-//
-// 写审计 + 清缓存：审计记录「谁把谁的哪一格改成了什么」，
-// 清缓存保证本实例的下一次判定立刻读到新值（多实例最多等一个 TTL）。
-func (s *Service) SetRolePermission(actor *model.User, role, key string, allowed bool) error {
-	// user 感知闸门：个人覆盖开了 permissions.manage 的人也要能改矩阵，
-	// 否则「/me/permissions 里有这键、按钮亮着、这里 403」是半残。
-	// 全仓库这一批 RequirePermission(roleString(actor), X) →
-	// RequirePermissionForUser(actor, X) 的切换都是同一条理由，
-	// 旧函数保留给测试与只有角色字符串的语境。
-	if err := s.RequirePermissionForUser(actor, PermPermissionsManage); err != nil {
-		return err
-	}
-	role = normalizeRoleKey(role)
-	definition, ok := s.roleDefinition(role)
-	if !ok {
-		return BadRequest("未知角色：%s（内置或后台自建的角色才能配置权限）", role)
-	}
-	key = strings.TrimSpace(key)
-	info, ok := permissionIndex[key]
-	if !ok {
-		return BadRequest("权限键不存在：%s", key)
-	}
-	if s.DB == nil {
-		return databaseUnavailable()
-	}
-
-	now := time.Now().UTC()
-	row := &model.RolePermission{
-		Role:       role,
-		Permission: key,
-		Allowed:    allowed,
-		UpdatedBy:  actor.ID,
-		UpdatedAt:  now,
-	}
-	if err := s.DB.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "role"}, {Name: "permission"}},
-		DoUpdates: clause.AssignmentColumns([]string{"allowed", "updated_by", "updated_at"}),
-	}).Create(row).Error; err != nil {
-		return ErrFromDB(err, "保存角色权限失败")
-	}
-
-	rolePermissionCache.drop(role)
-	// 只清当前角色：其它角色的缓存不受影响，改一格不会让整站权限页重新查库。
-	verdict := "禁止"
-	if allowed {
-		verdict = "允许"
-	}
-	s.RecordAudit(actor, "permission.update", "role_permission", role+":"+key,
-		fmt.Sprintf("角色 %s 的「%s」改为%s", definition.Label, info.Label, verdict))
-	return nil
-}
 
 // databaseUnavailable 是「没接数据库」时的统一错误。
 //

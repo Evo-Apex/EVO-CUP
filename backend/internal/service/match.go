@@ -140,9 +140,10 @@ func (s *Service) CreateMatch(adminID, tournamentID, mapName string) (*MatchView
 		ID:           uuid.NewString(),
 		TournamentID: t.ID,
 		MatchNumber:  maxNumber + 1,
-		MapName:      mapName,
-		Status:       model.MatchLive,
-		StartedAt:    &now,
+		// 地图归属：显式传的 mapName > 地图池第一张（波 P17 剔掉逐局排期后的口径）。
+		MapName:   resolveMatchMap(&t, mapName),
+		Status:    model.MatchLive,
+		StartedAt: &now,
 	}
 	if err := s.DB.Create(match).Error; err != nil {
 		return nil, err

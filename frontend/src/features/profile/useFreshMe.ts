@@ -12,8 +12,9 @@ import { useAuthStore } from "@/store/auth";
  * 才会更新。会话途中被审核通过（或驳回）后，「建队 / 报名」这些按 verifyStatus
  * 置灰的入口会一直停在旧状态，用户只能靠重新登录解决。
  *
- * 60 秒 staleTime 足够：这是一份只影响按钮可用性的轻量快照，
- * 真正写操作仍由后端逐次判权。
+ * 波 P28 增强：回焦即重取 + 2 分钟兜底轮询。
+ * 运营双开场景（A 窗口审队、B 窗口看前台）：B 标签页切回来的瞬间
+ * 就重拉一次 /auth/me，建队 / 报名按钮跟着审核结果亮，最多再兜底 2 分钟。
  */
 export function useFreshMe(): void {
   const token = useAuthStore((state) => state.token);
@@ -24,6 +25,8 @@ export function useFreshMe(): void {
     queryFn: () => api.get<User>("/auth/me"),
     enabled: Boolean(token),
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: 120_000,
   });
 
   useEffect(() => {

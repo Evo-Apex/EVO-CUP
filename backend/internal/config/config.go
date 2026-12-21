@@ -44,8 +44,16 @@ type Config struct {
 }
 
 const (
-	defaultTrustedProxies = "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
-	defaultCacheL1TTL     = 200 * time.Millisecond
+	// defaultTrustedProxies 除本机/docker 网桥外还带 Cloudflare 官方回源网段
+	// （ips-v4 / ips-v6，2026-12 快照）。CF 写进 XFF 的链是「真实客户端, 边缘」，
+	// 边缘不在可信列表里时 resolver 右往左会停在边缘 IP —— 注册日配额就按
+	// 「边缘」计数，同一 PoP 后面的用户互相误伤（波 K 的病根）。
+	defaultTrustedProxies = "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7," +
+		"173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18," +
+		"108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17," +
+		"162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22," +
+		"2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
+	defaultCacheL1TTL = 200 * time.Millisecond
 )
 
 // Load 读取环境变量并给出可直接本地开发的默认值。
@@ -62,8 +70,10 @@ func Load() Config {
 		RateLimitEnabled: envBool("RATE_LIMIT_ENABLED", true),
 		CacheL1TTL:       envMillis("CACHE_L1_TTL_MS", defaultCacheL1TTL),
 
-		CaptchaDevCode:   env("CAPTCHA_DEV_CODE", ""),
-		SignupDailyLimit: envInt("SIGNUP_DAILY_LIMIT", 5),
+		CaptchaDevCode: env("CAPTCHA_DEV_CODE", ""),
+		// 波 K 放宽：5/天在 CF 边缘误伤下太紧；真实 IP 修好后 10/天留给宿舍/网吧
+		// 这类 NAT 出口，批量刷号仍有验证码 + 唯一性 + 20/min 桶三道闸兜着。
+		SignupDailyLimit: envInt("SIGNUP_DAILY_LIMIT", 10),
 
 		BootstrapAdminUsername: env("BOOTSTRAP_ADMIN_USERNAME", ""),
 		BootstrapAdminEmail:    env("BOOTSTRAP_ADMIN_EMAIL", ""),

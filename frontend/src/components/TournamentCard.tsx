@@ -15,6 +15,7 @@ import {
 } from "@/features/applications/meta";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
 import { api, qk } from "@/lib/api";
+import { entrySlots } from "@/lib/entry_slots";
 import { countdown, formatDateTime, formatLabel, hasStarted } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { TournamentView } from "@/lib/types";
@@ -35,10 +36,13 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
     });
   }, [queryClient, tournament.id]);
 
-  const capacity = Math.max(1, tournament.maxTeams);
-  const slotPct = Math.min(100, (tournament.confirmedCount / capacity) * 100);
-  const remainingSeats = Math.max(0, tournament.maxTeams - tournament.confirmedCount);
-  const full = remainingSeats === 0;
+  // 波 P24/P25：分母按报名形态 —— teams 用队数、solo/mixed 用人数（混合按总人数池），
+  // 公开名额>0 时公开侧分母用公开名额；分子用后端算好的 usedSlots（按形态单位）。
+  const slots = entrySlots(tournament);
+  const capacity = Math.max(1, slots.publicCap);
+  const slotPct = Math.min(100, (slots.used / capacity) * 100);
+  const remainingSeats = slots.remaining;
+  const full = slots.full;
   const started = hasStarted(tournament.startsAt);
   const phaseText =
     tournament.status === "finished" ? "已结束" : started ? "已开赛" : countdown(tournament.startsAt);
@@ -57,6 +61,12 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
       : tournament.killsCapPerMatch > 0
         ? `${tournament.killsCapPerMatch} 分`
         : "不限";
+  // 波 P29b：名额行右侧、队伍数左边挂平均 ELO——报名均分是聚合情报，
+  // 不随名额 reveal 闸藏（闸藏的是占用/剩余/候补这些名额压力数据）。
+  const avgEloLabel =
+    (tournament.registrationAvgElo ?? 0) > 0 ? (
+      <span className="tabular-nums text-flare">ELO {tournament.registrationAvgElo}</span>
+    ) : null;
 
   return (
     <Link
@@ -121,20 +131,46 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
                 <Users className="h-3 w-3 text-ember" />
                 名额
               </span>
-              <span className="tabular-nums text-ink">
-                {tournament.confirmedCount}
-                <span className="text-muted"> / {tournament.maxTeams}</span>
-              </span>
+              {slots.revealed ? (
+                <span className="inline-flex items-center gap-1.5 tabular-nums text-ink">
+                  {avgEloLabel}
+                  {avgEloLabel ? <span className="text-line">·</span> : null}
+                  <span>
+                    {slots.used}
+                    <span className="text-muted"> / {slots.total} {slots.unit}</span>
+                  </span>
+                </span>
+              ) : (
+                // 波 P26：未到公开时机——只露总名额，分子/剩余/候补开赛前 N 小时才亮。
+                // 波 P29b：平均 ELO 不受闸管，队伍数左边照露。
+                <span className="inline-flex items-center gap-1.5 tabular-nums text-ink">
+                  {avgEloLabel}
+                  {avgEloLabel ? <span className="text-line">·</span> : null}
+                  <span>
+                    共 {slots.total} <span className="text-muted">{slots.unit}</span>
+                  </span>
+                </span>
+              )}
             </div>
-            <Progress value={slotPct} className="h-1" />
-            <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[12px] tracking-[0.1em]">
-              <span className={full ? "text-flare" : "text-muted"}>
-                {full ? "名额已满 · 进候补队列" : `剩余 ${remainingSeats} 席`}
-              </span>
-              <span className={tournament.waitlistCount > 0 ? "text-flare" : "text-muted/70"}>
-                候补 {tournament.waitlistCount}
-              </span>
-            </div>
+            {slots.revealed ? (
+              <>
+                <Progress value={slotPct} className="h-1" />
+                <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[12px] tracking-[0.1em]">
+                  <span className={full ? "text-flare" : "text-muted"}>
+                    {full
+                      ? "名额已满 · 进候补队列"
+                      : `剩余 ${remainingSeats} ${slots.isTeams ? "队" : "人"}`}
+                  </span>
+                  <span className={tournament.waitlistCount > 0 ? "text-flare" : "text-muted/70"}>
+                    候补 {tournament.waitlistCount}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="mt-1 font-mono text-[12px] tracking-[0.1em] text-muted/70">
+                报名开启 · 名额数据开赛前公开
+              </div>
+            )}
           </div>
 
           <dl className="grid grid-cols-3 gap-px border border-line/60 bg-line/40">

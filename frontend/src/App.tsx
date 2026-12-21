@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 
 import { AppShell } from "@/components/layout/AppShell";
@@ -6,26 +6,53 @@ import { AnalyticsTracker } from "@/components/analytics/AnalyticsTracker";
 import { AuthBootstrap } from "@/components/auth/AuthBootstrap";
 import { CommandPalette } from "@/components/ux/CommandPalette";
 import { PageSkeleton } from "@/components/ux/PageSkeleton";
+import { RouteErrorBoundary } from "@/components/ux/RouteErrorBoundary";
 import { WelcomeCurtain } from "@/components/ux/WelcomeCurtain";
 import { useAuthStore } from "@/store/auth";
+import { ThemeEntry } from "@/components/theme/ThemeEntry";
+import { BrandContext, brandForSkin } from "@/lib/brand";
+import { usePreferencesStore } from "@/store/preferences";
 
-const AdminApp = lazy(() => import("@/admin/AdminApp"));
-const AuthPage = lazy(() => import("@/pages/Auth"));
-const CalendarPage = lazy(() => import("@/pages/Calendar"));
-const Feedback = lazy(() => import("@/pages/Feedback"));
-const Hall = lazy(() => import("@/pages/Hall"));
-const Home = lazy(() => import("@/pages/Home"));
-const News = lazy(() => import("@/pages/News"));
-const NewsDetail = lazy(() => import("@/pages/NewsDetail"));
-const Organizer = lazy(() => import("@/pages/Organizer"));
-const Points = lazy(() => import("@/pages/Points"));
-const NotFound = lazy(() => import("@/pages/NotFound"));
-const Profile = lazy(() => import("@/pages/Profile"));
-const TeamDetail = lazy(() => import("@/pages/TeamDetail"));
-const Teams = lazy(() => import("@/pages/Teams"));
-const Transfers = lazy(() => import("@/pages/Transfers"));
-const TournamentDetail = lazy(() => import("@/pages/TournamentDetail"));
-const Tournaments = lazy(() => import("@/pages/Tournaments"));
+/**
+ * 懒加载页统一入口（波 P12）。
+ *
+ * 发版后旧 tab 还拿着上一版的 chunk 哈希，点进没加载过的路由时动态 import 404，
+ * 整页直接黑。这里把 import 失败接住：没刷过就自动刷一次（sessionStorage
+ * 防循环），刷完拿到的就是新包；真刷不出来才把错抛给上层的错误边界。
+ */
+const CHUNK_RELOAD_KEY = "apexnexus:chunk-reload";
+function lazyPage(loader: () => Promise<{ default: ComponentType<any> }>) {
+  return lazy(() =>
+    loader().catch((err: unknown) => {
+      if (typeof window !== "undefined" && !window.sessionStorage.getItem(CHUNK_RELOAD_KEY)) {
+        window.sessionStorage.setItem(CHUNK_RELOAD_KEY, "1");
+        window.location.reload();
+      }
+      throw err;
+    }),
+  );
+}
+
+const AdminApp = lazyPage(() => import("@/admin/AdminApp"));
+const AuthPage = lazyPage(() => import("@/pages/Auth"));
+const CasualVotes = lazyPage(() => import("@/pages/CasualVotes"));
+const ChatPage = lazyPage(() => import("@/pages/Chat"));
+const Feedback = lazyPage(() => import("@/pages/Feedback"));
+const Hall = lazyPage(() => import("@/pages/Hall"));
+const Home = lazyPage(() => import("@/pages/Home"));
+const News = lazyPage(() => import("@/pages/News"));
+const NewsDetail = lazyPage(() => import("@/pages/NewsDetail"));
+const MyTournaments = lazyPage(() => import("@/pages/MyTournaments"));
+const Organizer = lazyPage(() => import("@/pages/Organizer"));
+const Points = lazyPage(() => import("@/pages/Points"));
+const NotFound = lazyPage(() => import("@/pages/NotFound"));
+const Profile = lazyPage(() => import("@/pages/Profile"));
+const TeamDetail = lazyPage(() => import("@/pages/TeamDetail"));
+const Teams = lazyPage(() => import("@/pages/Teams"));
+const Transfers = lazyPage(() => import("@/pages/Transfers"));
+const TournamentDetail = lazyPage(() => import("@/pages/TournamentDetail"));
+const Tournaments = lazyPage(() => import("@/pages/Tournaments"));
+const Tools = lazyPage(() => import("@/pages/Tools"));
 
 function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adminOnly?: boolean }) {
   const location = useLocation();
@@ -48,8 +75,12 @@ function LandingRedirect() {
 }
 
 export default function App() {
+  const skin = usePreferencesStore((state) => state.skin);
+  const brand = brandForSkin(skin);
+  const location = useLocation();
   return (
-    <>
+    <BrandContext.Provider value={brand}>
+      <>
       {/* 开场幕布：只在本次会话第一次访问、且未关闭动效时播放 */}
       <WelcomeCurtain />
       <AuthBootstrap />
@@ -59,13 +90,16 @@ export default function App() {
           <PageSkeleton className="mx-auto w-full max-w-[1680px] px-4 py-8 sm:px-6 sm:py-10 lg:px-10" />
         }
       >
+        <RouteErrorBoundary resetKey={location.pathname + location.search}>
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<Home />} />
             <Route path="tournaments" element={<Tournaments />} />
             <Route path="tournaments/:id/drop" element={<LandingRedirect />} />
             <Route path="tournaments/:id" element={<TournamentDetail />} />
-            <Route path="calendar" element={<CalendarPage />} />
+            <Route path="calendar" element={<Navigate to="/tournaments" replace />} />
+            <Route path="my-tournaments" element={<MyTournaments />} />
+            <Route path="casual-votes" element={<CasualVotes />} />
             <Route path="news" element={<News />} />
             <Route path="news/:slug" element={<NewsDetail />} />
             <Route path="points" element={<Points />} />
@@ -75,6 +109,8 @@ export default function App() {
             <Route path="lft" element={<Navigate to="/hall?type=lfg" replace />} />
             <Route path="hall" element={<Hall />} />
             <Route path="feedback" element={<Feedback />} />
+            <Route path="chat" element={<ChatPage />} />
+            <Route path="tools" element={<Tools />} />
             <Route
               path="profile"
               element={
@@ -104,12 +140,17 @@ export default function App() {
           />
         <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
+          <Route path="/evo/*" element={<ThemeEntry skin="evo" />} />
+          <Route path="/ember/*" element={<ThemeEntry skin="ember" />} />
+          <Route path="/apex/*" element={<ThemeEntry skin="apex" />} />
         </Routes>
+        </RouteErrorBoundary>
       </Suspense>
 
       {/* ⌘K 命令面板：用到 useNavigate，必须挂在 Router 内部 */}
       <AnalyticsTracker />
       <CommandPalette />
-    </>
+      </>
+    </BrandContext.Provider>
   );
 }

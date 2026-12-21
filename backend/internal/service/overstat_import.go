@@ -21,7 +21,7 @@ import (
 // 先看每个人加减多少、谁没对上账号，确认后写入。ELO、积分榜、每局战绩都从这里来。
 
 const (
-	minEloWeight = 1.0
+	minEloWeight = 0.5
 	maxEloWeight = 2.0
 	// overstatSkipTeam：管理员确认过「这支队没在网站报名」。
 	overstatSkipTeam = "-"
@@ -844,16 +844,23 @@ func overstatFingerprint(match *overstat.Match) string {
 }
 
 func eloWeightOrDefault(w float64) float64 {
+	// 0 / 负数 = 没填过：默认普通比赛 1，不是阶梯下限。
+	if w <= 0 {
+		return 1
+	}
 	if w < minEloWeight {
 		return minEloWeight
+	}
+	if w > maxEloWeight {
+		return maxEloWeight
 	}
 	return w
 }
 
-// normalizeEloWeight 校验 ELO 系数：1.0-2.0，0 当成没填。
+// normalizeEloWeight 校验 ELO 系数：0.5-2.0（规则 v7.0 阶梯），0 当成没填按 1 算。
 func normalizeEloWeight(w float64) (float64, error) {
 	if w == 0 {
-		return minEloWeight, nil
+		return 1, nil
 	}
 	if w < minEloWeight || w > maxEloWeight {
 		return 0, BadRequest("ELO 系数需在 %g-%g 之间", minEloWeight, maxEloWeight)

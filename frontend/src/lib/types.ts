@@ -46,6 +46,8 @@ export interface User {
   rankTier: RankTier | "";
   /** 后端给的中文段位名，前端不自己拼。 */
   rankTierLabel?: string;
+  /** 最高段位：历史上到过的最高一档；空串表示老用户没补填，按 rankTier 兜底。 */
+  bestRankTier?: RankTier | "";
   rankScreenshotUrl: string;
   avatarUrl: string;
   bio: string;
@@ -146,15 +148,44 @@ export type TournamentMode = "battle_royale" | "casual" | "arena";
 
 /** 报名阵容里的一名选手快照（昵称 / EA ID / 段位 / 段位截图）。 */
 export interface RegistrationRosterEntry {
+  /** 上场队员的账号；旧报名与手填阵容没有它。 */
+  userId?: string;
   nickname: string;
   eaId: string;
   rankTier: RankTier | "";
+  /** 最高段位：空串时前端按 rankTier 兜底。 */
+  bestRankTier?: RankTier | "";
   rankScreenshotUrl: string;
+  /** 雇佣兵临时补位标记。 */
+  mercenary?: boolean;
+}
+
+/** 审核材料源（波 L2）的单人快照：上场队员的验证资料 + 两张截图 + 缺项。 */
+export interface RosterVerifyBrief {
+  userId: string;
+  username: string;
+  nickname: string;
+  qq: string;
+  eaId: string;
+  avatarUrl: string;
+  rankTier: RankTier | "";
+  rankTierLabel: string;
+  rankScreenshotUrl: string;
+  historyRankScreenshotUrl: string;
+  verifyStatus: string;
+  verifyNote: string;
+  missingFields: string[];
+  /** 波 P18：雇佣兵临时补位标记——审核/档案里和固定队员分开标。 */
+  mercenary?: boolean;
 }
 
 export interface RegistrationView {
   id: string;
-  status: "pending" | "confirmed" | "waitlist" | "disqualified";
+  status: "pending" | "confirmed" | "waitlist" | "withdrawn" | "disqualified";
+  /** 赛位：main 正赛（占名额）/ substitute 替补（不占名额，可「顶上」）。 */
+  slot?: string;
+  /** 波 P24：单人报名——team 是报名者专属的单人队（tag=SOLO）。 */
+  solo?: boolean;
   waitlistPos: number;
   createdAt: string;
   team: TeamBrief | null;
@@ -169,6 +200,16 @@ export interface RegistrationView {
   lastRankScreenshotUrl?: string;
   seasonBadges?: string[];
   roster?: RegistrationRosterEntry[];
+  /**
+   * 审核维度（波 L）：空串 = 本场没开审核闸；pending 待审核 / approved 通过 /
+   * rejected 驳回 / info_requested 要求补充。只有后台名单与本人可见。
+   */
+  reviewStatus?: string;
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string | null;
+  /** 审核材料源（波 L2）：上场队员的验证资料快照，按阵容顺序排。 */
+  rosterVerifications?: RosterVerifyBrief[];
 }
 
 /** 奖励方式：无 / EVO 积分（不写明细）/ 奖品或现金。 */
@@ -194,9 +235,15 @@ export interface TournamentView {
   title: string;
   description: string;
   coverUrl: string;
+  /** 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。 */
+  brand: string;
   startsAt: string;
-  /** 报名截止时间：开赛前 3 小时。 */
+  /** 报名截止时间：波 P16 起设了显式截止时间读它，否则开赛前 3 小时。 */
   registrationClosesAt: string;
+  /** 报名关闭方式（波 P16）：fill 报满即停 / deadline 截止时间。 */
+  registrationMode: "fill" | "deadline";
+  /** 显式报名截止时间（波 P16）：null = 开赛前 3 小时。 */
+  registrationDeadline: string | null;
   maxTeams: number;
   format: TournamentFormat;
   kind: TournamentKind;
@@ -206,6 +253,8 @@ export interface TournamentView {
   teamSize: number;
   /** 是否允许雇佣兵临时补位（每队首发最多 2 名）。 */
   mercenaryEnabled?: boolean;
+  /** 报名审核闸（波 L）：开了之后新报名先审后占位。 */
+  reviewRequired?: boolean;
   /** 计分模式：algs / elo（EVO Evaluator）。 */
   scoringMode?: "algs" | "elo";
   scoringModeLabel?: string;
@@ -225,14 +274,40 @@ export interface TournamentView {
   landingOrder: LandingOrder;
   landingLead: number;
   landingSeconds: number;
+  /** 本场地图（波 P10）：模式白名单里的 id，空串 = 没选。 */
+  map?: string;
+  /** 逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图 id，空段不指定。 */
+
   status: TournamentStatus;
   confirmedCount: number;
   waitlistCount: number;
   registeredCount: number;
+  /** 波 P23：池子里的队数（pending + confirmed + waitlist），公开侧「N 队已报名」。 */
+  poolCount?: number;
+  /** 波 P23：名单是否已公布——false 时公开侧只露摘要（队数 + 平均 ELO）。 */
+  rosterPublished?: boolean;
+  /** 波 P23：报名平均 ELO（取整），公开侧摘要卡显示。 */
+  registrationAvgElo?: number;
+  /** 波 P24：公开报名名额——0 = 不限（跟 maxTeams 一样）。波 P25：solo/mixed 形态下单位是「人」。 */
+  publicTeamSlots?: number;
+  /** 波 P24：单人报名开关。波 P25 起由 entryMode 派生（solo/mixed = true）。 */
+  soloEnabled?: boolean;
+  /** 波 P24：单人名额（正选上限，缺省 60）。 */
+  soloCap?: number;
+  /** 波 P25：报名形态——teams 只战队 / solo 只单人 / mixed 混合。 */
+  entryMode?: "teams" | "solo" | "mixed";
+  /** 波 P25：混合形态总人数（队伍占 3 人、单人占 1 人）。 */
+  totalSlots?: number;
+  /** 波 P25：按形态单位的当前占用（卡片「已确认 x / N」的 x）。 */
+  usedSlots?: number;
+  /** 波 P26：名额公开时机——开赛前 N 小时才公开已确认数据，0 = 全程公开。 */
+  revealLeadHours?: number;
   roundsPlayed: number;
   champion?: TeamBrief | null;
   roomCodeUnlocked: boolean;
   myRegistration?: RegistrationView | null;
+  /** 建赛人（波 P11）：队长记分面板按它判定「我是创建者」。 */
+  createdBy?: string;
   createdAt: string;
 }
 
@@ -368,6 +443,23 @@ export interface CalendarView {
   counts: Record<string, number>;
 }
 
+/** 波 P29：参与的赛事——我的报名 + 赛事卡片快照（GET /me/registrations）。 */
+export interface MyRegistrationRow {
+  id: string;
+  status: "pending" | "confirmed" | "waitlist" | "disqualified" | string;
+  reviewStatus: string;
+  reviewNote: string;
+  slot: string;
+  waitlistPos: number;
+  solo: boolean;
+  teamName: string;
+  teamTag: string;
+  createdAt: string;
+  tournament: TournamentView;
+}
+
+export type Division = "elite" | "challenger" | "rookie";
+
 export interface NewsPost {
   id: string;
   slug: string;
@@ -490,6 +582,8 @@ export interface Notification {
 export interface NotificationList {
   items: Notification[];
   unread: number;
+  /** 波 P27：全部条数（不含入队申请类型）。items 只是最近 limit 条，total 告诉前端后面还有多深。 */
+  total: number;
 }
 
 /** 管理操作审计流水：谁在什么时候对什么做了什么。 */
@@ -600,6 +694,8 @@ export interface LandingTeamView {
   logoUrl: string;
   /** 超时没选，标成离开。 */
   away: boolean;
+  /** 轮到没选的次数（轮空）；满 3 轮到就系统代选。 */
+  miss?: number;
   /** 地图编号 → 落点编号。 */
   picks: Record<string, string>;
   /** 网站随机分的是哪几张图。 */
@@ -863,6 +959,19 @@ export interface MercenaryCandidateView {
   invited: boolean;
 }
 
+/** 佣兵市场的一行（波 J）：可接雇佣兵且没有所属战队的选手，公开只读。 */
+export interface MercenaryMarketRow {
+  userId: string;
+  username: string;
+  nickname: string;
+  rankTier: string;
+  rankTierLabel?: string;
+  eloRating: number;
+  teams: number;
+  avatarUrl?: string;
+  bio?: string;
+}
+
 /** 后台批量删除可操作资源（v24 扩到报名/资讯/反馈）。 */
 export type BulkResource = "users" | "teams" | "tournaments" | "registrations" | "news" | "feedback";
 
@@ -901,4 +1010,211 @@ export interface EloStandingView {
   teamTag: string;
   avgRating: number;
   players: { userId: string; username: string; nickname?: string; rating: number }[];
+}
+
+// ---- 回灌：drop / points 类型 ----
+
+export interface DropTeam {
+  order: number;
+  teamId: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  poi: string;
+  pickedAt?: string | null;
+}
+
+/** picking = 还在选点；complete = 全部队伍选完。 */
+
+export type DropMode = "random" | "algs" | "weak";
+
+/* -------------------------------------------------------------------------
+ * 选手卡片（PLAYER CARD）
+ * ---------------------------------------------------------------------- */
+
+/** 队长 / 队员；sub（替补）是 2026-12-15 以前的旧数据，现在一律算队员。 */
+
+export interface DropBoard {
+  tournamentId: string;
+  /** 地图 key（worlds-edge / broken-moon / storm-point / olympus / kings-canyon / edistrict）。 */
+  map: string;
+  /** 后端给的地图展示名，前端不自己拼。 */
+  mapName: string;
+  /** 当前选点模式（服务端落库值，前端切换只影响排序与下一次生成）。 */
+  mode: DropMode;
+  modeName: string;
+  phase: DropPhase;
+  /** 当前该谁选（1 起，complete 时等于队伍总数）。 */
+  currentOrder: number;
+  /** 当前顺位队伍 id，complete 时为空串。 */
+  currentTeamId: string;
+  /** 当前登录用户所在队伍中、在选点顺序里的那一支；未登录为空串。 */
+  myTeamId: string;
+  /** 只有「当前顺位队伍的队长」为 true。 */
+  canPick: boolean;
+  teams: DropTeam[];
+}
+
+/**
+ * 跳点页的展示模式：
+ * - random：按后端抽签顺序（真实选点顺位）
+ * - algs  ：ALGS 常规赛种子顺位，强队先选
+ * - weak  ：弱者优先，名次靠后的先选
+ * 只是列表的排序视角，真正能选点的队伍永远以后端 currentTeamId 为准。
+ */
+
+export interface PointsOverview {
+  division: string;
+  tournaments: number;
+  teams: number;
+  players: number;
+  matches: number;
+  kills: number;
+  topTeams: {
+    teamId: string;
+    name: string;
+    tag: string;
+    logoUrl: string;
+    points: number;
+    wins: number;
+  }[];
+  topPlayers: {
+    userId: string;
+    username: string;
+    teamName: string;
+    kills: number;
+    matches: number;
+    bestPlacement: number;
+  }[];
+}
+
+export interface PointsStandingRow {
+  rank: number;
+  teamId: string;
+  name: string;
+  tag: string;
+  logoUrl: string;
+  points: number;
+  tournaments: number;
+  wins: number;
+  kills: number;
+  bestRank: number;
+  lastEventAt?: string | null;
+}
+
+/** 波 P16：赛事战队管理 / 审核弹窗里的选手战绩。 */
+export interface TeamStatsMatch {
+  matchNumber: number;
+  mapName: string;
+  placement: number;
+  kills: number;
+  points: number;
+}
+
+export interface TeamStatsPlayer {
+  userId: string;
+  nickname: string;
+  role: string;
+  elo: number;
+  games: number;
+  legends: string[];
+  kills: number;
+  assists: number;
+  damage: number;
+  bestKills: number;
+}
+
+export interface TeamStatsView {
+  teamId: string;
+  matches: TeamStatsMatch[];
+  players: TeamStatsPlayer[];
+}
+
+export type DropPhase = "picking" | "complete";
+
+/** GET /api/tournaments/:id/drop-board 的响应。 */
+
+/* ---- 波 P20 · 用户成绩管理 ---- */
+
+/** 用户成绩管理行：队级 MatchResult 聚合到人（后端 service/player_stats.go）。 */
+export interface AdminPlayerStatRow {
+  userId: string;
+  username: string;
+  nickname: string;
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  matches: number;
+  kills: number;
+  points: number;
+  bestPlacement: number;
+  elo: number;
+  eloGames: number;
+  lastPlayedAt: string | null;
+}
+
+/** 成绩域数据栏汇总（全范围口径，不随分页变）。 */
+export interface AdminPlayerStatsSummary {
+  players: number;
+  matches: number;
+  kills: number;
+  points: number;
+  avgElo: number;
+}
+
+export interface AdminPlayerStatsResponse {
+  items: AdminPlayerStatRow[];
+  total: number;
+  summary: AdminPlayerStatsSummary;
+}
+
+/* ---- 波 P20.1 · 三视图：对局改分 + 战队统计 ---- */
+
+/** 对局视图一行：队级成绩 + 局/队/赛事名（带成绩行 ID，改分用）。 */
+export interface AdminMatchResultRow {
+  id: string;
+  matchId: string;
+  matchNumber: number;
+  mapName: string;
+  tournamentId: string;
+  tournamentTitle: string;
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  placement: number;
+  kills: number;
+  points: number;
+  createdAt: string;
+}
+
+/** 战队视图一行：一支队的聚合成绩。 */
+export interface AdminTeamStatRow {
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  members: number;
+  matches: number;
+  kills: number;
+  points: number;
+  bestPlacement: number;
+  avgElo: number;
+  lastPlayedAt: string | null;
+}
+
+/** 手动改 ELO（POST /admin/elo/adjustments）。 */
+export interface EloAdjustmentInput {
+  userId: string;
+  delta: number;
+  reason: string;
+}
+
+/** 常用传奇统计行（波 P21）：一个传奇在赛事里被选多少次 + 场均名次 + 夺冠率 + 总击杀。 */
+export interface AdminLegendStatRow {
+  key: string;
+  name: string;
+  icon: string;
+  picks: number;
+  avgPlacement: number;
+  winRate: number;
+  kills: number;
 }

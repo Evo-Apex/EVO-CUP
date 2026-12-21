@@ -235,6 +235,12 @@ func (s *Service) BulkDelete(actor *model.User, resource string, ids []string) (
 	if err := s.RequireAdminAccess(actor); err != nil {
 		return nil, err
 	}
+	return s.bulkDelete(actor, resource, ids)
+}
+
+// bulkDelete 是去掉后台闸的核：队长通道（波 P7）先逐条校验报名归属，
+// 再带着 resource=registrations 进这里，删除路径与后台批量完全同源。
+func (s *Service) bulkDelete(actor *model.User, resource string, ids []string) ([]BulkResult, error) {
 	normalized, err := normalizeBulkResource(resource)
 	if err != nil {
 		return nil, err
@@ -260,7 +266,7 @@ func (s *Service) BulkDelete(actor *model.User, resource string, ids []string) (
 		// 报名要还名额并递补候补，资讯 / 反馈只是删内容：
 		// 三者都各自复用一条单条删除路径，批量才不会与此后的单条接口长出两套规则。
 		case BulkResourceRegistrations:
-			return s.AdminDeleteRegistration(actor, id)
+			return s.adminDeleteRegistrationCore(actor, id)
 		case BulkResourceNews:
 			return s.AdminDeleteNews(actor, id)
 		case BulkResourceFeedback:
@@ -468,6 +474,12 @@ func (s *Service) AdminDeleteRegistration(actor *model.User, registrationID stri
 	if err := s.RequireAdminAccess(actor); err != nil {
 		return err
 	}
+	return s.adminDeleteRegistrationCore(actor, registrationID)
+}
+
+// adminDeleteRegistrationCore 是去掉后台闸的核：名额归还 / 递补 / 通知副作用
+// 都在核里，队长通道与后台批量删除共用。
+func (s *Service) adminDeleteRegistrationCore(actor *model.User, registrationID string) error {
 	id := strings.TrimSpace(registrationID)
 	if id == "" {
 		return NotFound("报名不存在")

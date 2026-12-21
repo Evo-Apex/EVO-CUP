@@ -53,7 +53,10 @@ func defaultRateRules() []rateRule {
 		// 30/min 会被「一个人多点几次刷新」直接打满，表现就是「验证码加载失败、刷新没反应」。
 		// 真正的防刷仍在注册接口（5/min）与验证码一次性语义上，这里放宽不会削弱它。
 		{name: "auth_captcha", method: http.MethodGet, path: "/api/auth/captcha", limit: 120},
-		{name: "auth_register", method: http.MethodPost, path: "/api/auth/register", limit: 5},
+		// 注册：同出口 IP 的共享网络（校园 / 网吧 / 家庭 NAT）经常一次来好几个真实用户，
+		// 5/min 会把第二个人直接挡在 429 上。放到 20/min 仍挡得住撞库脚本
+		// （验证码一次性语义 + 全局桶 120/min 还在），真人共享网络不再误伤。
+		{name: "auth_register", method: http.MethodPost, path: "/api/auth/register", limit: 20},
 		// 上传：图片重编码是 CPU 活，10/min 够正常换头像，也能挡住「批量传图」打满核。
 		{name: "uploads", method: http.MethodPost, path: "/api/uploads", limit: 10},
 		{name: "feedback", method: http.MethodPost, path: "/api/feedback", limit: 10},

@@ -145,7 +145,8 @@ func replayFrom(events []eloEvent, binding map[string]string, start map[string]*
 }
 
 // lobbyPlayerOf 把全场合计换成每局平均，和 graphics/data.py 的 rate() 一致。
-// 净伤害按中间值算：Overstat 只有部分局有承伤数据。
+// 承伤、净伤害两列 v6.0.1 起也读进来：哪个缺了哪个是 nil，净伤害缺了
+// 由结算端按 伤害 − 承伤 反算（Overstat 的 Dmg. Diff 列常常整列是 "-"）。
 func lobbyPlayerOf(p *overstat.Player, st *eloState) scoring.LobbyPlayer {
 	games := float64(max(p.Games, 1))
 	player := scoring.LobbyPlayer{
@@ -158,6 +159,14 @@ func lobbyPlayerOf(p *overstat.Player, st *eloState) scoring.LobbyPlayer {
 	if p.TeamKills > 0 {
 		rate := math.Min(1, float64(p.Kills+p.Assists)/float64(p.TeamKills))
 		player.Participation = &rate
+	}
+	if p.DamageTaken != nil {
+		taken := float64(*p.DamageTaken) / games
+		player.DmgTaken = &taken
+	}
+	if p.DmgDiff != nil {
+		diff := float64(*p.DmgDiff) / games
+		player.DamageDiff = &diff
 	}
 	return player
 }

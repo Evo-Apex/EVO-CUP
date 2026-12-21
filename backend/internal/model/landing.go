@@ -55,6 +55,18 @@ type LandingState struct {
 	Current string    `json:"current"`
 	Makeup  bool      `json:"makeup"`
 	TurnAt  time.Time `json:"turnAt"`
+	// Miss 是每支队轮到没选的次数（轮空）；轮到 landingMissLimit 次，系统替它选。
+	Miss map[string]int `json:"miss,omitempty"`
+	// Done 是已经轮过的普通轮次（补选不算），用来算超时顺延到本轮的哪个位置。
+	Done int `json:"done,omitempty"`
+	// PerRound 是每轮的队数；顺延用，0 按 len(Order) 算（老数据没这个字段）。
+	PerRound int `json:"perRound,omitempty"`
+	// ExpiredTeam / ExpiredAt 是最近一次超时被推走的那支与它的超时时刻（波 P16
+	// 审查补）：2 秒轮询或定时任务先推轮次时，PickLanding 请求里的 prevCurrent
+	// 已经是下一支，被推走那支的身份只剩这里记的这份；宽限靠它认领迟到提交，
+	// 时间窗 = 一个轮次时限 + 15 秒。
+	ExpiredTeam string    `json:"expiredTeam,omitempty"`
+	ExpiredAt   time.Time `json:"expiredAt,omitempty"`
 }
 
 // LandingProgress 是一场比赛的选点过程。随机跳点也有一行，表示已经抽过签。

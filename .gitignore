@@ -30,3 +30,16 @@ dsh-image-gen/
 
 # tsc -b 增量构建信息（构建工件，不进版本库）
 *.tsbuildinfo
+
+# 波 P12：整库物理备份落盘目录（tools/backup-db.ps1）
+backups/
+
+# 审查截图（playwright 产物，不入库）
+.shots/
+
+# 数据探针脚本（playwright/宽限验证）
+.probe*.mjs
+
+# Python 参考实现跑起来会造 __pycache__（make_evaluator_cases.py 的 sys.path 指着 design/）
+__pycache__/
+*.pyc

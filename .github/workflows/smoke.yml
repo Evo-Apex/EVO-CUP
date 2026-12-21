@@ -1,13 +1,9 @@
 name: smoke
 
+# 波 O：跟 CI 一起搬回本地（tools/ci-local.ps1 的 e2e 段就是 smoke 的超集）。
+# 只留手动触发：夜间漂移检查想要的时候点一下即可，不再每天发邮件。
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-  schedule:
-    # 每天 UTC 18:00（北京时间 02:00）跑一次，夜间发现依赖/镜像漂移
-    - cron: "0 18 * * *"
 
 concurrency:
   group: smoke-${{ github.ref }}
@@ -18,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: 准备 .env（CI 用演示数据 + 联调验证码）
         run: |

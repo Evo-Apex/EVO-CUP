@@ -19,6 +19,9 @@ const (
 	NotifyCheckinDisqualified = "checkin_disqualified"  // 未签到判负（2026-12-15 取消签到后不再发，只认以前的通知）
 	NotifyMatchSettled        = "match_settled"         // 单局结算
 	NotifyTeamInvite          = "team_invite"           // 战队邀请（战队页直接邀请）
+	NotifyTeamJoined          = "team_joined"           // 被邀请人接受入队，发给队长（波 P6）
+	NotifyTournamentInvite    = "tournament_invite"     // 赛事邀请：主办人把队放进参赛名单（波 P7）
+	NotifyChatMention         = "chat_mention"          // 聊天里被人 @ 到
 	// 选手资料审核结果：赛事组通过 / 驳回后各发一条，玩家从通知中心点进个人资料页。
 	NotifyPlayerVerified       = "player_verified"        // 选手资料审核通过
 	NotifyPlayerVerifyRejected = "player_verify_rejected" // 选手资料审核未通过
@@ -46,10 +49,13 @@ const (
 	auditActorNameMax    = 64
 )
 
-// NotificationList 是通知列表响应：items 为当前页，unread 为全部未读数（不是本页未读）。
+// NotificationList 是通知列表响应：items 为当前页，unread 为全部未读数（不是本页未读），
+// total 为全部条数（不含已停用的入队申请类型）。波 P27 补 total：前端铃铛只拿
+// limit 条，没有总数就分不清「就这些」和「后面还有」，也没法告诉用户历史有多深。
 type NotificationList struct {
 	Items  []model.Notification `json:"items"`
 	Unread int64                `json:"unread"`
+	Total  int64                `json:"total"`
 }
 
 // Notify 给指定用户写一条站内通知。超长字段按字符数截断，避免入库报错。
@@ -102,8 +108,15 @@ func (s *Service) Notifications(userID string, limit int) (*NotificationList, er
 		Count(&unread).Error; err != nil {
 		return nil, err
 	}
+	var total int64
+	if err := s.DB.Model(&model.Notification{}).
+		Where("user_id = ? AND type <> ?", userID, NotifyTeamApplication).
+		Count(&total).Error; err != nil {
+		return nil, err
+	}
 	out.Items = items
 	out.Unread = unread
+	out.Total = total
 	return out, nil
 }
 

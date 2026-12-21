@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/deepteams/webp"
 )
 
 // makePNG 生成一张渐变 PNG，作为「合法图片」基线。
@@ -83,8 +85,8 @@ func TestSavePNG(t *testing.T) {
 	if !strings.HasPrefix(res.URL, "/uploads/avatar/") {
 		t.Errorf("URL = %q，缺少 /uploads/avatar/ 前缀", res.URL)
 	}
-	if !strings.HasSuffix(res.URL, ".png") {
-		t.Errorf("URL = %q，期望 .png 扩展名", res.URL)
+	if !strings.HasSuffix(res.URL, ".webp") {
+		t.Errorf("URL = %q，期望 .webp 扩展名", res.URL)
 	}
 
 	name := filepath.Base(res.URL)
@@ -92,7 +94,7 @@ func TestSavePNG(t *testing.T) {
 		t.Errorf("文件名 = %q，缺少 kind 前缀", name)
 	}
 	// uuid 是 36 字符（含 4 个连字符），前缀 + "-" + uuid + ".png"。
-	if len(name) != len("avatar-")+36+len(".png") {
+	if len(name) != len("avatar-")+36+len(".webp") {
 		t.Errorf("文件名 %q 长度异常，期望 UUID 命名", name)
 	}
 
@@ -105,7 +107,7 @@ func TestSavePNG(t *testing.T) {
 		t.Errorf("落盘大小 %d 与返回值 %d 不一致", info.Size(), res.Bytes)
 	}
 
-	// 落盘内容必须仍是可解码 PNG（服务端重编码过）。
+	// 落盘内容必须仍是可解码 WebP（服务端重编码过）。
 	f, err := os.Open(full)
 	if err != nil {
 		t.Fatalf("打开落盘文件失败: %v", err)
@@ -115,8 +117,8 @@ func TestSavePNG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("落盘文件无法解码: %v", err)
 	}
-	if format != "png" || cfg.Width != 32 || cfg.Height != 24 {
-		t.Errorf("落盘图片 = %s %dx%d，期望 png 32x24", format, cfg.Width, cfg.Height)
+	if format != "webp" || cfg.Width != 32 || cfg.Height != 24 {
+		t.Errorf("落盘图片 = %s %dx%d，期望 webp 32x24", format, cfg.Width, cfg.Height)
 	}
 }
 
@@ -134,8 +136,8 @@ func TestSaveJPEG(t *testing.T) {
 	if !strings.HasPrefix(res.URL, "/uploads/news-cover/") {
 		t.Errorf("URL = %q，缺少 /uploads/news-cover/ 前缀", res.URL)
 	}
-	if !strings.HasSuffix(res.URL, ".jpg") {
-		t.Errorf("URL = %q，期望 .jpg 扩展名", res.URL)
+	if !strings.HasSuffix(res.URL, ".webp") {
+		t.Errorf("URL = %q，期望 .webp 扩展名", res.URL)
 	}
 }
 
@@ -232,13 +234,59 @@ func TestSaveStripsEmbeddedMetadata(t *testing.T) {
 	if bytes.Contains(out, payload) {
 		t.Error("落盘文件仍含注入的元数据，说明没有重新编码")
 	}
-	if _, err := jpeg.Decode(bytes.NewReader(out)); err != nil {
-		t.Errorf("重编码后的 JPEG 无法解码: %v", err)
+	if _, err := webp.Decode(bytes.NewReader(out)); err != nil {
+		t.Errorf("重编码后的 WebP 无法解码: %v", err)
 	}
 }
 
 // TestSaveStaysInsideRoot 确认所有落盘路径都在上传根目录内，
 // 即使调用方用了带分隔符的 kind（已被白名单挡住，这里验证兜底）。
+// TestSaveWritesThumb 波 M：Save 除全图外还落一张 480 长边缩略图，
+// URL 走 -thumb 约定路径；长边 < 480 的小图缩略图与原图同尺寸。
+func TestSaveWritesThumb(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStore(dir, 0)
+
+	res, err := s.Save("avatar", bytes.NewReader(makePNG(t, 960, 480)), "avatar.png")
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if res.ThumbURL == "" {
+		t.Fatal("ThumbURL 为空")
+	}
+	if !strings.HasSuffix(res.ThumbURL, "-thumb.webp") {
+		t.Fatalf("ThumbURL 没走 -thumb 约定: %s", res.ThumbURL)
+	}
+	thumbData, err := os.ReadFile(filepath.Join(dir, "avatar", ThumbName(filepath.Base(res.URL))))
+	if err != nil {
+		t.Fatalf("缩略图没落盘: %v", err)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(thumbData))
+	if err != nil {
+		t.Fatalf("缩略图解码: %v", err)
+	}
+	if cfg.Width != ThumbMaxDimension || cfg.Height != ThumbMaxDimension/2 {
+		t.Fatalf("缩略图尺寸 %dx%d，期望 %dx%d", cfg.Width, cfg.Height, ThumbMaxDimension, ThumbMaxDimension/2)
+	}
+
+	// 小图：长边不到 480，缩略图原尺寸落盘，不放大。
+	small, err := s.Save("team-logo", bytes.NewReader(makePNG(t, 64, 64)), "logo.png")
+	if err != nil {
+		t.Fatalf("Save small: %v", err)
+	}
+	smallData, err := os.ReadFile(filepath.Join(dir, "team-logo", ThumbName(filepath.Base(small.URL))))
+	if err != nil {
+		t.Fatalf("小图缩略图没落盘: %v", err)
+	}
+	cfg, _, err = image.DecodeConfig(bytes.NewReader(smallData))
+	if err != nil {
+		t.Fatalf("小图缩略图解码: %v", err)
+	}
+	if cfg.Width != 64 || cfg.Height != 64 {
+		t.Fatalf("小图缩略图被放大了: %dx%d", cfg.Width, cfg.Height)
+	}
+}
+
 func TestSaveStaysInsideRoot(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir, DefaultMaxBytes)

@@ -7,6 +7,7 @@
                 "teams":  "팀",
                 "lft":  "프리 에이전트",
                 "news":  "뉴스",
+                "casualVotes": "카주얼 투표",
                 "points":  "포인트 센터",
                 "admin":  "관리자",
                 "profile":  "프로필",
@@ -42,6 +43,7 @@
                },
     "theme":  {
                   "title":  "화면과 언어",
+                  "skin":  "테마",
                   "mode":  "표시 모드",
                   "dark":  "다크",
                   "light":  "라이트",

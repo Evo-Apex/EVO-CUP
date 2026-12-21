@@ -375,3 +375,50 @@ export function Num({ className, ...props }: ComponentProps<"span">) {
     />
   );
 }
+
+/**
+ * 下划线标签栏（波 P20 抽共享）：内容区视图切换的标准位——左对齐、ember 下划线、
+ * 未选 muted。赛事战队管理 / 用户成绩管理共用这套观感，替代原来浮在内容区中间的
+ * 方框按钮（波 P20 布局重设计：选择器进页头动作区，标签回归下划线栏）。
+ */
+export function AdminTabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+  className,
+}: {
+  tabs: { key: T; label: ReactNode; count?: number }[];
+  value: T;
+  onChange: (key: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex items-center gap-1 border-b border-line", className)}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.key}
+          type="button"
+          onClick={() => onChange(tab.key)}
+          className={cn(
+            "-mb-px flex items-center gap-1.5 border-b-2 px-4 py-2.5 font-mono text-[12px] uppercase tracking-[0.14em] transition-colors",
+            value === tab.key
+              ? "border-ember text-ink"
+              : "border-transparent text-muted hover:text-ink",
+          )}
+        >
+          {tab.label}
+          {typeof tab.count === "number" ? (
+            <span
+              className={cn(
+                "font-mono text-[11px] tabular-nums",
+                value === tab.key ? "text-ember" : "text-muted",
+              )}
+            >
+              {tab.count}
+            </span>
+          ) : null}
+        </button>
+      ))}
+    </div>
+  );
+}

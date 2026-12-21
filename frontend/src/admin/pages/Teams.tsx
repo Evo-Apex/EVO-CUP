@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import {
@@ -31,6 +32,8 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AdminStatsStrip } from "@/admin/components/AdminStats";
+import { Pager } from "@/admin/components/Pager";
 import type { BulkDeleteResult, TeamView, VerifyStatus } from "@/lib/types";
 
 import {
@@ -528,6 +531,26 @@ function EditTeamDialog({
       }
     >
       <form id="admin-edit-team-form" className="space-y-4" onSubmit={onSubmit} noValidate>
+        {/* 复核块：队徽 + 行内信息——队徽是队长上传的图，复核时对着看。 */}
+        {team ? (
+          <div className="flex items-start gap-4 border border-line/70 bg-void/30 p-3">
+            <TeamLogo src={team.logoUrl} name={team.name} size="lg" />
+            <dl className="grid min-w-0 flex-1 gap-x-4 gap-y-1 text-[12px]">
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">缩写</dt>
+                <dd className="min-w-0 truncate font-mono uppercase text-ink">{team.tag || "—"}</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">成员</dt>
+                <dd className="min-w-0 truncate text-ink">{team.members?.length ?? 0} 人</dd>
+              </div>
+              <div className="flex gap-2">
+                <dt className="w-14 shrink-0 text-muted">简介</dt>
+                <dd className="min-w-0 truncate text-ink">{team.description || "—"}</dd>
+              </div>
+            </dl>
+          </div>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <Label htmlFor="et-name">队名</Label>
@@ -1043,8 +1066,11 @@ function BulkDeleteTeamsDialog({
 /* -------------------------------------------------------------------------- */
 
 export default function Teams() {
-  const [search, setSearch] = useState("");
-  const [keyword, setKeyword] = useState("");
+  const [searchParams] = useSearchParams();
+  // 档案链接「?q=队名」进来时，搜索框与首轮查询都用它预填——search 是输入框受控值，
+  // keyword 是防抖后的查询键；两者同源 init，否则防抖 effect 会把 keyword 打回空。
+  const [search, setSearch] = useState(searchParams.get("q") ?? "");
+  const [keyword, setKeyword] = useState(searchParams.get("q") ?? "");
   const [verifyFilter, setVerifyFilter] = useState<string>("all");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<TeamView | null>(null);
@@ -1068,10 +1094,12 @@ export default function Teams() {
 
   const teamsQuery = useQuery({
     // limit 拉到 200（后端上限）：审核筛选在本地做，取不全的话计数会骗人。
-    queryKey: qk.admin("teams", `${keyword}|200`),
+    // 波 P27：verify 筛选同时下推给后端（?verify=）——本地那层保留做双保险，
+    // 但服务端先过滤后，200 条的取数窗口不再被无关状态的队挤爆。
+    queryKey: qk.admin("teams", `${keyword}|${verifyFilter}|200`),
     queryFn: () =>
       api.get<{ items: TeamView[] }>(
-        `/admin/teams?limit=200${keyword ? `&q=${encodeURIComponent(keyword)}` : ""}`,
+        `/admin/teams?limit=200${keyword ? `&q=${encodeURIComponent(keyword)}` : ""}${verifyFilter !== "all" ? `&verify=${verifyFilter}` : ""}`,
       ),
     placeholderData: keepPreviousData,
   });
@@ -1117,6 +1145,18 @@ export default function Teams() {
   const filtered = useMemo(
     () => (verifyFilter === "all" ? teams : teams.filter((team) => verifyStatusOf(team) === verifyFilter)),
     [teams, verifyFilter],
+  );
+
+  // 客户端分页：列表一次拉全（后端上限 200），分页只切渲染窗口；
+  // 搜索词 / 审核筛选 / 每页条数任一变化都回到第一页。
+  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [keyword, verifyFilter, pageSize]);
+  const paged = useMemo(
+    () => filtered.slice((page - 1) * pageSize, page * pageSize),
+    [filtered, page, pageSize],
   );
 
   const memberTotal = teams.reduce((sum, team) => sum + (team.memberCount ?? 0), 0);
@@ -1199,6 +1239,8 @@ export default function Teams() {
           </>
         }
       />
+
+      <AdminStatsStrip variant="tournaments" />
 
       <Panel>
         <Toolbar>
@@ -1302,7 +1344,7 @@ export default function Teams() {
               <TH className="w-[13.5rem] text-right">操作</TH>
             </THead>
             <tbody>
-              {filtered.map((team) => {
+              {paged.map((team) => {
                 const captain = captainOf(team);
                 const status = verifyStatusOf(team);
                 // 停用只在 suspended 时画徽章（active 不占列）：绝大多数队都是
@@ -1364,6 +1406,16 @@ export default function Teams() {
                     <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-ink">
                       {team.memberCount}
                       <span className="ml-1 text-[11px] text-muted">人</span>
+                      {/* 波 P19.1：生效中的雇佣兵单独标出来——人数列原来只有一个总数，
+                          看名单时还得点开才知道里面有没有买来的火力。 */}
+                      {team.mercenaryCount ? (
+                        <span
+                          className="ml-1.5 text-[11px] text-ember"
+                          title="含生效中的雇佣兵（最多 2 人计入报名）"
+                        >
+                          · 含 {team.mercenaryCount} 佣兵
+                        </span>
+                      ) : null}
                     </TD>
                     <TD>
                       {captain ? (
@@ -1482,6 +1534,14 @@ export default function Teams() {
             </tbody>
           </TableWrap>
         )}
+
+        <Pager
+          total={filtered.length}
+          page={page}
+          pageSize={pageSize}
+          onPage={setPage}
+          onPageSize={setPageSize}
+        />
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>

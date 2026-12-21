@@ -46,6 +46,7 @@ import {
   registrableCount,
 } from "@/features/mercenary/shared";
 import { TeamMercenaries } from "@/features/mercenary/TeamMercenaries";
+import { TeamInviteDialog } from "@/features/teams/TeamInviteDialog";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import { TeamRecord } from "@/features/team/TeamRecord";
@@ -79,7 +80,7 @@ function teamVerifyMeta(status?: string | null): { label: string; tone: BadgePro
 const BRIEFS = [
   {
     title: "入队方式",
-    text: "队长在转会大厅向选手发转会邀请，选手同意后入队。想被邀请，先在个人档案里开启「接受转会」。",
+    text: "队长在招募大厅向选手发转会邀请，选手同意后入队。想被邀请，先在个人档案里开启「接受转会」。",
   },
   {
     title: "赛事须知",
@@ -455,6 +456,8 @@ export default function TeamDetail() {
   const [dissolving, setDissolving] = useState(false);
   // 编辑资料弹窗：只在打开时挂载，初值取当前 team，关掉即卸载（见 EditTeamDialog 注释）
   const [editing, setEditing] = useState(false);
+  // 波 O4：队页「邀请入队」弹窗（自由人直邀 / 雇佣兵邀请两个页签）。
+  const [inviting, setInviting] = useState(false);
   // 选手卡片弹窗状态：成员行点击后按 userId 拉取，列表里的公开字段作为兜底。
   const playerCard = usePlayerCardDialog();
 
@@ -712,7 +715,7 @@ export default function TeamDetail() {
         title={team.name}
         description={
           team.description ||
-          `${team.name}（${team.tag}）· EVO CUP 战队档案：${memberCount} 名队员。`
+          `${team.name}（${team.tag}）· ApexNexus 战队档案：${memberCount} 名队员。`
         }
         canonicalPath={`/teams/${team.id}`}
         type="profile"
@@ -772,6 +775,20 @@ export default function TeamDetail() {
             <div className="flex flex-col items-start gap-2.5 lg:items-end">
               {/* 入队只走转会邀请（2026-12-15 起入队申请停用）；还没通过审核时这里挂红框 */}
               {teamVerify ? <Badge tone={teamVerify.tone}>{teamVerify.label}</Badge> : null}
+              {/* 波 P27：驳回态把理由摊开给队长，并说清整改闭环——
+                  后端会在队长改资料保存时自动打回 pending，不用单独找
+                  运营点「重审」。理由原文来自 verify_note（赛事组驳回时填的）。 */}
+              {team?.verifyStatus === "rejected" && isCaptain ? (
+                <div className="max-w-md border border-danger/40 bg-danger/8 px-4 py-3 text-[13px] leading-relaxed text-ink/90">
+                  <p className="font-medium text-danger">整改提示</p>
+                  {team.verifyNote ? (
+                    <p className="mt-1 text-muted">赛事组驳回理由：{team.verifyNote}</p>
+                  ) : (
+                    <p className="mt-1 text-muted">赛事组没有填写驳回理由，可在队内频道问裁判。</p>
+                  )}
+                  <p className="mt-1 text-muted">修改战队资料并保存后，会自动重新进入审核队列。</p>
+                </div>
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 {isCaptain ? (
                   <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
@@ -787,13 +804,19 @@ export default function TeamDetail() {
                     </Button>
                   </Link>
                 ) : null}
+                {isCaptain ? (
+                  <Button variant="secondary" size="sm" onClick={() => setInviting(true)}>
+                    <UserRoundPlus className="h-3.5 w-3.5 text-ion" />
+                    邀请入队
+                  </Button>
+                ) : null}
                 <Link to="/tournaments">
                   <Button size="sm">
                     <Swords className="h-3.5 w-3.5" />
                     报名赛事
                   </Button>
                 </Link>
-                <ShareMenu title={`${team.name} · ${team.tag}`} text={`${team.name} · EVO CUP 战队主页`} compact />
+                <ShareMenu title={`${team.name} · ${team.tag}`} text={`${team.name} · ApexNexus 战队主页`} compact />
               </div>
             </div>
           </div>
@@ -861,7 +884,7 @@ export default function TeamDetail() {
             {team.members.length === 0 ? (
               <EmptyState
                 title="阵容还是空的"
-                description="队长在转会大厅向选手发转会邀请，选手同意后入队。"
+                description="队长在招募大厅向选手发转会邀请，选手同意后入队。"
                 icon={<UserRoundPlus className="h-6 w-6" />}
               />
             ) : (
@@ -1178,7 +1201,7 @@ export default function TeamDetail() {
               <Link to="/transfers">
                 <Button size="sm" variant="secondary">
                   <ArrowLeftRight className="h-3.5 w-3.5" />
-                  转会大厅
+                  招募大厅
                 </Button>
               </Link>
             </div>
@@ -1332,6 +1355,8 @@ export default function TeamDetail() {
           </div>
         </section>
       ) : null}
+
+      <TeamInviteDialog teamId={team.id} open={inviting} onOpenChange={setInviting} />
 
       <Dialog
         open={pending !== null}

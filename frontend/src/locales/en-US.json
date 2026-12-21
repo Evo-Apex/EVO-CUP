@@ -7,6 +7,7 @@
                 "teams":  "Teams",
                 "lft":  "Free Agents",
                 "news":  "News",
+                "casualVotes": "Casual Votes",
                 "points":  "Points Hub",
                 "admin":  "Admin",
                 "profile":  "Profile",
@@ -42,6 +43,7 @@
                },
     "theme":  {
                   "title":  "Appearance \u0026 language",
+                  "skin":  "Skin",
                   "mode":  "Display mode",
                   "dark":  "Dark",
                   "light":  "Light",

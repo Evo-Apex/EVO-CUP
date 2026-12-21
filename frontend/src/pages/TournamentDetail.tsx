@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronLeft,
@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 
+import { brandById } from "@/lib/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -41,6 +42,7 @@ import {
 import { LandingBoard } from "@/features/landing/LandingBoard";
 import { landingModeLabel } from "@/features/landing/meta";
 import SpectatorPanel from "@/features/spectator/SpectatorPanel";
+import CaptainScoringPanel from "@/features/tournament/CaptainScoringPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
@@ -48,9 +50,11 @@ import { RewardsCard } from "@/features/tournament/RewardsCard";
 import StandingsTable from "@/features/tournament/StandingsTable";
 import { useSecondTick, useTournamentStream } from "@/features/tournament/useTournamentStream";
 import { ApiError, api, qk } from "@/lib/api";
-import { mapLabel } from "@/lib/maps";
+import { entrySlots } from "@/lib/entry_slots";
+import { mapLabel, tournamentMapLabel } from "@/lib/maps";
 import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/auth";
 import type {
   MatchView,
   StandingsView,
@@ -224,6 +228,13 @@ export default function TournamentDetail() {
     enabled: tournamentId.length > 0,
   });
 
+  /*
+   * 波 P12：这两个 hook 必须落在下面的 isLoading / isError 早退**之前**——
+   * 早退分支会少调它们，数据一到 hook 数量对不上就是 React #310（整页黑屏）。
+   */
+  const queryClient = useQueryClient();
+  const me = useAuthStore((state) => state.user);
+
   const refetchAll = () => {
     void detailQuery.refetch();
     void standingsQuery.refetch();
@@ -288,6 +299,8 @@ export default function TournamentDetail() {
   }
 
   const { tournament, registrations } = detailQuery.data;
+  // 赛事品牌：挂了专门品牌（evo-cup）的赛事，SEO 与主办方名用专门档案。
+  const brand = brandById(tournament.brand);
   const registrationList = registrations ?? [];
   const standings = standingsQuery.data ?? null;
   const matches = matchesQuery.data?.items ?? [];
@@ -316,16 +329,30 @@ export default function TournamentDetail() {
     ? (standings?.rows.find((row) => row.teamId === myTeamId) ?? null)
     : null;
 
+  // 波 P11：队长记分台——创建者 × 娱乐 / 竞技场模式才出现。
+  // （queryClient / me 两个 hook 在组件顶部，早退之前。）
+  const isCaptainHost =
+    !!me &&
+    tournament.createdBy === me.id &&
+    (tournament.mode === "casual" || tournament.mode === "arena");
+  const refreshCaptainViews = () => {
+    void queryClient.invalidateQueries({ queryKey: qk.tournament(tournamentId) });
+    void queryClient.invalidateQueries({ queryKey: qk.matches(tournamentId) });
+    void queryClient.invalidateQueries({ queryKey: qk.standings(tournamentId) });
+    void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+  };
+
   return (
     <div className="space-y-5">
       <Seo
         title={tournament.title}
         description={
           tournament.description ||
-          `${tournament.title} · ${kindLabel} · ${modeSummary} · ${formatLabel(tournament.format)} · 共 ${tournament.totalMatches} 局，EVO CUP 实时积分榜。`
+          `${tournament.title} · ${kindLabel} · ${modeSummary} · ${formatLabel(tournament.format)} · 共 ${tournament.totalMatches} 局，${brand.name} 实时积分榜。`
         }
         canonicalPath={`/tournaments/${tournament.slug || tournament.id}`}
         type="article"
+        brand={brand.id}
         jsonLd={{
           "@context": "https://schema.org",
           "@type": "SportsEvent",
@@ -336,7 +363,7 @@ export default function TournamentDetail() {
             tournament.status === "finished"
               ? "https://schema.org/EventScheduled"
               : "https://schema.org/EventScheduled",
-          organizer: { "@type": "Organization", name: "EVO CUP" },
+          organizer: { "@type": "Organization", name: brand.name },
           ...(tournament.champion ? { competitor: tournament.champion.name } : {}),
         }}
       />
@@ -463,13 +490,24 @@ export default function TournamentDetail() {
 
           <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
             <div className="bg-void/60 px-4 py-3">
-              <Stat
-                className="border-l-0 pl-0"
-                label="已确认 / 名额"
-                value={tournament.confirmedCount}
-                suffix={`/ ${tournament.maxTeams}`}
-                accent="ember"
-              />
+              {entrySlots(tournament).revealed ? (
+                <Stat
+                  className="border-l-0 pl-0"
+                  label="已确认 / 名额"
+                  value={entrySlots(tournament).used}
+                  suffix={`/ ${entrySlots(tournament).total} ${entrySlots(tournament).unit}`}
+                  accent="ember"
+                />
+              ) : (
+                // 波 P26：未到公开时机——只露总名额，已确认数开赛前 N 小时才亮。
+                <Stat
+                  className="border-l-0 pl-0"
+                  label="总名额"
+                  value={entrySlots(tournament).total}
+                  suffix={entrySlots(tournament).unit}
+                  accent="ember"
+                />
+              )}
             </div>
             <div className="bg-void/60 px-4 py-3">
               <Stat className="border-l-0 pl-0" label="候补队列" value={tournament.waitlistCount} accent="flare" />
@@ -529,7 +567,19 @@ export default function TournamentDetail() {
       {/* 12 栏主体：主列 8 + 侧栏 4 */}
       <div className="grid items-start gap-5 lg:grid-cols-12">
         <div className="min-w-0 space-y-6 lg:col-span-8">
-          <LandingBoard tournamentId={tournament.id} />
+          {/* 波 P11：创建者的娱乐 / 竞技场赛事出队长记分台。 */}
+          {isCaptainHost ? (
+            <CaptainScoringPanel
+              tournament={tournament}
+              registrations={registrationList}
+              matches={matches}
+              onChanged={refreshCaptainViews}
+            />
+          ) : null}
+          {/* 落点是大逃杀概念：娱乐 / 竞技场不出落点板（波 P10 爸爸口径）。 */}
+          {tournament.mode === "battle_royale" ? (
+            <LandingBoard tournamentId={tournament.id} />
+          ) : null}
           <Tabs value={tab} onValueChange={setTab} defaultValue="standings">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <TabsList>
@@ -608,11 +658,26 @@ export default function TournamentDetail() {
                 <SectionTitle
                   index="ROSTER"
                   title="报名队伍"
-                  hint={`${tournament.confirmedCount} / ${tournament.maxTeams} 已确认 · ${tournament.waitlistCount} 队候补`}
+                  hint={
+                    tournament.rosterPublished
+                      ? `${tournament.confirmedCount} 队正选 · ${tournament.waitlistCount} 队候补${
+                          entrySlots(tournament).revealed && (tournament.registrationAvgElo ?? 0) > 0
+                            ? ` · 平均 ELO ${tournament.registrationAvgElo}`
+                            : ""
+                        }`
+                      : `${tournament.poolCount ?? 0} 队已报名 · ${
+                          entrySlots(tournament).revealed
+                            ? `平均 ELO ${tournament.registrationAvgElo ?? 0}`
+                            : "名额数据开赛前公开"
+                        }`
+                  }
                 />
                 <RegistrationList
                   registrations={registrationList}
-                  maxTeams={tournament.maxTeams}
+                  poolCount={tournament.poolCount}
+                  avgElo={tournament.registrationAvgElo}
+                  published={tournament.rosterPublished}
+                  revealed={entrySlots(tournament).revealed}
                 />
               </Card>
             </TabsContent>
@@ -728,17 +793,21 @@ export default function TournamentDetail() {
             </div>
             {/* 2026-12-15 去掉了来源、比赛模式、每队人数、单局击杀上限、报名截止（维护者定的） */}
             <dl className="mt-2 divide-y divide-line/40 text-xs">
-              <div className="flex items-center justify-between gap-3 py-1.5">
-                <dt className="text-muted">落点</dt>
-                <dd className="text-right font-display text-sm tracking-wide text-ink">
-                  {landingModeLabel(tournament.landingMode)}
-                </dd>
-              </div>
-              {tournament.landingMaps.length > 0 ? (
+              {tournament.mode === "battle_royale" ? (
+                <div className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-muted">落点</dt>
+                  <dd className="text-right font-display text-sm tracking-wide text-ink">
+                    {landingModeLabel(tournament.landingMode)}
+                  </dd>
+                </div>
+              ) : null}
+              {(tournament.map || tournament.landingMaps.length > 0) ? (
                 <div className="flex items-center justify-between gap-3 py-1.5">
                   <dt className="text-muted">地图</dt>
                   <dd className="text-right font-display text-sm tracking-wide text-ink">
-                    {tournament.landingMaps.map(mapLabel).join("、")}
+                    {tournament.map
+                      ? tournamentMapLabel(tournament.map)
+                      : tournament.landingMaps.map(mapLabel).join("、")}
                   </dd>
                 </div>
               ) : null}

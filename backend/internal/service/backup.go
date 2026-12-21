@@ -114,6 +114,19 @@ const (
 	backupTableSettings      = "settings"
 	backupTableRolePerms     = "rolePermissions"
 	backupTableRoles         = "roles"
+	// 波 P12：P6–P11 各波新增功能的数据表也进备份——
+	// 办赛申请、队级邀请、公告、通知、审计、娱乐投票、观战申请、落点两表。
+	// 少导它们的后果很具体：恢复出来「申请队列空了、邀请没了、公告下架了、
+	// 通知全丢」，而这些恰好是运营最不想重来的东西。
+	backupTableTournamentApplications = "tournamentApplications"
+	backupTableTournamentTeamInvites  = "tournamentTeamInvites"
+	backupTableAnnouncements          = "announcements"
+	backupTableNotifications          = "notifications"
+	backupTableAuditLogs              = "auditLogs"
+	backupTableCasualVotes            = "casualVotes"
+	backupTableSpectatorApplications  = "spectatorApplications"
+	backupTableLandingPicks           = "landingPicks"
+	backupTableLandingProgress        = "landingProgress"
 )
 
 // backupTableKeys 是十四张表的固定顺序：既是导出顺序，也是恢复的插入顺序。
@@ -137,6 +150,16 @@ var backupTableKeys = []string{
 	backupTableFeedback,
 	backupTablePenalties,
 	backupTableAppeals,
+	// 波 P12：功能表跟着事实表后面落库（它们引用 users/teams/tournaments）。
+	backupTableTournamentApplications,
+	backupTableTournamentTeamInvites,
+	backupTableAnnouncements,
+	backupTableNotifications,
+	backupTableAuditLogs,
+	backupTableCasualVotes,
+	backupTableSpectatorApplications,
+	backupTableLandingPicks,
+	backupTableLandingProgress,
 	backupTableSettings,
 	backupTableRolePerms,
 	backupTableRoles,
@@ -162,6 +185,15 @@ var backupTableLabels = map[string]string{
 	backupTableSettings:      "站点设置",
 	backupTableRolePerms:     "角色权限",
 	backupTableRoles:         "角色定义",
+	backupTableTournamentApplications: "办赛申请",
+	backupTableTournamentTeamInvites:  "赛事队邀",
+	backupTableAnnouncements:          "公告",
+	backupTableNotifications:          "通知",
+	backupTableAuditLogs:              "审计日志",
+	backupTableCasualVotes:            "娱乐投票",
+	backupTableSpectatorApplications:  "观战申请",
+	backupTableLandingPicks:           "落点选择",
+	backupTableLandingProgress:        "选点进度",
 }
 
 // BackupUser 是备份文件里的用户行：在 model.User 之外单独带上 password_hash。
@@ -206,6 +238,16 @@ type BackupTables struct {
 	Settings      []model.Setting        `json:"settings"`
 	RolePerms     []model.RolePermission `json:"rolePermissions"`
 	Roles         []model.RoleDefinition `json:"roles"`
+	// 波 P12：P6–P11 功能表（见 backupTableKeys 注释）。
+	TournamentApplications []model.TournamentApplication  `json:"tournamentApplications"`
+	TournamentTeamInvites  []model.TournamentTeamInvite   `json:"tournamentTeamInvites"`
+	Announcements          []model.Announcement           `json:"announcements"`
+	Notifications          []model.Notification           `json:"notifications"`
+	AuditLogs              []model.AuditLog               `json:"auditLogs"`
+	CasualVotes            []model.CasualVote             `json:"casualVotes"`
+	SpectatorApplications  []model.SpectatorApplication   `json:"spectatorApplications"`
+	LandingPicks           []model.LandingPick            `json:"landingPicks"`
+	LandingProgress        []model.LandingProgress        `json:"landingProgress"`
 }
 
 // BackupExport 是 GET /api/admin/backup 的回包（也就是恢复端要收的 data）。
@@ -297,6 +339,16 @@ func newBackupTables() BackupTables {
 		Settings:      []model.Setting{},
 		RolePerms:     []model.RolePermission{},
 		Roles:         []model.RoleDefinition{},
+		// 波 P12：功能表同样预初始化成空数组，文件形状一致。
+		TournamentApplications: []model.TournamentApplication{},
+		TournamentTeamInvites:  []model.TournamentTeamInvite{},
+		Announcements:          []model.Announcement{},
+		Notifications:          []model.Notification{},
+		AuditLogs:              []model.AuditLog{},
+		CasualVotes:            []model.CasualVote{},
+		SpectatorApplications:  []model.SpectatorApplication{},
+		LandingPicks:           []model.LandingPick{},
+		LandingProgress:        []model.LandingProgress{},
 	}
 }
 
@@ -425,6 +477,16 @@ type restorePlan struct {
 	Settings      restoreBatch[model.Setting]
 	RolePerms     restoreBatch[model.RolePermission]
 	Roles         restoreBatch[model.RoleDefinition]
+	// 波 P12：功能九表。
+	TournamentApplications restoreBatch[model.TournamentApplication]
+	TournamentTeamInvites  restoreBatch[model.TournamentTeamInvite]
+	Announcements          restoreBatch[model.Announcement]
+	Notifications          restoreBatch[model.Notification]
+	AuditLogs              restoreBatch[model.AuditLog]
+	CasualVotes            restoreBatch[model.CasualVote]
+	SpectatorApplications  restoreBatch[model.SpectatorApplication]
+	LandingPicks           restoreBatch[model.LandingPick]
+	LandingProgress        restoreBatch[model.LandingProgress]
 }
 
 // insertRestoreFunc 是一张表的批量插入动作。
@@ -573,6 +635,44 @@ func (s *Service) exportBackupTable(tables *BackupTables, key string) error {
 		}
 	case backupTableRoles:
 		if err := s.DB.Order("key").Find(&tables.Roles).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	// 波 P12：功能九表。排序列都是各自主键（landing_progress 是 tournament_id），
+	// 保证两次导出字节一致。
+	case backupTableTournamentApplications:
+		if err := s.DB.Order("id").Find(&tables.TournamentApplications).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableTournamentTeamInvites:
+		if err := s.DB.Order("id").Find(&tables.TournamentTeamInvites).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableAnnouncements:
+		if err := s.DB.Order("id").Find(&tables.Announcements).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableNotifications:
+		if err := s.DB.Order("id").Find(&tables.Notifications).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableAuditLogs:
+		if err := s.DB.Order("id").Find(&tables.AuditLogs).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableCasualVotes:
+		if err := s.DB.Order("id").Find(&tables.CasualVotes).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableSpectatorApplications:
+		if err := s.DB.Order("id").Find(&tables.SpectatorApplications).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableLandingPicks:
+		if err := s.DB.Order("id").Find(&tables.LandingPicks).Error; err != nil {
+			return ErrFromDB(err, "导出"+label+"失败")
+		}
+	case backupTableLandingProgress:
+		if err := s.DB.Order("tournament_id").Find(&tables.LandingProgress).Error; err != nil {
 			return ErrFromDB(err, "导出"+label+"失败")
 		}
 	default:
@@ -900,6 +1000,24 @@ func backupTableModel(key string) (any, bool) {
 		return &model.RolePermission{}, true
 	case backupTableRoles:
 		return &model.RoleDefinition{}, true
+	case backupTableTournamentApplications:
+		return &model.TournamentApplication{}, true
+	case backupTableTournamentTeamInvites:
+		return &model.TournamentTeamInvite{}, true
+	case backupTableAnnouncements:
+		return &model.Announcement{}, true
+	case backupTableNotifications:
+		return &model.Notification{}, true
+	case backupTableAuditLogs:
+		return &model.AuditLog{}, true
+	case backupTableCasualVotes:
+		return &model.CasualVote{}, true
+	case backupTableSpectatorApplications:
+		return &model.SpectatorApplication{}, true
+	case backupTableLandingPicks:
+		return &model.LandingPick{}, true
+	case backupTableLandingProgress:
+		return &model.LandingProgress{}, true
 	default:
 		return nil, false
 	}
@@ -1320,6 +1438,61 @@ func (s *Service) restoreDifferences(plan *restorePlan) ([]RestoreDiff, error) {
 		return nil, err
 	}
 	out = appendRestoreDiff(out, roleDiff)
+	// 波 P12：功能九表的预览。
+	appDiff, err := previewRestoreTable(s.DB, backupTableTournamentApplications, "办赛申请", plan.TournamentApplications,
+		func(a *model.TournamentApplication) string { return a.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, appDiff)
+	inviteDiff, err := previewRestoreTable(s.DB, backupTableTournamentTeamInvites, "赛事队邀", plan.TournamentTeamInvites,
+		func(i *model.TournamentTeamInvite) string { return i.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, inviteDiff)
+	annDiff, err := previewRestoreTable(s.DB, backupTableAnnouncements, "公告", plan.Announcements,
+		func(a *model.Announcement) string { return a.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, annDiff)
+	notifDiff, err := previewRestoreTable(s.DB, backupTableNotifications, "通知", plan.Notifications,
+		func(n *model.Notification) string { return n.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, notifDiff)
+	auditDiff, err := previewRestoreTable(s.DB, backupTableAuditLogs, "审计日志", plan.AuditLogs,
+		func(a *model.AuditLog) string { return a.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, auditDiff)
+	voteDiff, err := previewRestoreTable(s.DB, backupTableCasualVotes, "娱乐投票", plan.CasualVotes,
+		func(v *model.CasualVote) string { return v.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, voteDiff)
+	specDiff, err := previewRestoreTable(s.DB, backupTableSpectatorApplications, "观战申请", plan.SpectatorApplications,
+		func(s *model.SpectatorApplication) string { return s.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, specDiff)
+	pickDiff, err := previewRestoreTable(s.DB, backupTableLandingPicks, "落点选择", plan.LandingPicks,
+		func(p *model.LandingPick) string { return p.ID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, pickDiff)
+	progressDiff, err := previewRestoreKeyedTable(s.DB, backupTableLandingProgress, "选点进度", "tournament_id", plan.LandingProgress,
+		func(p *model.LandingProgress) string { return p.TournamentID })
+	if err != nil {
+		return nil, err
+	}
+	out = appendRestoreDiff(out, progressDiff)
 	return out, nil
 }
 
@@ -1624,6 +1797,44 @@ func decodeBackupTables(raw map[string]json.RawMessage) (*restorePlan, error) {
 		func(role *model.RoleDefinition) string { return role.Key }); err != nil {
 		return nil, err
 	}
+	// 波 P12：功能九表。landingProgress 的主键是 tournament_id（没有 id 列），
+	// 走 keyed 解码；其余八张都是普通 uuid 主键。
+	if plan.TournamentApplications, err = decodeRestoreTable(raw, backupTableTournamentApplications, "办赛申请",
+		func(a *model.TournamentApplication) string { return a.ID }); err != nil {
+		return nil, err
+	}
+	if plan.TournamentTeamInvites, err = decodeRestoreTable(raw, backupTableTournamentTeamInvites, "赛事队邀",
+		func(i *model.TournamentTeamInvite) string { return i.ID }); err != nil {
+		return nil, err
+	}
+	if plan.Announcements, err = decodeRestoreTable(raw, backupTableAnnouncements, "公告",
+		func(a *model.Announcement) string { return a.ID }); err != nil {
+		return nil, err
+	}
+	if plan.Notifications, err = decodeRestoreTable(raw, backupTableNotifications, "通知",
+		func(n *model.Notification) string { return n.ID }); err != nil {
+		return nil, err
+	}
+	if plan.AuditLogs, err = decodeRestoreTable(raw, backupTableAuditLogs, "审计日志",
+		func(a *model.AuditLog) string { return a.ID }); err != nil {
+		return nil, err
+	}
+	if plan.CasualVotes, err = decodeRestoreTable(raw, backupTableCasualVotes, "娱乐投票",
+		func(v *model.CasualVote) string { return v.ID }); err != nil {
+		return nil, err
+	}
+	if plan.SpectatorApplications, err = decodeRestoreTable(raw, backupTableSpectatorApplications, "观战申请",
+		func(s *model.SpectatorApplication) string { return s.ID }); err != nil {
+		return nil, err
+	}
+	if plan.LandingPicks, err = decodeRestoreTable(raw, backupTableLandingPicks, "落点选择",
+		func(p *model.LandingPick) string { return p.ID }); err != nil {
+		return nil, err
+	}
+	if plan.LandingProgress, err = decodeRestoreKeyedTable(raw, backupTableLandingProgress, "选点进度",
+		func(p *model.LandingProgress) string { return p.TournamentID }); err != nil {
+		return nil, err
+	}
 	sanitizeRestorePlan(plan)
 	return plan, nil
 }
@@ -1743,6 +1954,18 @@ func sanitizeRestorePlan(plan *restorePlan) {
 	for i := range plan.Appeals.items {
 		plan.Appeals.items[i].Penalty = nil
 		plan.Appeals.items[i].User = nil
+	}
+	// 波 P12：功能表里的关联同理——队邀带着 tournament/team、观战与
+	// 娱乐投票带着 user，不清的话恢复时会把父行顺手 upsert 进来。
+	for i := range plan.TournamentTeamInvites.items {
+		plan.TournamentTeamInvites.items[i].Tournament = nil
+		plan.TournamentTeamInvites.items[i].Team = nil
+	}
+	for i := range plan.SpectatorApplications.items {
+		plan.SpectatorApplications.items[i].User = nil
+	}
+	for i := range plan.CasualVotes.items {
+		plan.CasualVotes.items[i].User = nil
 	}
 }
 
@@ -1914,6 +2137,58 @@ func restoreAll(
 		func() (string, int, int, error) {
 			inserted, skipped, err := restoreStepByConflict(tx, "角色定义", plan.Roles)
 			return backupTableRoles, inserted, skipped, err
+		},
+		// 波 P12：功能九表落在事实表之后（它们引用 users/teams/tournaments）。
+		func() (string, int, int, error) {
+			inserted, skipped, err := restoreStep(tx, "办赛申请", plan.TournamentApplications,
+				func(a *model.TournamentApplication) string { return a.ID }, insertRestoreRows[model.TournamentApplication])
+			return backupTableTournamentApplications, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			inserted, skipped, err := restoreStep(tx, "赛事队邀", plan.TournamentTeamInvites,
+				func(i *model.TournamentTeamInvite) string { return i.ID }, insertRestoreRows[model.TournamentTeamInvite])
+			return backupTableTournamentTeamInvites, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			// created_by 是 uuid 且可空：空串会 22P02，逐行省略。
+			insert := insertRestoreRowsOmittingBlank("created_by",
+				func(a *model.Announcement) bool { return strings.TrimSpace(a.CreatedBy) == "" })
+			inserted, skipped, err := restoreStep(tx, "公告", plan.Announcements,
+				func(a *model.Announcement) string { return a.ID }, insert)
+			return backupTableAnnouncements, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			inserted, skipped, err := restoreStep(tx, "通知", plan.Notifications,
+				func(n *model.Notification) string { return n.ID }, insertRestoreRows[model.Notification])
+			return backupTableNotifications, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			// actor_id 是 uuid 且可空（系统动作没有操作者）：空串逐行省略。
+			insert := insertRestoreRowsOmittingBlank("actor_id",
+				func(a *model.AuditLog) bool { return strings.TrimSpace(a.ActorID) == "" })
+			inserted, skipped, err := restoreStep(tx, "审计日志", plan.AuditLogs,
+				func(a *model.AuditLog) string { return a.ID }, insert)
+			return backupTableAuditLogs, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			inserted, skipped, err := restoreStep(tx, "娱乐投票", plan.CasualVotes,
+				func(v *model.CasualVote) string { return v.ID }, insertRestoreRows[model.CasualVote])
+			return backupTableCasualVotes, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			inserted, skipped, err := restoreStep(tx, "观战申请", plan.SpectatorApplications,
+				func(s *model.SpectatorApplication) string { return s.ID }, insertRestoreRows[model.SpectatorApplication])
+			return backupTableSpectatorApplications, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			inserted, skipped, err := restoreStep(tx, "落点选择", plan.LandingPicks,
+				func(p *model.LandingPick) string { return p.ID }, insertRestoreRows[model.LandingPick])
+			return backupTableLandingPicks, inserted, skipped, err
+		},
+		func() (string, int, int, error) {
+			// 选点进度的主键是 tournament_id（没有 id 列）：走 ON CONFLICT DO NOTHING。
+			inserted, skipped, err := restoreStepByConflict(tx, "选点进度", plan.LandingProgress)
+			return backupTableLandingProgress, inserted, skipped, err
 		},
 	}
 

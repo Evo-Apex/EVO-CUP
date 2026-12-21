@@ -50,6 +50,12 @@ type Stats struct {
 	Assists  int `json:"assists"`
 	Survival int `json:"survival"` // 秒
 	Revives  int `json:"revives"`
+	// DamageTaken 承受伤害、DmgDiff 净伤害（Overstat 的「Damage Taken」「Dmg. Diff」两列）。
+	// 导出的 Dmg. Diff 列常常整列是 "-"，nil 就是没有。DmgDiff 缺了按
+	// Damage − DamageTaken 反算（Evo Evaluator v6.0.1 的 fill_dmg_diff）；
+	// 两列都没有时净伤害分位按中性算。承伤只覆盖部分局时反算会偏大，那是数据面的事。
+	DamageTaken *int `json:"damageTaken,omitempty"`
+	DmgDiff     *int `json:"dmgDiff,omitempty"`
 }
 
 // Player 是一名选手的全场数据。Games、Place、TeamKills 只算他上场的那几局。
@@ -227,7 +233,22 @@ func (t *table) number(row []string, column string) (int, error) {
 	return value, nil
 }
 
+// statColumns 是总表和单局表都必须在的七列。「Damage Taken」「Dmg. Diff」不在这里：
+// 老导出没有这两列，stats() 里宽容地读，缺了不报错。
 var statColumns = []string{"Score", "Kills", "Damage", "Downs", "Assists", "Time", "Revives"}
+
+// optionalInt 读可缺的列：列不存在、空、"-" 都算没有。
+func (t *table) optionalInt(row []string, column string) *int {
+	raw := t.text(row, column)
+	if raw == "" || raw == "-" {
+		return nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return nil
+	}
+	return &value
+}
 
 func (t *table) stats(row []string) (Stats, error) {
 	var values [7]int
@@ -238,12 +259,64 @@ func (t *table) stats(row []string) (Stats, error) {
 		}
 		values[i] = value
 	}
-	return Stats{values[0], values[1], values[2], values[3], values[4], values[5], values[6]}, nil
+	s := Stats{Score: values[0], Kills: values[1], Damage: values[2], Knocks: values[3],
+		Assists: values[4], Survival: values[5], Revives: values[6]}
+	s.DamageTaken = t.optionalInt(row, "Damage Taken")
+	s.DmgDiff = t.optionalInt(row, "Dmg. Diff")
+	return s, nil
 }
 
 func (s Stats) plus(o Stats) Stats {
-	return Stats{s.Score + o.Score, s.Kills + o.Kills, s.Damage + o.Damage, s.Knocks + o.Knocks,
-		s.Assists + o.Assists, s.Survival + o.Survival, s.Revives + o.Revives}
+	out := Stats{Score: s.Score + o.Score, Kills: s.Kills + o.Kills, Damage: s.Damage + o.Damage,
+		Knocks: s.Knocks + o.Knocks, Assists: s.Assists + o.Assists, Survival: s.Survival + o.Survival,
+		Revives: s.Revives + o.Revives}
+	out.DamageTaken = sumOptional(s.DamageTaken, o.DamageTaken)
+	out.DmgDiff = sumOptional(s.DmgDiff, o.DmgDiff)
+	return out
+}
+
+// sumOptional 把可缺的两列加起来：缺 + 有 = 有，都有 = 和。
+func sumOptional(a, b *int) *int {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	sum := *a + *b
+	return &sum
+}
+
+// String 定住 Stats 的 %v 输出：overstatFingerprint 用 %v 拼指纹，
+// 不定住的话加字段、乃至指针地址都会改指纹。两个可缺列都没有时
+// 和加字段之前的格式一字不差，导过的比赛不会被误判成新数据。
+func (s Stats) String() string {
+	core := fmt.Sprintf("%d %d %d %d %d %d %d", s.Score, s.Kills, s.Damage, s.Knocks, s.Assists, s.Survival, s.Revives)
+	if s.DamageTaken == nil && s.DmgDiff == nil {
+		return "{" + core + "}"
+	}
+	optional := func(v *int) string {
+		if v == nil {
+			return "-"
+		}
+		return strconv.Itoa(*v)
+	}
+	return "{" + core + " " + optional(s.DamageTaken) + " " + optional(s.DmgDiff) + "}"
+}
+
+// statsEqual 按值比两份 Stats：结构体的 != 对指针字段比的是地址，
+// 逐局加出来的 totals 和总表那份地址永远不同，得逐列拆开后比。
+func statsEqual(a, b Stats) bool {
+	return a.Score == b.Score && a.Kills == b.Kills && a.Damage == b.Damage && a.Knocks == b.Knocks &&
+		a.Assists == b.Assists && a.Survival == b.Survival && a.Revives == b.Revives &&
+		optionalEqual(a.DamageTaken, b.DamageTaken) && optionalEqual(a.DmgDiff, b.DmgDiff)
+}
+
+func optionalEqual(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 // readTotals 读两份总表并互相核对。
@@ -464,7 +537,7 @@ func fillGames(match *Match, games []*table, assumeFull bool) ([]string, error) 
 		}
 	}
 	for _, p := range match.Players {
-		if totals[p.ID] != p.Stats {
+		if !statsEqual(totals[p.ID], p.Stats) {
 			wrong = append(wrong, p.Name)
 		}
 		for _, n := range played[p.ID] {

@@ -147,6 +147,64 @@ func TestPlanRegistrationTransitionUnknownAction(t *testing.T) {
 	}
 }
 
+// TestPlanRegistrationTransitionSelect 钉住波 P23 的圈定动作：
+// 池子里（pending）或候补里的队能入选名单，名额交给分配器实时判
+// （所以 must slotCheck）；正选、已退赛、已取消资格的入选都没有语义，一律 409。
+func TestPlanRegistrationTransitionSelect(t *testing.T) {
+	for _, status := range registrationStatusMatrix() {
+		next, slotCheck, err := planRegistrationTransition(status, ActionSelect, 5, 20)
+		switch status {
+		case model.RegPending, model.RegWaitlist:
+			if err != nil {
+				t.Fatalf("select on %q: %v", status, err)
+			}
+			if next != model.RegConfirmed {
+				t.Fatalf("select on %q: got %q, want confirmed", status, next)
+			}
+			if !slotCheck {
+				t.Fatalf("select on %q must require a slot check", status)
+			}
+		default:
+			if err == nil {
+				t.Fatalf("select on %q should be rejected", status)
+			}
+			assertAppErrorStatus(t, err, http.StatusConflict)
+			if next != status || slotCheck {
+				t.Fatalf("failed transition should not move state: next=%q slotCheck=%v", next, slotCheck)
+			}
+		}
+	}
+}
+
+// TestPlanRegistrationTransitionBench 钉住波 P23 的移回池子：
+// 正选 / 候补能移回池子（释放名额走 removing 分支，plan 不碰分配器）；
+// 池子里的队本来就在那、已退赛 / 已取消资格的没有顶上的语义，一律 409。
+func TestPlanRegistrationTransitionBench(t *testing.T) {
+	for _, status := range registrationStatusMatrix() {
+		next, slotCheck, err := planRegistrationTransition(status, ActionBench, 5, 20)
+		switch status {
+		case model.RegConfirmed, model.RegWaitlist:
+			if err != nil {
+				t.Fatalf("bench on %q: %v", status, err)
+			}
+			if next != model.RegPending {
+				t.Fatalf("bench on %q: got %q, want pending", status, next)
+			}
+			if slotCheck {
+				t.Fatalf("bench on %q should not require a slot check", status)
+			}
+		default:
+			if err == nil {
+				t.Fatalf("bench on %q should be rejected", status)
+			}
+			assertAppErrorStatus(t, err, http.StatusConflict)
+			if next != status || slotCheck {
+				t.Fatalf("failed transition should not move state: next=%q slotCheck=%v", next, slotCheck)
+			}
+		}
+	}
+}
+
 func TestNormalizeRegistrationAction(t *testing.T) {
 	valid := map[string]RegistrationAction{
 		"disqualify":     ActionDisqualify,
@@ -154,6 +212,8 @@ func TestNormalizeRegistrationAction(t *testing.T) {
 		"withdraw":       ActionWithdraw,
 		"  Withdraw":     ActionWithdraw,
 		"restore":        ActionRestore,
+		"select":         ActionSelect,
+		"  Bench":        ActionBench,
 		"\tRESTORE\n":    ActionRestore,
 		"Disqualify\r\n": ActionDisqualify,
 	}

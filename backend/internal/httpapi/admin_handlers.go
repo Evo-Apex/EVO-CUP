@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -24,14 +26,87 @@ func (h *adminHandler) stats(c *gin.Context) {
 	respondOK(c, http.StatusOK, res)
 }
 
-// users 返回用户列表，q 支持用户名/邮箱/EA ID 模糊匹配。
-func (h *adminHandler) users(c *gin.Context) {
-	items, err := h.svc.AdminUsers(c.Query("q"), queryInt(c, "limit", 100))
+// playerStats 返回用户成绩管理列表（波 P20）：队级 MatchResult 聚合到人，
+// tournamentId 空 = 全部赛事，q 匹配用户名 / 昵称 / 队名 / 缩写。
+func (h *adminHandler) playerStats(c *gin.Context) {
+	res, err := h.svc.AdminPlayerStats(
+		c.Query("tournamentId"),
+		c.Query("q"),
+		queryInt(c, "page", 1),
+		queryInt(c, "limit", 50),
+		c.Query("sort"),
+	)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
+	respondOK(c, http.StatusOK, res)
+}
+
+// matchResults 对局视图（波 P20.1）：范围内队级成绩扁平列表，带局号/队名/赛事名 + 成绩行 ID。
+func (h *adminHandler) matchResults(c *gin.Context) {
+	rows, err := h.svc.AdminMatchResults(c.Query("tournamentId"), c.Query("q"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, rows)
+}
+
+// updateMatchResult 改一条队级成绩：名次 + 击杀，积分按赛事规则重算，刷新积分榜。
+func (h *adminHandler) updateMatchResult(c *gin.Context) {
+	id := c.Param("id")
+	var in service.AdminUpdateMatchResultInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		respondError(c, err)
+		return
+	}
+	if err := h.svc.AdminUpdateMatchResult(currentUser(c), id, in); err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(currentUser(c), "match_result.update", "match_result", id,
+		fmt.Sprintf("改分：名次 %d 击杀 %d", in.Placement, in.Kills))
+	respondOK(c, http.StatusOK, map[string]any{"ok": true})
+}
+
+// teamStats 战队视图（波 P20.1）：范围内每支队的聚合成绩。
+func (h *adminHandler) teamStats(c *gin.Context) {
+	rows, err := h.svc.AdminTeamStats(c.Query("tournamentId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, rows)
+}
+
+// legendStats 常用传奇统计（波 P21）：范围内传奇被选次数 + 场均名次 + 夺冠率 + 总击杀。
+func (h *adminHandler) legendStats(c *gin.Context) {
+	rows, err := h.svc.AdminLegendStats(c.Query("tournamentId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, rows)
+}
+
+// users 返回用户列表，q 支持用户名/邮箱/EA ID 模糊匹配。
+func (h *adminHandler) users(c *gin.Context) {
+	// 服务端分页：limit / offset 翻页，role 过滤角色，回包带 total 与角色分布
+	// （头计数用全量口径，不随当前页变）。用户再多也不会被单页上限卡死。
+	items, total, roleCounts, err := h.svc.AdminUsers(
+		c.Query("q"),
+		queryInt(c, "limit", 100),
+		queryInt(c, "offset", 0),
+		c.Query("role"),
+	)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	// 佣兵市场开放人数：顶部数据栏的一格，和角色分布同一次请求带回去。
+	mercCount, _ := h.svc.MercenaryOpenCount()
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total, "roleCounts": roleCounts, "mercenaryCount": mercCount})
 }
 
 // suspendUser 停用账号：POST /api/admin/users/:id/suspend（v33 · C9）。
@@ -158,9 +233,9 @@ func (h *adminHandler) setPassword(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"ok": true})
 }
 
-// teams 返回战队列表（含成员）。
+// teams 返回战队列表（含成员）。verify 可选：all / none / pending / approved / rejected。
 func (h *adminHandler) teams(c *gin.Context) {
-	items, err := h.svc.AdminTeams(c.Query("q"), queryInt(c, "limit", 100))
+	items, err := h.svc.AdminTeams(c.Query("q"), c.Query("verify"), queryInt(c, "limit", 100))
 	if err != nil {
 		respondError(c, err)
 		return
@@ -169,13 +244,81 @@ func (h *adminHandler) teams(c *gin.Context) {
 }
 
 // registrations 返回报名列表；省略 tournamentId 时取最近 10 场赛事。
+// 波 P23：带 tournamentId 时额外带名单公布元信息（公布开关旁的读数）。
 func (h *adminHandler) registrations(c *gin.Context) {
-	items, err := h.svc.AdminRegistrations(c.Query("tournamentId"))
+	tournamentID := c.Query("tournamentId")
+	items, err := h.svc.AdminRegistrations(tournamentID)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
+	body := gin.H{"items": items}
+	if strings.TrimSpace(tournamentID) != "" {
+		published, count, avgElo, metaErr := h.svc.AdminRegistrationMeta(tournamentID)
+		if metaErr == nil {
+			body["published"] = published
+			body["count"] = count
+			body["avgElo"] = avgElo
+		}
+	}
+	respondOK(c, http.StatusOK, body)
+}
+
+// rosterPublishInput 是 POST /api/admin/tournaments/:id/roster-publish 的入参。
+type rosterPublishInput struct {
+	Published bool `json:"published"`
+}
+
+// rosterPublish 是后台「公布名单 / 撤回公布」开关（波 P23）：
+// 圈完名单按公布，名单 + 候补对外可见；撤回则回到只露摘要的池子状态。
+func (h *adminHandler) rosterPublish(c *gin.Context) {
+	var in rosterPublishInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	t, err := h.svc.SetRosterPublished(currentUser(c), c.Param("id"), in.Published)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	action := "撤回名单公布"
+	if in.Published {
+		action = "公布名单"
+	}
+	detail := action + "：" + t.Title
+	if t.RosterPublishedAt != nil {
+		detail += "（" + t.RosterPublishedAt.Format(time.RFC3339) + "）"
+	}
+	h.svc.RecordAudit(currentUser(c), "tournament.roster_publish", "tournament", t.ID, detail)
+	publishedAt := ""
+	if t.RosterPublishedAt != nil {
+		publishedAt = t.RosterPublishedAt.Format(time.RFC3339)
+	}
+	respondOK(c, http.StatusOK, gin.H{
+		"rosterPublished":   t.RosterPublishedAt != nil,
+		"rosterPublishedAt": publishedAt,
+	})
+}
+
+// adminRegisterTeamInput 是 POST /api/admin/tournaments/:id/registrations 的入参。
+type adminRegisterTeamInput struct {
+	TeamID string `json:"teamId"`
+	// Slot 是赛位：main 正赛（默认）/ substitute 替补。老调用方不传即正赛。
+	Slot string `json:"slot"`
+}
+
+// adminRegisterTeam 是后台手动添加战队：运营从战队搜索里点一支，直接放进本场报名。
+func (h *adminHandler) adminRegisterTeam(c *gin.Context) {
+	var in adminRegisterTeamInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	view, err := h.svc.AdminRegisterTeam(currentUser(c), c.Param("id"), in.TeamID, in.Slot)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
 }
 
 // tournaments 返回全量赛事（含草稿/取消），供管理后台使用。
@@ -236,3 +379,6 @@ func describeRegistrationAction(in registrationActionInput, view *service.AdminR
 	}
 	return detail
 }
+
+// suspendUser 停用账号：POST /api/admin/users/:id/suspend（v33 · C9）。
+// 停用即踢出语义：下一次请求 403 account_suspended。
