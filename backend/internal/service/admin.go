@@ -1061,6 +1061,8 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			ConfirmedCount:      c[0],
 			WaitlistCount:       c[1],
 			RegisteredCount:     c[0] + c[1],
+			PoolCount:           c[0] + c[1] + c[2],
+			ReviewRequired:      t.ReviewRequired,
 			// 波 P23/P24：后台列表也带名额设置（公开名额/单人开关/单人名额/公布态）。
 			// 波 P25：形态 + 总人数 + 按形态单位的占用。
 			RosterPublished: t.RosterPublishedAt != nil,

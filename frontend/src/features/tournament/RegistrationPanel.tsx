@@ -204,6 +204,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
       (registration.reviewStatus === "approved" || !registration.reviewStatus);
     const submitLabel = notice?.action ?? (canChangeRoster ? "换人重交" : null);
     const canSubmit = isCaptain && Boolean(submitLabel);
+    const awaitingSelection = registration.status === "pending" && registration.reviewStatus === "approved";
+    const substitute = registration.status === "confirmed" && registration.slot === "substitute";
     // 2026-12-15 起取消签到：已确认的队伍到开赛前 5 分钟就能拿房间码。
     const canFetchRoomCode = registration.status === "confirmed" && tournament.roomCodeUnlocked;
     const badges = registration.seasonBadges ?? [];
@@ -221,12 +223,18 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             <CardTitle>我的报名</CardTitle>
             {notice ? (
               <Badge tone={notice.tone}>{notice.label}</Badge>
+            ) : awaitingSelection ? (
+              <Badge tone="ion">审核通过 · 待选</Badge>
+            ) : substitute ? (
+              <Badge tone="muted">替补席</Badge>
             ) : (
               <RegStatusBadge status={registration.status} />
             )}
           </div>
           <CardDescription>
             {notice ? notice.detail
+              : awaitingSelection ? "报名材料已通过审核，尚未入选正选或候补，请等待赛事组确定名单。"
+              : substitute ? "当前为替补席，请等待赛事组安排。"
               : registration.status === "waitlist" ? "候补中，顺位递补。"
               : registration.status === "confirmed" ? "已确认，开赛前 5 分钟在这里看房间码。"
               : "已进报名池，名单确定后公布。"}
@@ -395,7 +403,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                 </span>
               </div>
             ) : (
-              <p className="text-xs leading-relaxed text-muted">开赛前 5 分钟解锁。</p>
+              <p className="text-xs leading-relaxed text-muted">仅确认参赛后可在开赛前 5 分钟获取房间码。</p>
             )}
           </div>
 

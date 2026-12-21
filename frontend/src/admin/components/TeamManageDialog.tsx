@@ -20,6 +20,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Label, Select } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, thumbUrl } from "@/lib/format";
+import { entryModeOf } from "@/lib/entry_slots";
 import { cn } from "@/lib/utils";
 import type { TeamView } from "@/lib/types";
 
@@ -72,7 +73,7 @@ export function TeamManagePanel({
   open = true,
   scope = "admin",
 }: {
-  tournament: { id: string; title: string; reviewRequired?: boolean } | null;
+  tournament: { id: string; title: string; kind?: string; entryMode?: string; rosterPublished?: boolean; reviewRequired?: boolean } | null;
   open?: boolean;
   /** 波 P7：organizer = 队长 / 组织者的我的赛事工作台，接口走 /organizer/* 前缀（归属闸在服务层）。 */
   scope?: "admin" | "organizer";
@@ -96,6 +97,7 @@ export function TeamManagePanel({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerSelected, setPickerSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTaken, setHideTaken] = useState(false);
+  // 战队赛公布名单前，手动添加的主队也只进入待选名单。
   const [addSlot, setAddSlot] = useState<"main" | "substitute">("main");
 
   useEffect(() => {
@@ -126,7 +128,7 @@ export function TeamManagePanel({
   const regsQuery = useQuery({
     queryKey: qk.admin(`${scope}-registrations`, `manage:${tournamentId}`),
     queryFn: () =>
-      api.get<{ items: ManageRegRow[] }>(
+      api.get<{ items: ManageRegRow[]; published?: boolean }>(
         `${prefix}/registrations?tournamentId=${encodeURIComponent(tournamentId)}`,
       ),
     enabled: open && Boolean(tournamentId),
@@ -148,6 +150,8 @@ export function TeamManagePanel({
       ? { ...row, reviewStatus: "pending" }
       : row,
   ), [regsQuery.data, tournament?.reviewRequired]);
+  const manualSelection = scope === "admin" && tournament && tournament.kind !== "community" && entryModeOf(tournament) === "teams";
+  const beforeSelection = manualSelection && !(regsQuery.data?.published ?? tournament?.rosterPublished);
   // 移出后可重新添加。取消资格的战队必须先由管理员明确恢复。
   const takenTeamIds = useMemo(
     () =>
@@ -240,6 +244,7 @@ export function TeamManagePanel({
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: qk.admin(`${scope}-registrations`, `manage:${tournamentId}`) });
+    void queryClient.invalidateQueries({ queryKey: ["admin", "team-roster", tournamentId] });
     void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
     void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
     void queryClient.invalidateQueries({ queryKey: ["admin", "stats"] });
@@ -363,6 +368,11 @@ export function TeamManagePanel({
         <StatCard label="已移出或取消资格" value={reviewStats.inactive} />
       </div>
 
+      {beforeSelection && (
+        <p className="text-[13px] leading-5 text-muted">
+          {tournament?.reviewRequired ? "审核通过仅获得待选资格。" : null}请在「参赛名单」中勾选正选。公布时，其余合格战队按报名时间进入候补。
+        </p>
+      )}
       {scope === "admin" && (
         <Button
           type="button"
@@ -398,7 +408,7 @@ export function TeamManagePanel({
             onChange={(event) => setAddSlot(event.target.value as "main" | "substitute")}
             aria-label="添加赛位"
           >
-            <option value="main">正赛</option>
+            <option value="main">{beforeSelection ? "待选" : "正赛"}</option>
             <option value="substitute">替补</option>
           </Select>
           {pickerSelectedCount > 0 ? (
@@ -716,7 +726,7 @@ export function TeamManagePanel({
                         >
                           <ClipboardCheck className="h-4 w-4" />{reviewGroup(row) === "inactive" ? "查看" : "审核"}
                         </Button>
-                        {row.slot === "substitute" &&
+                        {!beforeSelection && row.slot === "substitute" &&
                         row.status !== "withdrawn" &&
                         row.status !== "disqualified" ? (
                           <Button

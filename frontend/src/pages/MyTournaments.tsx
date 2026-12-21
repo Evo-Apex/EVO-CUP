@@ -282,7 +282,10 @@ function StatusBadge({ row, bucket }: { row: MyRegistrationRow; bucket: Bucket }
     );
   }
   switch (row.status) {
+    case "pending":
+      return <Badge tone="ion">{row.reviewStatus === "approved" ? "审核通过 · 待选" : "已报名 · 待选"}</Badge>;
     case "confirmed":
+      if (row.slot === "substitute") return <Badge tone="muted">替补席</Badge>;
       return (
         <Badge tone="success">
           <BadgeCheck className="mr-0.5 h-3 w-3" />

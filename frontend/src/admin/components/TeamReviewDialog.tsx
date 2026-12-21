@@ -32,6 +32,7 @@ export function ReviewBadge({ status }: { status?: string }) {
 
 export function registrationSeatLabel(row: ReviewRegRow) {
   if (row.slot === "substitute" && row.status === "confirmed") return "替补席";
+  if (row.status === "pending") return row.reviewStatus && row.reviewStatus !== "approved" ? "未入选" : "待选";
   return regStatusLabel(row.status);
 }
 
@@ -182,8 +183,9 @@ export function TeamReviewDialog({
   const mutation = useMutation({
     mutationFn: (request: ReviewAction) =>
       api.post<ReviewRegRow>(`/${scope}/registrations/${encodeURIComponent(row?.id ?? "")}/actions`, request),
-    onSuccess: (_, vars) => {
-      toast.success(reviewResult[vars.action]);
+    onSuccess: (saved, vars) => {
+      const awaitingSelection = vars.action === "review-approve" && saved.status === "pending" && saved.slot !== "substitute";
+      toast.success(awaitingSelection ? "审核通过，待赛管在「参赛名单」中勾选正选" : reviewResult[vars.action]);
       onOpenChange(false);
       onDone();
     },

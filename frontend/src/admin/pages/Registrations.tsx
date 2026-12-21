@@ -27,6 +27,7 @@ import { api, qk } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { TeamBrief } from "@/lib/types";
+import { CopyRosterButton } from "../components/CopyRosterButton";
 
 import {
   EmptyBlock,
@@ -53,7 +54,9 @@ import {
  * 因此这里既有一份报名资料字段（team / status / createdAt），也有跨赛事查看用的两个赛事字段。
  * status 故意写成 string：后端可能还有历史脏值（空串等），前端要能原样展示而不是崩在类型上。
  */
-interface AdminRegistrationRow {
+export interface AdminRegistrationRow {
+  reviewStatus?: string;
+  slot?: string;
   id: string;
   status: string;
   waitlistPos: number;
@@ -104,7 +107,7 @@ const ACTION_META: Record<
   restore: {
     label: "恢复",
     dialogTitle: "恢复报名",
-    effect: "队伍恢复报名。有空位时转为正选，名额已满时进入候补。",
+    effect: "队伍恢复报名。未公布的官方战队赛需由赛管重新确认席位。",
     caution: "恢复后队长会收到站内通知。",
     success: "已恢复报名",
   },
@@ -162,7 +165,7 @@ interface RegistrationsPayload {
   avgElo: number;
 }
 
-async function fetchAdminRegistrations(tournamentId: string): Promise<RegistrationsPayload> {
+export async function fetchAdminRegistrations(tournamentId: string): Promise<RegistrationsPayload> {
   const query = tournamentId ? `?tournamentId=${encodeURIComponent(tournamentId)}` : "";
   const payload = await api.get<
     | { items?: AdminRegistrationRow[]; published?: boolean; count?: number; avgElo?: number }
@@ -249,7 +252,7 @@ function ActionDialog({
 
   const meta = action ? ACTION_META[action] : null;
   const refreshRegistrations = () => {
-    for (const key of ["registrations", "admin-registrations", "tournaments", "stats"]) {
+    for (const key of ["registrations", "admin-registrations", "team-roster", "tournaments", "stats"]) {
       void queryClient.invalidateQueries({ queryKey: ["admin", key] });
     }
     for (const id of new Set(targets.map((item) => item.tournamentId))) {
@@ -505,8 +508,8 @@ function BulkSelectionBar({
   busy: boolean;
   onMore: () => void;
   onRestore: () => void;
-  onEnterRoster: () => void;
-  onBench: () => void;
+  onEnterRoster?: () => void;
+  onBench?: () => void;
   onCancel: () => void;
 }) {
   return (
@@ -516,28 +519,30 @@ function BulkSelectionBar({
         已选 <span className="text-ink tabular-nums">{count}</span> 条
       </Meta>
       <div className="ml-auto flex flex-wrap items-center gap-1.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
-          onClick={onEnterRoster}
-          disabled={busy}
-          title={`批量圈进参赛名单（${count} 条）`}
-        >
-          <TrendingUp className="h-3.5 w-3.5" />
-          入选
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
-          onClick={onBench}
-          disabled={busy}
-          title={`批量移回报名池（${count} 条）`}
-        >
-          <Undo2 className="h-3.5 w-3.5" />
-          移回池子
-        </Button>
+        {onEnterRoster && onBench && <>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
+            onClick={onEnterRoster}
+            disabled={busy}
+            title={`批量圈进参赛名单（${count} 条）`}
+          >
+            <TrendingUp className="h-3.5 w-3.5" />
+            入选
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
+            onClick={onBench}
+            disabled={busy}
+            title={`批量移回报名池（${count} 条）`}
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+            移回池子
+          </Button>
+        </>}
         <Button
           variant="ghost"
           size="sm"
@@ -574,7 +579,7 @@ function BulkSelectionBar({
 /* 列表页                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export function Registrations({ tournamentId }: { tournamentId: string }) {
+export function Registrations({ tournamentId, manual = false }: { tournamentId: string; manual?: boolean }) {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -615,6 +620,7 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
     onSuccess: (_res, published) => {
       toast.success(published ? "名单已公布，对外可见名单与候补" : "已撤回公布，公开侧回到只露摘要");
       void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "team-roster", tournamentId] });
       void queryClient.invalidateQueries({ queryKey: qk.admin("registrations", tournamentId || "none") });
       void queryClient.invalidateQueries({ queryKey: qk.tournament(tournamentId) });
       void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
@@ -723,13 +729,14 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
   };
 
   const refreshing = registrationsQuery.isFetching;
+  const processing = manual && !data?.published;
 
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="admin / registrations"
-        title="报名管理"
-        description="按赛事查看报名名单，处理违规与退赛，名额自动递补。"
+        title={processing ? "退赛与资格处理" : "参赛名单"}
+        description={processing ? "这里的操作会立即生效。选择正选请前往参赛名单。" : "按赛事查看报名名单，处理违规与退赛，名额自动递补。"}
         actions={
           <>
             {tournamentId !== "" ? (
@@ -747,7 +754,13 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                 候补 <span className="text-ink">{rows.filter((row) => row.status === "waitlist").length}</span>
               </Meta>
             )}
-            {tournamentId !== "" ? (
+            {tournamentId && !processing && (
+              <CopyRosterButton
+                teams={rows.filter((row) => row.status === "confirmed" && row.slot !== "substitute").map((row) => row.team)}
+                disabled={refreshing || registrationsQuery.isPlaceholderData || registrationsQuery.isError || batchBusy || publishMutation.isPending}
+              />
+            )}
+            {tournamentId !== "" && (!manual || data?.published) ? (
               <Button
                 variant={data?.published ? "outline" : "primary"}
                 size="sm"
@@ -943,36 +956,38 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                         <RotateCcw className="h-3.5 w-3.5" />
                         恢复
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
-                        title={
-                          ACTION_ENABLED.select(row.status)
-                            ? `把 ${row.team?.name ?? "该队"} 圈进参赛名单`
-                            : "只有池子里或候补中的报名可以入选名单"
-                        }
-                        disabled={batchBusy || !ACTION_ENABLED.select(row.status)}
-                        onClick={() => openAction(row, "select")}
-                      >
-                        <TrendingUp className="h-3.5 w-3.5" />
-                        入选
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
-                        title={
-                          ACTION_ENABLED.bench(row.status)
-                            ? `把 ${row.team?.name ?? "该队"} 移回报名池`
-                            : "只有已确认或候补中的报名可以移回池子"
-                        }
-                        disabled={batchBusy || !ACTION_ENABLED.bench(row.status)}
-                        onClick={() => openAction(row, "bench")}
-                      >
-                        <Undo2 className="h-3.5 w-3.5" />
-                        移回池子
-                      </Button>
+                      {!processing && <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
+                          title={
+                            ACTION_ENABLED.select(row.status)
+                              ? `把 ${row.team?.name ?? "该队"} 圈进参赛名单`
+                              : "只有池子里或候补中的报名可以入选名单"
+                          }
+                          disabled={batchBusy || !ACTION_ENABLED.select(row.status)}
+                          onClick={() => openAction(row, "select")}
+                        >
+                          <TrendingUp className="h-3.5 w-3.5" />
+                          入选
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
+                          title={
+                            ACTION_ENABLED.bench(row.status)
+                              ? `把 ${row.team?.name ?? "该队"} 移回报名池`
+                              : "只有已确认或候补中的报名可以移回池子"
+                          }
+                          disabled={batchBusy || !ACTION_ENABLED.bench(row.status)}
+                          onClick={() => openAction(row, "bench")}
+                        >
+                          <Undo2 className="h-3.5 w-3.5" />
+                          移回池子
+                        </Button>
+                      </>}
                       <Button
                         variant="ghost"
                         size="sm"
@@ -995,7 +1010,7 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>
-            报名记录
+            {processing ? "勾选仅用于批量处理退赛与资格" : "报名记录"}
           </Meta>
           <div className="flex items-center gap-3">
             <Meta className="tabular-nums">
@@ -1048,8 +1063,8 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
           busy={batchBusy}
           onMore={() => openBatchAction(null)}
           onRestore={() => openBatchAction("restore")}
-          onEnterRoster={() => openBatchAction("select")}
-          onBench={() => openBatchAction("bench")}
+          onEnterRoster={processing ? undefined : () => openBatchAction("select")}
+          onBench={processing ? undefined : () => openBatchAction("bench")}
           onCancel={clearSelection}
         />
       ) : null}

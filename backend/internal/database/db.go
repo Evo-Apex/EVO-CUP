@@ -78,6 +78,7 @@ func Migrate(db *gorm.DB) error {
 		&model.CasualVote{},
 		&model.TournamentTeamInvite{},
 		&model.Registration{},
+		&model.TeamRosterDraft{},
 		&model.Match{},
 		&model.MatchResult{},
 		// 每局每人用的传奇（录分时选填）：紧跟成绩表，两张表同生同灭。

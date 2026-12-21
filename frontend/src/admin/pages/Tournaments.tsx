@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -35,7 +35,6 @@ import { StartTimePicker, ceilToQuarter } from "@/components/StartTimePicker";
 import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
 import { AdminStatsStrip } from "@/admin/components/AdminStats";
-import { TeamManageDialog } from "@/admin/components/TeamManageDialog";
 import {
   TOURNAMENT_KINDS,
   TOURNAMENT_MODES,
@@ -272,7 +271,6 @@ const createSchema = z
     }),
     /** 雇佣兵开关：只影响报名校验，建赛时一次定死。 */
     mercenaryEnabled: z.boolean(),
-    /** 报名审核闸（波 L）：低段位赛先审后占位。 */
     reviewRequired: z.boolean(),
     /** 报名关闭方式（波 P16）：fill 报满即停 / deadline 截止时间。 */
     registrationMode: z.enum(["fill", "deadline"]),
@@ -1192,7 +1190,7 @@ function NewTournamentDialog({
           <span className="min-w-0">
             <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
             <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
-              低段位赛要人工过材料：开了之后新报名先审后占位；后台手动添加的队直接记通过。
+              官方战队赛审核通过后，由赛管在「参赛名单」勾选正选，其他合格战队按报名时间进入候补。
             </span>
           </span>
         </label>
@@ -1265,7 +1263,7 @@ function EditTournamentDialog({
       api.patch<TournamentView>(`/admin/tournaments/${vars.id}`, vars.payload),
     onSuccess: (saved) => {
       toast.success(`《${saved.title}》已更新`);
-      void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
       // 公共赛事列表的缓存键是 ["tournaments", 「status/kind 组合」]，
       // 用前缀 ["tournaments"] 失效才能一次刷掉所有筛选组合（含 ?kind=）。
       void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
@@ -1831,7 +1829,7 @@ function EditTournamentDialog({
           <span className="min-w-0">
             <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
             <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
-              低段位赛要人工过材料：开了之后新报名先审后占位；后台手动添加的队直接记通过。
+              官方战队赛审核通过后，由赛管在「参赛名单」勾选正选，其他合格战队按报名时间进入候补。
             </span>
           </span>
         </label>
@@ -2330,7 +2328,10 @@ function BulkDeleteTournamentsDialog({
   );
 }
 
+export const TeamManagementAccess = createContext(false);
+
 export default function Tournaments() {
+  const canManageTeams = useContext(TeamManagementAccess);
   const queryClient = useQueryClient();
 
   const [keyword, setKeyword] = useState("");
@@ -2339,8 +2340,6 @@ export default function Tournaments() {
   const [kindFilter, setKindFilter] = useState<string>("official");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<AdminTournament | null>(null);
-  /** 战队管理弹窗的目标赛事：手动添加 / 删除参赛队用。 */
-  const [manage, setManage] = useState<AdminTournament | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminTournament | null>(null);
   const [opening, setOpening] = useState<AdminTournament | null>(null);
@@ -2674,7 +2673,7 @@ export default function Tournaments() {
                       <span className="text-muted">/{tournament.maxTeams}</span>
                     </div>
                     <div className="font-mono text-[11px] tabular-nums text-muted">
-                      候补 {tournament.waitlistCount} · 报名 {tournament.registeredCount}
+                      候补 {tournament.waitlistCount} · 报名 {tournament.poolCount ?? tournament.registeredCount}
                     </div>
                   </TD>
                   <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
@@ -2702,16 +2701,15 @@ export default function Tournaments() {
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="赛事战队管理"
-                        aria-label={`管理《${tournament.title}》的参赛战队`}
-                        onClick={() => setManage(tournament)}
-                      >
-                        <UsersRound className="h-3.5 w-3.5" />
-                      </Button>
+                      {canManageTeams && (
+                        <Link
+                          to={`/admin/tournaments/teams?event=${tournament.id}&tab=${tournament.reviewRequired && !tournament.rosterPublished ? "review" : "roster"}`}
+                          aria-label={`管理《${tournament.title}》的参赛战队`}
+                          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-8 gap-1 px-2")}
+                        >
+                          <UsersRound className="h-3.5 w-3.5" /> 管理
+                        </Link>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -2867,16 +2865,6 @@ export default function Tournaments() {
         </div>
       </Dialog>
 
-      {/* 波 P16：赛事战队管理弹窗原先嵌在录分 Dialog 里面——录分弹窗关着的时候
-          Radix 不渲染子节点，点按钮设了 manage 也永远弹不出来（「点了没反应」）。
-          挪到页面根上，和录分弹窗平级，各弹各的。 */}
-      <TeamManageDialog
-        tournament={manage}
-        open={Boolean(manage)}
-        onOpenChange={(open) => {
-          if (!open) setManage(null);
-        }}
-      />
     </div>
   );
 }

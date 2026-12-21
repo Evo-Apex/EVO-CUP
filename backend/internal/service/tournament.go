@@ -1716,6 +1716,8 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 	// myRegistration 挂在视图上不受影响，队长照常看到自己的报名。
 	if t.RosterPublishedAt == nil {
 		views = nil
+	} else if usesTeamRoster(t) {
+		views = publishedTeamRegistrations(views)
 	}
 	return view, views, nil
 }
@@ -2793,6 +2795,9 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 	reg.PromotedAt = &now
 	// 候补转正改变报名状态与人数，列表/详情缓存需失效。
 	s.InvalidateTournaments(tournamentID)
+	if t, err := s.loadTournament(tournamentID); err != nil || (usesTeamRoster(t) && t.RosterPublishedAt == nil) {
+		return
+	}
 	rv := s.registrationView(&reg, false)
 	rv.Status = string(model.RegConfirmed)
 	s.publish(tournamentID, "registration", rv)

@@ -19,6 +19,8 @@ export interface TourOption {
   startsAt: string;
   /** 官方自办 / 社区申请。 */
   kind: string;
+  entryMode?: string;
+  rosterPublished?: boolean;
   reviewRequired?: boolean;
 }
 
@@ -80,6 +82,8 @@ export function useTournamentOptions() {
     status: item.status,
     startsAt: item.startsAt ?? "",
     kind: item.kind ?? "official",
+    entryMode: item.entryMode ?? "teams",
+    rosterPublished: item.rosterPublished,
     reviewRequired: item.reviewRequired,
   }));
   return { items, loading: query.isLoading };

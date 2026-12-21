@@ -30,12 +30,13 @@ const (
 	ActionDisqualify RegistrationAction = "disqualify"
 	// ActionWithdraw 移出报名：等价于管理员代队长退赛，同样释放名额。
 	ActionWithdraw RegistrationAction = "withdraw"
-	// ActionRestore 恢复报名：审核未通过的报名恢复后回到待审。
+	// ActionRestore 恢复报名：未公布的战队名单或审核未通过的报名，恢复后回到待选。
 	ActionRestore RegistrationAction = "restore"
 	// ActionPromoteSubstitute 替补顶上：替补赛位晋升为正赛，向分配器要一个空位；
 	// 正队没来（被取消资格 / 移出 / 没到）腾出位置后用它把替补扶上位。
 	ActionPromoteSubstitute RegistrationAction = "promote-substitute"
 	// 旧客户端的 review-reject 统一按退回修改处理，历史 rejected 记录保留。
+	// 需手动确定名单的赛事中，审核通过只获得入选资格。
 	ActionReviewApprove     RegistrationAction = "review-approve"
 	ActionReviewReject      RegistrationAction = "review-reject"
 	ActionReviewRequestInfo RegistrationAction = "review-request-info"
@@ -317,8 +318,8 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 		return nil, err
 	}
 
-	// 资格未通过的报名恢复后必须先审核。
-	if normalized == ActionRestore && !registrationEligibleForSelection(t, &reg) {
+	// 资格未通过的报名恢复后必须先审核。战队名单尚未公布时，恢复只回到待选区。
+	if normalized == ActionRestore && ((usesTeamRoster(t) && t.RosterPublishedAt == nil) || !registrationEligibleForSelection(t, &reg)) {
 		next, needSlotCheck = model.RegPending, false
 	}
 
@@ -695,6 +696,9 @@ func registrationEligibleForSelection(t *model.Tournament, reg *model.Registrati
 func checkRegistrationSeatAction(t *model.Tournament, reg *model.Registration, action RegistrationAction) error {
 	switch action {
 	case ActionSelect, ActionBench, ActionPromoteSubstitute:
+		if usesTeamRoster(t) && t.RosterPublishedAt == nil {
+			return Conflict("请在参赛名单中勾选正选战队，保存后统一公布")
+		}
 		if action != ActionBench && !registrationEligibleForSelection(t, reg) {
 			return Conflict("该报名尚未通过审核，不能入选")
 		}
@@ -702,7 +706,7 @@ func checkRegistrationSeatAction(t *model.Tournament, reg *model.Registration, a
 	return nil
 }
 
-// applyRegistrationReview 处理有效报名，已入选的正选、候补补交材料时保留原席位。
+// applyRegistrationReview 手动定名单的战队赛事只更新审核结果，已入选的正选、候补补交材料时保留原席位。
 func (s *Service) applyRegistrationReview(
 	actor *model.User,
 	t *model.Tournament,
@@ -733,7 +737,8 @@ func (s *Service) applyRegistrationReview(
 		"review_note":   note,
 		"review_status": reviewStatus,
 	}
-	reserve := action == ActionReviewApprove && reg.Status == model.RegPending && s.Alloc != nil
+	// 社区赛、单人和混合报名沿用原审核通过后分配席位的规则。
+	reserve := !usesTeamRoster(t) && action == ActionReviewApprove && reg.Status == model.RegPending && s.Alloc != nil
 	next, position := reg.Status, reg.WaitlistPos
 	if reserve {
 		outcome, err := s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
@@ -799,7 +804,7 @@ func (s *Service) notifyRegistrationReview(
 		notifType = notifyRegistrationReviewAppr
 		title = "报名审核通过"
 		body = prefix + "的报名材料已通过审核。"
-		if reg.Status == model.RegPending {
+		if reg.Status == model.RegPending || (usesTeamRoster(t) && t.RosterPublishedAt == nil) {
 			body += "请等待赛事组确定正选及候补名单。"
 		} else if reg.Status == model.RegWaitlist {
 			body += "当前为候补，递补后另行通知。"
@@ -856,14 +861,8 @@ func normalizeRegistrationSlot(raw string) (string, error) {
 	}
 }
 
-// AdminRegisterTeam 是后台手动添加战队：运营拍板把一支「该上这张板」的队
-// 直接放进 confirmed 报名，管理不符合要求的赛事队伍用。
-//
-// 选手侧的三道闸（报名阶段 / 人数闸 / 观战互斥）这里都不走——人工添加就是
-// 运营判断；名额闸仍走分配器（满了落候补，和选手侧同口径）。
-//
-// slot 决定赛位：main 走分配器占正赛名额；substitute 不占名额、不进候补队列，
-// 等正队没来时由「替补顶上」晋升。复活分支沿用本次选择的赛位。
+// AdminRegisterTeam 是后台手动添加战队。需手动确认战队名单的赛事在公布前只添加到待选区。
+// 其他场景直接判位，替补赛位仍然单列。
 func (s *Service) AdminRegisterTeam(actor *model.User, tournamentID, teamID, slot string) (*AdminRegistrationView, error) {
 	if err := s.RequirePermissionForUser(actor, PermRegistrationsManage); err != nil {
 		return nil, err
@@ -952,7 +951,9 @@ func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 	// 波 P25：solo/mixed 形态不走分配器——总人数池按数据库数判（队伍占 3 人）。
 	status := model.RegConfirmed
 	waitlistPos := 0
-	if slotName == model.RegSlotMain {
+	if slotName == model.RegSlotMain && usesTeamRoster(t) && t.RosterPublishedAt == nil {
+		status = model.RegPending
+	} else if slotName == model.RegSlotMain {
 		if entryModeOf(t) == EntryTeams {
 			outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
 			if allocErr != nil {
@@ -995,7 +996,7 @@ func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 			Select("status", "slot", "roster", "contact_qq", "last_rank_screenshot_url", "waitlist_pos", "review_status", "review_note", "reviewed_by", "reviewed_at", "created_at").
 			Updates(&reg)
 		if result.Error != nil || result.RowsAffected == 0 {
-			if slotName == model.RegSlotMain && entryModeOf(t) == EntryTeams {
+			if status != model.RegPending && slotName == model.RegSlotMain && entryModeOf(t) == EntryTeams {
 				s.rebuildAllocator(s.ctx(), t.ID)
 			}
 			if result.Error != nil {
@@ -1026,7 +1027,9 @@ func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 	// 选手侧报名路径一直有这道，后台路径此前漏了，卡片会挂着旧占用。
 	s.InvalidateTournaments(t.ID)
 	s.publishTournament(t.ID)
-	s.maybeCloseRegistrationFull(t)
+	if status != model.RegPending {
+		s.maybeCloseRegistrationFull(t)
+	}
 	return s.adminRegistrationView(t, &reg), nil
 }
 
@@ -1275,6 +1278,20 @@ type PublicRegistrationList struct {
 	Published bool                `json:"published"`
 }
 
+// publishedTeamRegistrations 仅向公众展示已确定的参赛队伍与候补，保留原有名次及候补顺序。
+func publishedTeamRegistrations(items []*RegistrationView) []*RegistrationView {
+	visible := make([]*RegistrationView, 0, len(items))
+	for _, item := range items {
+		if item == nil || item.Slot == model.RegSlotSubstitute {
+			continue
+		}
+		if item.Status == string(model.RegConfirmed) || item.Status == string(model.RegWaitlist) {
+			visible = append(visible, item)
+		}
+	}
+	return visible
+}
+
 // PublicRegistrations 返回公开报名列表（含公布闸）：
 // RosterPublishedAt 为空时 items 一律清空，公开侧只剩摘要。
 // 自己的报名不受影响——myRegistration 走 TournamentDetail，单独带。
@@ -1294,6 +1311,8 @@ func (s *Service) PublicRegistrations(tournamentID string) (*PublicRegistrationL
 	published := t.RosterPublishedAt != nil
 	if !published {
 		items = nil
+	} else if usesTeamRoster(t) {
+		items = publishedTeamRegistrations(items)
 	}
 	return &PublicRegistrationList{
 		Items:     items,
@@ -1314,6 +1333,9 @@ func (s *Service) SetRosterPublished(actor *model.User, tournamentID string, pub
 	t, err := s.loadTournament(tournamentID)
 	if err != nil {
 		return nil, err
+	}
+	if usesTeamRoster(t) && published {
+		return nil, Conflict("请在参赛名单中确认已保存的正选与候补后公布")
 	}
 	var updErr error
 	if published {
