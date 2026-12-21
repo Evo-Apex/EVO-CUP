@@ -937,7 +937,7 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			CoverURL:             t.CoverURL,
 			StartsAt:             t.StartsAt,
 			RegistrationClosesAt: effectiveRegistrationClose(t),
-			RegistrationMode:     t.RegistrationMode,
+			RegistrationMode:     regModeOf(t.RegistrationMode),
 			RegistrationDeadline: t.RegistrationDeadline,
 			MaxTeams:             t.MaxTeams,
 			// 来源与模式：后台列表要能筛选/展示「官方 vs 社区」「大逃杀/娱乐/竞技场」。

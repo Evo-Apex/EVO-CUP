@@ -140,8 +140,8 @@ func (s *Service) CreateMatch(adminID, tournamentID, mapName string) (*MatchView
 		ID:           uuid.NewString(),
 		TournamentID: t.ID,
 		MatchNumber:  maxNumber + 1,
-		// 波 P15 逐局地图：排期第 n 局 > 显式传的 mapName > 地图池第一张。
-		MapName:   resolveMatchMap(&t, maxNumber+1, mapName),
+		// 地图归属：显式传的 mapName > 地图池第一张（波 P17 剔掉逐局排期后的口径）。
+		MapName:   resolveMatchMap(&t, mapName),
 		Status:    model.MatchLive,
 		StartedAt: &now,
 	}

@@ -33,3 +33,6 @@ dsh-image-gen/
 
 # 波 P12：整库物理备份落盘目录（tools/backup-db.ps1）
 backups/
+
+# 审查截图（playwright 产物，不入库）
+.shots/

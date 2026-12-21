@@ -138,45 +138,6 @@ function MapMultiPicker({
  * （第 i 段 = 第 i+1 局，空段 = 不指定），建局时 CreateMatch 按局号自动填进
  * 这局比赛；不指定的局回落到地图池第一张。总局数改小只截断显示，改大补空槽。
  */
-function MatchMapSchedule({
-  mode,
-  total,
-  value,
-  onChange,
-}: {
-  mode: TournamentMode;
-  total: number;
-  value: string;
-  onChange: (next: string) => void;
-}) {
-  const slots = value.split(",");
-  const set = (index: number, id: string) => {
-    const next = slots.slice(0, total);
-    while (next.length < total) next.push("");
-    next[index] = id;
-    onChange(next.join(","));
-  };
-  const options = mapOptionsForMode(mode);
-  return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      {Array.from({ length: total }, (_, i) => (
-        <label key={i} className="flex items-center gap-2">
-          <span className="w-14 shrink-0 font-mono text-[12px] text-muted">第 {i + 1} 局</span>
-          <span className="min-w-0 flex-1">
-            <Select value={slots[i] ?? ""} onChange={(event) => set(i, event.target.value)}>
-              <option value="">不指定</option>
-              {options.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name}
-                </option>
-              ))}
-            </Select>
-          </span>
-        </label>
-      ))}
-    </div>
-  );
-}
 import { EloSettingField } from "../components/EloSettingField";
 import { EntryEloField, entryEloError, entryEloNumber, entryEloOf } from "../components/EntryEloField";
 import { RewardsEditor, useRewardsForm } from "../components/RewardsEditor";
@@ -333,7 +294,7 @@ const createSchema = z
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
     /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
     map: z.string().max(48, "地图 id 最多 48 个字符"),
-    matchMaps: z.string().max(600, "逐局地图最多 600 个字符"),
+
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
@@ -368,7 +329,7 @@ const editSchema = z
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
     /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
     map: z.string().max(48, "地图 id 最多 48 个字符"),
-    matchMaps: z.string().max(600, "逐局地图最多 600 个字符"),
+
     totalMatches: z
       .number({ invalid_type_error: "请填写总局数" })
       .int("总局数必须是整数")
@@ -480,7 +441,7 @@ function buildCreateDefaults(): CreateValues {
     totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
     map: "",
-    matchMaps: "",
+
   };
 }
 
@@ -507,7 +468,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     startsAt: snapshot.startsAtLocal,
     roomCode: "",
     map: tournament?.map ?? "",
-    matchMaps: tournament?.matchMaps ?? "",
+
     totalMatches: snapshot.totalMatches,
     matchPointThreshold: snapshot.matchPointThreshold,
     status: status && isPatchableStatus(status) ? (status as EditValues["status"]) : "",
@@ -601,7 +562,7 @@ function NewTournamentDialog({
       totalMatches?: number;
       roomCode?: string;
       map: string;
-      matchMaps?: string;
+
       rewardType: RewardType;
       rewards: RewardItem[];
     }) => api.post<TournamentView>("/admin/tournaments", payload),
@@ -648,7 +609,7 @@ function NewTournamentDialog({
       ...(description ? { description } : {}),
       ...(roomCode ? { roomCode } : {}),
       map: values.map ?? "",
-      matchMaps: values.matchMaps ?? "",
+
     });
   });
   // 别的字段填错时 handleSubmit 不会往下走，先查一遍奖励，报错才能一次都显示出来
@@ -772,18 +733,7 @@ function NewTournamentDialog({
           </Field>
         </div>
 
-        <Field>
-          <Label>逐局地图（可选）</Label>
-          <MatchMapSchedule
-            mode={mode}
-            total={Math.max(1, Number(watch("totalMatches")) || 1)}
-            value={watch("matchMaps") ?? ""}
-            onChange={(next) => setValue("matchMaps", next, { shouldDirty: true })}
-          />
-          <p className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-            每局单独选图；不指定的局，建局时回落到地图池第一张
-          </p>
-        </Field>
+
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
@@ -1079,7 +1029,7 @@ function EditTournamentDialog({
     if (values.roomCode.trim()) payload.roomCode = values.roomCode.trim();
     // 波 P10：地图改动才提交；空串也是合法改动（清掉已选地图）。
     if ((values.map ?? "") !== (tournament?.map ?? "")) payload.map = values.map ?? "";
-    if ((values.matchMaps ?? "") !== (tournament?.matchMaps ?? "")) payload.matchMaps = values.matchMaps ?? "";
+
     // 只有积分制才提交总局数：赛点制下列表里的局数只用来显示「已打 X 局」，
     // 回写会把赛点封盘的赛程长度改掉。
     if (values.format === "points" && values.totalMatches !== original.totalMatches) {
@@ -1271,18 +1221,7 @@ function EditTournamentDialog({
           </Field>
         </div>
 
-        <Field>
-          <Label>逐局地图（可选）</Label>
-          <MatchMapSchedule
-            mode={mode}
-            total={Math.max(1, Number(watch("totalMatches")) || 1)}
-            value={watch("matchMaps") ?? ""}
-            onChange={(next) => setValue("matchMaps", next, { shouldDirty: true })}
-          />
-          <p className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-            每局单独选图；不指定的局，建局时回落到地图池第一张
-          </p>
-        </Field>
+
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>

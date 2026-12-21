@@ -97,49 +97,10 @@ func normalizeTournamentMaps(mode model.TournamentMode, raw string) ([]string, e
 	return out, nil
 }
 
-// normalizeMatchMaps 逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局的
-// 地图 id，空段 = 该局不指定（建局时回落地图池第一张或手动传）。空段保位
-// 不丢；非空段逐个过模式白名单；段数超过总局数截断（多出来的局用不上）。
-// 返回 join 回的串存 tournaments.match_maps。
-func normalizeMatchMaps(mode model.TournamentMode, raw string, totalMatches int) (string, error) {
-	if totalMatches <= 0 {
-		totalMatches = 1
-	}
-	parts := strings.Split(raw, ",")
-	if len(parts) > totalMatches {
-		parts = parts[:totalMatches]
-	}
-	out := make([]string, len(parts))
-	for i, part := range parts {
-		id := strings.TrimSpace(part)
-		if id == "" {
-			continue
-		}
-		ok := false
-		for _, option := range tournamentMapOptions(mode) {
-			if option.ID == id {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return "", BadRequest("第 %d 局的地图「%s」不在该模式的白名单里", i+1, id)
-		}
-		out[i] = id
-	}
-	return strings.Join(out, ","), nil
-}
-
-// resolveMatchMap 建局时的地图归属（波 P15 逐局地图）：优先赛事排期的第 n 局；
-// 排期空段回落调用方显式传的 mapName（含逗号的地图池串不算显式）；再回落
-// 地图池第一张。CreateMatch 与队长建局共用这一条。
-func resolveMatchMap(t *model.Tournament, matchNumber int, fallback string) string {
-	parts := strings.Split(t.MatchMaps, ",")
-	if matchNumber-1 < len(parts) {
-		if id := strings.TrimSpace(parts[matchNumber-1]); id != "" {
-			return id
-		}
-	}
+// resolveMatchMap 建局时的地图归属：显式传的 mapName（含逗号的地图池串不算
+// 显式）优先，再回落地图池第一张。CreateMatch 与队长建局共用这一条。
+// 波 P17：逐局地图排期（波 P15）剔除，排期分支随之删掉。
+func resolveMatchMap(t *model.Tournament, fallback string) string {
 	if fb := strings.TrimSpace(fallback); fb != "" && !strings.Contains(fb, ",") {
 		return fb
 	}

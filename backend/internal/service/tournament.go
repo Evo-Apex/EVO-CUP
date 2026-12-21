@@ -58,6 +58,15 @@ func effectiveRegistrationClose(t *model.Tournament) time.Time {
 	return registrationCloseTime(t.StartsAt)
 }
 
+// regModeOf 兜底老行：registration_mode 列加进来之前的赛事是空串，按 fill 算
+// （波 P16 审查补：视图不兜底的话前端单选两个都不亮）。
+func regModeOf(raw string) string {
+	if raw == RegModeDeadline {
+		return RegModeDeadline
+	}
+	return RegModeFill
+}
+
 // normalizeRegistrationMode 校验报名关闭方式（波 P16），缺省 fill。
 func normalizeRegistrationMode(raw *string) (string, error) {
 	mode := RegModeFill
@@ -106,8 +115,6 @@ type CreateTournamentInput struct {
 	RoomCode            string `json:"roomCode"`
 	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
 	Map string `json:"map"`
-	// MatchMaps 是逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图 id。
-	MatchMaps string `json:"matchMaps"`
 	// 落点设置，空的按默认（跳伞）。
 	LandingMode    string   `json:"landingMode"`
 	LandingMaps    []string `json:"landingMaps"`
@@ -160,8 +167,6 @@ type TournamentPatch struct {
 	LandingSeconds *int      `json:"landingSeconds"`
 	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
 	Map *string `json:"map"`
-	// MatchMaps 是逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图 id。
-	MatchMaps *string `json:"matchMaps"`
 	// EloEnabled / EloWeight 和奖励一样，开赛后锁定。
 	EloEnabled *bool    `json:"eloEnabled"`
 	EloWeight  *float64 `json:"eloWeight"`
@@ -251,8 +256,7 @@ type TournamentView struct {
 	LandingSeconds int      `json:"landingSeconds"`
 	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
 	Map string `json:"map"`
-	// MatchMaps 是逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图 id。
-	MatchMaps        string            `json:"matchMaps"`
+
 	Status           string            `json:"status"`
 	ConfirmedCount   int               `json:"confirmedCount"`
 	WaitlistCount    int               `json:"waitlistCount"`
@@ -387,11 +391,6 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		return nil, err
 	}
 	mapID := strings.Join(mapIDs, ",")
-	// 波 P15：逐局地图排期（位置串，段数 = 总局数）。
-	matchMaps, err := normalizeMatchMaps(mode, in.MatchMaps, in.TotalMatches)
-	if err != nil {
-		return nil, err
-	}
 
 	// 波 P11：娱乐 / 竞技场只有常规积分制（爸爸口径），赛点制只属于大逃杀。
 	// 前端把赛制选择锁死，这里再闸一道，旧客户端塞 match_point 也落 points。
@@ -431,12 +430,12 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		Rewards:              rewards,
 		RoomCode:             strings.TrimSpace(in.RoomCode),
 		Map:                  mapID,
-		MatchMaps:            matchMaps,
-		LandingMode:          landing.Mode,
-		LandingMaps:          landing.Maps,
-		LandingOrder:         landing.Order,
-		LandingLead:          landing.Lead,
-		LandingSeconds:       landing.Seconds,
+
+		LandingMode:    landing.Mode,
+		LandingMaps:    landing.Maps,
+		LandingOrder:   landing.Order,
+		LandingLead:    landing.Lead,
+		LandingSeconds: landing.Seconds,
 		// 波 P11：社区娱乐 / 竞技场由队长直接拉起，不经过「筹备中」——
 		// 建完即报名中，满了自动截止、到点自动开赛；官方赛和后台建赛仍先筹备。
 		Status:    initialTournamentStatus(kind, mode),
@@ -763,18 +762,6 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 			return nil, err
 		}
 		updates["map"] = strings.Join(mapIDs, ",")
-	}
-	if patch.MatchMaps != nil {
-		// 逐局地图排期：段数按「目标总局数」截断（总局数同传时以新值为准）。
-		total := t.TotalMatches
-		if patch.TotalMatches != nil {
-			total = *patch.TotalMatches
-		}
-		matchMaps, err := normalizeMatchMaps(effectiveMode, *patch.MatchMaps, total)
-		if err != nil {
-			return nil, err
-		}
-		updates["match_maps"] = matchMaps
 	}
 	if patch.EloEnabled != nil || patch.EloWeight != nil {
 		enabled, weight := t.EloEnabled, eloWeightOrDefault(t.EloWeight)
@@ -1216,7 +1203,7 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			Brand:                t.Brand,
 			StartsAt:             t.StartsAt,
 			RegistrationClosesAt: effectiveRegistrationClose(t),
-			RegistrationMode:     t.RegistrationMode,
+			RegistrationMode:     regModeOf(t.RegistrationMode),
 			RegistrationDeadline: t.RegistrationDeadline,
 			MaxTeams:             t.MaxTeams,
 			Kind:                 string(kindOrDefault(t.Kind)),
@@ -1241,15 +1228,15 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			LandingLead:          landingOf(t).Lead,
 			LandingSeconds:       landingOf(t).Seconds,
 			Map:                  t.Map,
-			MatchMaps:            t.MatchMaps,
-			Status:               string(t.Status),
-			ConfirmedCount:       c[0],
-			WaitlistCount:        c[1],
-			RegisteredCount:      c[0] + c[1],
-			RoundsPlayed:         rounds[t.ID],
-			Champion:             champions[t.ID],
-			CreatedBy:            t.CreatedBy,
-			CreatedAt:            t.CreatedAt,
+
+			Status:          string(t.Status),
+			ConfirmedCount:  c[0],
+			WaitlistCount:   c[1],
+			RegisteredCount: c[0] + c[1],
+			RoundsPlayed:    rounds[t.ID],
+			Champion:        champions[t.ID],
+			CreatedBy:       t.CreatedBy,
+			CreatedAt:       t.CreatedAt,
 		})
 	}
 	if cacheKey != "" {
@@ -1411,7 +1398,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		CoverURL:             t.CoverURL,
 		StartsAt:             t.StartsAt,
 		RegistrationClosesAt: effectiveRegistrationClose(t),
-		RegistrationMode:     t.RegistrationMode,
+		RegistrationMode:     regModeOf(t.RegistrationMode),
 		RegistrationDeadline: t.RegistrationDeadline,
 		MaxTeams:             t.MaxTeams,
 		Kind:                 string(kindOrDefault(t.Kind)),
@@ -1436,15 +1423,15 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		LandingLead:          landingOf(t).Lead,
 		LandingSeconds:       landingOf(t).Seconds,
 		Map:                  t.Map,
-		MatchMaps:            t.MatchMaps,
-		Status:               string(t.Status),
-		ConfirmedCount:       c[0],
-		WaitlistCount:        c[1],
-		RegisteredCount:      c[0] + c[1],
-		RoundsPlayed:         rounds[t.ID],
-		RoomCodeUnlocked:     s.roomCodeUnlocked(t),
-		CreatedBy:            t.CreatedBy,
-		CreatedAt:            t.CreatedAt,
+
+		Status:           string(t.Status),
+		ConfirmedCount:   c[0],
+		WaitlistCount:    c[1],
+		RegisteredCount:  c[0] + c[1],
+		RoundsPlayed:     rounds[t.ID],
+		RoomCodeUnlocked: s.roomCodeUnlocked(t),
+		CreatedBy:        t.CreatedBy,
+		CreatedAt:        t.CreatedAt,
 	}
 	if t.ChampionTeamID != "" {
 		var team model.Team
