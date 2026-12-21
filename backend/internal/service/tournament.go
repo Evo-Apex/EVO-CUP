@@ -1306,6 +1306,12 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			ConfirmedCount:  c[0],
 			WaitlistCount:   c[1],
 			RegisteredCount: c[0] + c[1],
+			// 波 P23/P24：列表视图跟 detail 同口径带名额设置——公开名额>0 时
+			// 前端卡片分母用公开名额，单人开关控制列表/详情入口。
+			RosterPublished: t.RosterPublishedAt != nil,
+			PublicTeamSlots: t.PublicTeamSlots,
+			SoloEnabled:     t.SoloEnabled,
+			SoloCap:         soloCapOrDefault(t.SoloCap),
 			RoundsPlayed:    rounds[t.ID],
 			Champion:        champions[t.ID],
 			CreatedBy:       t.CreatedBy,

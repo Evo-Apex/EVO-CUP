@@ -426,7 +426,12 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
                 <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted">{ongoing.description}</p>
                 <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                   <span>局数 {ongoing.roundsPlayed}/{ongoing.totalMatches}</span>
-                  <span>队伍 {ongoing.confirmedCount}/{ongoing.maxTeams}</span>
+                  <span>
+                    队伍 {ongoing.confirmedCount}/
+                    {ongoing.publicTeamSlots && ongoing.publicTeamSlots > 0
+                      ? ongoing.publicTeamSlots
+                      : ongoing.maxTeams}
+                  </span>
                   <span>赛制 {formatLabel(ongoing.format)}</span>
                   <span>开赛 {formatDateTime(ongoing.startsAt)}</span>
                 </div>

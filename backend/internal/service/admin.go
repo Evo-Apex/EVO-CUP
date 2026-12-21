@@ -1040,6 +1040,11 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			ConfirmedCount:      c[0],
 			WaitlistCount:       c[1],
 			RegisteredCount:     c[0] + c[1],
+			// 波 P23/P24：后台列表也带名额设置（公开名额/单人开关/单人名额/公布态）。
+			RosterPublished: t.RosterPublishedAt != nil,
+			PublicTeamSlots: t.PublicTeamSlots,
+			SoloEnabled:     t.SoloEnabled,
+			SoloCap:         soloCapOrDefault(t.SoloCap),
 			RoundsPlayed:        rounds[t.ID],
 			// championBriefs 的键是「赛事 ID」（v13 修过：之前按队伍 ID 存导致永远是 nil）。
 			Champion:         champions[t.ID],

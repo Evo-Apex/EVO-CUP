@@ -35,9 +35,15 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
     });
   }, [queryClient, tournament.id]);
 
-  const capacity = Math.max(1, tournament.maxTeams);
+  // 波 P24：设了公开名额时卡片分母用公开名额（公开 15 就显示 x/15、剩余按 15 算），
+  // 0 / 缺省不限时跟总名额。后台加的自己人不占公开分母。
+  const slotCapacity =
+    tournament.publicTeamSlots && tournament.publicTeamSlots > 0
+      ? tournament.publicTeamSlots
+      : tournament.maxTeams;
+  const capacity = Math.max(1, slotCapacity);
   const slotPct = Math.min(100, (tournament.confirmedCount / capacity) * 100);
-  const remainingSeats = Math.max(0, tournament.maxTeams - tournament.confirmedCount);
+  const remainingSeats = Math.max(0, slotCapacity - tournament.confirmedCount);
   const full = remainingSeats === 0;
   const started = hasStarted(tournament.startsAt);
   const phaseText =
@@ -123,7 +129,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
               </span>
               <span className="tabular-nums text-ink">
                 {tournament.confirmedCount}
-                <span className="text-muted"> / {tournament.maxTeams}</span>
+                <span className="text-muted"> / {slotCapacity}</span>
               </span>
             </div>
             <Progress value={slotPct} className="h-1" />
