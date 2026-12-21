@@ -115,6 +115,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/tournaments/:id/mercenaries", tournaments.mercenaries)
 	api.GET("/tournaments/:id/elo-standings", tournaments.eloStandings)
 	api.GET("/players/:id", players.profile)
+	api.GET("/players/:id/laurels", players.laurels)
 	api.GET("/players/:id/elo-history", players.eloHistory)
 
 	// 转会：大厅公开只读，池子与报价需要登录
@@ -347,6 +348,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/teams/:id/suspend", adminTeam.suspendTeam)
 	admin.POST("/teams/:id/resume", adminTeam.resumeTeam)
 	admin.GET("/player-verifications", adminVerify.list)
+	admin.GET("/laurels", players.laurelReview)
+	admin.PATCH("/laurels/:id", players.adjustLaurel)
 	admin.PATCH("/player-verifications/:id", adminVerify.review)
 	admin.GET("/transfers", transfers.adminList)
 	admin.GET("/mercenary-loans", merc.adminList)

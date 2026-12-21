@@ -38,6 +38,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { Separator } from "@/components/ui/misc";
 import { readElo, type EloSource } from "@/features/player/elo";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
+import { AstraMedal } from "@/features/medals/AstraMedal";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import {
   LIVE_PLATFORMS,
@@ -825,6 +826,7 @@ export default function Profile() {
                 <GradientText>个人档案</GradientText>
               </h1>
             </div>
+            <AstraMedal userId={user.id} />
             <div className="col-span-2 row-start-2 sm:col-span-1 sm:col-start-1">
               {!approved && (
                 <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">

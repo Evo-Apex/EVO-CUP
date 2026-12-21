@@ -9,7 +9,9 @@ import {
   X,
 } from "lucide-react";
 
-import { laurelDate, type Laurel } from "./laurel";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { laurelDate, laurelKey, type Laurel } from "./laurel";
 import laurelImage from "./laurel.webp";
 import styles from "./AstraMedal.module.css";
 import { type MetalAward } from "./metal";
@@ -266,6 +268,17 @@ function MedalViewer({ award, onClose }: { award: Award; onClose: () => void }) 
     </dialog>,
     document.body,
   );
+}
+
+export function AstraMedal({ userId, compact = false }: { userId: string; compact?: boolean }) {
+  const { data } = useQuery({
+    queryKey: laurelKey(userId),
+    queryFn: () => api.get<{ items: Laurel[] }>(`/players/${encodeURIComponent(userId)}/laurels`),
+    enabled: Boolean(userId),
+    staleTime: 30_000,
+    retry: false,
+  });
+  return <MedalShowcase wins={data?.items} compact={compact} />;
 }
 
 export function MedalShowcase({ wins, metal, compact = false }: {
