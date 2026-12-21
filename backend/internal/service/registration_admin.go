@@ -221,12 +221,14 @@ func planRegistrationTransition(
 }
 
 // countConfirmedRegistrations 统计某场赛事当前的已确认队伍数。
+// 波 P24 起只数非单人：单人报名抢 SoloCap、队伍报名抢公开队伍名额，
+// 两套名额各数各的——不然单人满员后队伍圈定会被单人正选顶死进候补。
 // 用 COUNT 而不是读分配器快照：判定的基准必须是「数据库里真实的状态」，
 // 分配器只是它的运行期镜像，服务重启后还要靠数据库重建。
 func (s *Service) countConfirmedRegistrations(tournamentID string) (int, error) {
 	var count int64
 	err := s.DB.Model(&model.Registration{}).
-		Where("tournament_id = ? AND status = ?", tournamentID, model.RegConfirmed).
+		Where("tournament_id = ? AND status = ? AND solo = ?", tournamentID, model.RegConfirmed, false).
 		Count(&count).Error
 	return int(count), err
 }
@@ -295,6 +297,23 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 	// 单人报名（波 P24）不走分配器：单人名额按数据库数——
 	// select 时单人正选 < SoloCap 进正选，超了落单人候补。
 	if normalized == ActionSelect && reg.Solo {
+		var soloConfirmed int64
+		if err := s.DB.Model(&model.Registration{}).
+			Where("tournament_id = ? AND solo = ? AND status = ?", t.ID, true, model.RegConfirmed).
+			Count(&soloConfirmed).Error; err != nil {
+			return nil, err
+		}
+		if int(soloConfirmed) < soloCapOrDefault(t.SoloCap) {
+			next = model.RegConfirmed
+		} else {
+			next = model.RegWaitlist
+		}
+		needSlotCheck = false
+	}
+
+	// 单人恢复（波 P24）：退赛 / 判罚的单人报名恢复时同样按 SoloCap 定去向，
+	// 不走队伍名额（countConfirmedRegistrations 已排除 solo）。
+	if normalized == ActionRestore && reg.Solo {
 		var soloConfirmed int64
 		if err := s.DB.Model(&model.Registration{}).
 			Where("tournament_id = ? AND solo = ? AND status = ?", t.ID, true, model.RegConfirmed).

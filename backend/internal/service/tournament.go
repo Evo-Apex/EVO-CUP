@@ -1461,6 +1461,12 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		for _, id := range ids {
 			myTeamIDs[id] = true
 		}
+		// 波 P24：单人队不建 team_members 行，成员关系里查不到——
+		// 按 solo_owner_id 补进来看，否则详情页带不出 myRegistration。
+		var soloTeam model.Team
+		if err := s.DB.Select("id").First(&soloTeam, "solo_owner_id = ?", viewerID).Error; err == nil {
+			myTeamIDs[soloTeam.ID] = true
+		}
 	}
 	c := counts[t.ID]
 	// 波 P23：摘要每次详情都算——圈定前后公开侧都要显示「N 队已报名 · 平均 ELO」。
@@ -2774,6 +2780,16 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		// 老数据 / 测试夹具可能是 0：照抄会让副本一个队都装不下。
 		maxTeams = mode.DefaultMaxTeams()
 	}
+	// 波 P24：参赛名额设置随副本走——公开名额不能大于副本总名额，
+	// 单人名额小于 1 按缺省 60。
+	publicSlots := src.PublicTeamSlots
+	if publicSlots > maxTeams {
+		publicSlots = maxTeams
+	}
+	soloCap := src.SoloCap
+	if soloCap < 1 {
+		soloCap = 60
+	}
 	totalMatches := src.TotalMatches
 	if totalMatches <= 0 {
 		totalMatches = 6
@@ -2799,6 +2815,10 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		CheckinOpensAt:  registrationCloseTime(startsAt), // 旧列名：现在存报名截止时间
 		CheckinClosesAt: startsAt.Add(-roomCodeLead),     // 旧列名：现在存房间码解锁时间
 		MaxTeams:        maxTeams,
+		// 波 P24：参赛名额三件套随副本复制。
+		PublicTeamSlots: publicSlots,
+		SoloEnabled:     src.SoloEnabled,
+		SoloCap:         soloCap,
 		// 报名关闭方式与显式截止时间跟着副本走（波 P16）：复制一场截止模式的
 		// 比赛，规则原样带过去，不用重新设。
 		RegistrationMode:     src.RegistrationMode,
