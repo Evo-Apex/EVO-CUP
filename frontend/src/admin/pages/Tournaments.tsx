@@ -295,11 +295,37 @@ const createSchema = z
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
     /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
     map: z.string().max(48, "地图 id 最多 48 个字符"),
-
+    /** 队伍名额（波 P24）：自定义总队数，缺省跟模式默认。 */
+    maxTeams: z
+      .number({ invalid_type_error: "请填写队伍名额" })
+      .int("队伍名额必须是整数")
+      .min(1, "至少 1 队")
+      .max(200, "最多 200 队"),
+    /** 公开报名名额（波 P24）：0 = 不限；例总 20 队公开 15，留 5 格给自己人。 */
+    publicTeamSlots: z
+      .number({ invalid_type_error: "请填写公开名额" })
+      .int("公开名额必须是整数")
+      .min(0, "0 表示不限")
+      .max(200, "最多 200 队"),
+    /** 单人报名（波 P24）：没有队的玩家也能以个人身份报名。 */
+    soloEnabled: z.boolean(),
+    /** 单人名额（波 P24）：单人正选上限，满了落候补，缺省 60。 */
+    soloCap: z
+      .number({ invalid_type_error: "请填写单人名额" })
+      .int("单人名额必须是整数")
+      .min(1, "至少 1 人")
+      .max(500, "最多 500 人"),
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
     requireThresholdWhenMatchPoint(values, ctx);
+    if (values.publicTeamSlots > 0 && values.publicTeamSlots > values.maxTeams) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["publicTeamSlots"],
+        message: "公开名额不能大于队伍名额",
+      });
+    }
   });
 
 type CreateValues = z.infer<typeof createSchema>;
@@ -442,7 +468,10 @@ function buildCreateDefaults(): CreateValues {
     totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
     map: "",
-
+    maxTeams: 20,
+    publicTeamSlots: 0,
+    soloEnabled: false,
+    soloCap: 60,
   };
 }
 
@@ -507,8 +536,8 @@ function NewTournamentDialog({
     if (!eloTouched) setValue("eloEnabled", eloDefault);
   }, [eloDefault, eloTouched, setValue]);
 
-  // 队伍上限跟着比赛模式走，不用填（2026-12-16 维护者定的）
-  const rewardsForm = useRewardsForm(tournamentModeDefaultTeams(watch("mode")));
+  // 波 P24：队伍名额可自定义了，奖励名次表跟着表单里的名额走（不再跟模式默认）。
+  const rewardsForm = useRewardsForm(watch("maxTeams"));
 
   useEffect(() => {
     if (!open) return;
@@ -563,6 +592,11 @@ function NewTournamentDialog({
       totalMatches?: number;
       roomCode?: string;
       map: string;
+      // 波 P24：参赛名额。
+      maxTeams: number;
+      publicTeamSlots: number;
+      soloEnabled: boolean;
+      soloCap?: number;
 
       rewardType: RewardType;
       rewards: RewardItem[];
@@ -610,7 +644,11 @@ function NewTournamentDialog({
       ...(description ? { description } : {}),
       ...(roomCode ? { roomCode } : {}),
       map: values.map ?? "",
-
+      // 波 P24：参赛名额 —— 总队数 / 公开名额（0=不限）/ 单人报名。
+      maxTeams: values.maxTeams,
+      publicTeamSlots: values.publicTeamSlots,
+      soloEnabled: values.soloEnabled,
+      ...(values.soloEnabled ? { soloCap: values.soloCap } : {}),
     });
   });
   // 别的字段填错时 handleSubmit 不会往下走，先查一遍奖励，报错才能一次都显示出来
@@ -712,6 +750,8 @@ function NewTournamentDialog({
                   setValue("format", "points", { shouldDirty: true });
                   setValue("totalMatches", 1, { shouldDirty: true });
                 }
+                // 波 P24：换模式把队伍名额拉回新模式默认（可再手改）。
+                setValue("maxTeams", tournamentModeDefaultTeams(next), { shouldDirty: true });
               }}
             >
               {TOURNAMENT_MODES.map((item) => (
@@ -793,6 +833,72 @@ function NewTournamentDialog({
           ) : (
             <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
           )}
+        </div>
+
+        {/* 波 P24：参赛名额 —— 自定义队伍名额 + 公开名额（留几格给自己人）+ 单人报名。 */}
+        <div className="space-y-3 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <span className="text-[13px] font-medium text-ink">参赛名额</span>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field>
+              <Label htmlFor="nt-max-teams">队伍名额</Label>
+              <Input
+                id="nt-max-teams"
+                type="number"
+                min={1}
+                max={200}
+                className="font-mono tabular-nums"
+                {...register("maxTeams", { valueAsNumber: true })}
+              />
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                队伍总名额
+              </p>
+              <FieldError>{errors.maxTeams?.message}</FieldError>
+            </Field>
+            <Field>
+              <Label htmlFor="nt-public-slots">公开报名名额</Label>
+              <Input
+                id="nt-public-slots"
+                type="number"
+                min={0}
+                max={200}
+                className="font-mono tabular-nums"
+                {...register("publicTeamSlots", { valueAsNumber: true })}
+              />
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                0 = 不限 · 例总 20 公开 15，留 5 格给自己人
+              </p>
+              <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+            </Field>
+          </div>
+          <div className="space-y-2 border-t border-line/60 pt-2.5">
+            <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[color:var(--accent)]"
+                checked={watch("soloEnabled")}
+                onChange={(event) => setValue("soloEnabled", event.target.checked, { shouldDirty: true })}
+              />
+              单人报名
+              <span className="text-[12px] text-muted">没有队的玩家以个人身份报名，名额按人数算</span>
+            </label>
+            {watch("soloEnabled") ? (
+              <div className="max-w-52">
+                <Label htmlFor="nt-solo-cap">单人名额</Label>
+                <Input
+                  id="nt-solo-cap"
+                  type="number"
+                  min={1}
+                  max={500}
+                  className="font-mono tabular-nums"
+                  {...register("soloCap", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  单人正选上限，满了落候补 · 默认 60
+                </p>
+                <FieldError>{errors.soloCap?.message}</FieldError>
+              </div>
+            ) : null}
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">

@@ -56,6 +56,7 @@ export function RegistrationList({
   poolCount = 0,
   avgElo = 0,
   published = true,
+  unit = "队",
   className,
 }: {
   registrations: RegistrationView[];
@@ -65,6 +66,8 @@ export function RegistrationList({
   avgElo?: number;
   /** 波 P23：名单是否已公布——false 时只渲染摘要卡。 */
   published?: boolean;
+  /** 波 P24：计数单位——队（默认）或人（单人报名场）。 */
+  unit?: string;
   className?: string;
 }) {
   if (!published) {
@@ -72,8 +75,8 @@ export function RegistrationList({
       return (
         <EmptyState
           icon={<Users className="h-8 w-8" />}
-          title="还没有队伍报名"
-          description="队长提交报名后，这里会显示报名队数与平均 ELO；名单由工作人员圈定后公布。"
+          title="还没有报名"
+          description="报名后这里会显示报名人数与平均 ELO。"
         />
       );
     }
@@ -84,14 +87,14 @@ export function RegistrationList({
         </div>
         <div className="mt-1.5 font-display text-3xl font-bold leading-none tabular-nums text-white">
           {poolCount}
-          <span className="ml-1.5 text-sm font-medium text-muted">队已报名</span>
+          <span className="ml-1.5 text-sm font-medium text-muted">{unit}已报名</span>
         </div>
         <div className="mt-3.5 grid grid-cols-2 gap-2">
           <SummaryCell label="平均 ELO" value={avgElo > 0 ? String(avgElo) : "—"} accent="text-flare" />
           <SummaryCell label="状态" value="圈定中" />
         </div>
         <p className="mt-3 font-mono text-[12px] leading-relaxed tracking-[0.14em] text-muted">
-          名单与候补由工作人员圈定后公布；公布前不显示名单，报多报少都不影响入选。
+          名单由工作人员圈定后公布。
         </p>
       </div>
     );
@@ -104,8 +107,8 @@ export function RegistrationList({
     return (
       <EmptyState
         icon={<Users className="h-8 w-8" />}
-        title="还没有队伍报名"
-        description="队长提交报名后，名单会出现在这里。"
+        title="还没有报名"
+        description="名单确定后会出现在这里。"
       />
     );
   }
@@ -122,16 +125,16 @@ export function RegistrationList({
             </div>
             <div className="mt-1 font-display text-2xl font-bold leading-none tabular-nums text-white">
               {confirmed}
-              <span className="text-sm font-medium text-muted"> 队正选</span>
+              <span className="text-sm font-medium text-muted"> {unit}正选</span>
               {waitlist > 0 ? (
-                <span className="text-sm font-medium text-muted"> · {waitlist} 队候补</span>
+                <span className="text-sm font-medium text-muted"> · {waitlist} {unit}候补</span>
               ) : null}
             </div>
           </div>
           <Badge tone="success">名单已公布</Badge>
         </div>
         <p className="mt-2 font-mono text-[12px] tracking-[0.14em] text-muted">
-          名单由工作人员圈定后公布；候补按顺位递补。
+          候补按顺位递补。
         </p>
       </div>
 
@@ -162,13 +165,16 @@ export function RegistrationList({
                       {team?.tag}
                     </span>
                   ) : null}
+                  {registration.solo ? (
+                    <Badge tone="ion">单人</Badge>
+                  ) : null}
                   <RegStatusBadge status={registration.status} />
                   {registration.status === "waitlist" && registration.waitlistPos > 0 ? (
                     <Badge tone="warning">候补 #{registration.waitlistPos}</Badge>
                   ) : null}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[12px] tracking-[0.12em] text-muted">
-                  <span>阵容 {registration.teamSize} 人</span>
+                  {registration.solo ? <span>单人报名</span> : <span>阵容 {registration.teamSize} 人</span>}
                   <span className="text-flare">积分 {registration.totalPoints}</span>
                   <span>排名 {registration.rank > 0 ? `#${registration.rank}` : "—"}</span>
                 </div>

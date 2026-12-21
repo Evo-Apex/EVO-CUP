@@ -184,6 +184,8 @@ export interface RegistrationView {
   status: "pending" | "confirmed" | "waitlist" | "withdrawn" | "disqualified";
   /** 赛位：main 正赛（占名额）/ substitute 替补（不占名额，可「顶上」）。 */
   slot?: string;
+  /** 波 P24：单人报名——team 是报名者专属的单人队（tag=SOLO）。 */
+  solo?: boolean;
   waitlistPos: number;
   createdAt: string;
   team: TeamBrief | null;
@@ -286,6 +288,12 @@ export interface TournamentView {
   rosterPublished?: boolean;
   /** 波 P23：报名平均 ELO（取整），公开侧摘要卡显示。 */
   registrationAvgElo?: number;
+  /** 波 P24：公开报名名额——0 = 不限（跟 maxTeams 一样）。 */
+  publicTeamSlots?: number;
+  /** 波 P24：单人报名开关。 */
+  soloEnabled?: boolean;
+  /** 波 P24：单人名额（正选上限，缺省 60）。 */
+  soloCap?: number;
   roundsPlayed: number;
   champion?: TeamBrief | null;
   roomCodeUnlocked: boolean;

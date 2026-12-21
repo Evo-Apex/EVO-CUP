@@ -148,7 +148,7 @@ export function RegistrationFormDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="确认报名"
-      description={`${team.name} · ${team.tag} —— 只声明上场阵容；提交后进报名池，工作人员会圈定参赛名单，名单与候补确定后公布。`}
+      description={`${team.name} · ${team.tag} —— 提交后进报名池，名单确定后公布。`}
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
@@ -257,7 +257,7 @@ export function RegistrationFormDialog({
           ) : null}
           <p className={"text-xs leading-relaxed " + (countOk ? "text-muted" : "text-ember")}>
             {countOk
-              ? "多带 1 人可以轮换，每局谁上以裁判录分时记的为准。阵容资料有误，请让对应队员在「个人档案」里修改。"
+              ? "多带 1 人可以轮换，每局上场以裁判录分为准。资料有误让队员去「个人档案」改。"
               : `请选 ${MIN_PLAYERS}～${MAX_PLAYERS} 名队员上场（当前选了 ${pickedCount} 人）。`}
             {mercenaries.length > 0 ? ` 雇佣兵最多带 ${MAX_MERCENARIES} 名。` : null}
           </p>

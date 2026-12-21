@@ -184,6 +184,16 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 
+	// 波 P24 单人报名：一个玩家只有一支单人队（队名取昵称、tag=SOLO、无成员行，
+	// CaptainID 即本人）。部分唯一索引只约束非空归属，普通队不受影响。
+	// AutoMigrate 建不了部分索引，这里补；重复归属由 ensureSoloTeam 的重试兜底。
+	if err := db.Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_solo_owner
+		 ON teams (solo_owner_id) WHERE solo_owner_id <> ''`,
+	).Error; err != nil {
+		return err
+	}
+
 	// 选手卡片按队伍聚合成绩：loadPlayerMatchRows 的谓词是 `mr.team_id IN (...)`
 	// （见 service/player.go）。match_results 现有索引都以 match_id / tournament_id
 	// 打头，(match_id, team_id) 唯一索引的第二列用不上 —— 查一个选手的历史战绩

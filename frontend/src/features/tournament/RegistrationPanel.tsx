@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Key, Loader2, LogIn, ShieldCheck, Ticket, UserPlus } from "lucide-react";
+import { Copy, Key, Loader2, LogIn, ShieldCheck, Ticket, User, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -17,7 +17,7 @@ import { api, qk } from "@/lib/api";
 import { countdown, formatDateTime, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
-import type { TeamView, TournamentView } from "@/lib/types";
+import type { RegistrationView, TeamView, TournamentView } from "@/lib/types";
 
 /** 房间码在开赛前 5 分钟解锁（和后端 roomCodeLead 一致）。 */
 const ROOM_CODE_LEAD_MS = 5 * 60 * 1000;
@@ -71,7 +71,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
 
   const teams = teamsQuery.data?.items ?? [];
   const myTeam = registration?.team ? teams.find((item) => item.id === registration.team?.id) : null;
-  const isCaptain = myTeam?.captainId === user?.id;
+  // 波 P24：单人报名的「队」就是本人专属单人队，本人天然是队长（退赛 / 看房间码同权）。
+  const isCaptain = Boolean(registration?.solo) || myTeam?.captainId === user?.id;
   const captainTeams = teams.filter((team) => team.captainId === user?.id);
 
   useEffect(() => {
@@ -96,6 +97,19 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
       toast.success("已退出报名");
       setWithdrawOpen(false);
       setRoomCode(null);
+      invalidateAll();
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  /** 波 P24 单人报名：{solo:true} 提交，后端查找 / 创建本人专属单人队。 */
+  const [soloOpen, setSoloOpen] = useState(false);
+  const soloMutation = useMutation({
+    mutationFn: () =>
+      api.post<RegistrationView>(`/tournaments/${tournament.id}/register`, { solo: true }),
+    onSuccess: () => {
+      toast.success("报名已提交");
+      setSoloOpen(false);
       invalidateAll();
     },
     onError: (error: Error) => toast.error(error.message),
@@ -168,14 +182,14 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           </div>
           <CardDescription>
             {registration.status === "waitlist"
-              ? "当前在候补队列，名额释放后会自动递补。"
+              ? "候补中，顺位递补。"
               : registration.status === "confirmed"
-                ? "名额已确认，不用签到，开赛前 5 分钟在这里看房间码。"
+                ? "已确认，开赛前 5 分钟在这里看房间码。"
                 : registration.status === "disqualified"
-                  ? "该报名已被取消资格，请联系裁判。"
+                  ? "已被取消资格，请联系裁判。"
                   : registration.status === "withdrawn"
-                    ? "该报名已被移出或退赛，席位已释放；有说明见下，可重新提交报名。"
-                    : "报名已进池子，工作人员会圈定参赛名单，名单与候补确定后公布。"}
+                    ? "已退出，席位已释放。"
+                    : "已进报名池，名单确定后公布。"}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -184,9 +198,16 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             <div className="min-w-0">
               <div className="truncate font-display text-sm font-semibold tracking-wide text-ink">
                 {team?.name ?? "未知战队"}
+                {registration.solo ? (
+                  <Badge tone="ion" className="ml-1.5 align-middle">
+                    单人
+                  </Badge>
+                ) : null}
               </div>
               <div className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                {team?.tag ?? "—"} · 阵容 {registration.teamSize} 人
+                {registration.solo
+                  ? "单人报名"
+                  : `${team?.tag ?? "—"} · 阵容 ${registration.teamSize} 人`}
               </div>
             </div>
           </div>
@@ -333,16 +354,14 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                 </span>
               </div>
             ) : (
-              <p className="text-xs leading-relaxed text-muted">
-                名额确认后，开赛前 5 分钟可以看房间码。
-              </p>
+              <p className="text-xs leading-relaxed text-muted">开赛前 5 分钟解锁。</p>
             )}
           </div>
 
           {/* 审核维度（波 L）：开了审核闸的赛事，把审核进度与补充说明摆给队长看。 */}
           {registration.reviewStatus === "pending" ? (
             <p className="border border-ion/30 bg-ion/[0.06] px-3 py-2 text-xs leading-relaxed text-ion">
-              本场报名已进审核队列：工作人员看完提交材料后会通知你结果。
+              材料审核中，结果会通知你。
             </p>
           ) : null}
           {registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected" ? (
@@ -356,8 +375,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             >
               <p>
                 {registration.reviewStatus === "rejected"
-                  ? "本场报名未通过审核，补齐材料后可重新提交。"
-                  : "报名材料需要补充：按工作人员说明补交后重新提交。"}
+                  ? "审核未通过，补齐材料后重新提交。"
+                  : "材料需要补充，补交后重新提交。"}
               </p>
               {registration.reviewNote ? (
                 <p className="mt-1 text-muted">工作人员说明：{registration.reviewNote}</p>
@@ -368,9 +387,10 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               重新进审核队列（席位保住，开赛打过之后名单冻结）。 */}
           {registration.reviewStatus === "approved" &&
           isCaptain &&
+          !registration.solo &&
           (tournament.status === "registering" || tournament.status === "checkin") ? (
             <div className="border border-line/70 bg-panel-2/40 px-3 py-2 text-xs leading-relaxed text-muted">
-              <p>报名已通过审核。队员有变（有人打不了）？换人后重新提交，会再走一轮审核；开赛后名单冻结。</p>
+              <p>队员有变？换人后重新提交，会再走一轮审核。</p>
             </div>
           ) : null}
           {registration.status === "withdrawn" && registration.reviewNote ? (
@@ -380,6 +400,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           ) : null}
           {((registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected") ||
             (registration.reviewStatus === "approved" &&
+              !registration.solo &&
               (tournament.status === "registering" || tournament.status === "checkin"))) &&
           isCaptain ? (
             <Button variant="secondary" className="w-full" onClick={() => setFormOpen(true)}>
@@ -388,7 +409,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           ) : null}
 
           {!isCaptain ? (
-            <p className="text-xs leading-relaxed text-muted">仅队长可退赛；队员可查看报名与房间码。</p>
+            <p className="text-xs leading-relaxed text-muted">仅队长可退赛。</p>
           ) : null}
 
           {tournament.status === "registering" && isCaptain ? (
@@ -401,10 +422,6 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               退出报名
             </Button>
           ) : null}
-
-          <p className="font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
-            房间码仅对已确认的队伍可见，开赛前 5 分钟解锁；退出报名仅限报名阶段，由队长操作。
-          </p>
         </CardContent>
 
         {/* 波 P4：重交对话框原先只挂在未报名分支，「已有报名」分支的重新提交按钮
@@ -423,7 +440,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           open={withdrawOpen}
           onOpenChange={setWithdrawOpen}
           title="退出报名"
-          description="退出后名额立即释放给候补队伍，无法撤回。"
+          description="退出后名额释放，无法撤回。"
           footer={
             <>
               <Button variant="secondary" onClick={() => setWithdrawOpen(false)}>
@@ -443,7 +460,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           <p className="text-sm leading-relaxed text-muted">
             确认以
             <span className="mx-1 font-display text-ink">{team?.name ?? "当前战队"}</span>
-            身份退出本赛事。退出后需重新报名，可能排到候补队尾。
+            身份退出本赛事？
           </p>
         </Dialog>
       </Card>
@@ -472,14 +489,32 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
     enoughPlayers &&
     !teamBlock;
 
+  /** 波 P24：单人报名入口——赛事开了单人报名就在报名卡里亮出来。 */
+  const soloBlock =
+    tournament.soloEnabled && tournament.status === "registering" ? (
+      <div className="space-y-2 border-t border-line/60 pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
+            单人报名
+          </span>
+          <Badge tone="ion">{tournament.soloCap ?? 60} 名额</Badge>
+        </div>
+        <p className="text-xs text-muted">没有队也能报，以个人身份进报名池。</p>
+        <Button variant="secondary" className="w-full" onClick={() => setSoloOpen(true)}>
+          <User className="h-4 w-4" />
+          单人报名
+        </Button>
+      </div>
+    ) : null;
+
   return (
     <Card>
       <CardHeader>
         <CardTitle>报名通道</CardTitle>
         <CardDescription>
           {tournament.status === "registering"
-            ? `选择战队提交报名，${formatDateTime(tournament.registrationClosesAt)} 截止（开赛前 3 小时）。`
-            : `当前赛事状态为「${statusLabel(tournament.status)}」，报名已关闭。`}
+            ? `${formatDateTime(tournament.registrationClosesAt)} 截止。`
+            : `当前状态「${statusLabel(tournament.status)}」，报名已关闭。`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -489,25 +524,27 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           <div className="border border-line/70 bg-black/25 px-4 py-5 text-center">
             <UserPlus className="mx-auto h-6 w-6 text-muted" />
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              还没有加入任何战队。先建队或接受转会邀请，队里满 3 人再来报名。
+              还没有战队。去战队中心建队或加入。
             </p>
             <Link to="/teams" className="mt-3 block">
               <Button variant="secondary" size="sm" className="w-full">
                 前往战队中心
               </Button>
             </Link>
+            {soloBlock}
           </div>
         ) : captainTeams.length === 0 ? (
           <div className="border border-line/70 bg-black/25 px-4 py-5 text-center">
             <ShieldCheck className="mx-auto h-6 w-6 text-muted" />
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              当前账号是队员身份，仅队长可以代表战队提交报名。请联系队长操作，或在战队页确认队内角色。
+              队员身份由队长提交报名。
             </p>
             <Link to="/teams" className="mt-3 block">
               <Button variant="secondary" size="sm" className="w-full">
                 查看我的战队
               </Button>
             </Link>
+            {soloBlock}
           </div>
         ) : (
           <>
@@ -572,8 +609,10 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             </Button>
 
             <p className="text-center font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-              下一步确认阵容和联系 QQ，资料自动带出
+              下一步确认上场阵容
             </p>
+
+            {soloBlock}
 
             <RegistrationFormDialog
               open={formOpen}
@@ -587,10 +626,31 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           </>
         )}
 
-        <p className="border-t border-line/60 pt-3 font-mono text-[12px] leading-relaxed tracking-[0.1em] text-muted">
-          仅队长可代队报名；名额上限 {tournament.maxTeams} 队，满员后自动进入候补。
-          不用签到，房间码开赛前 5 分钟对已确认的队伍解锁。
-        </p>
+        <Dialog
+          open={soloOpen}
+          onOpenChange={setSoloOpen}
+          title="单人报名"
+          description="没有队也能报，以个人身份进报名池。"
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setSoloOpen(false)}>
+                取消
+              </Button>
+              <Button disabled={soloMutation.isPending} onClick={() => soloMutation.mutate()}>
+                {soloMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                确认报名
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm leading-relaxed text-muted">
+            以
+            <span className="mx-1 font-display text-ink">
+              {user?.nickname || user?.username || "你"}
+            </span>
+            的身份提交报名？
+          </p>
+        </Dialog>
       </CardContent>
     </Card>
   );

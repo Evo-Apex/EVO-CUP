@@ -287,15 +287,32 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 	if err != nil {
 		return nil, err
 	}
-	next, needSlotCheck, err := planRegistrationTransition(reg.Status, normalized, confirmedCount, t.MaxTeams)
+	next, needSlotCheck, err := planRegistrationTransition(reg.Status, normalized, confirmedCount, publicTeamCapacity(t))
 	if err != nil {
 		return nil, err
+	}
+
+	// 单人报名（波 P24）不走分配器：单人名额按数据库数——
+	// select 时单人正选 < SoloCap 进正选，超了落单人候补。
+	if normalized == ActionSelect && reg.Solo {
+		var soloConfirmed int64
+		if err := s.DB.Model(&model.Registration{}).
+			Where("tournament_id = ? AND solo = ? AND status = ?", t.ID, true, model.RegConfirmed).
+			Count(&soloConfirmed).Error; err != nil {
+			return nil, err
+		}
+		if int(soloConfirmed) < soloCapOrDefault(t.SoloCap) {
+			next = model.RegConfirmed
+		} else {
+			next = model.RegWaitlist
+		}
+		needSlotCheck = false
 	}
 
 	previous := reg.Status
 	// 波 P23 select：候补队列里的队先摘出队列再要位——Reserve 对已注册的队伍
 	// 是幂等返回既有状态，不先摘掉，名额空出来它也升不上正选。
-	if normalized == ActionSelect && previous == model.RegWaitlist && s.Alloc != nil {
+	if normalized == ActionSelect && previous == model.RegWaitlist && !reg.Solo && s.Alloc != nil {
 		if _, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID); allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
 			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
 		}
@@ -306,7 +323,7 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 	// plan 看的是数据库快照，分配器看的是实时容量，两者冲突时以能真正防止超卖的一方为准。
 	slotReserved := false
 	if needSlotCheck && s.Alloc != nil {
-		outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
+		outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, publicTeamCapacity(t))
 		if allocErr != nil {
 			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
 		}
@@ -324,12 +341,18 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 	occupiedSlot := previous == model.RegConfirmed || previous == model.RegWaitlist
 	// bench（移回池子）与判罚移出同一性质：正选被移同样触发候补自动递补。
 	releasing := next == model.RegDisqualified || next == model.RegWithdrawn || normalized == ActionBench
-	if occupiedSlot && releasing && s.Alloc != nil {
+	if occupiedSlot && releasing && !reg.Solo && s.Alloc != nil {
 		teamID, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
 		if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
 			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
 		}
 		promoted = teamID
+	}
+	// 单人位释放（波 P24）：不走分配器，单人候补队首自动递补。
+	if reg.Solo && occupiedSlot && releasing {
+		if promotedID := s.promoteNextSoloRegistration(t.ID, reg.ID); promotedID != "" {
+			promoted = promotedID
+		}
 	}
 
 	// 候补位次先置 0，事务提交后统一重排。
@@ -354,7 +377,7 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 			if slotReserved {
 				_, _ = s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
 			} else if occupiedSlot && releasing {
-				_, _ = s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, t.MaxTeams)
+				_, _ = s.Alloc.Reserve(s.ctx(), t.ID, reg.TeamID, publicTeamCapacity(t))
 			}
 		}
 		return nil, ErrFromDB(err, "更新报名状态失败")
@@ -371,7 +394,7 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 	// 候补位次是队列的镜面：只要这次操作动了队列（恢复进候补、从候补里摘人、
 	// bench 正选触发递补），就要按分配器的真实顺序重排一次，
 	// 否则列表里会出现两个「第 2 位」。
-	if next == model.RegWaitlist || (previous == model.RegWaitlist && releasing) || promoted != "" {
+	if next == model.RegWaitlist || (previous == model.RegWaitlist && releasing) || promoted != "" || reg.Solo {
 		s.syncWaitlistPositions(t.ID)
 	}
 	s.InvalidateTournaments(t.ID)

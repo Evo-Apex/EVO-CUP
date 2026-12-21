@@ -503,6 +503,10 @@ type Team struct {
 	CaptainID   string `gorm:"type:uuid;index;not null" json:"captainId"`
 	// InviteCode 保留列以兼容历史数据；入队流程已改为「申请 → 队长同意」，前端不再展示邀请码。
 	InviteCode string `gorm:"size:8;uniqueIndex;not null" json:"inviteCode,omitempty"`
+	// SoloOwnerID 是单人报名的归属玩家（波 P24）：非空 = 这个队是某人的「单人队」
+	// （队名取玩家昵称、tag 固定 SOLO、队长就是本人），一人一队跨赛事复用。
+	// 部分唯一索引 idx_teams_solo_owner 兜底（见 database/db.go 与 0028 迁移）。
+	SoloOwnerID string `gorm:"size:64;not null;default:'';index" json:"soloOwnerId,omitempty"`
 	// VerifyStatus 是赛事组对战队资料（队名/缩写/队徽）的审核状态。
 	VerifyStatus VerifyStatus `gorm:"size:16;not null;default:none;index" json:"verifyStatus"`
 	VerifyNote   string       `gorm:"size:300" json:"verifyNote"`
@@ -600,6 +604,15 @@ type Tournament struct {
 	// 报满 1/20 的压迫感会劝退队伍，池子先收人，管理员事后圈定名单再公布。
 	// 管理员圈完名单按「公布名单」后写时间戳，名单 + 候补对外可见。
 	RosterPublishedAt *time.Time `json:"rosterPublishedAt"`
+	// PublicTeamSlots 公开报名名额（波 P24）：0 = 不限（跟 MaxTeams 一样）。
+	// 例：MaxTeams=20、PublicTeamSlots=15 → 公开池子圈正选最多 15 支，
+	// 剩下 5 格留给后台直接添加的自己人（adminRegisterTeam 仍按 MaxTeams 判位）。
+	PublicTeamSlots int `gorm:"not null;default:0" json:"publicTeamSlots"`
+	// SoloEnabled 单人报名开关（波 P24）：开了之后没有队的玩家也能以个人身份报名，
+	// 名额口径从「队」换成「人」。
+	SoloEnabled bool `gorm:"not null;default:false" json:"soloEnabled"`
+	// SoloCap 单人名额（波 P24）：单人正选上限，满了落单人候补，缺省 60。
+	SoloCap int `gorm:"not null;default:60" json:"soloCap"`
 	Format               Format     `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。
@@ -664,6 +677,10 @@ type Registration struct {
 	// Slot 是赛位类型：main 占正赛名额（分配器判位），substitute 是替补——
 	// 不占名额、不进候补队列，正队没来时由后台「替补顶上」晋升回 main。
 	Slot        string `gorm:"size:16;not null;default:main" json:"slot"`
+	// Solo 单人报名（波 P24）：true 时 TeamID 指向报名玩家专属的单人队
+	// （Team.SoloOwnerID = 该玩家），名额按「人」数走 SoloCap 而不进分配器——
+	// select 数单人正选数判位，bench / 退赛释放后由单人候补队首递补。
+	Solo bool `gorm:"not null;default:false" json:"solo"`
 	WaitlistPos int    `gorm:"not null;default:0" json:"waitlistPos"`
 	// IsCheckedIn / CheckedInAt：2026-12-15 取消签到后不再写、也不再读，列留着保存以前的记录。
 	IsCheckedIn bool       `gorm:"not null;default:false" json:"isCheckedIn"`
