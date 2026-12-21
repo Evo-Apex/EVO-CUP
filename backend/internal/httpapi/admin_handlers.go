@@ -78,6 +78,16 @@ func (h *adminHandler) teamStats(c *gin.Context) {
 	respondOK(c, http.StatusOK, rows)
 }
 
+// legendStats 常用传奇统计（波 P21）：范围内传奇被选次数 + 场均名次 + 夺冠率 + 总击杀。
+func (h *adminHandler) legendStats(c *gin.Context) {
+	rows, err := h.svc.AdminLegendStats(c.Query("tournamentId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, rows)
+}
+
 // users 返回用户列表，q 支持用户名/邮箱/EA ID 模糊匹配。
 func (h *adminHandler) users(c *gin.Context) {
 	// 服务端分页：limit / offset 翻页，role 过滤角色，回包带 total 与角色分布

@@ -1168,3 +1168,14 @@ export interface EloAdjustmentInput {
   delta: number;
   reason: string;
 }
+
+/** 常用传奇统计行（波 P21）：一个传奇在赛事里被选多少次 + 场均名次 + 夺冠率 + 总击杀。 */
+export interface AdminLegendStatRow {
+  key: string;
+  name: string;
+  icon: string;
+  picks: number;
+  avgPlacement: number;
+  winRate: number;
+  kills: number;
+}

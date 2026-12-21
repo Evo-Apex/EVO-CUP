@@ -475,3 +475,85 @@ func (s *Service) AdminTeamStats(tournamentID string) ([]AdminTeamStatRow, error
 	})
 	return rows, nil
 }
+
+// ---- 常用传奇统计（波 P21）----
+
+// AdminLegendStatRow 一个传奇在赛事里的使用情况：被选多少次、场均名次、夺冠率、总击杀。
+type AdminLegendStatRow struct {
+	Key          string  `json:"key"`
+	Name         string  `json:"name"`
+	Icon         string  `json:"icon"`
+	Picks        int64   `json:"picks"`
+	AvgPlacement float64 `json:"avgPlacement"`
+	WinRate      float64 `json:"winRate"`
+	Kills        int64   `json:"kills"`
+}
+
+// AdminLegendStats 把 match_legend_picks 按传奇聚合，join match_results 拿名次/击杀算场均名次、
+// 夺冠率（名次 1 的占比）与总击杀。裁判录分时选填的传奇，这里统计「哪个传奇被选最多、用了赢没赢」。
+func (s *Service) AdminLegendStats(tournamentID string) ([]AdminLegendStatRow, error) {
+	var picks []model.MatchLegendPick
+	pq := s.DB.Model(&model.MatchLegendPick{})
+	if tournamentID != "" {
+		pq = pq.Where("tournament_id = ?", tournamentID)
+	}
+	if err := pq.Find(&picks).Error; err != nil {
+		return nil, err
+	}
+	var results []model.MatchResult
+	rq := s.DB.Model(&model.MatchResult{})
+	if tournamentID != "" {
+		rq = rq.Where("tournament_id = ?", tournamentID)
+	}
+	if err := rq.Find(&results).Error; err != nil {
+		return nil, err
+	}
+	resultByKey := make(map[string]model.MatchResult, len(results))
+	for _, r := range results {
+		resultByKey[r.MatchID+"|"+r.TeamID] = r
+	}
+
+	type legendAgg struct {
+		picks    int64
+		placeSum float64
+		wins     int64
+		kills    int64
+	}
+	byLegend := make(map[string]*legendAgg)
+	for _, p := range picks {
+		a := byLegend[p.Legend]
+		if a == nil {
+			a = &legendAgg{}
+			byLegend[p.Legend] = a
+		}
+		a.picks++
+		if r, ok := resultByKey[p.MatchID+"|"+p.TeamID]; ok {
+			a.placeSum += float64(r.Placement)
+			if r.Placement == 1 {
+				a.wins++
+			}
+			a.kills += int64(r.Kills)
+		}
+	}
+
+	rows := make([]AdminLegendStatRow, 0, len(byLegend))
+	for key, a := range byLegend {
+		legend, _ := model.LegendByKey(key)
+		rows = append(rows, AdminLegendStatRow{
+			Key:          key,
+			Name:         legend.Name,
+			Icon:         legend.Icon,
+			Picks:        a.picks,
+			AvgPlacement: a.placeSum / float64(a.picks),
+			WinRate:      float64(a.wins) / float64(a.picks),
+			Kills:        a.kills,
+		})
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Picks != rows[j].Picks {
+			return rows[i].Picks > rows[j].Picks
+		}
+		return rows[i].Kills > rows[j].Kills
+	})
+	return rows, nil
+}

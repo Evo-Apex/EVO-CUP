@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Pencil, Search, X } from "lucide-react";
+import { Pencil, Search, Sparkles, X } from "lucide-react";
 
 import { AdminStatsStrip } from "@/admin/components/AdminStats";
 import {
@@ -23,12 +23,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/form";
+import { LegendIcon } from "@/components/LegendIcon";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type {
+  AdminLegendStatRow,
   AdminMatchResultRow,
   AdminPlayerStatRow,
   AdminPlayerStatsResponse,
@@ -478,6 +480,7 @@ function TeamsView({ selected }: { selected: string }) {
 function MatchesView({ selected, onInvalidate }: { selected: string; onInvalidate: () => void }) {
   const [q, setQ] = useState("");
   const [editRow, setEditRow] = useState<AdminMatchResultRow | null>(null);
+  const [showLegendStats, setShowLegendStats] = useState(false);
   const matchQuery = useQuery({
     queryKey: qk.admin("match-results", `${selected || "all"}|${q}`),
     queryFn: () =>
@@ -511,6 +514,9 @@ function MatchesView({ selected, onInvalidate }: { selected: string; onInvalidat
             className="h-9 pl-8 text-[13px]"
           />
         </div>
+        <Button size="sm" variant="outline" onClick={() => setShowLegendStats(true)}>
+          <Sparkles className="h-3.5 w-3.5" /> 传奇统计
+        </Button>
         <Meta className="ml-auto">
           命中 <span className="text-ink">{rows.length}</span> 条
         </Meta>
@@ -591,6 +597,10 @@ function MatchesView({ selected, onInvalidate }: { selected: string; onInvalidat
           }}
           onDone={onInvalidate}
         />
+      ) : null}
+
+      {showLegendStats ? (
+        <LegendStatsDialog tournamentID={selected} onOpenChange={setShowLegendStats} />
       ) : null}
     </Panel>
   );
@@ -780,6 +790,68 @@ function MatchResultEditDialog({
             {mut.error instanceof Error ? mut.error.message : "改分失败"}
           </p>
         ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+/* ---------------- 常用传奇统计弹窗（波 P21） ---------------- */
+
+function LegendStatsDialog({
+  tournamentID,
+  onOpenChange,
+}: {
+  tournamentID: string;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const statsQuery = useQuery({
+    queryKey: qk.admin("legend-stats", tournamentID || "all"),
+    queryFn: () => api.get<AdminLegendStatRow[]>(`/admin/legend-stats?tournamentId=${encodeURIComponent(tournamentID)}`),
+  });
+  const rows = statsQuery.data ?? [];
+  const maxPicks = Math.max(1, ...rows.map((r) => r.picks));
+
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title="常用传奇统计"
+      description="范围内传奇被选次数、场均名次、夺冠率（名次 1 的占比）与总击杀。裁判录分时每队每人选填的传奇，看哪个被选最多、用了赢没赢。"
+      className="max-w-2xl"
+    >
+      <div className="max-h-[70vh] overflow-y-auto p-5">
+        {statsQuery.isLoading ? (
+          <SkeletonRows rows={6} />
+        ) : rows.length === 0 ? (
+          <EmptyBlock
+            title="还没有传奇数据"
+            hint="录分时每队每人选填传奇之后，这里统计使用率与胜率。"
+          />
+        ) : (
+          <div className="space-y-2">
+            {rows.map((row) => (
+              <div key={row.key} className="flex items-center gap-3 border border-line/60 p-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center border border-line bg-black/40">
+                  <LegendIcon icon={row.icon} className="h-6 w-6 text-ink" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[13px] font-medium text-ink">{row.name}</span>
+                    <span className="shrink-0 font-mono text-[12px] tabular-nums text-muted">{row.picks} 次</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 bg-line/40">
+                    <div className="h-full bg-ember" style={{ width: `${(row.picks / maxPicks) * 100}%` }} />
+                  </div>
+                  <div className="mt-1.5 flex gap-4 font-mono text-[11px] tabular-nums text-muted">
+                    <span>场均 #{row.avgPlacement.toFixed(1)}</span>
+                    <span>夺冠率 {(row.winRate * 100).toFixed(0)}%</span>
+                    <span>击杀 {row.kills}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </Dialog>
   );
