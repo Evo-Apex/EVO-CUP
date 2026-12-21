@@ -14,6 +14,7 @@ import type { RegistrationRosterEntry, RosterVerifyBrief, TeamView, VerifyStatus
 
 import { ScreenshotThumb, ScreenshotZoom } from "./PlayerVerificationPanel";
 import type { ShotPreview } from "./PlayerVerificationPanel";
+import { TeamStatsPanel } from "./TeamStatsPanel";
 import { VerifyBadge } from "./verifyStatus";
 
 /**
@@ -77,6 +78,7 @@ export function TeamReviewDialog({
   row,
   team,
   tournamentTitle,
+  tournamentId,
   open,
   onOpenChange,
   onDone,
@@ -84,6 +86,8 @@ export function TeamReviewDialog({
   row: ReviewRegRow | null;
   team: TeamView | null;
   tournamentTitle: string;
+  /** 波 P16：赛事 id，战绩面板按它 + 战队 id 拉逐局与个人数据。 */
+  tournamentId?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
@@ -266,6 +270,9 @@ export function TeamReviewDialog({
               })}
             </ul>
           </div>
+
+          {/* 波 P16：审核材料下面直接摆战绩——逐局成绩 + 每位队员的出场 / 传奇 / 个人累计。 */}
+          <TeamStatsPanel tournamentId={tournamentId} teamId={team?.id ?? null} />
 
           <div>
             <Label htmlFor="review-note">审核备注（要求补充时必填，随通知发给队长）</Label>

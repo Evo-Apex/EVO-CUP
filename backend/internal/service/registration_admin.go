@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -765,7 +766,17 @@ func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 	for _, member := range team.Members {
 		ids = append(ids, member.UserID)
 	}
-	roster, rosterErr := rosterFromPlayers(&team, ids, nil)
+	// 波 P16：开了雇佣兵的赛事，后台添加 / 受邀 / 自动报名三条路也要把本队生效中的
+	// 雇佣兵（最多 2 名）并进初始阵容——以前这里只拿队员建 roster，队长临时加的
+	// 雇佣兵全丢在名单外。按 UserID 排序取，保证每次加进来的是同一批人。
+	var mercMap map[string]*model.User
+	if t.MercenaryEnabled {
+		if mercMap, err = s.activeMercenaryUsers(team.ID); err != nil {
+			mercMap = nil
+		}
+	}
+	ids = append(ids, sortedMercenaryIDs(mercMap, maxMercenariesPerRoster)...)
+	roster, rosterErr := rosterFromPlayers(&team, ids, mercMap)
 	if rosterErr != nil {
 		// 人数闸是运营判断：不够也先收进名单，roster 按队员原样快照。
 		roster = make([]model.RosterEntry, 0, len(team.Members))
@@ -845,7 +856,23 @@ func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 			return nil, err
 		}
 	}
+	// 波 P16：后台路径也和选手侧报名同口径，给阵容里的雇佣兵登记「在借」。
+	s.registerMercenaryLoans(t, &team, roster)
 	// 波 P11：后台手动添加也要过满员闸——加满自动截止报名。
 	s.maybeCloseRegistrationFull(t)
 	return s.adminRegistrationView(t, &reg), nil
+}
+
+// sortedMercenaryIDs 把雇佣兵 map 的 UserID 排序后取前 limit 个。
+// 波 P16：后台建 roster 用；map 遍历是随机的，不排序每次加进来的雇佣兵都不一样。
+func sortedMercenaryIDs(merc map[string]*model.User, limit int) []string {
+	ids := make([]string, 0, len(merc))
+	for id := range merc {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	if len(ids) > limit {
+		ids = ids[:limit]
+	}
+	return ids
 }

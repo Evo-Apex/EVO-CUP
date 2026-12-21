@@ -9,6 +9,7 @@ import type { RosterVerifyBrief, TeamView } from "@/lib/types";
 import { EmptyBlock, Meta, TD, TH, THead, TR, TableWrap } from "./AdminKit";
 import { ImageLightbox } from "./ImageLightbox";
 import { ReviewBadge } from "./TeamReviewDialog";
+import { TeamStatsPanel } from "./TeamStatsPanel";
 
 /**
  * 战队档案弹窗：赛事战队管理里点队名开的那一层。
@@ -49,10 +50,13 @@ function formatStableDate(value: string | null | undefined): string {
 export function TeamDossierDialog({
   team,
   reg,
+  tournamentId,
   open,
   onOpenChange,
 }: {
   team: TeamView | null;
+  /** 波 P16：赛事 id，战绩面板按它 + 战队 id 拉逐局与个人数据。 */
+  tournamentId?: string | null;
   reg?: {
     status: string;
     contactQq?: string;
@@ -237,6 +241,9 @@ export function TeamDossierDialog({
               </tbody>
             </table>
           </TableWrap>
+
+          {/* 波 P16：逐局成绩 + 选手战绩，打开才拉。 */}
+          <TeamStatsPanel tournamentId={tournamentId} teamId={team.id} />
         </div>
       ) : (
         <p className="py-4 text-[12px] text-muted">战队数据加载中…</p>

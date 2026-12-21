@@ -580,19 +580,26 @@ type Tournament struct {
 	// tournament_maps.go 的模式白名单，空串 = 没选。白名单本身就是上限
 	// （大逃杀六图 / 竞技场六图 / 娱乐并集十二图），不再另设张数限制。
 	// 191 够娱乐十二图全勾（12×12+11=155）。
-	Map      string `gorm:"size:191;not null;default:''" json:"map"`
+	Map string `gorm:"size:191;not null;default:''" json:"map"`
 	// MatchMaps 是逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图
 	// id（空段 = 该局不指定，建局时回落地图池第一张或手动传）。段数 = 总局数，
 	// CreateMatch / CreateMatchForCaptain 按局号自动填进 matches.map_name。
 	MatchMaps string `gorm:"size:600;not null;default:''" json:"matchMaps"`
-	TeamSize int    `gorm:"not null;default:3" json:"teamSize"`
+	TeamSize  int    `gorm:"not null;default:3" json:"teamSize"`
 	// MercenaryEnabled 是否允许雇佣兵临时补位（每队首发最多 2 名雇佣兵）。
 	MercenaryEnabled bool `gorm:"not null;default:false" json:"mercenaryEnabled"`
 	// ReviewRequired 报名审核闸（波 L）：低段位赛要人工过队长材料。
 	// 开了之后队长侧新报名先落「待审核」且不占名额，后台 review-approve
 	// 之后才向分配器要位置；驳回 / 要求补充可由队长原地重新提交。
-	ReviewRequired bool   `gorm:"not null;default:false" json:"reviewRequired"`
-	Format         Format `gorm:"size:16;not null;default:points" json:"format"`
+	ReviewRequired bool `gorm:"not null;default:false" json:"reviewRequired"`
+	// RegistrationMode 报名关闭方式（波 P16）：fill = 报满自动截止（波 P11 老行为，
+	// 单向门）；deadline = 只在截止时间关——报满转候补，审核剔除释放席位后
+	// 后面的人还能继续报、候补还能继续补，不会一刀切到「报名截止」。
+	RegistrationMode string `gorm:"size:16;not null;default:fill" json:"registrationMode"`
+	// RegistrationDeadline 显式报名截止时间（波 P16）：nil = 没设，按开赛前 3 小时算。
+	// 设了之后所有「报名是否截止」的闸（报名、落点抽签、选点推进）都读它。
+	RegistrationDeadline *time.Time `json:"registrationDeadline"`
+	Format               Format     `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。
 	ScoringMode ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`

@@ -295,6 +295,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.PATCH("/tournaments/:id", tournaments.update)
 	admin.DELETE("/tournaments/:id", tournaments.remove)
 	admin.POST("/tournaments/:id/clone", tournaments.clone)
+	admin.GET("/tournaments/:id/team-stats", tournaments.teamStats)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
 	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
 	admin.POST("/matches/:id/results", tournaments.submitResults)

@@ -42,6 +42,34 @@ func registrationCloseTime(startsAt time.Time) time.Time {
 	return startsAt.Add(-registrationCloseLead)
 }
 
+// 报名关闭方式（波 P16）：fill = 报满自动截止（波 P11 老行为）；
+// deadline = 只在截止时间关，报满转候补，审核剔除释放席位后还能继续补。
+const (
+	RegModeFill     = "fill"
+	RegModeDeadline = "deadline"
+)
+
+// effectiveRegistrationClose 是「报名截止」的唯一口径（波 P16）：设了显式截止时间
+// 就读它，没设按开赛前 3 小时。报名闸、定时闸、落点抽签、选点推进全走这里。
+func effectiveRegistrationClose(t *model.Tournament) time.Time {
+	if t != nil && t.RegistrationDeadline != nil {
+		return *t.RegistrationDeadline
+	}
+	return registrationCloseTime(t.StartsAt)
+}
+
+// normalizeRegistrationMode 校验报名关闭方式（波 P16），缺省 fill。
+func normalizeRegistrationMode(raw *string) (string, error) {
+	mode := RegModeFill
+	if raw != nil && strings.TrimSpace(*raw) != "" {
+		mode = strings.TrimSpace(*raw)
+	}
+	if mode != RegModeFill && mode != RegModeDeadline {
+		return "", BadRequest("报名关闭方式只能是「报满截止」或「截止时间」")
+	}
+	return mode, nil
+}
+
 type CreateTournamentInput struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
@@ -58,9 +86,13 @@ type CreateTournamentInput struct {
 	// 默认开启会让社区赛的阵容悄悄混进非本队选手。
 	MercenaryEnabled bool `json:"mercenaryEnabled"`
 	// ReviewRequired 报名审核闸：开了之后新报名先审后占位（波 L）。
-	ReviewRequired bool   `json:"reviewRequired"`
-	MaxTeams       int    `json:"maxTeams"`
-	Format         string `json:"format"`
+	ReviewRequired bool `json:"reviewRequired"`
+	// RegistrationMode 报名关闭方式（波 P16）：fill 报满截止（缺省）/ deadline 截止时间。
+	RegistrationMode *string `json:"registrationMode"`
+	// RegistrationDeadline 显式报名截止时间（波 P16）：nil = 开赛前 3 小时。
+	RegistrationDeadline *time.Time `json:"registrationDeadline"`
+	MaxTeams             int        `json:"maxTeams"`
+	Format               string     `json:"format"`
 	// ScoringMode 是历史字段（algs / elo），仅为兼容旧客户端保留：
 	// ELO 归位后任何赛事录分都会结算个人 Elo，这个字段不再影响结算、
 	// 也不再写库；新前端不再提交它。
@@ -104,10 +136,13 @@ type TournamentPatch struct {
 	TeamSize *int    `json:"teamSize"`
 	// MercenaryEnabled 用 *bool：false 是「关掉雇佣兵」这个明确动作，
 	// 值语义会把「没传」和「传了 false」压成同一件事，运营就永远关不掉。
-	MercenaryEnabled *bool   `json:"mercenaryEnabled"`
-	ReviewRequired   *bool   `json:"reviewRequired"`
-	MaxTeams         *int    `json:"maxTeams"`
-	Format           *string `json:"format"`
+	MercenaryEnabled *bool `json:"mercenaryEnabled"`
+	ReviewRequired   *bool `json:"reviewRequired"`
+	// RegistrationMode / RegistrationDeadline 报名关闭方式（波 P16）：传了才改。
+	RegistrationMode     *string    `json:"registrationMode"`
+	RegistrationDeadline *time.Time `json:"registrationDeadline"`
+	MaxTeams             *int       `json:"maxTeams"`
+	Format               *string    `json:"format"`
 	// ScoringMode 是历史字段，仅为兼容旧客户端保留：ELO 结算已经不再
 	// 依赖它（见 service/elo.go 的 eloApplies），这里既不校验也不写库。
 	ScoringMode         *string `json:"scoringMode"`
@@ -179,14 +214,17 @@ type TournamentView struct {
 	CoverURL    string    `json:"coverUrl"`
 	Brand       string    `json:"brand"`
 	StartsAt    time.Time `json:"startsAt"`
-	// RegistrationClosesAt 报名截止时间（开赛前 3 小时）。
+	// RegistrationClosesAt 报名截止时间（波 P16：设了显式截止时间读它，否则开赛前 3 小时）。
 	RegistrationClosesAt time.Time `json:"registrationClosesAt"`
-	MaxTeams             int       `json:"maxTeams"`
-	Kind                 string    `json:"kind"`
-	KindLabel            string    `json:"kindLabel"`
-	Mode                 string    `json:"mode"`
-	ModeLabel            string    `json:"modeLabel"`
-	TeamSize             int       `json:"teamSize"`
+	// RegistrationMode / RegistrationDeadline 报名关闭方式（波 P16）。
+	RegistrationMode     string     `json:"registrationMode"`
+	RegistrationDeadline *time.Time `json:"registrationDeadline"`
+	MaxTeams             int        `json:"maxTeams"`
+	Kind                 string     `json:"kind"`
+	KindLabel            string     `json:"kindLabel"`
+	Mode                 string     `json:"mode"`
+	ModeLabel            string     `json:"modeLabel"`
+	TeamSize             int        `json:"teamSize"`
 	// MercenaryEnabled 决定本场赛事接不接受雇佣兵报名（阵容条目带 mercenary=true）。
 	MercenaryEnabled bool   `json:"mercenaryEnabled"`
 	Format           string `json:"format"`
@@ -212,7 +250,7 @@ type TournamentView struct {
 	LandingLead    int      `json:"landingLead"`
 	LandingSeconds int      `json:"landingSeconds"`
 	// Map 是本场地图（波 P10）：模式白名单里的 id，空串 = 没选。
-	Map              string            `json:"map"`
+	Map string `json:"map"`
 	// MatchMaps 是逐局地图排期（波 P15）：位置串，第 i 段 = 第 i+1 局 的地图 id。
 	MatchMaps        string            `json:"matchMaps"`
 	Status           string            `json:"status"`
@@ -271,6 +309,10 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		return nil, err
 	}
 	maxTeams, err := normalizeTournamentMaxTeams(in.MaxTeams, mode)
+	if err != nil {
+		return nil, err
+	}
+	regMode, err := normalizeRegistrationMode(in.RegistrationMode)
 	if err != nil {
 		return nil, err
 	}
@@ -373,26 +415,28 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		Mode:            mode,
 		TeamSize:        teamSize,
 		// 是否接受雇佣兵由建赛人显式勾选，缺省关闭（见 CreateTournamentInput 的说明）。
-		MercenaryEnabled:    in.MercenaryEnabled,
-		ReviewRequired:      in.ReviewRequired,
-		Format:              format,
-		MinAverageElo:       in.MinAverageElo,
-		EloEnabled:          eloEnabled,
-		EloWeight:           eloWeight,
-		MatchPointThreshold: threshold,
-		KillsCapPerMatch:    in.KillsCapPerMatch,
-		TotalMatches:        totalMatches,
-		CustomPoints:        custom,
-		RewardType:          rewardType,
-		Rewards:             rewards,
-		RoomCode:            strings.TrimSpace(in.RoomCode),
-		Map:                 mapID,
-		MatchMaps:           matchMaps,
-		LandingMode:         landing.Mode,
-		LandingMaps:         landing.Maps,
-		LandingOrder:        landing.Order,
-		LandingLead:         landing.Lead,
-		LandingSeconds:      landing.Seconds,
+		MercenaryEnabled:     in.MercenaryEnabled,
+		ReviewRequired:       in.ReviewRequired,
+		RegistrationMode:     regMode,
+		RegistrationDeadline: in.RegistrationDeadline,
+		Format:               format,
+		MinAverageElo:        in.MinAverageElo,
+		EloEnabled:           eloEnabled,
+		EloWeight:            eloWeight,
+		MatchPointThreshold:  threshold,
+		KillsCapPerMatch:     in.KillsCapPerMatch,
+		TotalMatches:         totalMatches,
+		CustomPoints:         custom,
+		RewardType:           rewardType,
+		Rewards:              rewards,
+		RoomCode:             strings.TrimSpace(in.RoomCode),
+		Map:                  mapID,
+		MatchMaps:            matchMaps,
+		LandingMode:          landing.Mode,
+		LandingMaps:          landing.Maps,
+		LandingOrder:         landing.Order,
+		LandingLead:          landing.Lead,
+		LandingSeconds:       landing.Seconds,
 		// 波 P11：社区娱乐 / 竞技场由队长直接拉起，不经过「筹备中」——
 		// 建完即报名中，满了自动截止、到点自动开赛；官方赛和后台建赛仍先筹备。
 		Status:    initialTournamentStatus(kind, mode),
@@ -402,7 +446,8 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		return nil, err
 	}
 	// 波 P11：队长建赛默认把自己战队加进去，不用自己邀请自己。
-	s.autoRegisterCaptainTeam(tournament, adminID)
+	// 波 P16：挪去 CreateOrganizerTournament 的队长申办分支——管理员 / 维护员在后台
+	// 建赛时创建者往往只是工作人员，自己的队不该被静默塞进参赛名单。
 	s.InvalidateTournaments(tournament.ID)
 	view, _, err := s.TournamentDetail(tournament.ID, "")
 	return view, err
@@ -775,6 +820,21 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		// 直接写布尔列：已经提交过、带 mercenary=true 的阵容不做回收，
 		// 关掉只是「此后新报名 / 改报名不再接受」，历史报名资料属于已发生的事实。
 		updates["mercenary_enabled"] = *patch.MercenaryEnabled
+	}
+	if patch.RegistrationMode != nil {
+		mode, modeErr := normalizeRegistrationMode(patch.RegistrationMode)
+		if modeErr != nil {
+			return nil, modeErr
+		}
+		updates["registration_mode"] = mode
+	}
+	if patch.RegistrationDeadline != nil {
+		// 波 P16：JSON null / 零值时间 = 清除显式截止时间（回到开赛前 3 小时）。
+		if patch.RegistrationDeadline.IsZero() {
+			updates["registration_deadline"] = nil
+		} else {
+			updates["registration_deadline"] = patch.RegistrationDeadline.UTC()
+		}
 	}
 	if patch.TotalMatches != nil {
 		if *patch.TotalMatches < 1 || *patch.TotalMatches > 20 {
@@ -1155,7 +1215,9 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			CoverURL:             t.CoverURL,
 			Brand:                t.Brand,
 			StartsAt:             t.StartsAt,
-			RegistrationClosesAt: registrationCloseTime(t.StartsAt),
+			RegistrationClosesAt: effectiveRegistrationClose(t),
+			RegistrationMode:     t.RegistrationMode,
+			RegistrationDeadline: t.RegistrationDeadline,
 			MaxTeams:             t.MaxTeams,
 			Kind:                 string(kindOrDefault(t.Kind)),
 			KindLabel:            kindOrDefault(t.Kind).Label(),
@@ -1348,7 +1410,9 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		Description:          t.Description,
 		CoverURL:             t.CoverURL,
 		StartsAt:             t.StartsAt,
-		RegistrationClosesAt: registrationCloseTime(t.StartsAt),
+		RegistrationClosesAt: effectiveRegistrationClose(t),
+		RegistrationMode:     t.RegistrationMode,
+		RegistrationDeadline: t.RegistrationDeadline,
 		MaxTeams:             t.MaxTeams,
 		Kind:                 string(kindOrDefault(t.Kind)),
 		KindLabel:            kindOrDefault(t.Kind).Label(),
@@ -1481,8 +1545,10 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		return nil, Conflict("当前不在报名阶段")
 	}
 	// 定时任务每 30 秒才把状态切到「报名已截止」，这里按时间再拦一道。
-	if !time.Now().UTC().Before(registrationCloseTime(t.StartsAt)) {
-		return nil, Conflict("报名已截止（开赛前 3 小时截止）")
+	// 波 P16：设了显式截止时间就读它；报满截止的模式不再被满员闸一刀切
+	// （maybeCloseRegistrationFull 只对 fill 模式生效），所以这里只拦时间。
+	if !time.Now().UTC().Before(effectiveRegistrationClose(t)) {
+		return nil, Conflict("报名已截止（%s 截止）", effectiveRegistrationClose(t).Format("1 月 2 日 15:04"))
 	}
 
 	teamID := strings.TrimSpace(in.TeamID)
@@ -2505,9 +2571,13 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		CheckinOpensAt:  registrationCloseTime(startsAt), // 旧列名：现在存报名截止时间
 		CheckinClosesAt: startsAt.Add(-roomCodeLead),     // 旧列名：现在存房间码解锁时间
 		MaxTeams:        maxTeams,
-		Kind:            kindOrDefault(src.Kind),
-		Mode:            mode,
-		TeamSize:        teamSizeOrDefault(src.TeamSize),
+		// 报名关闭方式与显式截止时间跟着副本走（波 P16）：复制一场截止模式的
+		// 比赛，规则原样带过去，不用重新设。
+		RegistrationMode:     src.RegistrationMode,
+		RegistrationDeadline: src.RegistrationDeadline,
+		Kind:                 kindOrDefault(src.Kind),
+		Mode:                 mode,
+		TeamSize:             teamSizeOrDefault(src.TeamSize),
 		// 雇佣兵开关属于赛事规则（跟赛制一类），不是「已发生的事实」，
 		// 因此要随副本一起复制；否则复刻一场雇佣兵赛会变回默认关闭。
 		MercenaryEnabled: src.MercenaryEnabled,

@@ -131,12 +131,22 @@ export function useTournamentStream(id: string | undefined): TournamentStreamSta
       void queryClient.invalidateQueries({ queryKey: qk.matches(streamId) });
     };
 
+    const handleLanding = (event: Event) => {
+      const message = event as MessageEvent<string>;
+      const data = parseJson<unknown>(message.data);
+      stamp();
+      // 波 P16：选点 / 回来 / 重抽的广播——落点板立刻换新轮次，
+      // 不再等 2 秒轮询；旧板子上连点会撞「还没轮到你们队」。
+      if (data) queryClient.setQueryData(["landing", streamId], data);
+    };
+
     source.addEventListener("open", handleOpen);
     source.addEventListener("error", handleError);
     source.addEventListener("standings", handleStandings);
     source.addEventListener("tournament", handleTournament);
     source.addEventListener("registration", handleRegistration);
     source.addEventListener("match", handleMatch);
+    source.addEventListener("landing", handleLanding);
 
     return () => {
       alive = false;
@@ -146,6 +156,7 @@ export function useTournamentStream(id: string | undefined): TournamentStreamSta
       source.removeEventListener("tournament", handleTournament);
       source.removeEventListener("registration", handleRegistration);
       source.removeEventListener("match", handleMatch);
+      source.removeEventListener("landing", handleLanding);
       source.close();
     };
   }, [id, queryClient]);

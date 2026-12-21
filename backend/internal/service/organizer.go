@@ -208,6 +208,15 @@ func (s *Service) CreateOrganizerTournament(user *model.User, in CreateTournamen
 		s.InvalidateTournaments(view.ID)
 		view.Status = string(model.TStatusRegistering)
 	}
+	// 波 P16：队长申办通道建完赛把自己的战队静默报进去（波 P11 第 7 条从
+	// CreateTournament 挪到这里）——队长建赛不用自己邀请自己；管理员 / 维护员
+	// 在后台建赛时创建者往往只是工作人员，不再自动塞队。
+	if captainPath && view != nil {
+		var created model.Tournament
+		if err := s.DB.First(&created, "id = ?", view.ID).Error; err == nil {
+			s.autoRegisterCaptainTeam(&created, user.ID)
+		}
+	}
 	return view, nil
 }
 

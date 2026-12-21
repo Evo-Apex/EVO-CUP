@@ -894,6 +894,7 @@ export function TeamManagePanel({
       <TeamDossierDialog
         team={dossierTeam}
         reg={dossierReg}
+        tournamentId={tournament?.id ?? null}
         open={Boolean(dossierTeamId)}
         onOpenChange={(next) => {
           if (!next) setDossierTeamId(null);
@@ -904,6 +905,7 @@ export function TeamManagePanel({
         row={reviewRow}
         team={reviewTeam}
         tournamentTitle={tournament?.title ?? ""}
+        tournamentId={tournament?.id ?? null}
         open={Boolean(reviewRow)}
         onOpenChange={(next) => {
           if (!next) setReviewRowId(null);

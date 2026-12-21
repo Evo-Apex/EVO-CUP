@@ -312,6 +312,10 @@ const createSchema = z
     mercenaryEnabled: z.boolean(),
     /** 报名审核闸（波 L）：低段位赛先审后占位。 */
     reviewRequired: z.boolean(),
+    /** 报名关闭方式（波 P16）：fill 报满即停 / deadline 截止时间。 */
+    registrationMode: z.enum(["fill", "deadline"]),
+    /** 显式报名截止时间（波 P16）：空串 = 开赛前 3 小时。 */
+    registrationDeadline: z.string(),
     /** 只有赛点制才提交；积分制下字段隐藏，必填在 superRefine 里按赛制判断。 */
     matchPointThreshold: z
       .number({ invalid_type_error: "请填写赛点门槛" })
@@ -353,6 +357,8 @@ const editSchema = z
     }),
     mercenaryEnabled: z.boolean(),
     reviewRequired: z.boolean(),
+    registrationMode: z.enum(["fill", "deadline"]),
+    registrationDeadline: z.string(),
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
     startsAt: z
@@ -421,6 +427,8 @@ interface EditSnapshot {
   mode: string;
   mercenaryEnabled: boolean;
   reviewRequired: boolean;
+  registrationMode: "fill" | "deadline";
+  registrationDeadline: string;
   startsAtLocal: string;
   totalMatches: number;
   matchPointThreshold: number;
@@ -439,6 +447,10 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
     mode: tournament?.mode ?? "battle_royale",
     mercenaryEnabled: tournament?.mercenaryEnabled ?? false,
     reviewRequired: tournament?.reviewRequired ?? false,
+    registrationMode: tournament?.registrationMode ?? "fill",
+    registrationDeadline: tournament?.registrationDeadline
+      ? toLocalInput(new Date(tournament.registrationDeadline))
+      : "",
     startsAtLocal: tournament?.startsAt ? toLocalInput(new Date(tournament.startsAt)) : "",
     totalMatches: tournament?.totalMatches ?? DEFAULT_TOTAL_MATCHES,
     matchPointThreshold: tournament?.matchPointThreshold ?? 50,
@@ -462,6 +474,8 @@ function buildCreateDefaults(): CreateValues {
     landing: DEFAULT_LANDING,
     mercenaryEnabled: false,
     reviewRequired: false,
+    registrationMode: "fill",
+    registrationDeadline: "",
     matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
     totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
@@ -484,6 +498,8 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     landing: landingSettingOf(tournament),
     mercenaryEnabled: snapshot.mercenaryEnabled,
     reviewRequired: snapshot.reviewRequired,
+    registrationMode: snapshot.registrationMode,
+    registrationDeadline: snapshot.registrationDeadline,
     kind: snapshot.kind === "official" ? "official" : "community",
     mode: (["battle_royale", "casual", "arena"].includes(snapshot.mode)
       ? snapshot.mode
@@ -579,6 +595,8 @@ function NewTournamentDialog({
       landingSeconds: number;
       mercenaryEnabled: boolean;
       reviewRequired: boolean;
+      registrationMode: "fill" | "deadline";
+      registrationDeadline?: string;
       matchPointThreshold?: number;
       totalMatches?: number;
       roomCode?: string;
@@ -618,6 +636,10 @@ function NewTournamentDialog({
       ...values.landing,
       mercenaryEnabled: values.mercenaryEnabled,
       reviewRequired: values.reviewRequired,
+      registrationMode: values.registrationMode,
+      ...(values.registrationDeadline
+        ? { registrationDeadline: new Date(values.registrationDeadline).toISOString() }
+        : {}),
       // 赛点制不提交总局数：留空后端会按默认 6 落库，传旧值反而会凭空改赛程长度。
       // 积分制不提交赛点门槛：计分用不到它。
       ...(values.format === "points"
@@ -900,6 +922,43 @@ function NewTournamentDialog({
           </span>
         </label>
 
+        {/* 波 P16：报名关闭方式——fill 报满即停（老行为）/ deadline 截止时间模式。 */}
+        <div className="space-y-2 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-medium text-ink">报名关闭方式</span>
+            <div className="ml-auto flex overflow-hidden border border-line/70">
+              {([["fill", "报满即停"], ["deadline", "截止时间"]] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`px-2.5 py-1 text-[12px] ${
+                    watch("registrationMode") === value
+                      ? "bg-[color:var(--accent)] text-white"
+                      : "text-muted hover:text-ink"
+                  }`}
+                  onClick={() => setValue("registrationMode", value, { shouldDirty: true })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="text-[12px] leading-relaxed text-muted">
+            {watch("registrationMode") === "fill"
+              ? "报满自动截止：确认队伍到上限就关报名。截止时间模式报满转候补，审核剔除释放席位后还能继续报、继续补。"
+              : "截止时间模式：窗口内不封顶，报满转候补；审核剔除释放席位后，后面的人还能继续补位。"}
+          </p>
+          {watch("registrationMode") === "deadline" ? (
+            <input
+              type="datetime-local"
+              className="w-full border border-line/70 bg-panel-2 px-3 py-2 text-[13px] text-ink"
+              {...register("registrationDeadline")}
+            />
+          ) : (
+            <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
+          )}
+        </div>
+
         <div className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <p className="flex items-center gap-1.5 text-flare">
             <Swords className="h-3.5 w-3.5" />
@@ -1003,6 +1062,16 @@ function EditTournamentDialog({
     }
     if (values.reviewRequired !== original.reviewRequired) {
       payload.reviewRequired = values.reviewRequired;
+    }
+    if (values.registrationMode !== original.registrationMode) {
+      payload.registrationMode = values.registrationMode;
+    }
+    // 波 P16：截止时间改动才提交；空串 = 清除显式截止时间（回到开赛前 3 小时）。
+    const deadlineISO = values.registrationDeadline
+      ? new Date(values.registrationDeadline).toISOString()
+      : "";
+    if (deadlineISO !== (original.registrationDeadline ?? "")) {
+      payload.registrationDeadline = deadlineISO || null;
     }
     if (values.startsAt !== original.startsAtLocal) {
       payload.startsAt = new Date(values.startsAt).toISOString();
@@ -1331,6 +1400,43 @@ function EditTournamentDialog({
             </span>
           </span>
         </label>
+
+        {/* 波 P16：报名关闭方式——fill 报满即停（老行为）/ deadline 截止时间模式。 */}
+        <div className="space-y-2 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-medium text-ink">报名关闭方式</span>
+            <div className="ml-auto flex overflow-hidden border border-line/70">
+              {([["fill", "报满即停"], ["deadline", "截止时间"]] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`px-2.5 py-1 text-[12px] ${
+                    watch("registrationMode") === value
+                      ? "bg-[color:var(--accent)] text-white"
+                      : "text-muted hover:text-ink"
+                  }`}
+                  onClick={() => setValue("registrationMode", value, { shouldDirty: true })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="text-[12px] leading-relaxed text-muted">
+            {watch("registrationMode") === "fill"
+              ? "报满自动截止：确认队伍到上限就关报名。截止时间模式报满转候补，审核剔除释放席位后还能继续报、继续补。"
+              : "截止时间模式：窗口内不封顶，报满转候补；审核剔除释放席位后，后面的人还能继续补位。"}
+          </p>
+          {watch("registrationMode") === "deadline" ? (
+            <input
+              type="datetime-local"
+              className="w-full border border-line/70 bg-panel-2 px-3 py-2 text-[13px] text-ink"
+              {...register("registrationDeadline")}
+            />
+          ) : (
+            <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
+          )}
+        </div>
 
         {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
         {mode === "battle_royale" ? (
@@ -2358,16 +2464,19 @@ export default function Tournaments() {
       >
         <div className="max-h-[72vh] overflow-y-auto pr-1">
           {scoreTarget ? <ScoreEntryPanel tournament={scoreTarget} /> : null}
-
-          <TeamManageDialog
-            tournament={manage}
-            open={Boolean(manage)}
-            onOpenChange={(open) => {
-              if (!open) setManage(null);
-            }}
-          />
         </div>
       </Dialog>
+
+      {/* 波 P16：赛事战队管理弹窗原先嵌在录分 Dialog 里面——录分弹窗关着的时候
+          Radix 不渲染子节点，点按钮设了 manage 也永远弹不出来（「点了没反应」）。
+          挪到页面根上，和录分弹窗平级，各弹各的。 */}
+      <TeamManageDialog
+        tournament={manage}
+        open={Boolean(manage)}
+        onOpenChange={(open) => {
+          if (!open) setManage(null);
+        }}
+      />
     </div>
   );
 }

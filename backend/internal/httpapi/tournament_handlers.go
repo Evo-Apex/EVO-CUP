@@ -107,6 +107,21 @@ func (h *tournamentHandler) registrations(c *gin.Context) {
 	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
 }
 
+// teamStats 是后台「赛事战队管理 / 审核」弹窗里的选手战绩（波 P16）：
+// 逐局整队成绩 + 每位队员的出场 / 传奇 / Overstat 个人累计。
+func (h *tournamentHandler) teamStats(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	view, err := h.svc.TournamentTeamStats(id, c.Query("teamId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, view)
+}
+
 func (h *tournamentHandler) standings(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {

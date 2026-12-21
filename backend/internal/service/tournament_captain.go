@@ -100,6 +100,11 @@ func (s *Service) maybeCloseRegistrationFull(t *model.Tournament) {
 	if t == nil || t.Status != model.TStatusRegistering || t.MaxTeams <= 0 {
 		return
 	}
+	// 波 P16：截止时间模式不因报满而截止——报满转候补，审核剔除释放席位后
+	// 后面的人还能继续报、候补还能继续补；只有 fill（报满截止）模式才走这道单向门。
+	if t.RegistrationMode == RegModeDeadline {
+		return
+	}
 	var confirmed int64
 	if err := s.DB.Model(&model.Registration{}).
 		Where("tournament_id = ? AND status = ?", t.ID, model.RegConfirmed).

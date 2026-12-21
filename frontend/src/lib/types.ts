@@ -234,8 +234,12 @@ export interface TournamentView {
   /** 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。 */
   brand: string;
   startsAt: string;
-  /** 报名截止时间：开赛前 3 小时。 */
+  /** 报名截止时间：波 P16 起设了显式截止时间读它，否则开赛前 3 小时。 */
   registrationClosesAt: string;
+  /** 报名关闭方式（波 P16）：fill 报满即停 / deadline 截止时间。 */
+  registrationMode: "fill" | "deadline";
+  /** 显式报名截止时间（波 P16）：null = 开赛前 3 小时。 */
+  registrationDeadline: string | null;
   maxTeams: number;
   format: TournamentFormat;
   kind: TournamentKind;
@@ -1055,6 +1059,34 @@ export interface PointsStandingRow {
   kills: number;
   bestRank: number;
   lastEventAt?: string | null;
+}
+
+/** 波 P16：赛事战队管理 / 审核弹窗里的选手战绩。 */
+export interface TeamStatsMatch {
+  matchNumber: number;
+  mapName: string;
+  placement: number;
+  kills: number;
+  points: number;
+}
+
+export interface TeamStatsPlayer {
+  userId: string;
+  nickname: string;
+  role: string;
+  elo: number;
+  games: number;
+  legends: string[];
+  kills: number;
+  assists: number;
+  damage: number;
+  bestKills: number;
+}
+
+export interface TeamStatsView {
+  teamId: string;
+  matches: TeamStatsMatch[];
+  players: TeamStatsPlayer[];
 }
 
 export type DropPhase = "picking" | "complete";

@@ -142,7 +142,7 @@ func (s *Service) Calendar(from, to time.Time, viewerID string) (*CalendarView, 
 		closing.Type = "registration_close"
 		closing.Title = "报名截止"
 		closing.Subtitle = t.Title
-		closing.StartsAt = registrationCloseTime(t.StartsAt)
+		closing.StartsAt = effectiveRegistrationClose(t)
 		add(closing)
 
 		start := base
