@@ -23,6 +23,8 @@ interface TourOption {
   title: string;
   status: string;
   startsAt: string;
+  /** 波 P18：官方自办 / 社区申请——选择器里和状态分段并列再分一道。 */
+  kind: string;
 }
 
 type Tab = "registrations" | "teams";
@@ -34,10 +36,18 @@ type Tab = "registrations" | "teams";
  * 已结束的和进行中的混在一起。现在：
  * - 选择器提到标签上方，两个标签共用一个 selected；
  * - 可搜索 + 状态徽章 + 开赛时间；
- * - 「进行中 / 已结束」分段，已结束的默认收起，要看历史赛显式切过去。
+ * - 「全部 / 官方 / 社区」来源分段 + 「进行中 / 已结束」状态分段，
+ *   已结束的默认收起，要看历史赛显式切过去。
  */
 const ACTIVE_STATUSES = new Set(["draft", "registering", "checkin", "ongoing"]);
 const isFinished = (status: string) => !ACTIVE_STATUSES.has(status);
+
+type KindScope = "all" | "official" | "community";
+const KIND_LABELS: Record<KindScope, string> = {
+  all: "全部",
+  official: "官方",
+  community: "社区",
+};
 
 function TournamentPicker({
   items,
@@ -51,14 +61,15 @@ function TournamentPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<"active" | "finished">("active");
+  const [kind, setKind] = useState<KindScope>("all");
   const boxRef = useRef<HTMLDivElement>(null);
   const current = items.find((item) => item.id === value) ?? null;
 
   const activeCount = items.filter((item) => !isFinished(item.status)).length;
   const finishedCount = items.length - activeCount;
-  const pool = items.filter((item) =>
-    scope === "active" ? !isFinished(item.status) : isFinished(item.status),
-  );
+  const pool = items
+    .filter((item) => (kind === "all" ? true : item.kind === kind))
+    .filter((item) => (scope === "active" ? !isFinished(item.status) : isFinished(item.status)));
   const term = query.trim().toLowerCase();
   const list = term ? pool.filter((item) => item.title.toLowerCase().includes(term)) : pool;
 
@@ -113,6 +124,27 @@ function TournamentPicker({
             <div className="mt-2 flex overflow-hidden border border-line/70">
               {(
                 [
+                  ["all", KIND_LABELS.all],
+                  ["official", KIND_LABELS.official],
+                  ["community", KIND_LABELS.community],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setKind(key)}
+                  className={cn(
+                    "flex-1 px-2 py-1 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors",
+                    kind === key ? "bg-ion/15 text-ion" : "text-muted hover:text-ink",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2 flex overflow-hidden border border-line/70">
+              {(
+                [
                   ["active", `进行中 ${activeCount}`],
                   ["finished", `已结束 ${finishedCount}`],
                 ] as const
@@ -154,6 +186,7 @@ function TournamentPicker({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] text-ink">{item.title}</span>
                       <span className="block font-mono text-[11px] tabular-nums text-muted">
+                        {item.kind === "community" ? "社区 · " : "官方 · "}
                         {formatDateTime(item.startsAt)} 开赛
                       </span>
                     </span>
@@ -192,6 +225,7 @@ export default function TournamentTeams() {
     title: item.title,
     status: item.status,
     startsAt: item.startsAt ?? "",
+    kind: item.kind ?? "official",
   }));
   const current = items.find((item) => item.id === selected) ?? null;
 
@@ -207,7 +241,7 @@ export default function TournamentTeams() {
       <PageHeader
         eyebrow="运营"
         title="赛事战队管理"
-        description="上方选赛事（进行中 / 已结束分段、可搜索），下面两个标签共用这个选择：报名与审核走审核 / 递补 / 移出 / 批量，战队名单搜队直接放进 confirmed 报名。"
+        description="上方选赛事（官方 / 社区 × 进行中 / 已结束分段、可搜索），下面两个标签共用这个选择：报名与审核走审核 / 递补 / 移出 / 批量，战队名单搜队直接放进 confirmed 报名。"
       />
 
       <Panel>
