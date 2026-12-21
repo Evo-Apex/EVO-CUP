@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -38,6 +39,43 @@ func (h *adminHandler) playerStats(c *gin.Context) {
 		return
 	}
 	respondOK(c, http.StatusOK, res)
+}
+
+// matchResults 对局视图（波 P20.1）：范围内队级成绩扁平列表，带局号/队名/赛事名 + 成绩行 ID。
+func (h *adminHandler) matchResults(c *gin.Context) {
+	rows, err := h.svc.AdminMatchResults(c.Query("tournamentId"), c.Query("q"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, rows)
+}
+
+// updateMatchResult 改一条队级成绩：名次 + 击杀，积分按赛事规则重算，刷新积分榜。
+func (h *adminHandler) updateMatchResult(c *gin.Context) {
+	id := c.Param("id")
+	var in service.AdminUpdateMatchResultInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		respondError(c, err)
+		return
+	}
+	if err := h.svc.AdminUpdateMatchResult(currentUser(c), id, in); err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.RecordAudit(currentUser(c), "match_result.update", "match_result", id,
+		fmt.Sprintf("改分：名次 %d 击杀 %d", in.Placement, in.Kills))
+	respondOK(c, http.StatusOK, map[string]any{"ok": true})
+}
+
+// teamStats 战队视图（波 P20.1）：范围内每支队的聚合成绩。
+func (h *adminHandler) teamStats(c *gin.Context) {
+	rows, err := h.svc.AdminTeamStats(c.Query("tournamentId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, rows)
 }
 
 // users 返回用户列表，q 支持用户名/邮箱/EA ID 模糊匹配。

@@ -1128,3 +1128,43 @@ export interface AdminPlayerStatsResponse {
   total: number;
   summary: AdminPlayerStatsSummary;
 }
+
+/* ---- 波 P20.1 · 三视图：对局改分 + 战队统计 ---- */
+
+/** 对局视图一行：队级成绩 + 局/队/赛事名（带成绩行 ID，改分用）。 */
+export interface AdminMatchResultRow {
+  id: string;
+  matchId: string;
+  matchNumber: number;
+  mapName: string;
+  tournamentId: string;
+  tournamentTitle: string;
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  placement: number;
+  kills: number;
+  points: number;
+  createdAt: string;
+}
+
+/** 战队视图一行：一支队的聚合成绩。 */
+export interface AdminTeamStatRow {
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  members: number;
+  matches: number;
+  kills: number;
+  points: number;
+  bestPlacement: number;
+  avgElo: number;
+  lastPlayedAt: string | null;
+}
+
+/** 手动改 ELO（POST /admin/elo/adjustments）。 */
+export interface EloAdjustmentInput {
+  userId: string;
+  delta: number;
+  reason: string;
+}
