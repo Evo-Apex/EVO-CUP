@@ -609,10 +609,17 @@ type Tournament struct {
 	// 剩下 5 格留给后台直接添加的自己人（adminRegisterTeam 仍按 MaxTeams 判位）。
 	PublicTeamSlots int `gorm:"not null;default:0" json:"publicTeamSlots"`
 	// SoloEnabled 单人报名开关（波 P24）：开了之后没有队的玩家也能以个人身份报名，
-	// 名额口径从「队」换成「人」。
+	// 名额口径从「队」换成「人」。波 P25 起它由 EntryMode 派生（solo/mixed = true）。
 	SoloEnabled bool `gorm:"not null;default:false" json:"soloEnabled"`
 	// SoloCap 单人名额（波 P24）：单人正选上限，满了落单人候补，缺省 60。
 	SoloCap int `gorm:"not null;default:60" json:"soloCap"`
+	// EntryMode 报名形态（波 P25）：teams 只战队 / solo 只单人 / mixed 混合。
+	// 空串按 SoloEnabled 派生（true=mixed，false=teams），存量数据零风险。
+	// 混合形态按总人数配置：队伍进场占 3 人（游戏内固定三人一队），单人占 1 人。
+	EntryMode string `gorm:"size:16;not null;default:''" json:"entryMode"`
+	// TotalSlots 混合形态总人数（波 P25）：0 = 按 MaxTeams*3+SoloCap 派生。
+	// 只战队形态不用它（配额仍是队数），只单人形态配额即 SoloCap。
+	TotalSlots int `gorm:"not null;default:0" json:"totalSlots"`
 	Format               Format     `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。

@@ -50,6 +50,7 @@ import { RewardsCard } from "@/features/tournament/RewardsCard";
 import StandingsTable from "@/features/tournament/StandingsTable";
 import { useSecondTick, useTournamentStream } from "@/features/tournament/useTournamentStream";
 import { ApiError, api, qk } from "@/lib/api";
+import { entrySlots } from "@/lib/entry_slots";
 import { mapLabel, tournamentMapLabel } from "@/lib/maps";
 import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -492,8 +493,8 @@ export default function TournamentDetail() {
               <Stat
                 className="border-l-0 pl-0"
                 label="已确认 / 名额"
-                value={tournament.confirmedCount}
-                suffix={`/ ${tournament.maxTeams}`}
+                value={entrySlots(tournament).used}
+                suffix={`/ ${entrySlots(tournament).total} ${entrySlots(tournament).unit}`}
                 accent="ember"
               />
             </div>

@@ -33,6 +33,7 @@ import {
   type NewsListResponse,
 } from "@/features/news/NewsCard";
 import { api, qk } from "@/lib/api";
+import { entrySlots } from "@/lib/entry_slots";
 import {
   countdown,
   formatDateTime,
@@ -426,12 +427,16 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
                 <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted">{ongoing.description}</p>
                 <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                   <span>局数 {ongoing.roundsPlayed}/{ongoing.totalMatches}</span>
-                  <span>
-                    队伍 {ongoing.confirmedCount}/
-                    {ongoing.publicTeamSlots && ongoing.publicTeamSlots > 0
-                      ? ongoing.publicTeamSlots
-                      : ongoing.maxTeams}
-                  </span>
+                  {(() => {
+                    // 波 P25：占用按报名形态带单位——队伍「x/N 队」、单人/混合「x/N 人」。
+                    const s = entrySlots(ongoing);
+                    return (
+                      <span>
+                        {s.isTeams ? "队伍" : "人数"} {s.used}/{s.publicCap}
+                        {s.isTeams ? " 队" : " 人"}
+                      </span>
+                    );
+                  })()}
                   <span>赛制 {formatLabel(ongoing.format)}</span>
                   <span>开赛 {formatDateTime(ongoing.startsAt)}</span>
                 </div>

@@ -194,6 +194,21 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 
+	// 波 P25 报名形态：三态 EntryMode + 混合总人数（同 migrations/0029_entry_mode.sql，
+	// 幂等）。AutoMigrate 先建列，这里补存量回填：solo_enabled 的按 mixed 迁。
+	if err := db.Exec(
+		`UPDATE tournaments SET entry_mode = CASE WHEN solo_enabled THEN 'mixed' ELSE 'teams' END
+		 WHERE entry_mode = ''`,
+	).Error; err != nil {
+		return err
+	}
+	if err := db.Exec(
+		`UPDATE tournaments SET total_slots = max_teams * 3 + CASE WHEN solo_cap < 1 THEN 60 ELSE solo_cap END
+		 WHERE entry_mode = 'mixed' AND total_slots = 0`,
+	).Error; err != nil {
+		return err
+	}
+
 	// 选手卡片按队伍聚合成绩：loadPlayerMatchRows 的谓词是 `mr.team_id IN (...)`
 	// （见 service/player.go）。match_results 现有索引都以 match_id / tournament_id
 	// 打头，(match_id, team_id) 唯一索引的第二列用不上 —— 查一个选手的历史战绩

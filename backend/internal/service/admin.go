@@ -976,6 +976,10 @@ func (s *Service) AdminTournaments() ([]*TournamentView, error) {
 	if err != nil {
 		return nil, err
 	}
+	soloConfirmed, err := s.confirmedSoloByTournament(ids)
+	if err != nil {
+		return nil, err
+	}
 	rounds, err := s.roundsFor(ids)
 	if err != nil {
 		return nil, err
@@ -984,7 +988,7 @@ func (s *Service) AdminTournaments() ([]*TournamentView, error) {
 	if err != nil {
 		return nil, err
 	}
-	return buildAdminTournamentViews(list, counts, rounds, champions), nil
+	return buildAdminTournamentViews(list, counts, soloConfirmed, rounds, champions), nil
 }
 
 // buildAdminTournamentViews 把「赛事行 + 聚合结果」组装成后台列表视图（纯函数，便于单测）。
@@ -1001,7 +1005,7 @@ func (s *Service) AdminTournaments() ([]*TournamentView, error) {
 //
 // champions 的键是「冠军队伍 ID」而不是赛事 ID（championBriefs 的契约，与
 // TournamentDetail 按 championTeamID 查队伍一致）；用空串去查必然 miss，自然落到 nil。
-func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string][3]int, rounds map[string]int, champions map[string]*TeamBrief) []*TournamentView {
+func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string][3]int, solos map[string]int, rounds map[string]int, champions map[string]*TeamBrief) []*TournamentView {
 	views := make([]*TournamentView, 0, len(tournaments))
 	for i := range tournaments {
 		t := &tournaments[i]
@@ -1041,11 +1045,15 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			WaitlistCount:       c[1],
 			RegisteredCount:     c[0] + c[1],
 			// 波 P23/P24：后台列表也带名额设置（公开名额/单人开关/单人名额/公布态）。
+			// 波 P25：形态 + 总人数 + 按形态单位的占用。
 			RosterPublished: t.RosterPublishedAt != nil,
 			PublicTeamSlots: t.PublicTeamSlots,
 			SoloEnabled:     t.SoloEnabled,
 			SoloCap:         soloCapOrDefault(t.SoloCap),
-			RoundsPlayed:        rounds[t.ID],
+			EntryMode:       entryModeOf(t),
+			TotalSlots:      t.TotalSlots,
+			UsedSlots:       usedSlotsOfView(t, c[0], soloConfirmedOf(solos, t.ID)),
+			RoundsPlayed:    rounds[t.ID],
 			// championBriefs 的键是「赛事 ID」（v13 修过：之前按队伍 ID 存导致永远是 nil）。
 			Champion:         champions[t.ID],
 			RoomCodeUnlocked: t.Status == model.TStatusOngoing || t.Status == model.TStatusFinished,

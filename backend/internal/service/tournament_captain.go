@@ -94,8 +94,9 @@ func (s *Service) autoRegisterCaptainTeam(t *model.Tournament, userID string) {
 }
 
 // maybeCloseRegistrationFull 报名满员自动截止（波 P11 第 8 条）：
-// 已确认队伍数达到 maxTeams 就把报名中切到「报名已截止」，不用干等
+// 已确认占用达到形态配额就把报名中切到「报名已截止」，不用干等
 // 开赛前 3 小时的定时闸。退赛退到空位也不会自动回开——截止是单向门。
+// 波 P25：配额按形态算——teams 数正选队、solo/mixed 按人数（队占 3 人）。
 func (s *Service) maybeCloseRegistrationFull(t *model.Tournament) {
 	if t == nil || t.Status != model.TStatusRegistering || t.MaxTeams <= 0 {
 		return
@@ -105,13 +106,12 @@ func (s *Service) maybeCloseRegistrationFull(t *model.Tournament) {
 	if t.RegistrationMode == RegModeDeadline {
 		return
 	}
-	var confirmed int64
-	if err := s.DB.Model(&model.Registration{}).
-		Where("tournament_id = ? AND status = ?", t.ID, model.RegConfirmed).
-		Count(&confirmed).Error; err != nil {
+	teamConfirmed, soloConfirmed, err := confirmedEntryBreakdown(s, t.ID)
+	if err != nil {
 		return
 	}
-	if confirmed < int64(t.MaxTeams) {
+	used := usedEntryCapacity(t, teamConfirmed, soloConfirmed)
+	if used < entryCapacity(t) {
 		return
 	}
 	if err := s.DB.Model(&model.Tournament{}).Where("id = ?", t.ID).

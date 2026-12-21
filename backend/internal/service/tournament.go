@@ -103,11 +103,16 @@ type CreateTournamentInput struct {
 	MaxTeams             int        `json:"maxTeams"`
 	// PublicTeamSlots 公开报名名额（波 P24）：0 = 不限（跟 MaxTeams 一样）；
 	// 例：总 20 队、公开 15，剩 5 格留给后台直接添加的自己人。
+	// 波 P25：solo/mixed 形态下单位是「人」。
 	PublicTeamSlots int `json:"publicTeamSlots"`
 	// SoloEnabled 单人报名（波 P24）：开了之后没有队的玩家也能以个人身份报名。
 	SoloEnabled bool `json:"soloEnabled"`
 	// SoloCap 单人名额（波 P24）：单人正选上限，满了落单人候补，缺省 60。
 	SoloCap int `json:"soloCap"`
+	// EntryMode 报名形态（波 P25）：teams 只战队 / solo 只单人 / mixed 混合。
+	EntryMode string `json:"entryMode"`
+	// TotalSlots 混合形态总人数（波 P25）：队伍占 3 人、单人占 1 人的总池子。
+	TotalSlots int `json:"totalSlots"`
 	Format               string     `json:"format"`
 	// ScoringMode 是历史字段（algs / elo），仅为兼容旧客户端保留：
 	// ELO 归位后任何赛事录分都会结算个人 Elo，这个字段不再影响结算、
@@ -160,6 +165,10 @@ type TournamentPatch struct {
 	PublicTeamSlots *int  `json:"publicTeamSlots"`
 	SoloEnabled     *bool `json:"soloEnabled"`
 	SoloCap         *int  `json:"soloCap"`
+	// EntryMode / TotalSlots 波 P25：报名形态（teams/solo/mixed）与混合总人数。
+	// 传 entryMode 会同步派生 soloEnabled（solo/mixed=true）。
+	EntryMode  *string `json:"entryMode"`
+	TotalSlots *int    `json:"totalSlots"`
 	Format               *string    `json:"format"`
 	// ScoringMode 是历史字段，仅为兼容旧客户端保留：ELO 结算已经不再
 	// 依赖它（见 service/elo.go 的 eloApplies），这里既不校验也不写库。
@@ -290,10 +299,15 @@ type TournamentView struct {
 	PublicTeamSlots int  `json:"publicTeamSlots"`
 	SoloEnabled     bool `json:"soloEnabled"`
 	SoloCap         int  `json:"soloCap"`
-	RoundsPlayed       int                `json:"roundsPlayed"`
-	Champion           *TeamBrief         `json:"champion,omitempty"`
-	RoomCodeUnlocked   bool               `json:"roomCodeUnlocked"`
-	MyRegistration     *RegistrationView  `json:"myRegistration,omitempty"`
+	// EntryMode / TotalSlots 波 P25：报名形态与混合总人数（见 model.Tournament）。
+	EntryMode  string `json:"entryMode"`
+	TotalSlots int    `json:"totalSlots"`
+	// UsedSlots 波 P25：按形态单位算的当前占用（前端卡片「已确认 x / N」的 x）。
+	UsedSlots        int                `json:"usedSlots"`
+	RoundsPlayed     int                `json:"roundsPlayed"`
+	Champion         *TeamBrief         `json:"champion,omitempty"`
+	RoomCodeUnlocked bool               `json:"roomCodeUnlocked"`
+	MyRegistration   *RegistrationView  `json:"myRegistration,omitempty"`
 	// CreatedBy 建赛人（波 P11）：队长记分面板按它判定「我是创建者」。
 	CreatedBy string    `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -345,13 +359,11 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if err != nil {
 		return nil, err
 	}
-	// 波 P24：公开队伍名额（0 = 不限）不能大于队伍总名额；单人名额缺省 60。
+	// 波 P24：公开名额（0 = 不限）不能大于形态总名额；单人名额缺省 60。
+	// 波 P25：配额按报名形态校验——teams 按队数、solo/mixed 按人数。
 	publicTeamSlots := in.PublicTeamSlots
 	if publicTeamSlots < 0 {
 		publicTeamSlots = 0
-	}
-	if publicTeamSlots > maxTeams {
-		return nil, BadRequest("公开报名名额不能大于队伍名额")
 	}
 	soloCap := in.SoloCap
 	if soloCap <= 0 {
@@ -359,6 +371,28 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	}
 	if soloCap < 1 || soloCap > 500 {
 		return nil, BadRequest("单人名额需在 1-500 之间")
+	}
+	entryMode := normalizeEntryMode(in.EntryMode)
+	totalSlots := in.TotalSlots
+	if totalSlots < 0 {
+		totalSlots = 0
+	}
+	switch entryMode {
+	case EntrySolo:
+		if publicTeamSlots > soloCap {
+			return nil, BadRequest("公开报名名额不能大于单人名额")
+		}
+	case EntryMixed:
+		if totalSlots < 6 || totalSlots > 600 {
+			return nil, BadRequest("总人数需在 6-600 之间（至少 2 队）")
+		}
+		if publicTeamSlots > totalSlots {
+			return nil, BadRequest("公开报名名额不能大于总人数")
+		}
+	default:
+		if publicTeamSlots > maxTeams {
+			return nil, BadRequest("公开报名名额不能大于队伍名额")
+		}
 	}
 	regMode, err := normalizeRegistrationMode(in.RegistrationMode)
 	if err != nil {
@@ -455,11 +489,14 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		CheckinClosesAt: startsAt.Add(-roomCodeLead),     // 旧列名：现在存房间码解锁时间
 		MaxTeams:        maxTeams,
 		PublicTeamSlots: publicTeamSlots,
-		SoloEnabled:     in.SoloEnabled,
-		SoloCap:         soloCap,
-		Kind:            kind,
-		Mode:            mode,
-		TeamSize:        teamSize,
+		// 波 P25：SoloEnabled 由形态派生；totalSlots 只在 mixed 落值。
+		SoloEnabled: entryMode == EntrySolo || entryMode == EntryMixed,
+		SoloCap:     soloCap,
+		EntryMode:   entryMode,
+		TotalSlots:  map[bool]int{true: totalSlots, false: 0}[entryMode == EntryMixed],
+		Kind:        kind,
+		Mode:        mode,
+		TeamSize:    teamSize,
 		// 是否接受雇佣兵由建赛人显式勾选，缺省关闭（见 CreateTournamentInput 的说明）。
 		MercenaryEnabled:     in.MercenaryEnabled,
 		ReviewRequired:       in.ReviewRequired,
@@ -921,30 +958,76 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		normalizedMaxTeams = maxTeams
 		updates["max_teams"] = maxTeams
 	}
-	if patch.PublicTeamSlots != nil || patch.SoloEnabled != nil || patch.SoloCap != nil {
-		// 波 P24：公开名额不能大于队伍总名额（按本次改动后的目标值判定）。
-		capacity := t.MaxTeams
+	if patch.PublicTeamSlots != nil || patch.SoloEnabled != nil || patch.SoloCap != nil ||
+		patch.EntryMode != nil || patch.TotalSlots != nil || patch.MaxTeams != nil {
+		// 波 P24/P25：名额按形态校验（按本次改动后的目标值判定）。
+		// 形态 = patch 里的 entryMode 优先，其次当前库值（派生 SoloEnabled）。
+		mode := entryModeOf(&t)
+		if patch.EntryMode != nil {
+			mode = normalizeEntryMode(*patch.EntryMode)
+			updates["entry_mode"] = mode
+		}
+		maxTeamsCap := t.MaxTeams
 		if v, ok := updates["max_teams"].(int); ok {
-			capacity = v
+			maxTeamsCap = v
+		}
+		soloCapVal := soloCapOrDefault(t.SoloCap)
+		if patch.SoloCap != nil {
+			if *patch.SoloCap < 1 || *patch.SoloCap > 500 {
+				return nil, BadRequest("单人名额需在 1-500 之间")
+			}
+			soloCapVal = *patch.SoloCap
+			updates["solo_cap"] = *patch.SoloCap
+		}
+		totalSlotsVal := t.TotalSlots
+		if patch.TotalSlots != nil {
+			if *patch.TotalSlots < 0 {
+				totalSlotsVal = 0
+			} else {
+				totalSlotsVal = *patch.TotalSlots
+			}
+			updates["total_slots"] = totalSlotsVal
+		}
+		if totalSlotsVal == 0 {
+			totalSlotsVal = maxTeamsCap*3 + soloCapVal
+		}
+		// 公开名额闸：teams 按队数、solo/mixed 按人数。
+		publicCap := maxTeamsCap
+		switch mode {
+		case EntrySolo:
+			publicCap = soloCapVal
+		case EntryMixed:
+			publicCap = totalSlotsVal
 		}
 		if patch.PublicTeamSlots != nil {
 			next := *patch.PublicTeamSlots
 			if next < 0 {
 				next = 0
 			}
-			if next > capacity {
-				return nil, BadRequest("公开报名名额不能大于队伍名额")
+			if next > publicCap {
+				if mode == EntryTeams {
+					return nil, BadRequest("公开报名名额不能大于队伍名额")
+				}
+				return nil, BadRequest("公开报名名额不能大于总人数")
 			}
 			updates["public_team_slots"] = next
 		}
-		if patch.SoloEnabled != nil {
-			updates["solo_enabled"] = *patch.SoloEnabled
-		}
-		if patch.SoloCap != nil {
-			if *patch.SoloCap < 1 || *patch.SoloCap > 500 {
-				return nil, BadRequest("单人名额需在 1-500 之间")
+		if patch.EntryMode != nil || patch.SoloEnabled != nil {
+			// SoloEnabled 跟形态走：solo/mixed = true。显式 soloEnabled 只在没传
+			// entryMode 时兜底（老客户端）：true 当 mixed、false 当 teams。
+			effective := mode
+			if patch.EntryMode == nil && patch.SoloEnabled != nil {
+				if *patch.SoloEnabled {
+					effective = EntryMixed
+				} else {
+					effective = EntryTeams
+				}
 			}
-			updates["solo_cap"] = *patch.SoloCap
+			updates["entry_mode"] = effective
+			updates["solo_enabled"] = effective == EntrySolo || effective == EntryMixed
+			if effective == EntryMixed && totalSlotsVal == 0 {
+				updates["total_slots"] = maxTeamsCap*3 + soloCapVal
+			}
 		}
 	}
 	if patch.TeamSize != nil {
@@ -1157,6 +1240,33 @@ func (s *Service) countsFor(tournamentIDs []string) (map[string][3]int, error) {
 	return out, nil
 }
 
+// confirmedSoloByTournament 波 P25：一场赛事一批的正选单人数（列表 UsedSlots 用）。
+// countsFor 只按状态分组不拆 solo，这里单独数一把 solo=true 的确认数。
+func (s *Service) confirmedSoloByTournament(tournamentIDs []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(tournamentIDs) == 0 {
+		return out, nil
+	}
+	var rows []countResult
+	err := s.DB.Model(&model.Registration{}).
+		Select("tournament_id, COUNT(*) AS total").
+		Where("tournament_id IN ? AND status = ? AND solo = ?", tournamentIDs, model.RegConfirmed, true).
+		Group("tournament_id").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.TournamentID] = row.Total
+	}
+	return out, nil
+}
+
+// soloConfirmedOf 从 confirmedSoloByTournament 的结果取一场的单人正选数（缺 0）。
+func soloConfirmedOf(solos map[string]int, tournamentID string) int {
+	return solos[tournamentID]
+}
+
 // 赛事列表分页：默认 limit=50 / offset=0，与历史行为一致（旧前端不传参数）。
 const (
 	defaultTournamentLimit = 50
@@ -1254,6 +1364,10 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 	if err != nil {
 		return nil, err
 	}
+	soloConfirmed, err := s.confirmedSoloByTournament(ids)
+	if err != nil {
+		return nil, err
+	}
 	champions, err := s.championBriefs(tournaments)
 	if err != nil {
 		return nil, err
@@ -1308,10 +1422,14 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			RegisteredCount: c[0] + c[1],
 			// 波 P23/P24：列表视图跟 detail 同口径带名额设置——公开名额>0 时
 			// 前端卡片分母用公开名额，单人开关控制列表/详情入口。
+			// 波 P25：形态 + 总人数 + 按形态单位的占用。
 			RosterPublished: t.RosterPublishedAt != nil,
 			PublicTeamSlots: t.PublicTeamSlots,
 			SoloEnabled:     t.SoloEnabled,
 			SoloCap:         soloCapOrDefault(t.SoloCap),
+			EntryMode:       entryModeOf(t),
+			TotalSlots:      t.TotalSlots,
+			UsedSlots:       usedSlotsOfView(t, c[0], soloConfirmedOf(soloConfirmed, t.ID)),
 			RoundsPlayed:    rounds[t.ID],
 			Champion:        champions[t.ID],
 			CreatedBy:       t.CreatedBy,
@@ -1475,6 +1593,8 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		}
 	}
 	c := counts[t.ID]
+	// 波 P25：详情的 UsedSlots 也要单人正选数。
+	soloDetail, _ := s.confirmedSoloByTournament([]string{t.ID})
 	// 波 P23：摘要每次详情都算——圈定前后公开侧都要显示「N 队已报名 · 平均 ELO」。
 	summary, err := s.registrationSummary(t)
 	if err != nil {
@@ -1524,6 +1644,10 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		PublicTeamSlots:  t.PublicTeamSlots,
 		SoloEnabled:      t.SoloEnabled,
 		SoloCap:          soloCapOrDefault(t.SoloCap),
+		// 波 P25：形态 + 总人数 + 按形态单位的占用。
+		EntryMode:        entryModeOf(t),
+		TotalSlots:       t.TotalSlots,
+		UsedSlots:        usedSlotsOfView(t, c[0], soloConfirmedOf(soloDetail, t.ID)),
 		RoundsPlayed:     rounds[t.ID],
 		RoomCodeUnlocked: s.roomCodeUnlocked(t),
 		CreatedBy:        t.CreatedBy,
@@ -1896,6 +2020,141 @@ func soloCapOrDefault(v int) int {
 		return 60
 	}
 	return v
+}
+
+// 波 P25 报名形态。
+const (
+	EntryTeams = "teams" // 只战队：配额按队数，卡片显示「x / N 支队伍」
+	EntrySolo  = "solo"  // 只单人：配额按人数，显示「x / N 人」
+	EntryMixed = "mixed" // 混合：总人数池子，队伍占 3 人、单人占 1 人
+)
+
+// normalizeEntryMode 形态归一：认 teams/solo/mixed，其余落默认（老客户端空串 → teams）。
+func normalizeEntryMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case EntrySolo:
+		return EntrySolo
+	case EntryMixed:
+		return EntryMixed
+	default:
+		return EntryTeams
+	}
+}
+
+// entryModeOf 赛事的报名形态：EntryMode 空串按 SoloEnabled 派生（存量数据零迁移风险）。
+func entryModeOf(t *model.Tournament) string {
+	switch t.EntryMode {
+	case EntryTeams, EntrySolo, EntryMixed:
+		return t.EntryMode
+	}
+	if t.SoloEnabled {
+		return EntryMixed
+	}
+	return EntryTeams
+}
+
+// entryCapacity 形态总配额（波 P25）：teams 按队数、solo 按 soloCap、
+// mixed 按 TotalSlots（0 派生 maxTeams*3+soloCap）。
+func entryCapacity(t *model.Tournament) int {
+	switch entryModeOf(t) {
+	case EntrySolo:
+		return soloCapOrDefault(t.SoloCap)
+	case EntryMixed:
+		if t.TotalSlots > 0 {
+			return t.TotalSlots
+		}
+		return t.MaxTeams*3 + soloCapOrDefault(t.SoloCap)
+	default:
+		return t.MaxTeams
+	}
+}
+
+// entryPublicCapacity 公开池子上限（波 P25，单位跟形态）：没设公开名额 = 不限。
+func entryPublicCapacity(t *model.Tournament) int {
+	total := entryCapacity(t)
+	if t.PublicTeamSlots > 0 && t.PublicTeamSlots < total {
+		return t.PublicTeamSlots
+	}
+	return total
+}
+
+// usedEntryCapacity 当前占用（波 P25，单位跟形态）：teams 数正选队，
+// solo 数正选单人，mixed 数 3×正选队 + 正选单人。
+// teamConfirmed 与 soloConfirmed 分开传（confirmedEntryBreakdown 的口径）。
+func usedEntryCapacity(t *model.Tournament, teamConfirmed, soloConfirmed int) int {
+	switch entryModeOf(t) {
+	case EntrySolo:
+		return soloConfirmed
+	case EntryMixed:
+		return teamConfirmed*3 + soloConfirmed
+	default:
+		return teamConfirmed
+	}
+}
+
+// usedSlotsOfView 列表/详情视图的占用（波 P25）：countsFor 的 c[0] 是
+// 「全部正选（含单人）」，这里拆出队数再按形态算，避免单人行被双算。
+func usedSlotsOfView(t *model.Tournament, allConfirmed, soloConfirmed int) int {
+	team := allConfirmed - soloConfirmed
+	if team < 0 {
+		team = 0
+	}
+	return usedEntryCapacity(t, team, soloConfirmed)
+}
+
+// confirmedEntryBreakdown 数一场赛事的正选队 / 正选单人（波 P25 容量判定用）。
+func confirmedEntryBreakdown(s *Service, tournamentID string) (teamConfirmed, soloConfirmed int, err error) {
+	var teams, solos int64
+	if err = s.DB.Model(&model.Registration{}).
+		Where("tournament_id = ? AND status = ? AND solo = ?", tournamentID, model.RegConfirmed, false).
+		Count(&teams).Error; err != nil {
+		return 0, 0, err
+	}
+	if err = s.DB.Model(&model.Registration{}).
+		Where("tournament_id = ? AND status = ? AND solo = ?", tournamentID, model.RegConfirmed, true).
+		Count(&solos).Error; err != nil {
+		return 0, 0, err
+	}
+	return int(teams), int(solos), nil
+}
+
+// promoteNextRegistration 形态感知递补（波 P25）：solo/mixed 释放一个位后，
+// 从候补队列按提交顺序取第一个塞得下的确认（混合形态队伍与单人同队列，
+//  papa 口径：替补数量本来就可控，不需要分队道）。
+// 只战队形态候补里只有队伍，按队数占 1 席。
+// 返回递补上的队伍 id（空 = 没有候补或都塞不下）。
+func (s *Service) promoteNextRegistration(t *model.Tournament, excludeRegID string) string {
+	mode := entryModeOf(t)
+	capacity := entryPublicCapacity(t)
+	teamConfirmed, soloConfirmed, err := confirmedEntryBreakdown(s, t.ID)
+	if err != nil {
+		return ""
+	}
+	used := usedEntryCapacity(t, teamConfirmed, soloConfirmed)
+	var queue []model.Registration
+	q := s.DB.Where("tournament_id = ? AND status = ? AND id <> ?",
+		t.ID, model.RegWaitlist, excludeRegID)
+	if mode == EntryTeams {
+		q = q.Where("solo = ?", false)
+	}
+	if err := q.Order("created_at ASC").Limit(8).Find(&queue).Error; err != nil {
+		return ""
+	}
+	for _, cand := range queue {
+		cost := 1
+		if mode != EntryTeams && !cand.Solo {
+			cost = 3 // 混合形态：队伍进场占 3 人（游戏内固定三人一队）
+		}
+		if used+cost > capacity {
+			continue
+		}
+		if err := s.DB.Model(&model.Registration{}).Where("id = ?", cand.ID).
+			Update("status", model.RegConfirmed).Error; err != nil {
+			continue
+		}
+		return cand.TeamID
+	}
+	return ""
 }
 
 // isUniqueViolation 判断是不是唯一索引冲突（队名 / 邀请码 / 单人归属）。
@@ -2303,10 +2562,12 @@ func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) 
 		Delete(&model.MercenaryLoan{}).Error; err != nil {
 		return err
 	}
-	// 单人退赛（波 P24）：单人名额不走分配器（Remove 返回 NotRegistered 被吞），
-	// 释放后由单人候补队首自动递补。
-	if reg.Solo && (reg.Status == model.RegConfirmed || reg.Status == model.RegWaitlist) {
-		if promotedID := s.promoteNextSoloRegistration(t.ID, reg.ID); promotedID != "" {
+	// 退赛释放（波 P24/P25）：单人位不走分配器（Remove 返回 NotRegistered 被吞）；
+	// mixed 形态的队位同样不走分配器（人和队共用总人数池），释放后由
+	// 候补队列统一递补（按提交顺序，塞得下谁算谁）。
+	if (reg.Solo || entryModeOf(t) == EntryMixed) &&
+		(reg.Status == model.RegConfirmed || reg.Status == model.RegWaitlist) {
+		if promotedID := s.promoteNextRegistration(t, reg.ID); promotedID != "" {
 			promoted = promotedID
 		}
 	}
@@ -2787,7 +3048,7 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		maxTeams = mode.DefaultMaxTeams()
 	}
 	// 波 P24：参赛名额设置随副本走——公开名额不能大于副本总名额，
-	// 单人名额小于 1 按缺省 60。
+	// 单人名额小于 1 按缺省 60。波 P25：形态三件套也复制。
 	publicSlots := src.PublicTeamSlots
 	if publicSlots > maxTeams {
 		publicSlots = maxTeams
@@ -2795,6 +3056,11 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 	soloCap := src.SoloCap
 	if soloCap < 1 {
 		soloCap = 60
+	}
+	entryMode := entryModeOf(src)
+	totalSlots := src.TotalSlots
+	if entryMode == EntryMixed && totalSlots <= 0 {
+		totalSlots = maxTeams*3 + soloCap
 	}
 	totalMatches := src.TotalMatches
 	if totalMatches <= 0 {
@@ -2821,10 +3087,12 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		CheckinOpensAt:  registrationCloseTime(startsAt), // 旧列名：现在存报名截止时间
 		CheckinClosesAt: startsAt.Add(-roomCodeLead),     // 旧列名：现在存房间码解锁时间
 		MaxTeams:        maxTeams,
-		// 波 P24：参赛名额三件套随副本复制。
+		// 波 P24/P25：参赛名额 + 形态三件套随副本复制。
 		PublicTeamSlots: publicSlots,
-		SoloEnabled:     src.SoloEnabled,
+		SoloEnabled:     entryMode == EntrySolo || entryMode == EntryMixed,
 		SoloCap:         soloCap,
+		EntryMode:       entryMode,
+		TotalSlots:      totalSlots,
 		// 报名关闭方式与显式截止时间跟着副本走（波 P16）：复制一场截止模式的
 		// 比赛，规则原样带过去，不用重新设。
 		RegistrationMode:     src.RegistrationMode,

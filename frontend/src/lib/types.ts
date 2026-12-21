@@ -288,12 +288,18 @@ export interface TournamentView {
   rosterPublished?: boolean;
   /** 波 P23：报名平均 ELO（取整），公开侧摘要卡显示。 */
   registrationAvgElo?: number;
-  /** 波 P24：公开报名名额——0 = 不限（跟 maxTeams 一样）。 */
+  /** 波 P24：公开报名名额——0 = 不限（跟 maxTeams 一样）。波 P25：solo/mixed 形态下单位是「人」。 */
   publicTeamSlots?: number;
-  /** 波 P24：单人报名开关。 */
+  /** 波 P24：单人报名开关。波 P25 起由 entryMode 派生（solo/mixed = true）。 */
   soloEnabled?: boolean;
   /** 波 P24：单人名额（正选上限，缺省 60）。 */
   soloCap?: number;
+  /** 波 P25：报名形态——teams 只战队 / solo 只单人 / mixed 混合。 */
+  entryMode?: "teams" | "solo" | "mixed";
+  /** 波 P25：混合形态总人数（队伍占 3 人、单人占 1 人）。 */
+  totalSlots?: number;
+  /** 波 P25：按形态单位的当前占用（卡片「已确认 x / N」的 x）。 */
+  usedSlots?: number;
   roundsPlayed: number;
   champion?: TeamBrief | null;
   roomCodeUnlocked: boolean;

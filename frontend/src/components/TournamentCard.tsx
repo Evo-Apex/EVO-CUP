@@ -15,6 +15,7 @@ import {
 } from "@/features/applications/meta";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
 import { api, qk } from "@/lib/api";
+import { entrySlots } from "@/lib/entry_slots";
 import { countdown, formatDateTime, formatLabel, hasStarted } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { TournamentView } from "@/lib/types";
@@ -35,16 +36,13 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
     });
   }, [queryClient, tournament.id]);
 
-  // 波 P24：设了公开名额时卡片分母用公开名额（公开 15 就显示 x/15、剩余按 15 算），
-  // 0 / 缺省不限时跟总名额。后台加的自己人不占公开分母。
-  const slotCapacity =
-    tournament.publicTeamSlots && tournament.publicTeamSlots > 0
-      ? tournament.publicTeamSlots
-      : tournament.maxTeams;
-  const capacity = Math.max(1, slotCapacity);
-  const slotPct = Math.min(100, (tournament.confirmedCount / capacity) * 100);
-  const remainingSeats = Math.max(0, slotCapacity - tournament.confirmedCount);
-  const full = remainingSeats === 0;
+  // 波 P24/P25：分母按报名形态 —— teams 用队数、solo/mixed 用人数（混合按总人数池），
+  // 公开名额>0 时公开侧分母用公开名额；分子用后端算好的 usedSlots（按形态单位）。
+  const slots = entrySlots(tournament);
+  const capacity = Math.max(1, slots.publicCap);
+  const slotPct = Math.min(100, (slots.used / capacity) * 100);
+  const remainingSeats = slots.remaining;
+  const full = slots.full;
   const started = hasStarted(tournament.startsAt);
   const phaseText =
     tournament.status === "finished" ? "已结束" : started ? "已开赛" : countdown(tournament.startsAt);
@@ -128,14 +126,16 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
                 名额
               </span>
               <span className="tabular-nums text-ink">
-                {tournament.confirmedCount}
-                <span className="text-muted"> / {slotCapacity}</span>
+                {slots.used}
+                <span className="text-muted"> / {slots.total} {slots.unit}</span>
               </span>
             </div>
             <Progress value={slotPct} className="h-1" />
             <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[12px] tracking-[0.1em]">
               <span className={full ? "text-flare" : "text-muted"}>
-                {full ? "名额已满 · 进候补队列" : `剩余 ${remainingSeats} 席`}
+                {full
+                  ? "名额已满 · 进候补队列"
+                  : `剩余 ${remainingSeats} ${slots.isTeams ? "队" : "人"}`}
               </span>
               <span className={tournament.waitlistCount > 0 ? "text-flare" : "text-muted/70"}>
                 候补 {tournament.waitlistCount}

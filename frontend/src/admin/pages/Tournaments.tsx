@@ -315,15 +315,33 @@ const createSchema = z
       .int("单人名额必须是整数")
       .min(1, "至少 1 人")
       .max(500, "最多 500 人"),
+    /** 报名形态（波 P25）：只战队 / 只单人 / 混合（总人数池，队占 3 人）。 */
+    entryMode: z.enum(["teams", "solo", "mixed"]),
+    /** 混合形态总人数（波 P25）：6-600（至少 2 队）。 */
+    totalSlots: z
+      .number({ invalid_type_error: "请填写总人数" })
+      .int("总人数必须是整数")
+      .min(6, "至少 6 人（2 队）")
+      .max(600, "最多 600 人"),
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
     requireThresholdWhenMatchPoint(values, ctx);
-    if (values.publicTeamSlots > 0 && values.publicTeamSlots > values.maxTeams) {
+    // 波 P25：公开名额上限跟形态走——teams 按队数、solo 按单人名额、mixed 按总人数。
+    const pubLimit =
+      values.entryMode === "teams"
+        ? values.maxTeams
+        : values.entryMode === "solo"
+          ? values.soloCap
+          : values.totalSlots;
+    if (values.publicTeamSlots > 0 && values.publicTeamSlots > pubLimit) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["publicTeamSlots"],
-        message: "公开名额不能大于队伍名额",
+        message:
+          values.entryMode === "teams"
+            ? "公开名额不能大于队伍名额"
+            : "公开名额不能大于总人数",
       });
     }
   });
@@ -376,6 +394,14 @@ const editSchema = z
       .int("单人名额必须是整数")
       .min(1, "至少 1 人")
       .max(500, "最多 500 人"),
+    /** 报名形态（波 P25）：只战队 / 只单人 / 混合。 */
+    entryMode: z.enum(["teams", "solo", "mixed"]),
+    /** 混合形态总人数（波 P25）：6-600。 */
+    totalSlots: z
+      .number({ invalid_type_error: "请填写总人数" })
+      .int("总人数必须是整数")
+      .min(6, "至少 6 人（2 队）")
+      .max(600, "最多 600 人"),
 
     totalMatches: z
       .number({ invalid_type_error: "请填写总局数" })
@@ -393,11 +419,20 @@ const editSchema = z
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
-    if (values.publicTeamSlots > 0 && values.publicTeamSlots > values.maxTeams) {
+    const pubLimit =
+      values.entryMode === "teams"
+        ? values.maxTeams
+        : values.entryMode === "solo"
+          ? values.soloCap
+          : values.totalSlots;
+    if (values.publicTeamSlots > 0 && values.publicTeamSlots > pubLimit) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["publicTeamSlots"],
-        message: "公开名额不能大于队伍名额",
+        message:
+          values.entryMode === "teams"
+            ? "公开名额不能大于队伍名额"
+            : "公开名额不能大于总人数",
       });
     }
   });
@@ -499,6 +534,9 @@ function buildCreateDefaults(): CreateValues {
     publicTeamSlots: 0,
     soloEnabled: false,
     soloCap: 60,
+    // 波 P25：形态默认只战队；混合总人数默认 60（20 队折算）。
+    entryMode: "teams",
+    totalSlots: 60,
   };
 }
 
@@ -530,6 +568,19 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     publicTeamSlots: tournament?.publicTeamSlots ?? 0,
     soloEnabled: tournament?.soloEnabled ?? false,
     soloCap: tournament?.soloCap ?? 60,
+    // 波 P25：形态回显（缺省按 soloEnabled 派生）；总人数缺省按 20 队折算。
+    entryMode:
+      tournament?.entryMode === "teams" ||
+      tournament?.entryMode === "solo" ||
+      tournament?.entryMode === "mixed"
+        ? tournament.entryMode
+        : tournament?.soloEnabled
+          ? "mixed"
+          : "teams",
+    totalSlots:
+      tournament?.totalSlots && tournament.totalSlots > 0
+        ? tournament.totalSlots
+        : (tournament?.maxTeams ?? 20) * 3 + (tournament?.soloCap ?? 60),
 
     totalMatches: snapshot.totalMatches,
     matchPointThreshold: snapshot.matchPointThreshold,
@@ -624,11 +675,12 @@ function NewTournamentDialog({
       totalMatches?: number;
       roomCode?: string;
       map: string;
-      // 波 P24：参赛名额。
+      // 波 P24/P25：参赛名额与报名形态（soloEnabled 由后端按形态派生，不再提交）。
       maxTeams: number;
       publicTeamSlots: number;
-      soloEnabled: boolean;
       soloCap?: number;
+      entryMode: "teams" | "solo" | "mixed";
+      totalSlots?: number;
 
       rewardType: RewardType;
       rewards: RewardItem[];
@@ -676,11 +728,12 @@ function NewTournamentDialog({
       ...(description ? { description } : {}),
       ...(roomCode ? { roomCode } : {}),
       map: values.map ?? "",
-      // 波 P24：参赛名额 —— 总队数 / 公开名额（0=不限）/ 单人报名。
+      // 波 P24/P25：参赛名额 —— 形态 / 对应配额字段 / 公开名额（0=不限）。
       maxTeams: values.maxTeams,
       publicTeamSlots: values.publicTeamSlots,
-      soloEnabled: values.soloEnabled,
-      ...(values.soloEnabled ? { soloCap: values.soloCap } : {}),
+      entryMode: values.entryMode,
+      ...(values.entryMode === "solo" ? { soloCap: values.soloCap } : {}),
+      ...(values.entryMode === "mixed" ? { totalSlots: values.totalSlots } : {}),
     });
   });
   // 别的字段填错时 handleSubmit 不会往下走，先查一遍奖励，报错才能一次都显示出来
@@ -867,54 +920,66 @@ function NewTournamentDialog({
           )}
         </div>
 
-        {/* 波 P24：参赛名额 —— 自定义队伍名额 + 公开名额（留几格给自己人）+ 单人报名。 */}
+        {/* 波 P25：参赛名额 —— 三态报名形态 + 按形态出对应配额字段。 */}
         <div className="space-y-3 border border-line/70 bg-panel-2/40 px-4 py-2.5">
           <span className="text-[13px] font-medium text-ink">参赛名额</span>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field>
-              <Label htmlFor="nt-max-teams">队伍名额</Label>
-              <Input
-                id="nt-max-teams"
-                type="number"
-                min={1}
-                max={200}
-                className="font-mono tabular-nums"
-                {...register("maxTeams", { valueAsNumber: true })}
-              />
-              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-                队伍总名额
-              </p>
-              <FieldError>{errors.maxTeams?.message}</FieldError>
-            </Field>
-            <Field>
-              <Label htmlFor="nt-public-slots">公开报名名额</Label>
-              <Input
-                id="nt-public-slots"
-                type="number"
-                min={0}
-                max={200}
-                className="font-mono tabular-nums"
-                {...register("publicTeamSlots", { valueAsNumber: true })}
-              />
-              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-                0 = 不限 · 例总 20 公开 15，留 5 格给自己人
-              </p>
-              <FieldError>{errors.publicTeamSlots?.message}</FieldError>
-            </Field>
+          <div className="grid grid-cols-3 gap-1">
+            {([
+              ["teams", "只战队报名", "按队数配额"],
+              ["solo", "只单人报名", "按人数配额"],
+              ["mixed", "混合报名", "总人数 · 队占 3 人"],
+            ] as const).map(([val, label, hint]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setValue("entryMode", val, { shouldDirty: true })}
+                className={`border px-2 py-1.5 text-left transition-colors ${
+                  watch("entryMode") === val
+                    ? "border-ember/70 bg-ember/10"
+                    : "border-line/70 hover:border-line"
+                }`}
+              >
+                <span className="block text-[12px] font-medium text-ink">{label}</span>
+                <span className="block text-[10px] text-muted">{hint}</span>
+              </button>
+            ))}
           </div>
-          <div className="space-y-2 border-t border-line/60 pt-2.5">
-            <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-[color:var(--accent)]"
-                checked={watch("soloEnabled")}
-                onChange={(event) => setValue("soloEnabled", event.target.checked, { shouldDirty: true })}
-              />
-              单人报名
-              <span className="text-[12px] text-muted">没有队的玩家以个人身份报名，名额按人数算</span>
-            </label>
-            {watch("soloEnabled") ? (
-              <div className="max-w-52">
+          {watch("entryMode") === "teams" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="nt-max-teams">队伍名额</Label>
+                <Input
+                  id="nt-max-teams"
+                  type="number"
+                  min={1}
+                  max={200}
+                  className="font-mono tabular-nums"
+                  {...register("maxTeams", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  队伍总名额
+                </p>
+                <FieldError>{errors.maxTeams?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="nt-public-slots">公开报名名额</Label>
+                <Input
+                  id="nt-public-slots"
+                  type="number"
+                  min={0}
+                  max={200}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：队 · 留几格给自己人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          ) : watch("entryMode") === "solo" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
                 <Label htmlFor="nt-solo-cap">单人名额</Label>
                 <Input
                   id="nt-solo-cap"
@@ -925,12 +990,60 @@ function NewTournamentDialog({
                   {...register("soloCap", { valueAsNumber: true })}
                 />
                 <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-                  单人正选上限，满了落候补 · 默认 60
+                  总人数 · 满了落候补 · 默认 60
                 </p>
                 <FieldError>{errors.soloCap?.message}</FieldError>
-              </div>
-            ) : null}
-          </div>
+              </Field>
+              <Field>
+                <Label htmlFor="nt-public-slots">公开报名名额</Label>
+                <Input
+                  id="nt-public-slots"
+                  type="number"
+                  min={0}
+                  max={500}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="nt-total-slots">总人数</Label>
+                <Input
+                  id="nt-total-slots"
+                  type="number"
+                  min={6}
+                  max={600}
+                  className="font-mono tabular-nums"
+                  {...register("totalSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  队占 3 人 · 单人占 1 人 · 6-600
+                </p>
+                <FieldError>{errors.totalSlots?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="nt-public-slots">公开报名名额</Label>
+                <Input
+                  id="nt-public-slots"
+                  type="number"
+                  min={0}
+                  max={600}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：人 · 留几格给自己人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          )}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
@@ -1169,15 +1282,30 @@ function EditTournamentDialog({
     if (values.roomCode.trim()) payload.roomCode = values.roomCode.trim();
     // 波 P10：地图改动才提交；空串也是合法改动（清掉已选地图）。
     if ((values.map ?? "") !== (tournament?.map ?? "")) payload.map = values.map ?? "";
-    // 波 P24：参赛名额改动才提交（后端 PATCH 已支持四字段）。
+    // 波 P24/P25：参赛名额改动才提交（后端 PATCH 已支持形态 + 配额全字段）。
     if (values.maxTeams !== (tournament?.maxTeams ?? 20)) payload.maxTeams = values.maxTeams;
     if (values.publicTeamSlots !== (tournament?.publicTeamSlots ?? 0)) {
       payload.publicTeamSlots = values.publicTeamSlots;
     }
-    if (values.soloEnabled !== (tournament?.soloEnabled ?? false)) {
-      payload.soloEnabled = values.soloEnabled;
+    // 波 P25：形态 diff——派生当前形态（缺省按 soloEnabled），改了才提交。
+    const currentMode =
+      tournament?.entryMode === "teams" ||
+      tournament?.entryMode === "solo" ||
+      tournament?.entryMode === "mixed"
+        ? tournament.entryMode
+        : tournament?.soloEnabled
+          ? "mixed"
+          : "teams";
+    if (values.entryMode !== currentMode) payload.entryMode = values.entryMode;
+    if (
+      values.entryMode === "mixed" &&
+      values.totalSlots !== (tournament?.totalSlots ?? 0)
+    ) {
+      payload.totalSlots = values.totalSlots;
     }
-    if (values.soloCap !== (tournament?.soloCap ?? 60)) payload.soloCap = values.soloCap;
+    if (values.entryMode === "solo" && values.soloCap !== (tournament?.soloCap ?? 60)) {
+      payload.soloCap = values.soloCap;
+    }
 
     // 只有积分制才提交总局数：赛点制下列表里的局数只用来显示「已打 X 局」，
     // 回写会把赛点封盘的赛程长度改掉。
@@ -1422,54 +1550,66 @@ function EditTournamentDialog({
           )}
         </div>
 
-        {/* 波 P24：参赛名额 —— 存量赛事也能改队伍名额 / 公开名额 / 单人报名。 */}
+        {/* 波 P25：参赛名额 —— 存量赛事也能改形态与配额（队/人单位跟形态走）。 */}
         <div className="space-y-3 border border-line/70 bg-panel-2/40 px-4 py-2.5">
           <span className="text-[13px] font-medium text-ink">参赛名额</span>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field>
-              <Label htmlFor="et-max-teams">队伍名额</Label>
-              <Input
-                id="et-max-teams"
-                type="number"
-                min={1}
-                max={200}
-                className="font-mono tabular-nums"
-                {...register("maxTeams", { valueAsNumber: true })}
-              />
-              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-                队伍总名额
-              </p>
-              <FieldError>{errors.maxTeams?.message}</FieldError>
-            </Field>
-            <Field>
-              <Label htmlFor="et-public-slots">公开报名名额</Label>
-              <Input
-                id="et-public-slots"
-                type="number"
-                min={0}
-                max={200}
-                className="font-mono tabular-nums"
-                {...register("publicTeamSlots", { valueAsNumber: true })}
-              />
-              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-                0 = 不限 · 例总 20 公开 15，留 5 格给自己人
-              </p>
-              <FieldError>{errors.publicTeamSlots?.message}</FieldError>
-            </Field>
+          <div className="grid grid-cols-3 gap-1">
+            {([
+              ["teams", "只战队报名", "按队数配额"],
+              ["solo", "只单人报名", "按人数配额"],
+              ["mixed", "混合报名", "总人数 · 队占 3 人"],
+            ] as const).map(([val, label, hint]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setValue("entryMode", val, { shouldDirty: true })}
+                className={`border px-2 py-1.5 text-left transition-colors ${
+                  watch("entryMode") === val
+                    ? "border-ember/70 bg-ember/10"
+                    : "border-line/70 hover:border-line"
+                }`}
+              >
+                <span className="block text-[12px] font-medium text-ink">{label}</span>
+                <span className="block text-[10px] text-muted">{hint}</span>
+              </button>
+            ))}
           </div>
-          <div className="space-y-2 border-t border-line/60 pt-2.5">
-            <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-[color:var(--accent)]"
-                checked={watch("soloEnabled")}
-                onChange={(event) => setValue("soloEnabled", event.target.checked, { shouldDirty: true })}
-              />
-              单人报名
-              <span className="text-[12px] text-muted">没有队的玩家以个人身份报名，名额按人数算</span>
-            </label>
-            {watch("soloEnabled") ? (
-              <div className="max-w-52">
+          {watch("entryMode") === "teams" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="et-max-teams">队伍名额</Label>
+                <Input
+                  id="et-max-teams"
+                  type="number"
+                  min={1}
+                  max={200}
+                  className="font-mono tabular-nums"
+                  {...register("maxTeams", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  队伍总名额
+                </p>
+                <FieldError>{errors.maxTeams?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="et-public-slots">公开报名名额</Label>
+                <Input
+                  id="et-public-slots"
+                  type="number"
+                  min={0}
+                  max={200}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：队 · 留几格给自己人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          ) : watch("entryMode") === "solo" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
                 <Label htmlFor="et-solo-cap">单人名额</Label>
                 <Input
                   id="et-solo-cap"
@@ -1480,12 +1620,60 @@ function EditTournamentDialog({
                   {...register("soloCap", { valueAsNumber: true })}
                 />
                 <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-                  单人正选上限，满了落候补 · 默认 60
+                  总人数 · 满了落候补 · 默认 60
                 </p>
                 <FieldError>{errors.soloCap?.message}</FieldError>
-              </div>
-            ) : null}
-          </div>
+              </Field>
+              <Field>
+                <Label htmlFor="et-public-slots">公开报名名额</Label>
+                <Input
+                  id="et-public-slots"
+                  type="number"
+                  min={0}
+                  max={500}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <Label htmlFor="et-total-slots">总人数</Label>
+                <Input
+                  id="et-total-slots"
+                  type="number"
+                  min={6}
+                  max={600}
+                  className="font-mono tabular-nums"
+                  {...register("totalSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  队占 3 人 · 单人占 1 人 · 6-600
+                </p>
+                <FieldError>{errors.totalSlots?.message}</FieldError>
+              </Field>
+              <Field>
+                <Label htmlFor="et-public-slots">公开报名名额</Label>
+                <Input
+                  id="et-public-slots"
+                  type="number"
+                  min={0}
+                  max={600}
+                  className="font-mono tabular-nums"
+                  {...register("publicTeamSlots", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  0 = 不限 · 单位：人 · 留几格给自己人
+                </p>
+                <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+              </Field>
+            </div>
+          )}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">

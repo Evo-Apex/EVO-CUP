@@ -294,33 +294,20 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 		return nil, err
 	}
 
-	// 单人报名（波 P24）不走分配器：单人名额按数据库数——
-	// select 时单人正选 < SoloCap 进正选，超了落单人候补。
-	if normalized == ActionSelect && reg.Solo {
-		var soloConfirmed int64
-		if err := s.DB.Model(&model.Registration{}).
-			Where("tournament_id = ? AND solo = ? AND status = ?", t.ID, true, model.RegConfirmed).
-			Count(&soloConfirmed).Error; err != nil {
+	// 波 P25：solo / mixed 形态的 select / restore 不走分配器——单人不进分配器，
+	// 混合形态队伍与单人共用总人数池，容量按数据库数实时判：
+	// 队伍占 3 人、单人占 1 人，塞得下进正选、塞不下落候补。
+	if (normalized == ActionSelect || normalized == ActionRestore) && entryModeOf(t) != EntryTeams {
+		teamConfirmed, soloConfirmed, err := confirmedEntryBreakdown(s, t.ID)
+		if err != nil {
 			return nil, err
 		}
-		if int(soloConfirmed) < soloCapOrDefault(t.SoloCap) {
-			next = model.RegConfirmed
-		} else {
-			next = model.RegWaitlist
+		cost := 1
+		if !reg.Solo {
+			cost = 3
 		}
-		needSlotCheck = false
-	}
-
-	// 单人恢复（波 P24）：退赛 / 判罚的单人报名恢复时同样按 SoloCap 定去向，
-	// 不走队伍名额（countConfirmedRegistrations 已排除 solo）。
-	if normalized == ActionRestore && reg.Solo {
-		var soloConfirmed int64
-		if err := s.DB.Model(&model.Registration{}).
-			Where("tournament_id = ? AND solo = ? AND status = ?", t.ID, true, model.RegConfirmed).
-			Count(&soloConfirmed).Error; err != nil {
-			return nil, err
-		}
-		if int(soloConfirmed) < soloCapOrDefault(t.SoloCap) {
+		used := usedEntryCapacity(t, teamConfirmed, soloConfirmed)
+		if used+cost <= entryPublicCapacity(t) {
 			next = model.RegConfirmed
 		} else {
 			next = model.RegWaitlist
@@ -356,20 +343,22 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 
 	// 原来占着位置的队伍被移出时必须通知名额系统：
 	// 正选被移出会触发候补自动递补，候补被移出则只是从队列里摘掉（不会递补）。
+	// 波 P25：mixed 形态的队位也不走分配器（总人数池），释放走统一递补。
 	promoted := ""
 	occupiedSlot := previous == model.RegConfirmed || previous == model.RegWaitlist
 	// bench（移回池子）与判罚移出同一性质：正选被移同样触发候补自动递补。
 	releasing := next == model.RegDisqualified || next == model.RegWithdrawn || normalized == ActionBench
-	if occupiedSlot && releasing && !reg.Solo && s.Alloc != nil {
+	if occupiedSlot && releasing && !reg.Solo && entryModeOf(t) == EntryTeams && s.Alloc != nil {
 		teamID, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
 		if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
 			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
 		}
 		promoted = teamID
 	}
-	// 单人位释放（波 P24）：不走分配器，单人候补队首自动递补。
-	if reg.Solo && occupiedSlot && releasing {
-		if promotedID := s.promoteNextSoloRegistration(t.ID, reg.ID); promotedID != "" {
+	// 位释放（波 P24/P25）：单人位与 mixed 队位不走分配器，候补队列统一递补
+	// （按提交顺序，塞得下谁算谁）。
+	if (reg.Solo || entryModeOf(t) == EntryMixed) && occupiedSlot && releasing {
+		if promotedID := s.promoteNextRegistration(t, reg.ID); promotedID != "" {
 			promoted = promotedID
 		}
 	}
@@ -913,17 +902,29 @@ func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 	}
 
 	// 赛位判位：只有正赛向分配器要位置；替补不占名额，直接 confirmed。
+	// 波 P25：solo/mixed 形态不走分配器——总人数池按数据库数判（队伍占 3 人）。
 	status := model.RegConfirmed
 	waitlistPos := 0
 	if slotName == model.RegSlotMain {
-		outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
-		if allocErr != nil {
-			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+		if entryModeOf(t) == EntryTeams {
+			outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
+			if allocErr != nil {
+				return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+			}
+			if outcome.Status == lobby.StatusWaitlist {
+				status = model.RegWaitlist
+			}
+			waitlistPos = outcome.WaitlistPos
+		} else {
+			teamConfirmed, soloConfirmed, err := confirmedEntryBreakdown(s, t.ID)
+			if err != nil {
+				return nil, err
+			}
+			used := usedEntryCapacity(t, teamConfirmed, soloConfirmed)
+			if used+3 > entryPublicCapacity(t) {
+				status = model.RegWaitlist
+			}
 		}
-		if outcome.Status == lobby.StatusWaitlist {
-			status = model.RegWaitlist
-		}
-		waitlistPos = outcome.WaitlistPos
 	}
 
 	// 审核闸（波 L）：后台手动添加 = 运营拍板，开了闸的赛事也直接记审核通过，
@@ -967,6 +968,10 @@ func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 	}
 	// 波 P16：后台路径也和选手侧报名同口径，给阵容里的雇佣兵登记「在借」。
 	s.registerMercenaryLoans(t, &team, roster)
+	// 波 P25：后台添加改变了占用（usedSlots 上卡片），列表/详情缓存必须立刻失效——
+	// 选手侧报名路径一直有这道，后台路径此前漏了，卡片会挂着旧占用。
+	s.InvalidateTournaments(t.ID)
+	s.publishTournament(t.ID)
 	// 波 P11：后台手动添加也要过满员闸——加满自动截止报名。
 	s.maybeCloseRegistrationFull(t)
 	return s.adminRegistrationView(t, &reg), nil

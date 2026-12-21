@@ -14,6 +14,7 @@ import { MIN_PLAYERS_TO_REGISTER, registrableCount } from "@/features/mercenary/
 import { RegistrationFormDialog } from "@/features/tournament/RegistrationFormDialog";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
 import { api, qk } from "@/lib/api";
+import { entryModeOf, entrySlots } from "@/lib/entry_slots";
 import { countdown, formatDateTime, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
@@ -104,6 +105,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
 
   /** 波 P24 单人报名：{solo:true} 提交，后端查找 / 创建本人专属单人队。 */
   const [soloOpen, setSoloOpen] = useState(false);
+  /** 波 P25：混合形态队长岔路——战队参赛（占 3 人）还是单人参赛（占 1 人）。 */
+  const [forkOpen, setForkOpen] = useState(false);
   const soloMutation = useMutation({
     mutationFn: () =>
       api.post<RegistrationView>(`/tournaments/${tournament.id}/register`, { solo: true }),
@@ -470,6 +473,11 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   /* ---------- 未报名 ---------- */
   const selectedTeam = captainTeams.find((team) => team.id === selectedTeamId) ?? null;
   const selectedMains = selectedTeam ? memberCountOf(selectedTeam) : 0;
+  // 波 P25：形态 —— solo 形态只亮单人通道（队长也不出队伍选择）；
+  // mixed 形态队长提交时先过岔路弹窗（战队占 3 人 / 单人占 1 人）。
+  const mode = entryModeOf(tournament);
+  const soloOnly = mode === "solo";
+  const mixed = mode === "mixed";
   // 赛事允许雇佣兵时，本队雇佣兵也算人数，最多算 2 人（2026-12-15 维护者定的）。
   const mercenaryEnabled = Boolean(tournament.mercenaryEnabled);
   const selectedMercenaries = selectedTeam && mercenaryEnabled ? (selectedTeam.mercenaryCount ?? 0) : 0;
@@ -489,7 +497,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
     enoughPlayers &&
     !teamBlock;
 
-  /** 波 P24：单人报名入口——赛事开了单人报名就在报名卡里亮出来。 */
+  /** 波 P24/P25：单人报名入口——soloEnabled 的赛事就在报名卡里亮出来，名额徽标按形态总人数。 */
   const soloBlock =
     tournament.soloEnabled && tournament.status === "registering" ? (
       <div className="space-y-2 border-t border-line/60 pt-3">
@@ -497,9 +505,11 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
             单人报名
           </span>
-          <Badge tone="ion">{tournament.soloCap ?? 60} 名额</Badge>
+          <Badge tone="ion">{entrySlots(tournament).total} 名额</Badge>
         </div>
-        <p className="text-xs text-muted">没有队也能报，以个人身份进报名池。</p>
+        <p className="text-xs text-muted">
+          {mixed ? "没有队也能报，以个人身份进报名池 · 占 1 人。" : "没有队也能报，以个人身份进报名池。"}
+        </p>
         <Button variant="secondary" className="w-full" onClick={() => setSoloOpen(true)}>
           <User className="h-4 w-4" />
           单人报名
@@ -520,17 +530,21 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
       <CardContent className="space-y-4">
         {teamsQuery.isLoading ? (
           <p className="text-xs text-muted">正在加载我的战队…</p>
-        ) : teams.length === 0 ? (
+        ) : teams.length === 0 || soloOnly ? (
           <div className="border border-line/70 bg-black/25 px-4 py-5 text-center">
             <UserPlus className="mx-auto h-6 w-6 text-muted" />
             <p className="mt-2 text-xs leading-relaxed text-muted">
-              还没有战队。去战队中心建队或加入。
+              {soloOnly
+                ? "本场是单人形态：只接受个人身份报名，名额按人数算。"
+                : "还没有战队。去战队中心建队或加入。"}
             </p>
-            <Link to="/teams" className="mt-3 block">
-              <Button variant="secondary" size="sm" className="w-full">
-                前往战队中心
-              </Button>
-            </Link>
+            {!soloOnly ? (
+              <Link to="/teams" className="mt-3 block">
+                <Button variant="secondary" size="sm" className="w-full">
+                  前往战队中心
+                </Button>
+              </Link>
+            ) : null}
             {soloBlock}
           </div>
         ) : captainTeams.length === 0 ? (
@@ -602,7 +616,14 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             <Button
               className="w-full"
               disabled={!canRegister}
-              onClick={() => setFormOpen(true)}
+              onClick={() => {
+                // 波 P25：混合形态队长先过岔路——战队参赛占 3 人，单人参赛占 1 人。
+                if (mixed && selectedTeam) {
+                  setForkOpen(true);
+                  return;
+                }
+                setFormOpen(true);
+              }}
             >
               <Ticket className="h-4 w-4" />
               {tournament.status === "registering" ? "提交报名" : "报名已关闭"}
@@ -650,6 +671,50 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             </span>
             的身份提交报名？
           </p>
+        </Dialog>
+
+        {/* 波 P25：混合形态队长岔路——带战队参赛占 3 人，单人参赛占 1 人（队伍席位解放）。 */}
+        <Dialog
+          open={forkOpen}
+          onOpenChange={setForkOpen}
+          title="以什么身份参赛？"
+          description="混合报名 · 战队占 3 人 / 单人占 1 人"
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setForkOpen(false)}>
+                取消
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={soloMutation.isPending}
+                onClick={() => {
+                  setForkOpen(false);
+                  setSoloOpen(true);
+                }}
+              >
+                单人参赛 · 占 1 人
+              </Button>
+              <Button
+                disabled={soloMutation.isPending}
+                onClick={() => {
+                  setForkOpen(false);
+                  setFormOpen(true);
+                }}
+              >
+                以战队参赛 · 占 3 人
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm leading-relaxed text-muted">
+            你是
+            <span className="mx-1 font-display text-ink">{selectedTeam?.name ?? "战队"}</span>
+            的队长。混合报名下两条路：
+          </p>
+          <ul className="mt-2 space-y-1 text-xs leading-relaxed text-muted">
+            <li>· 以战队参赛：整队进报名池，占总人数里的 3 个名额。</li>
+            <li>· 以单人参赛：只占 1 个名额，队伍席位解放，队里其他人还能带队报。</li>
+          </ul>
         </Dialog>
       </CardContent>
     </Card>
