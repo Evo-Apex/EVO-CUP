@@ -255,7 +255,7 @@ function EvoHero({ live }: { live: LiveProps }) {
                 <span className="hidden h-3 w-px bg-line sm:block" />
                 <span>SSE 实时跳分</span>
                 <span className="hidden h-3 w-px bg-line sm:block" />
-                <Link to="/calendar" className="inline-flex items-center gap-1 text-ember hover:opacity-80">
+                <Link to="/tournaments" className="inline-flex items-center gap-1 text-ember hover:opacity-80">
                   {t("home.openCalendar")} <ChevronRight className="h-3 w-3" />
                 </Link>
               </div>
@@ -691,7 +691,7 @@ export default function Home() {
           hint="最近 5 个关键节点。"
           action={
             <Link
-              to="/calendar"
+              to="/tournaments"
               className="inline-flex items-center gap-1 font-mono text-[12px] uppercase tracking-[0.2em] text-muted transition-colors hover:text-ember"
             >
               打开作战日历 <ChevronRight className="h-3 w-3" />

@@ -1045,6 +1045,97 @@ func (s *Service) registrationSummary(t *model.Tournament) (*RegistrationSummary
 // teamEloOf 算一条报名的队均 ELO：报名阵容的上场队员（没阵容回落整队现任队员，
 // 与 EloStandings 同口径），0 分回落起评分 2400。一个可用队员都没有时返回 false
 // （空阵容拉低平均比跳过更糟）。
+
+/* --------------------------------------------------------------------------
+ * 波 P29：参与的赛事（GET /api/me/registrations）
+ *
+ * 「我的赛事」页改成「参与的赛事」：把我报名过的场次（战队赛 + 单人赛）连赛事
+ * 快照一起吐给前端，分组（审核中 / 待开始 / 已结束）由前端按状态算。
+ * 赛事快照优先复用列表口径（ListTournamentsPage 的公开视图），列表里没有的
+ * （草稿 / 已取消的历史场）才回落 tournamentDetail 单查——正常用户每个分组
+ * 最多几场，单查成本可控。
+ * ------------------------------------------------------------------------ */
+
+// MyRegistrationRow 是「参与的赛事」里的一条：我的报名 + 赛事卡片快照。
+type MyRegistrationRow struct {
+	ID           string          `json:"id"`
+	Status       string          `json:"status"`
+	ReviewStatus string          `json:"reviewStatus"`
+	ReviewNote   string          `json:"reviewNote"`
+	Slot         string          `json:"slot"`
+	WaitlistPos  int             `json:"waitlistPos"`
+	Solo         bool            `json:"solo"`
+	TeamName     string          `json:"teamName"`
+	TeamTag      string          `json:"teamTag"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	Tournament   *TournamentView `json:"tournament"`
+}
+
+// MyRegistrations 返回一个用户的全部报名（含单人专属队）+ 赛事快照，新到旧。
+func (s *Service) MyRegistrations(userID string) ([]MyRegistrationRow, error) {
+	teamIDs, err := s.userTeamIDs(userID)
+	if err != nil {
+		return nil, err
+	}
+	// 单人队不建 team_members 行——按 solo_owner_id 补进来（与详情 myRegistration 同口径）。
+	var solo model.Team
+	if s.DB.Select("id").First(&solo, "solo_owner_id = ?", userID).Error == nil {
+		teamIDs = append(teamIDs, solo.ID)
+	}
+	if len(teamIDs) == 0 {
+		return []MyRegistrationRow{}, nil
+	}
+	var regs []model.Registration
+	if err := s.DB.Preload("Team").
+		Where("team_id IN ?", teamIDs).
+		Order("created_at DESC").
+		Find(&regs).Error; err != nil {
+		return nil, err
+	}
+	if len(regs) == 0 {
+		return []MyRegistrationRow{}, nil
+	}
+
+	// 赛事快照：先拿公开列表建索引，缺的（draft / cancelled）再单查。
+	list, err := s.ListTournamentsPage("", "", "", 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*TournamentView, len(list))
+	for _, view := range list {
+		byID[view.ID] = view
+	}
+
+	rows := make([]MyRegistrationRow, 0, len(regs))
+	for i := range regs {
+		reg := &regs[i]
+		view, ok := byID[reg.TournamentID]
+		if !ok {
+			detail, _, derr := s.tournamentDetail(reg.TournamentID, "")
+			if derr != nil {
+				continue
+			}
+			view = detail
+		}
+		row := MyRegistrationRow{
+			ID:           reg.ID,
+			Status:       string(reg.Status),
+			ReviewStatus: reg.ReviewStatus,
+			ReviewNote:   reg.ReviewNote,
+			Slot:         reg.Slot,
+			WaitlistPos:  reg.WaitlistPos,
+			Solo:         reg.Solo,
+			CreatedAt:    reg.CreatedAt,
+			Tournament:   view,
+		}
+		if reg.Team != nil {
+			row.TeamName = reg.Team.Name
+			row.TeamTag = reg.Team.Tag
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
 func teamEloOf(reg *model.Registration) (float64, bool) {
 	team := reg.Team
 	if team == nil {

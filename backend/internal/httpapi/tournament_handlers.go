@@ -114,6 +114,22 @@ func (h *tournamentHandler) registrations(c *gin.Context) {
 	})
 }
 
+// myRegistrations 处理 GET /api/me/registrations（波 P29）：
+// 「参与的赛事」页——我的全部报名 + 赛事快照，分组在前端算。
+func (h *tournamentHandler) myRegistrations(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		respondError(c, service.Unauthorized("请先登录"))
+		return
+	}
+	items, err := h.svc.MyRegistrations(user.ID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
+}
+
 // teamStats 是后台「赛事战队管理 / 审核」弹窗里的选手战绩（波 P16）：
 // 逐局整队成绩 + 每位队员的出场 / 传奇 / Overstat 个人累计。
 func (h *tournamentHandler) teamStats(c *gin.Context) {

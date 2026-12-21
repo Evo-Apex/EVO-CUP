@@ -28,6 +28,8 @@ import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
 import { ApplicationFormDialog } from "@/features/applications/ApplicationFormDialog";
 import { TOURNAMENT_KINDS } from "@/features/applications/meta";
+import { CalendarStrip } from "@/features/calendar/CalendarStrip";
+import type { NewsListResponse } from "@/features/news/NewsCard";
 import { api, qk } from "@/lib/api";
 import { TOURNAMENT_STATUS_LABELS, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -151,6 +153,13 @@ export default function Tournaments() {
     queryKey: qk.tournaments(),
     queryFn: () => api.get<{ items: TournamentView[] }>("/tournaments"),
     enabled: filtersActive,
+  });
+
+  // 波 P29：资讯区（页面最底部）取 4 条已发布资讯。
+  const newsQuery = useQuery({
+    queryKey: ["news", "tournaments-strip"],
+    queryFn: () => api.get<NewsListResponse>("/news?limit=4"),
+    staleTime: 120_000,
   });
 
   const items = data?.items ?? [];
@@ -459,6 +468,9 @@ export default function Tournaments() {
         </div>
       )}
 
+      {/* 波 P29：作战日历并进赛事页——顶部月历，点 chip 跳详情。 */}
+      <CalendarStrip />
+
       {/* 赛制说明 */}
       <div className="cv-auto pt-2 [[data-skin=evo]_&]:bg-panel-2 [[data-skin=evo]_&]:py-6">
         <SectionTitle index="// RULESET" title="赛制说明" hint="不同赛制决定冠军如何产生" />
@@ -519,6 +531,37 @@ export default function Tournaments() {
           </div>
         </div>
       </div>
+
+      {/* 波 P29：资讯区垫底——原独立日历页撤掉后，资讯也搬进赛事页最下方。 */}
+      <section className="cv-auto pt-2">
+        <SectionTitle index="// NEWS" title="赛事资讯" hint="赛事公告与社区动态" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {newsQuery.isLoading ? (
+            [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-40 w-full" />)
+          ) : (newsQuery.data?.items ?? []).length === 0 ? (
+            <p className="col-span-full py-6 text-center text-xs text-muted">还没有资讯，静候编辑开笔。</p>
+          ) : (
+            (newsQuery.data?.items ?? []).map((post) => (
+              <Link
+                key={post.id}
+                to={`/news/${encodeURIComponent(post.slug)}`}
+                className="clip-notch-sm group block border border-line/70 bg-white/[0.02] p-4 transition-colors hover:border-ember/40"
+              >
+                <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                  {post.publishedAt ? new Date(post.publishedAt).toLocaleDateString("zh-CN") : ""}
+                  {post.pinned ? <span className="text-ember">置顶</span> : null}
+                </div>
+                <h3 className="mt-2 line-clamp-2 font-display text-sm font-semibold tracking-wide text-ink group-hover:text-ember">
+                  {post.title}
+                </h3>
+                {post.summary ? (
+                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted">{post.summary}</p>
+                ) : null}
+              </Link>
+            ))
+          )}
+        </div>
+      </section>
 
       <ApplicationFormDialog open={applyOpen} onOpenChange={setApplyOpen} />
     </div>

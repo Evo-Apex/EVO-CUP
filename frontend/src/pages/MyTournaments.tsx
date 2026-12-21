@@ -1,0 +1,270 @@
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import {
+  BadgeCheck,
+  CalendarClock,
+  FileClock,
+  Trophy,
+  Wrench,
+} from "lucide-react";
+
+import { Seo } from "@/components/Seo";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/hud";
+import { Skeleton } from "@/components/ui/misc";
+import { api } from "@/lib/api";
+import type { MyRegistrationRow, TournamentView } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+/* --------------------------------------------------------------------------
+ * 波 P29：参与的赛事（原「我的赛事」位）
+ *
+ * Papa 口径：申请的比赛 + 参加的官方 / 社区赛事全在这页，按三段分：
+ *   - 审核中：报名 reviewStatus 是 pending / info_requested（闸开着、等运营点头）
+ *   - 待开始：报名有效（confirmed / waitlist / pending 无审核闸）且赛事未落幕
+ *   - 已结束：赛事 finished / cancelled，或报名被取消资格
+ * 办赛工作台（/organizer）不删——能办赛的人从页头「办赛工作台」按钮进。
+ * ------------------------------------------------------------------------ */
+
+type Bucket = "review" | "upcoming" | "done";
+
+const BUCKETS: { key: Bucket; label: string; icon: typeof FileClock }[] = [
+  { key: "review", label: "审核中", icon: FileClock },
+  { key: "upcoming", label: "待开始", icon: CalendarClock },
+  { key: "done", label: "已结束", icon: Trophy },
+];
+
+function bucketOf(row: MyRegistrationRow): Bucket {
+  const t = row.tournament;
+  if (row.reviewStatus === "pending" || row.reviewStatus === "info_requested") return "review";
+  if (t.status === "finished" || t.status === "cancelled") return "done";
+  if (row.status === "disqualified") return "done";
+  return "upcoming";
+}
+
+export default function MyTournaments() {
+  const [tab, setTab] = useState<Bucket>("review");
+
+  const query = useQuery({
+    queryKey: ["me", "registrations"],
+    queryFn: () => api.get<{ items: MyRegistrationRow[] }>("/me/registrations"),
+    refetchOnWindowFocus: true,
+  });
+
+  const rows = query.data?.items ?? [];
+  const grouped = useMemo(() => {
+    const out: Record<Bucket, MyRegistrationRow[]> = { review: [], upcoming: [], done: [] };
+    for (const row of rows) out[bucketOf(row)].push(row);
+    return out;
+  }, [rows]);
+
+  const counts: Record<Bucket, number> = {
+    review: grouped.review.length,
+    upcoming: grouped.upcoming.length,
+    done: grouped.done.length,
+  };
+  // 默认落在第一个非空分组：审核中 > 待开始 > 已结束。
+  const effectiveTab: Bucket = counts[tab] > 0 ? tab : counts.review > 0 ? "review" : counts.upcoming > 0 ? "upcoming" : "done";
+  const list = grouped[effectiveTab];
+
+  return (
+    <>
+      <Seo title="参与的赛事" canonicalPath="/my-tournaments" noIndex />
+      <div className="mx-auto w-full max-w-[1680px] space-y-6 px-4 py-8 sm:px-6 lg:px-10">
+        {/* 页头 */}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="font-mono text-[12px] uppercase tracking-[0.3em] text-muted">
+              MY TOURNAMENTS · 参与的赛事
+            </p>
+            <h1 className="mt-1.5 font-display text-2xl font-bold uppercase tracking-wide text-ink">
+              我报名 / 参加的每一场
+            </h1>
+            <p className="mt-1 font-mono text-[12px] tracking-[0.14em] text-muted">
+              官方赛 · 社区赛 · 申请中的报名，全在这里
+            </p>
+          </div>
+          <Link
+            to="/organizer"
+            className="clip-notch-sm flex items-center gap-1.5 border border-line/80 bg-white/[0.03] px-3 py-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted transition-colors hover:border-ember/40 hover:text-ink"
+          >
+            <Wrench className="h-3.5 w-3.5" />
+            办赛工作台
+          </Link>
+        </div>
+
+        {/* 三段筛选 */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-line/70 pb-3">
+          {BUCKETS.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={cn(
+                "flex items-center gap-1.5 border px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.16em] transition-colors",
+                effectiveTab === key
+                  ? "border-ember/60 bg-ember/[0.08] text-ember"
+                  : "border-line/80 text-muted hover:text-ink",
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+              <span className="tabular-nums">{counts[key]}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* 列表 */}
+        {query.isLoading ? (
+          <div className="grid gap-3">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-24 w-full" />
+            ))}
+          </div>
+        ) : query.isError ? (
+          <EmptyState
+            icon={<FileClock className="h-8 w-8" />}
+            title="加载失败"
+            description={(query.error as Error).message}
+            action={
+              <button
+                type="button"
+                onClick={() => void query.refetch()}
+                className="border border-line/80 px-3 py-1.5 font-mono text-[12px] text-muted hover:text-ink"
+              >
+                重新加载
+              </button>
+            }
+          />
+        ) : list.length === 0 ? (
+          <EmptyState
+            icon={<CalendarClock className="h-8 w-8" />}
+            title={
+              effectiveTab === "review"
+                ? "没有等审核的报名"
+                : effectiveTab === "upcoming"
+                  ? "没有待开始的赛事"
+                  : "还没有已结束的记录"
+            }
+            description={
+              effectiveTab === "upcoming"
+                ? "去赛事矩阵报个名，这里就会亮起来。"
+                : "提交报名或打完一场后，这里会自动归档。"
+            }
+            action={
+              <Link
+                to="/tournaments"
+                className="border border-ember/50 bg-ember/[0.08] px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-ember"
+              >
+                去赛事矩阵
+              </Link>
+            }
+          />
+        ) : (
+          <div className="grid gap-3">
+            {list.map((row) => (
+              <RegistrationRowCard key={row.id} row={row} bucket={effectiveTab} />
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: Bucket }) {
+  const t: TournamentView = row.tournament;
+  const startsAt = new Date(t.startsAt).getTime();
+  const countdown =
+    startsAt > Date.now()
+      ? formatCountdown(startsAt - Date.now())
+      : null;
+
+  return (
+    <Link
+      to={`/tournaments/${encodeURIComponent(t.id)}`}
+      className="clip-notch-sm group block border border-line/70 bg-white/[0.02] p-4 transition-colors hover:border-ember/40 hover:bg-white/[0.04]"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-display text-base font-semibold tracking-wide text-ink group-hover:text-ember">
+          {t.title}
+        </span>
+        <Badge tone={t.kind === "official" ? "ember" : "ion"}>
+          {t.kind === "official" ? "官方赛事" : "社区赛事"}
+        </Badge>
+        {row.solo ? <Badge tone="muted">单人</Badge> : null}
+        {row.teamName ? (
+          <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-muted">
+            {row.teamName}
+            {row.teamTag ? ` · ${row.teamTag}` : ""}
+          </span>
+        ) : null}
+        <span className="ml-auto flex items-center gap-2">
+          {countdown ? (
+            <span className="font-mono text-[12px] tabular-nums text-ion">{countdown}后开赛</span>
+          ) : null}
+          <StatusBadge row={row} bucket={bucket} />
+        </span>
+      </div>
+
+      {row.reviewStatus === "pending" || row.reviewStatus === "info_requested" ? (
+        <p className="mt-2 font-mono text-[12px] leading-relaxed tracking-[0.12em] text-flare">
+          {row.reviewStatus === "info_requested" ? "赛事组要你补资料" : "报名已提交，等赛事组审核"}
+          {row.reviewNote ? ` · ${row.reviewNote}` : ""}
+        </p>
+      ) : null}
+      {bucket === "upcoming" && row.status === "waitlist" && row.waitlistPos > 0 ? (
+        <p className="mt-2 font-mono text-[12px] tracking-[0.12em] text-muted">
+          候补顺位 #{row.waitlistPos}，正选缺位自动递补
+        </p>
+      ) : null}
+      {bucket === "done" ? (
+        <p className="mt-2 font-mono text-[12px] tracking-[0.12em] text-muted">
+          {t.status === "cancelled" ? "赛事已取消" : t.status === "finished" ? "赛事已结束" : "报名已取消资格"}
+          {t.champion?.name ? ` · 冠军 ${t.champion.name}` : ""}
+        </p>
+      ) : null}
+    </Link>
+  );
+}
+
+function StatusBadge({ row, bucket }: { row: MyRegistrationRow; bucket: Bucket }) {
+  if (bucket === "review") {
+    return row.reviewStatus === "info_requested" ? (
+      <Badge tone="warning">补资料</Badge>
+    ) : (
+      <Badge tone="warning">审核中</Badge>
+    );
+  }
+  if (bucket === "done") {
+    return row.tournament.status === "cancelled" ? (
+      <Badge tone="muted">已取消</Badge>
+    ) : (
+      <Badge tone="success">已结束</Badge>
+    );
+  }
+  switch (row.status) {
+    case "confirmed":
+      return (
+        <Badge tone="success">
+          <BadgeCheck className="mr-0.5 h-3 w-3" />
+          已确认
+        </Badge>
+      );
+    case "waitlist":
+      return <Badge tone="warning">候补</Badge>;
+    default:
+      return <Badge tone="ion">报名中</Badge>;
+  }
+}
+
+function formatCountdown(ms: number): string {
+  const totalMinutes = Math.floor(ms / 60_000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days} 天 ${hours} 小时`;
+  if (hours > 0) return `${hours} 小时 ${minutes} 分`;
+  return `${minutes} 分钟`;
+}

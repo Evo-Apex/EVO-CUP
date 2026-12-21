@@ -35,7 +35,6 @@ function lazyPage(loader: () => Promise<{ default: ComponentType<any> }>) {
 
 const AdminApp = lazyPage(() => import("@/admin/AdminApp"));
 const AuthPage = lazyPage(() => import("@/pages/Auth"));
-const CalendarPage = lazyPage(() => import("@/pages/Calendar"));
 const CasualVotes = lazyPage(() => import("@/pages/CasualVotes"));
 const ChatPage = lazyPage(() => import("@/pages/Chat"));
 const Feedback = lazyPage(() => import("@/pages/Feedback"));
@@ -43,6 +42,7 @@ const Hall = lazyPage(() => import("@/pages/Hall"));
 const Home = lazyPage(() => import("@/pages/Home"));
 const News = lazyPage(() => import("@/pages/News"));
 const NewsDetail = lazyPage(() => import("@/pages/NewsDetail"));
+const MyTournaments = lazyPage(() => import("@/pages/MyTournaments"));
 const Organizer = lazyPage(() => import("@/pages/Organizer"));
 const Points = lazyPage(() => import("@/pages/Points"));
 const NotFound = lazyPage(() => import("@/pages/NotFound"));
@@ -97,7 +97,8 @@ export default function App() {
             <Route path="tournaments" element={<Tournaments />} />
             <Route path="tournaments/:id/drop" element={<LandingRedirect />} />
             <Route path="tournaments/:id" element={<TournamentDetail />} />
-            <Route path="calendar" element={<CalendarPage />} />
+            <Route path="calendar" element={<Navigate to="/tournaments" replace />} />
+            <Route path="my-tournaments" element={<MyTournaments />} />
             <Route path="casual-votes" element={<CasualVotes />} />
             <Route path="news" element={<News />} />
             <Route path="news/:slug" element={<NewsDetail />} />

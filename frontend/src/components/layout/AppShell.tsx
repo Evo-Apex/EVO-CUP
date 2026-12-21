@@ -4,7 +4,6 @@ import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
-  CalendarDays,
   ArrowLeftRight,
   ChevronLeft,
   ChevronRight,
@@ -70,8 +69,8 @@ interface NavEntry {
 const NAV: NavEntry[] = [
   { to: "/", labelKey: "nav.home", icon: LayoutDashboard, end: true },
   { to: "/tournaments", labelKey: "nav.tournaments", icon: Trophy },
-  { to: "/calendar", labelKey: "nav.calendar", icon: CalendarDays },
-  // 波 P8：资讯并入作战日历页底部，导航位让给娱乐赛投票。
+  // 波 P29：作战日历并进赛事页顶部，导航位让出来；「我的赛事」升级为全员
+  // 可见的「参与的赛事」（审核中 / 待开始 / 已结束三段归档）。
   { to: "/casual-votes", labelKey: "nav.casualVotes", icon: Vote },
   { to: "/points", labelKey: "nav.points", icon: BarChart3 },
   { to: "/teams", labelKey: "nav.teams", icon: Users },
@@ -87,7 +86,7 @@ const FOOTER_LINKS: { title: string; links: { to: string; label: string }[] }[] 
     title: "竞技",
     links: [
       { to: "/tournaments", label: "赛事矩阵" },
-      { to: "/calendar", label: "作战日历" },
+      { to: "/my-tournaments", label: "参与的赛事" },
       { to: "/casual-votes", label: "娱乐赛投票" },
       { to: "/hall?type=lfg", label: "组队大厅" },
       { to: "/feedback", label: "反馈建议" },
@@ -519,8 +518,10 @@ export function AppShell() {
                         end={item.end}
                       />
                     ))}
+                    {/* 波 P29：参与的赛事对全员可见；办赛工作台仍只对能办赛的人出。 */}
+                    <NavItem to="/my-tournaments" label={t("nav.myTournaments", "参与的赛事")} />
                     {organizer ? (
-                      <NavItem to="/organizer" label={t("nav.organizer", "我的赛事")} />
+                      <NavItem to="/organizer" label={t("nav.organizer", "办赛工作台")} />
                     ) : null}
                     {admin ? (
                       <a

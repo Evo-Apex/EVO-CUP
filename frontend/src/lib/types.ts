@@ -443,6 +443,21 @@ export interface CalendarView {
   counts: Record<string, number>;
 }
 
+/** 波 P29：参与的赛事——我的报名 + 赛事卡片快照（GET /me/registrations）。 */
+export interface MyRegistrationRow {
+  id: string;
+  status: "pending" | "confirmed" | "waitlist" | "disqualified" | string;
+  reviewStatus: string;
+  reviewNote: string;
+  slot: string;
+  waitlistPos: number;
+  solo: boolean;
+  teamName: string;
+  teamTag: string;
+  createdAt: string;
+  tournament: TournamentView;
+}
+
 export type Division = "elite" | "challenger" | "rookie";
 
 export interface NewsPost {
