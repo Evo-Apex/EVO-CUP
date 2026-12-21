@@ -1094,10 +1094,12 @@ export default function Teams() {
 
   const teamsQuery = useQuery({
     // limit 拉到 200（后端上限）：审核筛选在本地做，取不全的话计数会骗人。
-    queryKey: qk.admin("teams", `${keyword}|200`),
+    // 波 P27：verify 筛选同时下推给后端（?verify=）——本地那层保留做双保险，
+    // 但服务端先过滤后，200 条的取数窗口不再被无关状态的队挤爆。
+    queryKey: qk.admin("teams", `${keyword}|${verifyFilter}|200`),
     queryFn: () =>
       api.get<{ items: TeamView[] }>(
-        `/admin/teams?limit=200${keyword ? `&q=${encodeURIComponent(keyword)}` : ""}`,
+        `/admin/teams?limit=200${keyword ? `&q=${encodeURIComponent(keyword)}` : ""}${verifyFilter !== "all" ? `&verify=${verifyFilter}` : ""}`,
       ),
     placeholderData: keepPreviousData,
   });

@@ -758,12 +758,25 @@ func (s *Service) AdminDeleteUser(actor *model.User, userID string) error {
 	return nil
 }
 
-// AdminTeams 返回战队列表（含成员与邀请码）；q 匹配队名或缩写。
-func (s *Service) AdminTeams(q string, limit int) ([]*TeamView, error) {
+// AdminTeams 返回战队列表（含成员与邀请码）；q 匹配队名或缩写；
+// verify 为空或 all 时不过滤，否则只回该审核状态的队（波 P27：与
+// 前端「审核状态」筛选共用同一口径，队多起来后不再依赖单页取全再筛）。
+func (s *Service) AdminTeams(q string, verify string, limit int) ([]*TeamView, error) {
 	query := s.DB.Model(&model.Team{}).Preload("Members.User")
 	if keyword := strings.TrimSpace(q); keyword != "" {
 		like := "%" + strings.ToLower(keyword) + "%"
 		query = query.Where("LOWER(name) LIKE ? OR LOWER(tag) LIKE ?", like, like)
+	}
+	if v := strings.ToLower(strings.TrimSpace(verify)); v != "" && v != "all" {
+		status := model.VerifyStatus(v)
+		if !status.Valid() {
+			return nil, E(400, "bad_request", "未知审核状态：%s（可选 all / none / pending / approved / rejected）", verify)
+		}
+		if v == "none" {
+			query = query.Where("verify_status IS NULL OR verify_status = ''")
+		} else {
+			query = query.Where("verify_status = ?", status)
+		}
 	}
 	var teams []model.Team
 	// 波 P27：pending 永远排最前（与选手审核队列同一口径，admin_verify.go 的

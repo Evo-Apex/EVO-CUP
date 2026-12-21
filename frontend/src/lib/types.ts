@@ -567,6 +567,8 @@ export interface Notification {
 export interface NotificationList {
   items: Notification[];
   unread: number;
+  /** 波 P27：全部条数（不含入队申请类型）。items 只是最近 limit 条，total 告诉前端后面还有多深。 */
+  total: number;
 }
 
 /** 管理操作审计流水：谁在什么时候对什么做了什么。 */

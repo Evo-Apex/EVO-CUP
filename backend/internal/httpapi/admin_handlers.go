@@ -233,9 +233,9 @@ func (h *adminHandler) setPassword(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"ok": true})
 }
 
-// teams 返回战队列表（含成员）。
+// teams 返回战队列表（含成员）。verify 可选：all / none / pending / approved / rejected。
 func (h *adminHandler) teams(c *gin.Context) {
-	items, err := h.svc.AdminTeams(c.Query("q"), queryInt(c, "limit", 100))
+	items, err := h.svc.AdminTeams(c.Query("q"), c.Query("verify"), queryInt(c, "limit", 100))
 	if err != nil {
 		respondError(c, err)
 		return
