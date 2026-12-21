@@ -3,7 +3,6 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  CalendarDays,
   ChevronDown,
   FilePlus2,
   Filter,
@@ -211,9 +210,8 @@ export default function Tournaments() {
         description="浏览 ApexNexus 官方与社区赛事：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3，候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。"
         canonicalPath="/tournaments"
       />
-      {/* 波 P29b：作战日历拎到页面最顶——一点进赛事页月历先入眼。 */}
-      <CalendarStrip />
-      {/* 全宽页头 */}
+      {/* 全宽页头：波 P29c——标题 / 数据看板 / 按钮吃满全宽，
+          日历挪到数据看板正下方（页尾 section 之后）。 */}
       <section className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/70 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <div aria-hidden className="pointer-events-none absolute inset-0">
           <div className="absolute inset-0 bg-gradient-to-r from-void via-void/85 to-void/45 [[data-mode=light]_&]:via-void/76 [[data-mode=light]_&]:to-void/30" />
@@ -223,90 +221,87 @@ export default function Tournaments() {
         <Aurora className="pointer-events-none absolute inset-0" intensity={0.6} />
 
         <div className="relative px-4 pb-8 pt-9 sm:px-6 sm:pb-10 sm:pt-12 lg:px-10">
-          <div className="grid gap-8 lg:grid-cols-12 lg:items-end">
-            <div className="lg:col-span-8">
-              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.35em] text-ember">
-                <span className="h-px w-8 bg-ember" />
-                TOURNAMENT BOARD / 赛事矩阵
-              </div>
-              <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-ink sm:text-5xl lg:text-6xl">
-                <GradientText>赛事矩阵</GradientText>
-              </h1>
-              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-                官方与社区赛事同场收录：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3。候补自动递补、开赛前 3 小时截止报名与 ALGS 计分。
-              </p>
+          {/* 波 P29c：OPS BRIEF 从页头右列搬走（挪到日历右侧），页头吃满全宽。 */}
+          <div>
+            <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.35em] text-ember">
+              <span className="h-px w-8 bg-ember" />
+              TOURNAMENT BOARD / 赛事矩阵
+            </div>
+            <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.02em] text-ink sm:text-5xl lg:text-6xl">
+              <GradientText>赛事矩阵</GradientText>
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
+              官方与社区赛事同场收录：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3。候补自动递补、开赛前 3 小时截止报名与 ALGS 计分。
+            </p>
 
-              <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
-                {stats.map((stat) => (
-                  <div key={stat.label} className="bg-void/60 px-3.5 py-3">
-                    <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">{stat.label}</div>
-                    <div className={cn("mt-1.5 flex items-baseline gap-1 font-display text-2xl font-bold leading-none tabular-nums", stat.accent)}>
-                      {overviewReady ? <CountUp to={stat.value} duration={900} /> : <span>—</span>}
-                      <span className="text-[12px] font-medium text-muted">{stat.suffix}</span>
-                    </div>
+            <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
+              {stats.map((stat) => (
+                <div key={stat.label} className="bg-void/60 px-3.5 py-3">
+                  <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">{stat.label}</div>
+                  <div className={cn("mt-1.5 flex items-baseline gap-1 font-display text-2xl font-bold leading-none tabular-nums", stat.accent)}>
+                    {overviewReady ? <CountUp to={stat.value} duration={900} /> : <span>—</span>}
+                    <span className="text-[12px] font-medium text-muted">{stat.suffix}</span>
                   </div>
-                ))}
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center gap-2">
-                {/* 波 P8 恢复：申请办赛不再吃皮肤闸；波 P9 收紧到人——
-                    队长及以上（tournaments.create / captain 键）才露出。 */}
-                {canApply ? (
-                  <Button size="sm" onClick={openApply}>
-                    <FilePlus2 className="h-3.5 w-3.5" />
-                    申请办赛
-                  </Button>
-                ) : null}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => (window.location.href = "/teams")}
-                >
-                  组建小队
-                </Button>
-                <Link to="/calendar">
-                  <Button size="sm" variant="outline">
-                    <CalendarDays className="h-3.5 w-3.5" />
-                    作战日历
-                  </Button>
-                </Link>
-                <Button size="sm" variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
-                  <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
-                  刷新榜单
-                </Button>
-              </div>
+                </div>
+              ))}
             </div>
 
-            <div className="lg:col-span-4">
-              <div className="hud-frame clip-notch-sm border border-line/70 bg-void/70 p-4 backdrop-blur-sm">
-                <div className="flex items-center justify-between border-b border-line/60 pb-2">
-                  <span className="font-mono text-[12px] uppercase tracking-[0.28em] text-muted">OPS BRIEF</span>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-ion">
-                    <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ion" />
-                    ONLINE
-                  </span>
-                </div>
-                <ul className="mt-2 divide-y divide-line/50">
-                  {BRIEF_ITEMS.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <li key={item.label} className="flex items-center gap-2.5 py-2">
-                        <Icon className="h-3.5 w-3.5 shrink-0 text-ember" />
-                        <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
-                          {item.label}
-                        </span>
-                        <span className="ml-auto font-display text-xs tracking-[0.06em] text-ink">
-                          {item.value}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              {/* 波 P8 恢复：申请办赛不再吃皮肤闸；波 P9 收紧到人——
+                  队长及以上（tournaments.create / captain 键）才露出。
+                  波 P29c：作战日历按钮撤了——日历就在数据看板正下方，不用跳。 */}
+              {canApply ? (
+                <Button size="sm" onClick={openApply}>
+                  <FilePlus2 className="h-3.5 w-3.5" />
+                  申请办赛
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => (window.location.href = "/teams")}
+              >
+                组建小队
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
+                <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
+                刷新榜单
+              </Button>
             </div>
           </div>
         </div>
       </section>
+
+      {/* 波 P29b/P29c：数据看板正下方——左月历右 OPS BRIEF。 */}
+      <div className="grid gap-4 lg:grid-cols-[1fr_20rem] lg:items-start">
+        <CalendarStrip />
+
+        <div className="hud-frame clip-notch-sm border border-line/70 bg-void/70 p-4">
+          <div className="flex items-center justify-between border-b border-line/60 pb-2">
+            <span className="font-mono text-[12px] uppercase tracking-[0.28em] text-muted">OPS BRIEF</span>
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-ion">
+              <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ion" />
+              ONLINE
+            </span>
+          </div>
+          <ul className="mt-2 divide-y divide-line/50">
+            {BRIEF_ITEMS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.label} className="flex items-center gap-2.5 py-2">
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-ember" />
+                  <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
+                    {item.label}
+                  </span>
+                  <span className="ml-auto font-display text-xs tracking-[0.06em] text-ink">
+                    {item.value}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
 
 
       {/* 紧凑筛选条 */}
