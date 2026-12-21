@@ -251,7 +251,9 @@ function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: 
         </div>
       ) : bucket === "review" ? (
         <p className="mt-2 font-mono text-[12px] leading-relaxed tracking-[0.12em] text-flare">
-          报名已提交，等赛事组审核
+          {t.metalExemptionEnabled && row.manualReviewRequired
+            ? "退回修改后已重交，等待赛管人工复核"
+            : "报名已提交，等赛事组审核"}
           {row.reviewNote ? ` · ${row.reviewNote}` : ""}
         </p>
       ) : null}
@@ -284,6 +286,9 @@ function StatusBadge({ row, bucket }: { row: MyRegistrationRow; bucket: Bucket }
   }
   switch (row.status) {
     case "pending":
+      if (row.metalAutoApproved && row.reviewStatus === "approved") {
+        return <Badge tone="ion">金属杯免审 · 待选</Badge>;
+      }
       return <Badge tone="ion">{row.reviewStatus === "approved" ? "审核通过 · 待选" : "已报名 · 待选"}</Badge>;
     case "confirmed":
       if (row.slot === "substitute") return <Badge tone="muted">替补席</Badge>;

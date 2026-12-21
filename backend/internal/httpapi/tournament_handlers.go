@@ -214,7 +214,7 @@ func (h *tournamentHandler) create(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	if in.CaptainQQGroup != "" {
+	if in.CaptainQQGroup != "" || in.MetalExemptionEnabled {
 		if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermTournamentsCreate); err != nil {
 			respondError(c, err)
 			return
@@ -246,7 +246,7 @@ func (h *tournamentHandler) update(c *gin.Context) {
 		respondError(c, service.Forbidden("只有管理员可以修改赛事来源（官方 / 社区）"))
 		return
 	}
-	if in.CaptainQQGroup != nil {
+	if in.CaptainQQGroup != nil || in.MetalExemptionEnabled != nil {
 		if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermTournamentsUpdate); err != nil {
 			respondError(c, err)
 			return
@@ -631,6 +631,9 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	}
 	if in.CaptainQQGroup != nil {
 		parts = append(parts, "队长 QQ 群号已更新")
+	}
+	if in.MetalExemptionEnabled != nil {
+		parts = append(parts, fmt.Sprintf("金属杯免审→%t", *in.MetalExemptionEnabled))
 	}
 	if in.TotalMatches != nil {
 		parts = append(parts, fmt.Sprintf("总局数→%d", *in.TotalMatches))

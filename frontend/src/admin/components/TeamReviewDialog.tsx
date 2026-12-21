@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Ban, CheckCircle2, ChevronDown, MessageSquareText, UserMinus } from "lucide-react";
 import { toast } from "sonner";
@@ -49,9 +49,51 @@ export interface ReviewRegRow {
   reviewStatus?: string;
   reviewNote?: string;
   reviewedAt?: string | null;
+  metalExemptionEnabled?: boolean;
+  metalAutoApproved?: boolean;
+  manualReviewRequired?: boolean;
   /** 审核材料源（波 L2）：后端随报名行摊平好验证资料快照。 */
   rosterVerifications?: RosterVerifyBrief[];
   team: { id: string; name: string; tag: string; logoUrl: string } | null;
+}
+
+// 是否已通过以报名记录为准。选手今天持有免审资格，不能推断当时报名已通过。
+export function metalReview(row: ReviewRegRow) {
+  if (!row.metalExemptionEnabled || row.slot === "substitute" ||
+      row.status === "withdrawn" || row.status === "disqualified") return null;
+  if (row.reviewStatus === "approved" && row.metalAutoApproved) {
+    return { text: "报名时全员免审", mixed: false };
+  }
+  if (row.manualReviewRequired && (row.reviewStatus === "info_requested" || row.reviewStatus === "rejected")) {
+    return { text: "重交后需赛管复核", mixed: false };
+  }
+  if (row.reviewStatus !== "pending") return null;
+  if (row.manualReviewRequired) return { text: "退回后重交，需赛管复核", mixed: false };
+  const members = row.rosterVerifications ?? [];
+  const total = Math.max(members.length, row.roster?.length ?? 0);
+  const exempt = members.filter((member) => member.metalExempt && member.userId).length;
+  if (!total) return { text: "阵容待核实，需赛管确认", mixed: false };
+  if (total === exempt) return { text: "全员具备免审资格，仍需赛管确认", mixed: false };
+  return {
+    text: exempt ? `${exempt} 人免审 · ${total - exempt} 人待审` : `${total} 人待审`,
+    mixed: exempt > 0,
+  };
+}
+
+function MemberMaterials({ collapsed, name, children }: { collapsed: boolean; name: string; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!collapsed) return children;
+  return (
+    <>
+      <Button type="button" size="sm" variant="ghost" className="text-ion"
+        aria-expanded={expanded} aria-label={`${name} 免审，${expanded ? "收起" : "查看"}材料`}
+        onClick={() => setExpanded(!expanded)}>
+        免审 · {expanded ? "收起" : "查看"}材料
+        <ChevronDown aria-hidden className={expanded ? "size-4 rotate-180" : "size-4"} />
+      </Button>
+      {expanded && children}
+    </>
+  );
 }
 
 /** 备注上限：与后端 registrationActionNoteMax 一致。 */
@@ -196,9 +238,12 @@ export function TeamReviewDialog({
 
   // 材料源（波 L2）：每位上场队员的验证资料快照（两张截图 + 缺项），
   // 与审核管理同一套算法；旧行没有 rosterVerifications 时按阵容快照兜底。
-  const verifications: RosterVerifyBrief[] = row?.rosterVerifications?.length
-    ? row.rosterVerifications
-    : (row?.roster ?? []).map((entry) => ({
+  const metal = row && metalReview(row);
+  const briefs = row?.rosterVerifications ?? [];
+  const roster = row?.roster ?? [];
+  const verifications: RosterVerifyBrief[] = briefs.length >= roster.length
+    ? briefs
+    : roster.map((entry) => briefs.find((member) => entry.userId && member.userId === entry.userId) ?? {
         userId: entry.userId ?? "",
         username: "",
         nickname: entry.nickname,
@@ -213,9 +258,10 @@ export function TeamReviewDialog({
         verifyNote: "",
         missingFields: [],
         mercenary: entry.mercenary,
-      }));
-  // 头部缺项徽章：把每个人的缺项去重后摆一行，和审核队列「缺项」列同口径。
-  const missingAll = [...new Set(verifications.flatMap((member) => member.missingFields ?? []))];
+      });
+  const toReview = metal?.mixed ? verifications.filter((member) => !member.metalExempt || !member.userId) : verifications;
+  const missingAll = [...new Set(toReview.flatMap((member) => member.missingFields ?? []))];
+  const unverified = metal && (!toReview.length || toReview.some((member) => !member.userId || !member.username));
 
   return (
     <Dialog
@@ -237,6 +283,7 @@ export function TeamReviewDialog({
                 ) : null}
                 <Badge tone="muted">{registrationSeatLabel(row)}</Badge>
                 {!inactive && <ReviewBadge status={row.reviewStatus} />}
+                {metal && <span className="text-xs font-medium text-ion">{metal.text}</span>}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                 <span>联系 QQ {row.contactQq || "——"}</span>
@@ -244,7 +291,9 @@ export function TeamReviewDialog({
                 {row.reviewedAt ? <span>· 上次审核 {formatDateTime(row.reviewedAt)}</span> : null}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {missingAll.length === 0 ? (
+                {metal?.mixed && <span className="text-xs text-muted">待审选手材料</span>}
+                {unverified && <Badge tone="warning">资料待核实</Badge>}
+                {missingAll.length === 0 && !unverified ? (
                   <Badge tone="success">缺项 齐全</Badge>
                 ) : (
                   missingAll.map((item) => (
@@ -273,6 +322,7 @@ export function TeamReviewDialog({
             <ul className="mt-1.5 divide-y divide-line/60 border border-line/70 bg-void/30">
               {verifications.map((member, index) => {
                 const name = member.nickname || member.username || "——";
+                const collapsed = Boolean(metal?.mixed && member.userId && member.metalExempt);
                 return (
                   <li
                     key={member.userId || index}
@@ -300,41 +350,48 @@ export function TeamReviewDialog({
                       {member.eaId || "——"}
                     </span>
                     <span className="w-20 truncate font-mono text-[11px] text-muted">{member.qq || "——"}</span>
-                    <span className="flex items-center gap-1.5">
-                      <ScreenshotThumb
-                        src={member.rankScreenshotUrl}
-                        label="上赛季排位截图"
-                        onOpen={() =>
-                          setZoom({
-                            src: (member.rankScreenshotUrl ?? "").trim(),
-                            title: `${name} · 上赛季排位截图`,
-                          })
-                        }
-                      />
-                      <ScreenshotThumb
-                        src={member.historyRankScreenshotUrl}
-                        label="历史段位截图"
-                        onOpen={() =>
-                          setZoom({
-                            src: (member.historyRankScreenshotUrl ?? "").trim(),
-                            title: `${name} · 历史段位截图`,
-                          })
-                        }
-                      />
-                    </span>
-                    {(member.missingFields ?? []).length === 0 ? (
-                      <Badge tone="success">齐全</Badge>
-                    ) : (
-                      <span
-                        className="font-mono text-[11px] text-ember"
-                        title={`还缺：${member.missingFields.join("、")}`}
-                      >
-                        缺 {member.missingFields.length} 项
+                    {metal?.mixed && !collapsed && <Badge tone="warning">待审</Badge>}
+                    <MemberMaterials name={name} collapsed={collapsed}>
+                      <span className="flex items-center gap-1.5">
+                        <ScreenshotThumb
+                          src={member.rankScreenshotUrl}
+                          label="上赛季排位截图"
+                          onOpen={() =>
+                            setZoom({
+                              src: (member.rankScreenshotUrl ?? "").trim(),
+                              title: `${name} · 上赛季排位截图`,
+                            })
+                          }
+                        />
+                        <ScreenshotThumb
+                          src={member.historyRankScreenshotUrl}
+                          label="历史段位截图"
+                          onOpen={() =>
+                            setZoom({
+                              src: (member.historyRankScreenshotUrl ?? "").trim(),
+                              title: `${name} · 历史段位截图`,
+                            })
+                          }
+                        />
                       </span>
-                    )}
-                    {member.verifyStatus ? (
-                      <VerifyBadge status={member.verifyStatus as VerifyStatus} />
-                    ) : null}
+                      {metal && (!member.userId || !member.username) ? (
+                        <Badge tone="warning">资料待核实</Badge>
+                      ) : (member.missingFields ?? []).length === 0 ? (
+                        <Badge tone="success">齐全</Badge>
+                      ) : (
+                        <span
+                          className="font-mono text-[11px] text-ember"
+                          title={`还缺：${member.missingFields.join("、")}`}
+                        >
+                          缺 {member.missingFields.length} 项
+                        </span>
+                      )}
+                      {member.verifyStatus ? (
+                        <span className="inline-flex items-center gap-1 text-xs text-muted">
+                          {metal && "档案"}<VerifyBadge status={member.verifyStatus as VerifyStatus} />
+                        </span>
+                      ) : null}
+                    </MemberMaterials>
                   </li>
                 );
               })}

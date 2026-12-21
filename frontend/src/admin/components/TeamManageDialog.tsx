@@ -37,7 +37,7 @@ import { StatCard } from "./AdminStats";
 import { TeamDossierDialog } from "./TeamDossierDialog";
 import { ImageLightbox } from "./ImageLightbox";
 import {
-  registrationSeatLabel, ReviewActions, ReviewBadge, reviewResult, TeamReviewDialog,
+  metalReview, registrationSeatLabel, ReviewActions, ReviewBadge, reviewResult, TeamReviewDialog,
   type ReviewAction, type ReviewRegRow,
 } from "./TeamReviewDialog";
 
@@ -51,9 +51,10 @@ interface ManageRegRow extends ReviewRegRow {
 }
 
 /** 列表截图缩略图（波 L2 换源）：队员验证资料的两张截图，行里摆前两张 + 余数。 */
-function rowShots(row: ManageRegRow): { url: string; label: string }[] {
+function rowShots(row: ManageRegRow, pendingOnly: boolean): { url: string; label: string }[] {
   const shots: { url: string; label: string }[] = [];
   for (const member of row.rosterVerifications ?? []) {
+    if (pendingOnly && member.userId && member.metalExempt) continue;
     const name = member.nickname || member.username || "队员";
     const suffix = member.mercenary ? " · 雇佣兵" : "";
     if (member.rankScreenshotUrl) {
@@ -203,6 +204,9 @@ export function TeamManagePanel({
       const name = (row.team?.name ?? "").toLowerCase();
       const tag = (row.team?.tag ?? "").toLowerCase();
       return name.includes(needle) || tag.includes(needle);
+    }).map((row) => {
+      const metal = metalReview(row);
+      return { row, metal, shots: rowShots(row, !!metal?.mixed) };
     });
   }, [rows, teamFilter, reviewFilter]);
 
@@ -222,7 +226,7 @@ export function TeamManagePanel({
     };
   }, [rows]);
 
-  const pageIds = useMemo(() => filteredRows.filter((row) => reviewGroup(row) !== "inactive").map((row) => row.id), [filteredRows]);
+  const pageIds = useMemo(() => filteredRows.filter(({ row }) => reviewGroup(row) !== "inactive").map(({ row }) => row.id), [filteredRows]);
   const selected = pageIds.filter((id) => selectedIds.has(id));
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
   const togglePage = () => {
@@ -609,7 +613,7 @@ export function TeamManagePanel({
                   </TD>
                 </TR>
               ) : (
-                filteredRows.map((row) => (
+                filteredRows.map(({ row, metal, shots }) => (
                   <TR key={row.id}>
                     <TD>
                       <input
@@ -655,6 +659,7 @@ export function TeamManagePanel({
                     <TD>
                       <div className="flex flex-col items-start gap-0.5">
                         {reviewGroup(row) !== "inactive" && <ReviewBadge status={row.reviewStatus} />}
+                        {metal && <span className="text-xs leading-5 text-ion">{metal.text}</span>}
                         {row.reviewNote ? (
                           <span
                             className="max-w-full truncate font-mono text-[10px] text-muted"
@@ -667,7 +672,7 @@ export function TeamManagePanel({
                     </TD>
                     <TD>
                       <div className="flex items-center gap-1">
-                        {rowShots(row).slice(0, 2).map((shot) => (
+                        {shots.slice(0, 2).map((shot) => (
                           <button
                             key={shot.url + shot.label}
                             type="button"
@@ -689,12 +694,12 @@ export function TeamManagePanel({
                               />
                           </button>
                         ))}
-                        {rowShots(row).length > 2 ? (
+                        {shots.length > 2 ? (
                           <span className="font-mono text-[10px] tabular-nums text-muted">
-                            +{rowShots(row).length - 2}
+                            +{shots.length - 2}
                           </span>
                         ) : null}
-                        {rowShots(row).length === 0 ? (
+                        {shots.length === 0 ? (
                           <span className="font-mono text-[11px] text-muted">无</span>
                         ) : null}
                       </div>

@@ -4,14 +4,21 @@ import { Command } from "cmdk";
 import { Check, ChevronDown, Search } from "lucide-react";
 
 import laurel from "@/features/medals/laurel.webp";
+import astra from "@/features/medals/astra.webp";
 import { Panel } from "./AdminKit";
 import { LaurelPanel } from "./LaurelPanel";
+import { MetalMedalPanel } from "./MetalMedalPanel";
 
 const medals = [
   {
     id: "laurel", name: "桂冠", category: "常规赛冠军", image: laurel,
     rule: "EVO CUP 六局积分赛完赛后，自动授予总分第一战队的出场选手。调整仅对所选赛事生效。",
     component: LaurelPanel,
+  },
+  {
+    id: "astra", name: "铸星 · 碎晶", category: "金属杯", image: astra,
+    rule: "审核员手动颁发勋章，持章选手享有金属杯报名免审资格。撤销勋章时同步取消免审。",
+    component: MetalMedalPanel,
   },
 ];
 

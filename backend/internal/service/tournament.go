@@ -95,7 +95,8 @@ type CreateTournamentInput struct {
 	// 默认开启会让社区赛的阵容悄悄混进非本队选手。
 	MercenaryEnabled bool `json:"mercenaryEnabled"`
 	// ReviewRequired 报名审核闸：开了之后新报名先审后占位（波 L）。
-	ReviewRequired bool `json:"reviewRequired"`
+	ReviewRequired        bool `json:"reviewRequired"`
+	MetalExemptionEnabled bool `json:"metalExemptionEnabled"`
 	// RegistrationMode 报名关闭方式（波 P16）：fill 报满截止（缺省）/ deadline 截止时间。
 	RegistrationMode *string `json:"registrationMode"`
 	// RegistrationDeadline 显式报名截止时间（波 P16）：nil = 开赛前 3 小时。
@@ -159,8 +160,9 @@ type TournamentPatch struct {
 	TeamSize *int    `json:"teamSize"`
 	// MercenaryEnabled 用 *bool：false 是「关掉雇佣兵」这个明确动作，
 	// 值语义会把「没传」和「传了 false」压成同一件事，运营就永远关不掉。
-	MercenaryEnabled *bool `json:"mercenaryEnabled"`
-	ReviewRequired   *bool `json:"reviewRequired"`
+	MercenaryEnabled      *bool `json:"mercenaryEnabled"`
+	ReviewRequired        *bool `json:"reviewRequired"`
+	MetalExemptionEnabled *bool `json:"metalExemptionEnabled"`
 	// RegistrationMode / RegistrationDeadline 报名关闭方式（波 P16）：传了才改。
 	RegistrationMode     *string    `json:"registrationMode"`
 	RegistrationDeadline *time.Time `json:"registrationDeadline"`
@@ -222,10 +224,12 @@ type RegistrationView struct {
 	SeasonBadges          []string            `json:"seasonBadges"`
 	Roster                []model.RosterEntry `json:"roster"`
 	// 审核维度（波 L）：后台与本人可见，公开列表一律空值。
-	ReviewStatus string     `json:"reviewStatus"`
-	ReviewNote   string     `json:"reviewNote"`
-	ReviewedBy   string     `json:"reviewedBy"`
-	ReviewedAt   *time.Time `json:"reviewedAt"`
+	ReviewStatus         string     `json:"reviewStatus"`
+	MetalAutoApproved    bool       `json:"metalAutoApproved,omitempty"`
+	ManualReviewRequired bool       `json:"manualReviewRequired,omitempty"`
+	ReviewNote           string     `json:"reviewNote"`
+	ReviewedBy           string     `json:"reviewedBy"`
+	ReviewedAt           *time.Time `json:"reviewedAt"`
 }
 
 // RegistrationInput 是报名表单提交的完整资料（POST /tournaments/:id/register 的 body）。
@@ -270,7 +274,8 @@ type TournamentView struct {
 	// MinAverageElo 参赛门槛：上场名单的平均 ELO，0 = 无限制。
 	MinAverageElo int `json:"minAverageElo"`
 	// ReviewRequired 本场开了报名审核闸（波 L）：新报名先审后占位。
-	ReviewRequired bool `json:"reviewRequired"`
+	ReviewRequired        bool `json:"reviewRequired"`
+	MetalExemptionEnabled bool `json:"metalExemptionEnabled"`
 	// EloEnabled 计不计入 ELO；EloWeight 是系数。
 	EloEnabled          bool    `json:"eloEnabled"`
 	EloWeight           float64 `json:"eloWeight"`
@@ -388,6 +393,9 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		return nil, BadRequest("单人名额需在 1-500 之间")
 	}
 	entryMode := normalizeEntryMode(in.EntryMode)
+	if in.MetalExemptionEnabled && !metalEventAllowed(kind, entryMode, in.ReviewRequired) {
+		return nil, BadRequest(metalEventError)
+	}
 	totalSlots := in.TotalSlots
 	if totalSlots < 0 {
 		totalSlots = 0
@@ -523,23 +531,24 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		Mode:        mode,
 		TeamSize:    teamSize,
 		// 是否接受雇佣兵由建赛人显式勾选，缺省关闭（见 CreateTournamentInput 的说明）。
-		MercenaryEnabled:     in.MercenaryEnabled,
-		ReviewRequired:       in.ReviewRequired,
-		RegistrationMode:     regMode,
-		RegistrationDeadline: in.RegistrationDeadline,
-		Format:               format,
-		MinAverageElo:        in.MinAverageElo,
-		EloEnabled:           eloEnabled,
-		EloWeight:            eloWeight,
-		MatchPointThreshold:  threshold,
-		KillsCapPerMatch:     in.KillsCapPerMatch,
-		TotalMatches:         totalMatches,
-		CustomPoints:         custom,
-		RewardType:           rewardType,
-		Rewards:              rewards,
-		RoomCode:             strings.TrimSpace(in.RoomCode),
-		CaptainQQGroup:       group,
-		Map:                  mapID,
+		MercenaryEnabled:      in.MercenaryEnabled,
+		ReviewRequired:        in.ReviewRequired,
+		MetalExemptionEnabled: in.MetalExemptionEnabled,
+		RegistrationMode:      regMode,
+		RegistrationDeadline:  in.RegistrationDeadline,
+		Format:                format,
+		MinAverageElo:         in.MinAverageElo,
+		EloEnabled:            eloEnabled,
+		EloWeight:             eloWeight,
+		MatchPointThreshold:   threshold,
+		KillsCapPerMatch:      in.KillsCapPerMatch,
+		TotalMatches:          totalMatches,
+		CustomPoints:          custom,
+		RewardType:            rewardType,
+		Rewards:               rewards,
+		RoomCode:              strings.TrimSpace(in.RoomCode),
+		CaptainQQGroup:        group,
+		Map:                   mapID,
 
 		LandingMode:    landing.Mode,
 		LandingMaps:    landing.Maps,
@@ -1145,6 +1154,9 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	for column, value := range rewardChanges {
 		updates[column] = value
 	}
+	if err := updateMetalEvent(&t, patch, updates); err != nil {
+		return nil, err
+	}
 	if len(updates) > 0 {
 		if err := s.DB.Model(&t).Updates(updates).Error; err != nil {
 			return nil, err
@@ -1432,39 +1444,40 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 		t := &tournaments[i]
 		c := counts[t.ID]
 		views = append(views, &TournamentView{
-			ID:                   t.ID,
-			Slug:                 t.Slug,
-			Title:                t.Title,
-			Description:          t.Description,
-			CoverURL:             t.CoverURL,
-			Brand:                t.Brand,
-			StartsAt:             t.StartsAt,
-			RegistrationClosesAt: effectiveRegistrationClose(t),
-			RegistrationMode:     regModeOf(t.RegistrationMode),
-			RegistrationDeadline: t.RegistrationDeadline,
-			MaxTeams:             t.MaxTeams,
-			Kind:                 string(kindOrDefault(t.Kind)),
-			KindLabel:            kindOrDefault(t.Kind).Label(),
-			Mode:                 string(modeOrDefault(t.Mode)),
-			ModeLabel:            modeOrDefault(t.Mode).Label(),
-			TeamSize:             teamSizeOrDefault(t.TeamSize),
-			MercenaryEnabled:     t.MercenaryEnabled,
-			ReviewRequired:       t.ReviewRequired,
-			Format:               string(t.Format),
-			MinAverageElo:        t.MinAverageElo,
-			EloEnabled:           t.EloEnabled,
-			EloWeight:            eloWeightOrDefault(t.EloWeight),
-			MatchPointThreshold:  t.MatchPointThreshold,
-			KillsCapPerMatch:     t.KillsCapPerMatch,
-			TotalMatches:         t.TotalMatches,
-			RewardType:           string(rewardTypeOrDefault(t.RewardType)),
-			Rewards:              rewardsOrEmpty(t.Rewards),
-			LandingMode:          landingOf(t).Mode,
-			LandingMaps:          landingOf(t).Maps,
-			LandingOrder:         landingOf(t).Order,
-			LandingLead:          landingOf(t).Lead,
-			LandingSeconds:       landingOf(t).Seconds,
-			Map:                  t.Map,
+			ID:                    t.ID,
+			Slug:                  t.Slug,
+			Title:                 t.Title,
+			Description:           t.Description,
+			CoverURL:              t.CoverURL,
+			Brand:                 t.Brand,
+			StartsAt:              t.StartsAt,
+			RegistrationClosesAt:  effectiveRegistrationClose(t),
+			RegistrationMode:      regModeOf(t.RegistrationMode),
+			RegistrationDeadline:  t.RegistrationDeadline,
+			MaxTeams:              t.MaxTeams,
+			Kind:                  string(kindOrDefault(t.Kind)),
+			KindLabel:             kindOrDefault(t.Kind).Label(),
+			Mode:                  string(modeOrDefault(t.Mode)),
+			ModeLabel:             modeOrDefault(t.Mode).Label(),
+			TeamSize:              teamSizeOrDefault(t.TeamSize),
+			MercenaryEnabled:      t.MercenaryEnabled,
+			ReviewRequired:        t.ReviewRequired,
+			MetalExemptionEnabled: t.MetalExemptionEnabled,
+			Format:                string(t.Format),
+			MinAverageElo:         t.MinAverageElo,
+			EloEnabled:            t.EloEnabled,
+			EloWeight:             eloWeightOrDefault(t.EloWeight),
+			MatchPointThreshold:   t.MatchPointThreshold,
+			KillsCapPerMatch:      t.KillsCapPerMatch,
+			TotalMatches:          t.TotalMatches,
+			RewardType:            string(rewardTypeOrDefault(t.RewardType)),
+			Rewards:               rewardsOrEmpty(t.Rewards),
+			LandingMode:           landingOf(t).Mode,
+			LandingMaps:           landingOf(t).Maps,
+			LandingOrder:          landingOf(t).Order,
+			LandingLead:           landingOf(t).Lead,
+			LandingSeconds:        landingOf(t).Seconds,
+			Map:                   t.Map,
 
 			Status:          string(t.Status),
 			ConfirmedCount:  c[0],
@@ -1654,45 +1667,46 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		return nil, nil, err
 	}
 	view := &TournamentView{
-		ID:                   t.ID,
-		Slug:                 t.Slug,
-		Title:                t.Title,
-		Description:          t.Description,
-		CoverURL:             t.CoverURL,
-		StartsAt:             t.StartsAt,
-		RegistrationClosesAt: effectiveRegistrationClose(t),
-		RegistrationMode:     regModeOf(t.RegistrationMode),
-		RegistrationDeadline: t.RegistrationDeadline,
-		MaxTeams:             t.MaxTeams,
-		Kind:                 string(kindOrDefault(t.Kind)),
-		KindLabel:            kindOrDefault(t.Kind).Label(),
-		Mode:                 string(modeOrDefault(t.Mode)),
-		ModeLabel:            modeOrDefault(t.Mode).Label(),
-		TeamSize:             teamSizeOrDefault(t.TeamSize),
-		MercenaryEnabled:     t.MercenaryEnabled,
-		ReviewRequired:       t.ReviewRequired,
-		Format:               string(t.Format),
-		MinAverageElo:        t.MinAverageElo,
-		EloEnabled:           t.EloEnabled,
-		EloWeight:            eloWeightOrDefault(t.EloWeight),
-		MatchPointThreshold:  t.MatchPointThreshold,
-		KillsCapPerMatch:     t.KillsCapPerMatch,
-		TotalMatches:         t.TotalMatches,
-		RewardType:           string(rewardTypeOrDefault(t.RewardType)),
-		Rewards:              rewardsOrEmpty(t.Rewards),
-		LandingMode:          landingOf(t).Mode,
-		LandingMaps:          landingOf(t).Maps,
-		LandingOrder:         landingOf(t).Order,
-		LandingLead:          landingOf(t).Lead,
-		LandingSeconds:       landingOf(t).Seconds,
-		Map:                  t.Map,
+		ID:                    t.ID,
+		Slug:                  t.Slug,
+		Title:                 t.Title,
+		Description:           t.Description,
+		CoverURL:              t.CoverURL,
+		StartsAt:              t.StartsAt,
+		RegistrationClosesAt:  effectiveRegistrationClose(t),
+		RegistrationMode:      regModeOf(t.RegistrationMode),
+		RegistrationDeadline:  t.RegistrationDeadline,
+		MaxTeams:              t.MaxTeams,
+		Kind:                  string(kindOrDefault(t.Kind)),
+		KindLabel:             kindOrDefault(t.Kind).Label(),
+		Mode:                  string(modeOrDefault(t.Mode)),
+		ModeLabel:             modeOrDefault(t.Mode).Label(),
+		TeamSize:              teamSizeOrDefault(t.TeamSize),
+		MercenaryEnabled:      t.MercenaryEnabled,
+		ReviewRequired:        t.ReviewRequired,
+		MetalExemptionEnabled: t.MetalExemptionEnabled,
+		Format:                string(t.Format),
+		MinAverageElo:         t.MinAverageElo,
+		EloEnabled:            t.EloEnabled,
+		EloWeight:             eloWeightOrDefault(t.EloWeight),
+		MatchPointThreshold:   t.MatchPointThreshold,
+		KillsCapPerMatch:      t.KillsCapPerMatch,
+		TotalMatches:          t.TotalMatches,
+		RewardType:            string(rewardTypeOrDefault(t.RewardType)),
+		Rewards:               rewardsOrEmpty(t.Rewards),
+		LandingMode:           landingOf(t).Mode,
+		LandingMaps:           landingOf(t).Maps,
+		LandingOrder:          landingOf(t).Order,
+		LandingLead:           landingOf(t).Lead,
+		LandingSeconds:        landingOf(t).Seconds,
+		Map:                   t.Map,
 
-		Status:           string(t.Status),
-		ConfirmedCount:   c[0],
-		WaitlistCount:    c[1],
-		RegisteredCount:  c[0] + c[1],
-		PoolCount:        c[0] + c[1] + c[2],
-		RosterPublished:  t.RosterPublishedAt != nil,
+		Status:             string(t.Status),
+		ConfirmedCount:     c[0],
+		WaitlistCount:      c[1],
+		RegisteredCount:    c[0] + c[1],
+		PoolCount:          c[0] + c[1] + c[2],
+		RosterPublished:    t.RosterPublishedAt != nil,
 		RegistrationAvgElo: summary.AvgElo,
 		PublicTeamSlots:  t.PublicTeamSlots,
 		SoloEnabled:      t.SoloEnabled,
@@ -1977,15 +1991,22 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		if len(in.SeasonBadges) > 0 {
 			existing.SeasonBadges = normalizeSeasonBadges(in.SeasonBadges)
 		}
+		previousRoster := existing.Roster
+		existing.ManualReviewRequired = needsManualReview(&existing)
+		// 已自动通过的同一阵容重交仍核对当前资格；已有待审不能靠调换顺序触发免审。
+		if existing.MetalAutoApproved {
+			previousRoster = nil
+		}
+		existing.MetalAutoApproved = false
 		existing.Roster = roster
 		// 已退回修改的报名重交后需复审，包括历史 rejected；普通免审报名仍直接待选。
-		if t.ReviewRequired || existing.ReviewStatus == model.RegReviewRejected || existing.ReviewStatus == model.RegReviewInfoRequests {
+		if t.ReviewRequired || existing.ManualReviewRequired {
 			existing.ReviewStatus = model.RegReviewPending
 		}
 		existing.ReviewNote, existing.ReviewedBy, existing.ReviewedAt = "", "", nil
-		err = s.DB.Transaction(func(tx *gorm.DB) error {
+		err = s.saveWithMetalReview(t, &existing, previousRoster, func(tx *gorm.DB) error {
 			result := tx.Model(&existing).Where("status = ? AND updated_at = ?", existing.Status, existing.UpdatedAt).
-				Select("contact_qq", "last_rank_screenshot_url", "season_badges", "roster", "review_status", "review_note", "reviewed_by", "reviewed_at").
+				Select("contact_qq", "last_rank_screenshot_url", "season_badges", "roster", "review_status", "review_note", "reviewed_by", "reviewed_at", "metal_auto_approved", "manual_review_required").
 				Updates(&existing)
 			if result.Error != nil {
 				return ErrFromDB(result.Error, "重新提交报名失败")
@@ -2031,7 +2052,10 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		SeasonBadges:          normalizeSeasonBadges(in.SeasonBadges),
 		Roster:                roster,
 	}
-	err = s.DB.Transaction(func(tx *gorm.DB) error {
+	if hasExisting && t.MetalExemptionEnabled && needsManualReview(&existing) {
+		reg.ManualReviewRequired = true
+	}
+	err = s.saveWithMetalReview(t, reg, nil, func(tx *gorm.DB) error {
 		if !hasExisting {
 			if err := tx.Create(reg).Error; err != nil {
 				return Conflict("报名失败：该战队可能已报名")
@@ -2068,7 +2092,10 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 
 	// 报名结果通知：池化报名——开了审核闸的告诉队长材料进了审核队列；
 	// 没开闸的告诉他进了报名池，名单由工作人员事后圈定、确定后公布。
-	if reviewStatus == model.RegReviewPending {
+	if reg.MetalAutoApproved {
+		s.notify(user.ID, NotifyRegistration, "金属杯报名免审通过",
+			fmt.Sprintf("「%s」本次报名的选手均具备免审资格。请等待赛事组公布正选和候补名单。", t.Title), "/tournaments/"+t.ID)
+	} else if reg.ReviewStatus == model.RegReviewPending {
 		s.notify(user.ID, NotifyRegistration, "报名已提交，等待审核",
 			fmt.Sprintf("「%s」的报名已提交，工作人员审核通过后会通知你。", t.Title),
 			"/tournaments/"+t.ID)
@@ -2614,6 +2641,8 @@ func (s *Service) registrationView(reg *model.Registration, includePrivate bool)
 		rv.Roster = append(rv.Roster, reg.Roster...)
 	}
 	rv.ReviewStatus = reg.ReviewStatus
+	rv.MetalAutoApproved = reg.MetalAutoApproved
+	rv.ManualReviewRequired = reg.ManualReviewRequired
 	rv.ReviewNote = reg.ReviewNote
 	rv.ReviewedBy = reg.ReviewedBy
 	rv.ReviewedAt = reg.ReviewedAt
@@ -2648,7 +2677,16 @@ func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) 
 	if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
 		return E(500, "allocator_error", "名额系统繁忙，请稍后重试")
 	}
-	deleted := s.DB.Where("status = ? AND updated_at = ?", reg.Status, reg.UpdatedAt).Delete(reg)
+	q := s.DB.Where("status = ? AND updated_at = ?", reg.Status, reg.UpdatedAt)
+	var deleted *gorm.DB
+	if t.MetalExemptionEnabled && needsManualReview(reg) {
+		// 避免通过退赛再报名绕过人工复核。
+		deleted = q.Model(&model.Registration{}).Where("id = ?", reg.ID).Updates(map[string]any{
+			"status": model.RegWithdrawn, "manual_review_required": true, "review_note": "", "waitlist_pos": 0,
+		})
+	} else {
+		deleted = q.Delete(reg)
+	}
 	if deleted.Error != nil || deleted.RowsAffected == 0 {
 		s.rebuildAllocator(s.ctx(), t.ID)
 		if deleted.Error != nil {

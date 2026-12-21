@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm, type SetValueConfig } from "react-hook-form";
 import { CaptainQqGroupField, captainQqGroupField } from "../components/CaptainQqGroupField";
 import {
   CalendarClock,
@@ -273,6 +273,7 @@ const createSchema = z
     /** 雇佣兵开关：只影响报名校验，建赛时一次定死。 */
     mercenaryEnabled: z.boolean(),
     reviewRequired: z.boolean(),
+    metalExemptionEnabled: z.boolean(),
     /** 报名关闭方式（波 P16）：fill 报满即停 / deadline 截止时间。 */
     registrationMode: z.enum(["fill", "deadline"]),
     /** 显式报名截止时间（波 P16）：空串 = 开赛前 3 小时。 */
@@ -369,6 +370,7 @@ const editSchema = z
     }),
     mercenaryEnabled: z.boolean(),
     reviewRequired: z.boolean(),
+    metalExemptionEnabled: z.boolean(),
     registrationMode: z.enum(["fill", "deadline"]),
     registrationDeadline: z.string(),
     kind: z.enum(["official", "community"]),
@@ -491,6 +493,7 @@ interface EditSnapshot {
   mode: string;
   mercenaryEnabled: boolean;
   reviewRequired: boolean;
+  metalExemptionEnabled: boolean;
   registrationMode: "fill" | "deadline";
   registrationDeadline: string;
   startsAtLocal: string;
@@ -512,6 +515,7 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
     mode: tournament?.mode ?? "battle_royale",
     mercenaryEnabled: tournament?.mercenaryEnabled ?? false,
     reviewRequired: tournament?.reviewRequired ?? false,
+    metalExemptionEnabled: tournament?.metalExemptionEnabled ?? false,
     registrationMode: tournament?.registrationMode ?? "fill",
     registrationDeadline: tournament?.registrationDeadline
       ? toLocalInput(new Date(tournament.registrationDeadline))
@@ -539,6 +543,7 @@ function buildCreateDefaults(): CreateValues {
     landing: DEFAULT_LANDING,
     mercenaryEnabled: false,
     reviewRequired: false,
+    metalExemptionEnabled: false,
     registrationMode: "fill",
     registrationDeadline: "",
     matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
@@ -572,6 +577,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     landing: landingSettingOf(tournament),
     mercenaryEnabled: snapshot.mercenaryEnabled,
     reviewRequired: snapshot.reviewRequired,
+    metalExemptionEnabled: snapshot.metalExemptionEnabled,
     registrationMode: snapshot.registrationMode,
     registrationDeadline: snapshot.registrationDeadline,
     kind: snapshot.kind === "official" ? "official" : "community",
@@ -607,6 +613,76 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     matchPointThreshold: snapshot.matchPointThreshold,
     status: status && isPatchableStatus(status) ? (status as EditValues["status"]) : "",
   };
+}
+
+type ReviewFields = Pick<CreateValues, "reviewRequired" | "metalExemptionEnabled">;
+
+function RegistrationReviewFields({
+  officialTeams,
+  reviewRequired,
+  metalExemptionEnabled,
+  setValue,
+}: ReviewFields & {
+  officialTeams: boolean;
+  setValue: (name: keyof ReviewFields, value: boolean, options: SetValueConfig) => void;
+}) {
+  const available = officialTeams && reviewRequired;
+  // 切回官方战队赛或重新开启审核后，需由赛管再次明确开启免审。
+  useEffect(() => {
+    if (!available && metalExemptionEnabled) {
+      setValue("metalExemptionEnabled", false, { shouldDirty: true });
+    }
+  }, [available, metalExemptionEnabled, setValue]);
+
+  return (
+    <div className="border border-line/70 bg-panel-2/40">
+      <label className="flex cursor-pointer items-start gap-2.5 px-4 py-2.5">
+        <input
+          type="checkbox"
+          name="reviewRequired"
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+          checked={reviewRequired}
+          onChange={(event) => setValue("reviewRequired", event.target.checked, { shouldDirty: true })}
+        />
+        <span className="min-w-0">
+          <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
+          <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+            {officialTeams
+              ? "审核通过后，由赛管在「参赛名单」勾选正选，其他合格战队按报名时间进入候补。"
+              : "新报名需要通过审核才能分配名额。"}
+          </span>
+        </span>
+      </label>
+      {officialTeams && (
+        <label className={cn(
+          "ml-4 flex items-start gap-2.5 border-t border-line/70 px-4 py-2.5",
+          available ? "cursor-pointer" : "cursor-not-allowed",
+        )}>
+          <input
+            type="checkbox"
+            name="metalExemptionEnabled"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+            checked={available && metalExemptionEnabled}
+            disabled={!available}
+            onChange={(event) => setValue("metalExemptionEnabled", event.target.checked, { shouldDirty: true })}
+          />
+          <span className="min-w-0">
+            <span className={cn("block text-[13px] font-medium", available ? "text-ink" : "text-muted")}>
+              金属杯免审
+            </span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+              {available ? (
+                <>
+                  本场报名阵容全员有免审资格时自动通过审核，仍需赛管勾选正选。
+                  <span className="block">只复核未获免审的选手。计入本场替补和雇佣兵，未报名本场的队员不计入。</span>
+                </>
+              ) : "请先启用报名审核。"}
+            </span>
+          </span>
+        </label>
+      )}
+    </div>
+  );
 }
 
 function NewTournamentDialog({
@@ -690,6 +766,7 @@ function NewTournamentDialog({
       landingSeconds: number;
       mercenaryEnabled: boolean;
       reviewRequired: boolean;
+      metalExemptionEnabled: boolean;
       registrationMode: "fill" | "deadline";
       registrationDeadline?: string;
       matchPointThreshold?: number;
@@ -739,6 +816,7 @@ function NewTournamentDialog({
       ...values.landing,
       mercenaryEnabled: values.mercenaryEnabled,
       reviewRequired: values.reviewRequired,
+      metalExemptionEnabled: values.metalExemptionEnabled,
       registrationMode: values.registrationMode,
       ...(values.registrationDeadline
         ? { registrationDeadline: new Date(values.registrationDeadline).toISOString() }
@@ -1196,19 +1274,12 @@ function NewTournamentDialog({
           </span>
         </label>
 
-        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
-          <input
-            type="checkbox"
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
-            {...register("reviewRequired")}
-          />
-          <span className="min-w-0">
-            <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
-            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
-              官方战队赛审核通过后，由赛管在「参赛名单」勾选正选，其他合格战队按报名时间进入候补。
-            </span>
-          </span>
-        </label>
+        <RegistrationReviewFields
+          officialTeams={watch("kind") === "official" && watch("entryMode") === "teams"}
+          reviewRequired={watch("reviewRequired")}
+          metalExemptionEnabled={watch("metalExemptionEnabled")}
+          setValue={setValue}
+        />
 
         <div className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <p className="flex items-center gap-1.5 text-flare">
@@ -1313,6 +1384,9 @@ function EditTournamentDialog({
     }
     if (values.reviewRequired !== original.reviewRequired) {
       payload.reviewRequired = values.reviewRequired;
+    }
+    if (values.metalExemptionEnabled !== original.metalExemptionEnabled) {
+      payload.metalExemptionEnabled = values.metalExemptionEnabled;
     }
     if (values.registrationMode !== original.registrationMode) {
       payload.registrationMode = values.registrationMode;
@@ -1844,19 +1918,12 @@ function EditTournamentDialog({
           </span>
         </label>
 
-        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
-          <input
-            type="checkbox"
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
-            {...register("reviewRequired")}
-          />
-          <span className="min-w-0">
-            <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
-            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
-              官方战队赛审核通过后，由赛管在「参赛名单」勾选正选，其他合格战队按报名时间进入候补。
-            </span>
-          </span>
-        </label>
+        <RegistrationReviewFields
+          officialTeams={watch("kind") === "official" && watch("entryMode") === "teams"}
+          reviewRequired={watch("reviewRequired")}
+          metalExemptionEnabled={watch("metalExemptionEnabled")}
+          setValue={setValue}
+        />
 
         {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
         {mode === "battle_royale" ? (
@@ -2006,6 +2073,7 @@ function CloneTournamentDialog({
 
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           复制赛制、模式、参赛门槛、奖励和跳点等设置。报名名单、对局和已录成绩不会复制。队长 QQ 群号请在新赛事中另行填写。
+          {tournament?.metalExemptionEnabled && "新赛事默认关闭金属杯免审。"}
         </p>
       </form>
     </Dialog>

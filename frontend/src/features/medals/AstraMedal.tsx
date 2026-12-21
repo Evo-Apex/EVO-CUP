@@ -14,7 +14,7 @@ import { api } from "@/lib/api";
 import { laurelDate, laurelKey, type Laurel } from "./laurel";
 import laurelImage from "./laurel.webp";
 import styles from "./AstraMedal.module.css";
-import { type MetalAward } from "./metal";
+import { metalKey, type MetalAward } from "./metal";
 import medalImage from "./astra.webp";
 import type { createAstraRenderer } from "./astra";
 
@@ -271,6 +271,15 @@ function MedalViewer({ award, onClose }: { award: Award; onClose: () => void }) 
 }
 
 export function AstraMedal({ userId, compact = false }: { userId: string; compact?: boolean }) {
+  const { data: medal } = useQuery({
+    queryKey: metalKey(userId),
+    queryFn: () => api.get<{ award: MetalAward | null }>(`/players/${encodeURIComponent(userId)}/metal-medal`),
+    enabled: Boolean(userId),
+    staleTime: 0,
+    refetchOnWindowFocus: "always",
+    retry: false,
+  });
+  const metal = medal?.award?.status === "exempt" ? medal.award : null;
   const { data } = useQuery({
     queryKey: laurelKey(userId),
     queryFn: () => api.get<{ items: Laurel[] }>(`/players/${encodeURIComponent(userId)}/laurels`),
@@ -278,7 +287,7 @@ export function AstraMedal({ userId, compact = false }: { userId: string; compac
     staleTime: 30_000,
     retry: false,
   });
-  return <MedalShowcase wins={data?.items} compact={compact} />;
+  return <MedalShowcase wins={data?.items} metal={metal} compact={compact} />;
 }
 
 export function MedalShowcase({ wins, metal, compact = false }: {
