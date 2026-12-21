@@ -39,3 +39,7 @@ backups/
 
 # 数据探针脚本（playwright/宽限验证）
 .probe*.mjs
+
+# Python 参考实现跑起来会造 __pycache__（make_evaluator_cases.py 的 sys.path 指着 design/）
+__pycache__/
+*.pyc
