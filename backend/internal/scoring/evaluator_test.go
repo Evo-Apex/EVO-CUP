@@ -31,6 +31,7 @@ func TestRateLobbyMatchesPython(t *testing.T) {
 			Revives    float64  `json:"revives"`
 			KP         *float64 `json:"kp"`
 			DamageDiff *float64 `json:"dmg_diff"`
+			DmgTaken   *float64 `json:"dmg_taken"`
 		} `json:"players"`
 		Delta       []float64 `json:"delta"`
 		Performance []float64 `json:"performance"`
@@ -47,7 +48,7 @@ func TestRateLobbyMatchesPython(t *testing.T) {
 			players[i] = LobbyPlayer{
 				Team: p.Team, Rating: p.Rating, Games: p.Games, EverTop: p.EverTop, AvgPlace: p.AvgPlace, LobbyGames: p.LobbyGames,
 				Kills: p.Kills, Damage: p.Damage, Assists: p.Assists, Knocks: p.Knocks, Survival: p.Survival, Revives: p.Revives,
-				Participation: p.KP, DamageDiff: p.DamageDiff,
+				Participation: p.KP, DamageDiff: p.DamageDiff, DmgTaken: p.DmgTaken,
 			}
 		}
 		got, err := RateLobby(players, EloFullLobby, c.Weight)
