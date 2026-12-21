@@ -125,22 +125,37 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
                 <Users className="h-3 w-3 text-ember" />
                 名额
               </span>
-              <span className="tabular-nums text-ink">
-                {slots.used}
-                <span className="text-muted"> / {slots.total} {slots.unit}</span>
-              </span>
+              {slots.revealed ? (
+                <span className="tabular-nums text-ink">
+                  {slots.used}
+                  <span className="text-muted"> / {slots.total} {slots.unit}</span>
+                </span>
+              ) : (
+                // 波 P26：未到公开时机——只露总名额，分子/剩余/候补开赛前 N 小时才亮。
+                <span className="tabular-nums text-ink">
+                  共 {slots.total} <span className="text-muted">{slots.unit}</span>
+                </span>
+              )}
             </div>
-            <Progress value={slotPct} className="h-1" />
-            <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[12px] tracking-[0.1em]">
-              <span className={full ? "text-flare" : "text-muted"}>
-                {full
-                  ? "名额已满 · 进候补队列"
-                  : `剩余 ${remainingSeats} ${slots.isTeams ? "队" : "人"}`}
-              </span>
-              <span className={tournament.waitlistCount > 0 ? "text-flare" : "text-muted/70"}>
-                候补 {tournament.waitlistCount}
-              </span>
-            </div>
+            {slots.revealed ? (
+              <>
+                <Progress value={slotPct} className="h-1" />
+                <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[12px] tracking-[0.1em]">
+                  <span className={full ? "text-flare" : "text-muted"}>
+                    {full
+                      ? "名额已满 · 进候补队列"
+                      : `剩余 ${remainingSeats} ${slots.isTeams ? "队" : "人"}`}
+                  </span>
+                  <span className={tournament.waitlistCount > 0 ? "text-flare" : "text-muted/70"}>
+                    候补 {tournament.waitlistCount}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="mt-1 font-mono text-[12px] tracking-[0.1em] text-muted/70">
+                报名开启 · 名额数据开赛前公开
+              </div>
+            )}
           </div>
 
           <dl className="grid grid-cols-3 gap-px border border-line/60 bg-line/40">

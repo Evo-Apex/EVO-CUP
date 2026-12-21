@@ -387,7 +387,9 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             </div>
           ) : null}
           {/* 波 P12：换人重交——审核已通过但队员有变，赛前队长可改阵容重交，
-              重新进审核队列（席位保住，开赛打过之后名单冻结）。 */}
+              重新进审核队列（席位保住，开赛打过之后名单冻结）。
+              波 P26 修：免审核赛事 reviewStatus 是空串（models.go「空串 = 没开闸」），
+              老条件只认 approved，免审核赛的换人重交入口整个隐身——空串视同 approved。 */}
           {registration.reviewStatus === "approved" &&
           isCaptain &&
           !registration.solo &&
@@ -402,12 +404,15 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             </div>
           ) : null}
           {((registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected") ||
-            (registration.reviewStatus === "approved" &&
+            ((registration.reviewStatus === "approved" || registration.reviewStatus === "") &&
               !registration.solo &&
               (tournament.status === "registering" || tournament.status === "checkin"))) &&
           isCaptain ? (
             <Button variant="secondary" className="w-full" onClick={() => setFormOpen(true)}>
-              {registration.reviewStatus === "approved" ? "换人重交" : "重新提交报名"}
+              {registration.reviewStatus === "info_requested" ||
+              registration.reviewStatus === "rejected"
+                ? "重新提交报名"
+                : "换人重交"}
             </Button>
           ) : null}
 

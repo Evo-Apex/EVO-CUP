@@ -18,6 +18,9 @@ type SlotsInput = {
   publicTeamSlots?: number;
   usedSlots?: number;
   confirmedCount?: number;
+  startsAt?: string;
+  status?: string;
+  revealLeadHours?: number;
 };
 
 export function entryModeOf(t: SlotsInput): EntryMode {
@@ -40,6 +43,8 @@ export type EntrySlots = {
   publicCap: number;
   remaining: number;
   full: boolean;
+  /** 波 P26：名额数据是否已到公开时机（开赛前 revealLeadHours 小时）。 */
+  revealed: boolean;
 };
 
 export function entrySlots(t: SlotsInput): EntrySlots {
@@ -68,5 +73,20 @@ export function entrySlots(t: SlotsInput): EntrySlots {
     publicCap,
     remaining,
     full: remaining === 0,
+    revealed: slotsRevealed(t),
   };
+}
+
+/**
+ * 波 P26：名额数据公开判定 —— 开赛前 N 小时（revealLeadHours）才公开
+ * 已确认数 / 剩余 / 候补；之前公开侧只露总名额。0 = 全程公开；
+ * 已结束 / 已取消的赛事照旧全显（历史数据没有压迫感问题）。
+ */
+export function slotsRevealed(t: SlotsInput): boolean {
+  if (t.status === "finished" || t.status === "cancelled") return true;
+  const lead = t.revealLeadHours ?? 0;
+  if (lead <= 0) return true;
+  const start = new Date(t.startsAt ?? "").getTime();
+  if (Number.isNaN(start)) return true;
+  return Date.now() >= start - lead * 3_600_000;
 }

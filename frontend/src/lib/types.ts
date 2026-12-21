@@ -300,6 +300,8 @@ export interface TournamentView {
   totalSlots?: number;
   /** 波 P25：按形态单位的当前占用（卡片「已确认 x / N」的 x）。 */
   usedSlots?: number;
+  /** 波 P26：名额公开时机——开赛前 N 小时才公开已确认数据，0 = 全程公开。 */
+  revealLeadHours?: number;
   roundsPlayed: number;
   champion?: TeamBrief | null;
   roomCodeUnlocked: boolean;

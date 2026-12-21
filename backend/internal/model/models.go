@@ -620,6 +620,11 @@ type Tournament struct {
 	// TotalSlots 混合形态总人数（波 P25）：0 = 按 MaxTeams*3+SoloCap 派生。
 	// 只战队形态不用它（配额仍是队数），只单人形态配额即 SoloCap。
 	TotalSlots int `gorm:"not null;default:0" json:"totalSlots"`
+	// RevealLeadHours 名额公开时机（波 P26）：开赛前 N 小时才公开已确认数据
+	// （卡片/详情的分子、剩余、候补数）；之前公开侧只露总名额。0 = 全程公开。
+	// 建赛 / 编辑对话框可配；缺省 24 由建赛逻辑给（列默认 0——GORM 对带默认值的
+	// 列会省略零值 INSERT，列默认 24 会把显式的 0 吃成 24）。已结束 / 已取消照旧全显。
+	RevealLeadHours int `gorm:"not null;default:0" json:"revealLeadHours"`
 	Format               Format     `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。

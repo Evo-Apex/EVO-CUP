@@ -428,11 +428,16 @@ function EvoLiveOps({ live }: { live: LiveProps }) {
                 <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
                   <span>局数 {ongoing.roundsPlayed}/{ongoing.totalMatches}</span>
                   {(() => {
-                    // 波 P25：占用按报名形态带单位——队伍「x/N 队」、单人/混合「x/N 人」。
+                    // 波 P25/P26：占用按形态带单位；未到公开时机只露总名额。
                     const s = entrySlots(ongoing);
-                    return (
+                    return s.revealed ? (
                       <span>
                         {s.isTeams ? "队伍" : "人数"} {s.used}/{s.publicCap}
+                        {s.isTeams ? " 队" : " 人"}
+                      </span>
+                    ) : (
+                      <span>
+                        总名额 {s.total}
                         {s.isTeams ? " 队" : " 人"}
                       </span>
                     );

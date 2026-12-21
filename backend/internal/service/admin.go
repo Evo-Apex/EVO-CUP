@@ -1052,6 +1052,7 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			SoloCap:         soloCapOrDefault(t.SoloCap),
 			EntryMode:       entryModeOf(t),
 			TotalSlots:      t.TotalSlots,
+			RevealLeadHours: t.RevealLeadHours,
 			UsedSlots:       usedSlotsOfView(t, c[0], soloConfirmedOf(solos, t.ID)),
 			RoundsPlayed:    rounds[t.ID],
 			// championBriefs 的键是「赛事 ID」（v13 修过：之前按队伍 ID 存导致永远是 nil）。

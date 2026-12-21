@@ -490,13 +490,24 @@ export default function TournamentDetail() {
 
           <div className="mt-6 grid grid-cols-2 gap-px border border-line/50 bg-line/30 sm:grid-cols-4">
             <div className="bg-void/60 px-4 py-3">
-              <Stat
-                className="border-l-0 pl-0"
-                label="已确认 / 名额"
-                value={entrySlots(tournament).used}
-                suffix={`/ ${entrySlots(tournament).total} ${entrySlots(tournament).unit}`}
-                accent="ember"
-              />
+              {entrySlots(tournament).revealed ? (
+                <Stat
+                  className="border-l-0 pl-0"
+                  label="已确认 / 名额"
+                  value={entrySlots(tournament).used}
+                  suffix={`/ ${entrySlots(tournament).total} ${entrySlots(tournament).unit}`}
+                  accent="ember"
+                />
+              ) : (
+                // 波 P26：未到公开时机——只露总名额，已确认数开赛前 N 小时才亮。
+                <Stat
+                  className="border-l-0 pl-0"
+                  label="总名额"
+                  value={entrySlots(tournament).total}
+                  suffix={entrySlots(tournament).unit}
+                  accent="ember"
+                />
+              )}
             </div>
             <div className="bg-void/60 px-4 py-3">
               <Stat className="border-l-0 pl-0" label="候补队列" value={tournament.waitlistCount} accent="flare" />

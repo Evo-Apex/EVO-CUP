@@ -209,6 +209,17 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 
+	// 波 P26 名额公开时机：reveal_lead_hours（同 migrations/0030_reveal_lead_hours.sql）。
+	// AutoMigrate 建列（默认 0 —— 列默认 24 会被 GORM 的零值省略吃掉显式 0）。
+	// 带截止日回填一次：P26 上线（2026-12-26）前建的赛事一律 24 小时公开；
+	// 上线后管理员显式设的 0 不受影响。
+	if err := db.Exec(
+		`UPDATE tournaments SET reveal_lead_hours = 24
+		 WHERE reveal_lead_hours = 0 AND created_at < '2026-12-26T00:00:00Z'`,
+	).Error; err != nil {
+		return err
+	}
+
 	// 选手卡片按队伍聚合成绩：loadPlayerMatchRows 的谓词是 `mr.team_id IN (...)`
 	// （见 service/player.go）。match_results 现有索引都以 match_id / tournament_id
 	// 打头，(match_id, team_id) 唯一索引的第二列用不上 —— 查一个选手的历史战绩

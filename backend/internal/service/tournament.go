@@ -113,6 +113,9 @@ type CreateTournamentInput struct {
 	EntryMode string `json:"entryMode"`
 	// TotalSlots 混合形态总人数（波 P25）：队伍占 3 人、单人占 1 人的总池子。
 	TotalSlots int `json:"totalSlots"`
+	// RevealLeadHours 名额公开时机（波 P26）：开赛前 N 小时公开已确认数据，0 = 全程公开。
+	// 指针：nil = 没传（走缺省 24）、&0 = 显式全程公开——int 零值分不开这两种。
+	RevealLeadHours *int `json:"revealLeadHours"`
 	Format               string     `json:"format"`
 	// ScoringMode 是历史字段（algs / elo），仅为兼容旧客户端保留：
 	// ELO 归位后任何赛事录分都会结算个人 Elo，这个字段不再影响结算、
@@ -169,6 +172,8 @@ type TournamentPatch struct {
 	// 传 entryMode 会同步派生 soloEnabled（solo/mixed=true）。
 	EntryMode  *string `json:"entryMode"`
 	TotalSlots *int    `json:"totalSlots"`
+	// RevealLeadHours 波 P26：名额公开时机（开赛前 N 小时公开已确认数据，0 = 全程公开）。
+	RevealLeadHours *int `json:"revealLeadHours"`
 	Format               *string    `json:"format"`
 	// ScoringMode 是历史字段，仅为兼容旧客户端保留：ELO 结算已经不再
 	// 依赖它（见 service/elo.go 的 eloApplies），这里既不校验也不写库。
@@ -302,6 +307,8 @@ type TournamentView struct {
 	// EntryMode / TotalSlots 波 P25：报名形态与混合总人数（见 model.Tournament）。
 	EntryMode  string `json:"entryMode"`
 	TotalSlots int    `json:"totalSlots"`
+	// RevealLeadHours 波 P26：名额公开时机，缺省 24（开赛前 24 小时公开已确认数据）。
+	RevealLeadHours int `json:"revealLeadHours"`
 	// UsedSlots 波 P25：按形态单位算的当前占用（前端卡片「已确认 x / N」的 x）。
 	UsedSlots        int                `json:"usedSlots"`
 	RoundsPlayed     int                `json:"roundsPlayed"`
@@ -392,6 +399,14 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	default:
 		if publicTeamSlots > maxTeams {
 			return nil, BadRequest("公开报名名额不能大于队伍名额")
+		}
+	}
+	// 波 P26：名额公开时机 —— 开赛前 N 小时公开已确认数据；缺省 24，显式 0 = 全程公开。
+	revealLeadHours := 24
+	if in.RevealLeadHours != nil {
+		revealLeadHours = *in.RevealLeadHours
+		if revealLeadHours < 0 || revealLeadHours > 168 {
+			return nil, BadRequest("名额公开时机需在 0-168 小时之间")
 		}
 	}
 	regMode, err := normalizeRegistrationMode(in.RegistrationMode)
@@ -494,6 +509,8 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		SoloCap:     soloCap,
 		EntryMode:   entryMode,
 		TotalSlots:  map[bool]int{true: totalSlots, false: 0}[entryMode == EntryMixed],
+		// 波 P26：名额公开时机（缺省 24，显式 0 = 全程公开）。
+		RevealLeadHours: revealLeadHours,
 		Kind:        kind,
 		Mode:        mode,
 		TeamSize:    teamSize,
@@ -959,7 +976,8 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		updates["max_teams"] = maxTeams
 	}
 	if patch.PublicTeamSlots != nil || patch.SoloEnabled != nil || patch.SoloCap != nil ||
-		patch.EntryMode != nil || patch.TotalSlots != nil || patch.MaxTeams != nil {
+		patch.EntryMode != nil || patch.TotalSlots != nil || patch.MaxTeams != nil ||
+		patch.RevealLeadHours != nil {
 		// 波 P24/P25：名额按形态校验（按本次改动后的目标值判定）。
 		// 形态 = patch 里的 entryMode 优先，其次当前库值（派生 SoloEnabled）。
 		mode := entryModeOf(&t)
@@ -1028,6 +1046,14 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 			if effective == EntryMixed && totalSlotsVal == 0 {
 				updates["total_slots"] = maxTeamsCap*3 + soloCapVal
 			}
+		}
+		// 波 P26：名额公开时机 —— 开赛前 N 小时公开已确认数据，0-168，0 = 全程公开。
+		if patch.RevealLeadHours != nil {
+			next := *patch.RevealLeadHours
+			if next < 0 || next > 168 {
+				return nil, BadRequest("名额公开时机需在 0-168 小时之间")
+			}
+			updates["reveal_lead_hours"] = next
 		}
 	}
 	if patch.TeamSize != nil {
@@ -1429,6 +1455,7 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			SoloCap:         soloCapOrDefault(t.SoloCap),
 			EntryMode:       entryModeOf(t),
 			TotalSlots:      t.TotalSlots,
+			RevealLeadHours: t.RevealLeadHours,
 			UsedSlots:       usedSlotsOfView(t, c[0], soloConfirmedOf(soloConfirmed, t.ID)),
 			RoundsPlayed:    rounds[t.ID],
 			Champion:        champions[t.ID],
@@ -1647,6 +1674,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		// 波 P25：形态 + 总人数 + 按形态单位的占用。
 		EntryMode:        entryModeOf(t),
 		TotalSlots:       t.TotalSlots,
+		RevealLeadHours:  t.RevealLeadHours,
 		UsedSlots:        usedSlotsOfView(t, c[0], soloConfirmedOf(soloDetail, t.ID)),
 		RoundsPlayed:     rounds[t.ID],
 		RoomCodeUnlocked: s.roomCodeUnlocked(t),
@@ -1891,12 +1919,15 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		// 赛前（报名中 / 已截止未开赛）队长可改阵容重交，重新进审核队列；
 		// 开赛打过之后名单冻结，不再收重交。
 		// 波 P23：还在池子里的报名（pending 没被圈）也能直接重交换阵容。
+		// 波 P26 修：免审核赛事 reviewStatus 是空串，老口径要求 ReviewRequired
+		// 才放行重交——没开审核闸的赛事「换人重交」前后端双重隐身（前端没按钮、
+		// 这里报 409「该战队已报名」）。空串视同 approved：赛前可换人重交。
 		resubmittable := existing.Status == model.RegPending ||
-			(t.ReviewRequired &&
-				(existing.ReviewStatus == model.RegReviewRejected ||
-					existing.ReviewStatus == model.RegReviewInfoRequests ||
-					(existing.ReviewStatus == model.RegReviewApproved &&
-						(t.Status == model.TStatusRegistering || t.Status == model.TStatusCheckin))))
+			existing.ReviewStatus == model.RegReviewRejected ||
+			existing.ReviewStatus == model.RegReviewInfoRequests ||
+			((existing.ReviewStatus == "" || existing.ReviewStatus == model.RegReviewApproved) &&
+				existing.Status == model.RegConfirmed &&
+				(t.Status == model.TStatusRegistering || t.Status == model.TStatusCheckin))
 		if !resubmittable {
 			return nil, Conflict("该战队已报名本赛事")
 		}
@@ -3093,6 +3124,8 @@ func newTournamentClone(src *model.Tournament, title string, startsAt time.Time,
 		SoloCap:         soloCap,
 		EntryMode:       entryMode,
 		TotalSlots:      totalSlots,
+		// 波 P26：名额公开时机随副本复制（缺省 24 兜底）。
+		RevealLeadHours: map[bool]int{true: src.RevealLeadHours, false: 24}[src.RevealLeadHours > 0],
 		// 报名关闭方式与显式截止时间跟着副本走（波 P16）：复制一场截止模式的
 		// 比赛，规则原样带过去，不用重新设。
 		RegistrationMode:     src.RegistrationMode,

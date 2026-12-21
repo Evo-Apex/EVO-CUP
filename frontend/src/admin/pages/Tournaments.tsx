@@ -323,6 +323,12 @@ const createSchema = z
       .int("总人数必须是整数")
       .min(6, "至少 6 人（2 队）")
       .max(600, "最多 600 人"),
+    /** 名额公开时机（波 P26）：开赛前 N 小时公开已确认数据，0 = 全程公开。 */
+    revealLeadHours: z
+      .number({ invalid_type_error: "请填写公开时机" })
+      .int("公开时机必须是整数")
+      .min(0, "0 = 全程公开")
+      .max(168, "最多 168 小时（7 天）"),
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
@@ -402,6 +408,12 @@ const editSchema = z
       .int("总人数必须是整数")
       .min(6, "至少 6 人（2 队）")
       .max(600, "最多 600 人"),
+    /** 名额公开时机（波 P26）：开赛前 N 小时公开已确认数据，0 = 全程公开。 */
+    revealLeadHours: z
+      .number({ invalid_type_error: "请填写公开时机" })
+      .int("公开时机必须是整数")
+      .min(0, "0 = 全程公开")
+      .max(168, "最多 168 小时（7 天）"),
 
     totalMatches: z
       .number({ invalid_type_error: "请填写总局数" })
@@ -537,6 +549,8 @@ function buildCreateDefaults(): CreateValues {
     // 波 P25：形态默认只战队；混合总人数默认 60（20 队折算）。
     entryMode: "teams",
     totalSlots: 60,
+    // 波 P26：名额公开时机默认开赛前 24 小时。
+    revealLeadHours: 24,
   };
 }
 
@@ -581,6 +595,8 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
       tournament?.totalSlots && tournament.totalSlots > 0
         ? tournament.totalSlots
         : (tournament?.maxTeams ?? 20) * 3 + (tournament?.soloCap ?? 60),
+    // 波 P26：公开时机回显（后端缺省 24）。
+    revealLeadHours: tournament?.revealLeadHours ?? 24,
 
     totalMatches: snapshot.totalMatches,
     matchPointThreshold: snapshot.matchPointThreshold,
@@ -681,6 +697,7 @@ function NewTournamentDialog({
       soloCap?: number;
       entryMode: "teams" | "solo" | "mixed";
       totalSlots?: number;
+      revealLeadHours: number;
 
       rewardType: RewardType;
       rewards: RewardItem[];
@@ -734,6 +751,8 @@ function NewTournamentDialog({
       entryMode: values.entryMode,
       ...(values.entryMode === "solo" ? { soloCap: values.soloCap } : {}),
       ...(values.entryMode === "mixed" ? { totalSlots: values.totalSlots } : {}),
+      // 波 P26：名额公开时机（开赛前 N 小时公开已确认数据，0 = 全程公开）。
+      revealLeadHours: values.revealLeadHours,
     });
   });
   // 别的字段填错时 handleSubmit 不会往下走，先查一遍奖励，报错才能一次都显示出来
@@ -1044,6 +1063,22 @@ function NewTournamentDialog({
               </Field>
             </div>
           )}
+          {/* 波 P26：名额公开时机 —— 三形态共用；0 = 全程公开已确认数据。 */}
+          <div className="max-w-52 border-t border-line/60 pt-2.5">
+            <Label htmlFor="nt-reveal">名额公开时机</Label>
+            <Input
+              id="nt-reveal"
+              type="number"
+              min={0}
+              max={168}
+              className="font-mono tabular-nums"
+              {...register("revealLeadHours", { valueAsNumber: true })}
+            />
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              开赛前 N 小时公开已确认数据 · 0 = 全程公开 · 默认 24
+            </p>
+            <FieldError>{errors.revealLeadHours?.message}</FieldError>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
@@ -1305,6 +1340,10 @@ function EditTournamentDialog({
     }
     if (values.entryMode === "solo" && values.soloCap !== (tournament?.soloCap ?? 60)) {
       payload.soloCap = values.soloCap;
+    }
+    // 波 P26：名额公开时机改动才提交（0 = 全程公开）。
+    if (values.revealLeadHours !== (tournament?.revealLeadHours ?? 24)) {
+      payload.revealLeadHours = values.revealLeadHours;
     }
 
     // 只有积分制才提交总局数：赛点制下列表里的局数只用来显示「已打 X 局」，
@@ -1674,6 +1713,22 @@ function EditTournamentDialog({
               </Field>
             </div>
           )}
+          {/* 波 P26：名额公开时机 —— 三形态共用；0 = 全程公开已确认数据。 */}
+          <div className="max-w-52 border-t border-line/60 pt-2.5">
+            <Label htmlFor="et-reveal">名额公开时机</Label>
+            <Input
+              id="et-reveal"
+              type="number"
+              min={0}
+              max={168}
+              className="font-mono tabular-nums"
+              {...register("revealLeadHours", { valueAsNumber: true })}
+            />
+            <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+              开赛前 N 小时公开已确认数据 · 0 = 全程公开 · 默认 24
+            </p>
+            <FieldError>{errors.revealLeadHours?.message}</FieldError>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">

@@ -589,12 +589,21 @@ func registrationStatusOpen(status model.RegistrationStatus) bool {
 // 为什么在事务里重查一次而不是用事务外读到的数：注销与报名可以同时到达，
 // 事务外读到 0 之后、真删之前，队长完全可能刚提交了一场赛事；
 // 判据必须和删库发生在同一个事务里，才谈得上「先退赛」这条闸门。
+//
+// 波 P26 修：还得看赛事本身有没有结束——已打完 / 已取消的赛事里，
+// 报名永远停在 confirmed 不动，老口径把它也数成「未结束的报名」，
+// 队长打完一场想注销战队就被 409 挡住，退出报名按钮又只挂在报名中的赛事上，
+// 等于永远退不干净。已结束 / 已取消的赛事不再挡注销。
 func openRegistrationCount(tx *gorm.DB, teamID string) (int64, error) {
 	var count int64
 	err := tx.Model(&model.Registration{}).
 		Where("team_id = ? AND status IN ?", teamID, []model.RegistrationStatus{
 			model.RegPending, model.RegConfirmed, model.RegWaitlist,
 		}).
+		Where(
+			"tournament_id IN (SELECT id FROM tournaments WHERE status NOT IN ?)",
+			[]model.TournamentStatus{model.TStatusFinished, model.TStatusCancelled},
+		).
 		Count(&count).Error
 	return count, err
 }
@@ -805,6 +814,9 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 			{"落点", &model.LandingPick{}, "team_id = ?", []any{locked.ID}},
 			{"雇佣兵租借", &model.MercenaryLoan{}, "team_id = ?", []any{locked.ID}},
 			{"雇佣兵关系", &model.MercenaryContract{}, "team_id = ?", []any{locked.ID}},
+			// 赛事战队邀请（波 P10）：队级邀请也挂 team_id 外键，波 P26 修 bug ②
+			// 时发现它没进清理表——注销闸门放行后删队就撞这张表的 FK。
+			{"赛事战队邀请", &model.TournamentTeamInvite{}, "team_id = ?", []any{locked.ID}},
 			// 转会报价与转会记录同时挂「从哪来」和「到哪去」两列，两个方向都要清。
 			{"转会报价", &model.TransferOffer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
 			{"转会记录", &model.Transfer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
