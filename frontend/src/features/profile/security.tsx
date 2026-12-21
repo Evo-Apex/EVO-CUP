@@ -73,7 +73,7 @@ const EMPTY_VALUES: PasswordFormValues = {
  * 独立一张卡 + 独立 mutation：不并进上方的资料表单 —— 那张是整体 PATCH /me，
  * 混进来会让「保存档案」顺手把密码框当资料提交，改密失败还会连累资料存不进去。
  */
-export function AccountSecurityCard() {
+export function AccountSecurityCard({ onSaved }: { onSaved?: () => void }) {
   const form = useForm<PasswordFormValues>({
     resolver: zodResolver(passwordSchema),
     defaultValues: EMPTY_VALUES,
@@ -90,6 +90,7 @@ export function AccountSecurityCard() {
       // 成功后清空三个输入框：密码明文留在框里，截图、旁看都会泄露。
       form.reset(EMPTY_VALUES);
       toast.success("密码已更新，下次登录请使用新密码");
+      onSaved?.();
     },
     onError: (error) => {
       // 错误原样透传后端文案（「当前密码不正确」「密码至少 8 位」），
@@ -114,7 +115,7 @@ export function AccountSecurityCard() {
       </div>
 
       <p className="mt-1 text-[12px] leading-relaxed text-muted">
-        改密需要先验证当前密码；改完不会退出登录，其它设备上的旧登录也仍然有效。
+        改密需要先验证当前密码。改完不会退出登录，其他设备上的旧登录也仍然有效。
       </p>
 
       <form

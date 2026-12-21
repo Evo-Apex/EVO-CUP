@@ -552,7 +552,7 @@ export function AdminApp() {
             <Route index element={gate("/admin", <Dashboard />)} />
             <Route path="news" element={gate("/admin/news", <News />)} />
             <Route path="announcements" element={gate("/admin/announcements", <Announcements />)} />
-            <Route path="reviews" element={gate("/admin/reviews", <Reviews />)} />
+            <Route path="reviews" element={gate("/admin/reviews", <Reviews canManageUsers={permissions?.has("users.manage") === true} />)} />
             <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
             <Route path="tournaments/teams" element={gate("/admin/tournaments",
               permissions === null || canManageTeams ? <TournamentTeams canEditGroup={permissions?.has("tournaments.update") === true} /> : <Navigate to="/admin/tournaments" replace />

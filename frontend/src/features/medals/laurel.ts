@@ -1,0 +1,13 @@
+import { qk } from "@/lib/api";
+
+export type Laurel = {
+  tournamentId: string;
+  tournamentTitle: string;
+  teamName: string;
+  awardedAt: string;
+};
+
+export const laurelKey = (id: string) => [...qk.player(id), "laurels"] as const;
+export const laurelDate = (date: string) => new Date(date).toLocaleDateString("zh-CN", {
+  year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Shanghai",
+});
