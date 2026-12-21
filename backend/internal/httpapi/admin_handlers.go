@@ -24,6 +24,22 @@ func (h *adminHandler) stats(c *gin.Context) {
 	respondOK(c, http.StatusOK, res)
 }
 
+// playerStats 返回用户成绩管理列表（波 P20）：队级 MatchResult 聚合到人，
+// tournamentId 空 = 全部赛事，q 匹配用户名 / 昵称 / 队名 / 缩写。
+func (h *adminHandler) playerStats(c *gin.Context) {
+	res, err := h.svc.AdminPlayerStats(
+		c.Query("tournamentId"),
+		c.Query("q"),
+		queryInt(c, "page", 1),
+		queryInt(c, "limit", 50),
+	)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, res)
+}
+
 // users 返回用户列表，q 支持用户名/邮箱/EA ID 模糊匹配。
 func (h *adminHandler) users(c *gin.Context) {
 	// 服务端分页：limit / offset 翻页，role 过滤角色，回包带 total 与角色分布

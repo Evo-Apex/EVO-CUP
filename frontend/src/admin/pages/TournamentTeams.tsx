@@ -9,18 +9,30 @@ import {
   useTournamentOptions,
 } from "@/admin/components/tournamentSelection";
 
-import { EmptyBlock, Meta, Panel, PageHeader, SkeletonRows, TableWrap } from "../components/AdminKit";
+import {
+  AdminTabs,
+  EmptyBlock,
+  Meta,
+  PageHeader,
+  Panel,
+  SkeletonRows,
+  TableWrap,
+} from "../components/AdminKit";
 import { Registrations } from "./Registrations";
 
 type Tab = "registrations" | "teams";
 
 /**
- * 赛事战队管理页（波 P7 合并版，波 P18 重做选择器，波 P19 抽共享 + 数据栏）：
+ * 赛事战队管理页（波 P7 合并，波 P18 重做选择器，波 P19 抽共享，波 P20 布局重设计）：
  *
- * - 标签上方共用一个赛事选择器（波 P19 抽到 TournamentPicker，选中态走
- *   tournamentSelection 的模块级存储 + localStorage，跨页面不丢）；
- * - 顶部六格数据栏（总用户 / 超管 / 维护者 / 玩家 / 待审核 / 佣兵市场）；
- * - 报名与审核、战队名单两个标签同页。
+ * 波 P20 布局诊断：原来选择器占内容区一条全宽横栏、标签是浮在中间的方框按钮，
+ * 两个页面级控件挤在同一片中间区域，观感断裂。重设计后——
+ * - **选择器进页头动作区**（右上，紧凑）：「在看哪场赛事」是页头语境，回到标题行；
+ *   Meta（共 N 场 · 进行中 N）走页头 meta 槽。
+ * - **标签改下划线标签栏**（AdminTabs，左对齐 ember 下划线）：内容区视图切换的标准位。
+ * - 中间那条全宽选择栏消失，内容区直接顶上来。
+ *
+ * 选中态走 tournamentSelection 的全局存储 + localStorage，与用户成绩管理页共享。
  */
 export default function TournamentTeams() {
   const [tab, setTab] = useState<Tab>("registrations");
@@ -44,42 +56,31 @@ export default function TournamentTeams() {
         eyebrow="运营"
         title="赛事战队管理"
         description="上方选赛事（官方 / 社区 × 进行中 / 已结束分段、可搜索），下面两个标签共用这个选择：报名与审核走审核 / 递补 / 移出 / 批量，战队名单搜队直接放进 confirmed 报名。"
+        actions={
+          <div className="w-72">
+            <TournamentPicker items={items} value={current?.id ?? ""} onChange={setSelected} />
+          </div>
+        }
+        meta={
+          <>
+            <span>
+              共 <span className="text-ink">{items.length}</span> 场 · 进行中{" "}
+              <span className="text-ink">{activeCount}</span>
+            </span>
+          </>
+        }
       />
 
       <AdminStatsStrip variant="tournaments" />
 
-      <Panel>
-        <div className="flex flex-wrap items-center gap-3">
-          <TournamentPicker items={items} value={current?.id ?? ""} onChange={setSelected} />
-          <Meta className="ml-auto">
-            共 <span className="text-ink">{items.length}</span> 场 · 进行中{" "}
-            <span className="text-ink">{activeCount}</span>
-          </Meta>
-        </div>
-      </Panel>
-
-      <div className="flex items-center gap-2">
-        {(
-          [
-            { key: "registrations", label: "报名与审核" },
-            { key: "teams", label: "战队名单" },
-          ] as { key: Tab; label: string }[]
-        ).map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setTab(item.key)}
-            className={
-              "border px-4 py-2 font-mono text-[12px] uppercase tracking-[0.14em] transition-colors " +
-              (tab === item.key
-                ? "border-ember/60 bg-ember/10 text-ember"
-                : "border-line/70 text-muted hover:border-ember/40 hover:text-ink")
-            }
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <AdminTabs
+        tabs={[
+          { key: "registrations", label: "报名与审核" },
+          { key: "teams", label: "战队名单" },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
 
       {tab === "registrations" ? (
         <Registrations tournamentId={current?.id ?? ""} />

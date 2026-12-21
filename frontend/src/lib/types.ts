@@ -1094,3 +1094,37 @@ export interface TeamStatsView {
 export type DropPhase = "picking" | "complete";
 
 /** GET /api/tournaments/:id/drop-board 的响应。 */
+
+/* ---- 波 P20 · 用户成绩管理 ---- */
+
+/** 用户成绩管理行：队级 MatchResult 聚合到人（后端 service/player_stats.go）。 */
+export interface AdminPlayerStatRow {
+  userId: string;
+  username: string;
+  nickname: string;
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  matches: number;
+  kills: number;
+  points: number;
+  bestPlacement: number;
+  elo: number;
+  eloGames: number;
+  lastPlayedAt: string | null;
+}
+
+/** 成绩域数据栏汇总（全范围口径，不随分页变）。 */
+export interface AdminPlayerStatsSummary {
+  players: number;
+  matches: number;
+  kills: number;
+  points: number;
+  avgElo: number;
+}
+
+export interface AdminPlayerStatsResponse {
+  items: AdminPlayerStatRow[];
+  total: number;
+  summary: AdminPlayerStatsSummary;
+}

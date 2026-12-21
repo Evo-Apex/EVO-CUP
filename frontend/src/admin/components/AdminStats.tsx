@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api, qk } from "@/lib/api";
+import type { AdminPlayerStatsSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -110,16 +111,55 @@ function TournamentStatsStrip({ className }: { className?: string }) {
   );
 }
 
-/** 数据栏入口：variant 选域——用户管理挂 users，赛事/战队域页面挂 tournaments。 */
+/**
+ * 成绩域（波 P20 用户成绩管理页）：参赛玩家 / 对局 / 总击杀 / 总积分 / ELO 均分 /
+ * 佣兵市场开放。前五项走 /admin/player-stats 的 summary，佣兵市场走 /admin/stats
+ * 的 mercenaryOpen。tournamentId 传入时跟表格同口径（选中那场），不传 = 全赛事。
+ */
+function StatsStrip({ tournamentId, className }: { tournamentId?: string; className?: string }) {
+  const scope = tournamentId ?? "";
+  const statsQuery = useQuery({
+    queryKey: qk.admin("player-stats", `strip|${scope || "all"}`),
+    queryFn: () =>
+      api.get<{ total: number; summary: AdminPlayerStatsSummary }>(
+        `/admin/player-stats?tournamentId=${encodeURIComponent(scope)}&limit=1`,
+      ),
+    staleTime: 60_000,
+  });
+  const adminStatsQuery = useQuery({
+    queryKey: qk.admin("stats", "strip"),
+    queryFn: () => api.get<{ mercenaryOpen: number }>("/admin/stats"),
+    staleTime: 60_000,
+  });
+  const s = statsQuery.data?.summary;
+
+  return (
+    <div className={cn(STRIP_GRID, className)}>
+      <StatCard label="参赛玩家" value={s?.players ?? 0} />
+      <StatCard label="对局" value={s?.matches ?? 0} tone="ember" />
+      <StatCard label="总击杀" value={s?.kills ?? 0} />
+      <StatCard label="总积分" value={s?.points ?? 0} />
+      <StatCard label="ELO 均分" value={Math.round(s?.avgElo ?? 0)} tone="warning" />
+      <StatCard label="佣兵市场开放" value={adminStatsQuery.data?.mercenaryOpen ?? 0} tone="ember" />
+    </div>
+  );
+}
+
+/** 数据栏入口：variant 选域——用户管理挂 users，赛事/战队域挂 tournaments，成绩管理挂 stats。 */
 export function AdminStatsStrip({
   variant = "users",
+  tournamentId,
   className,
 }: {
-  variant?: "users" | "tournaments";
+  variant?: "users" | "tournaments" | "stats";
+  tournamentId?: string;
   className?: string;
 }) {
   if (variant === "tournaments") {
     return <TournamentStatsStrip className={className} />;
+  }
+  if (variant === "stats") {
+    return <StatsStrip tournamentId={tournamentId} className={className} />;
   }
   return <UsersStatsStrip className={className} />;
 }

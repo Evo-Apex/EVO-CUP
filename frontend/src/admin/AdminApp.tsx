@@ -15,6 +15,7 @@ import {
   Menu,
   MessagesSquare,
   Megaphone,
+  Medal,
   Palette,
   ScrollText,
   Settings,
@@ -51,6 +52,7 @@ import DesignPage from "./pages/Design";
 import Teams from "./pages/Teams";
 import Tournaments from "./pages/Tournaments";
 import TournamentTeams from "./pages/TournamentTeams";
+import PlayerStats from "./pages/PlayerStats";
 import { Seo } from "@/components/Seo";
 import Applications from "./pages/Applications";
 import Chat from "./pages/Chat";
@@ -107,6 +109,9 @@ const NAV_GROUPS: NavGroup[] = [
       // 波 P7：报名页并入「赛事战队管理」（同页两个标签：报名与审核 / 战队名单），
       // 独立入口删除，避免两页各管一半报名。
       { to: "/admin/tournament-teams", label: "赛事战队管理", hint: "teams", icon: UserRound, perms: ["registrations.manage", "tournaments.manage"] },
+      // 波 P20：用户成绩管理紧跟赛事战队管理——队级 MatchResult 聚合到人，
+      // 赛事选择器与赛事战队管理共享全局选中（P19 锚点的第一个受益页）。
+      { to: "/admin/player-stats", label: "用户成绩管理", hint: "stats", icon: Medal, perms: ["registrations.manage", "tournaments.manage"] },
       { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList, perms: ["applications.review"] },
       // 波 P9：娱乐赛投票反馈页紧跟办赛申请——投票收集档期、申请与申办落赛事，同一条主办动线。
       { to: "/admin/casual-votes", label: "娱乐赛投票", hint: "casual", icon: Vote, perms: ["casualvotes.manage"] },
@@ -559,6 +564,7 @@ export function AdminApp() {
             <Route path="reviews" element={gate("/admin/reviews", <Reviews />)} />
             <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
             <Route path="tournament-teams" element={gate("/admin/tournament-teams", <TournamentTeams />)} />
+            <Route path="player-stats" element={gate("/admin/player-stats", <PlayerStats />)} />
             <Route path="applications" element={gate("/admin/applications", <Applications />)} />
             <Route path="elo" element={gate("/admin/elo", <EloPage />)} />
             <Route path="teams" element={gate("/admin/teams", <Teams />)} />

@@ -326,6 +326,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/tournaments", adminMgr.tournaments)
 	admin.GET("/tournaments/:id/spectators", spectators.adminList)
 	admin.GET("/stats", adminMgr.stats)
+	admin.GET("/player-stats", adminMgr.playerStats)
 	admin.GET("/users", adminMgr.users)
 	admin.PATCH("/users/:id", adminMgr.updateUser)
 	admin.DELETE("/users/:id", adminMgr.deleteUser)
