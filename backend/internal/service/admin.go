@@ -766,7 +766,11 @@ func (s *Service) AdminTeams(q string, limit int) ([]*TeamView, error) {
 		query = query.Where("LOWER(name) LIKE ? OR LOWER(tag) LIKE ?", like, like)
 	}
 	var teams []model.Team
-	if err := query.Order("created_at DESC").Limit(normalizeAdminLimit(limit)).Find(&teams).Error; err != nil {
+	// 波 P27：pending 永远排最前（与选手审核队列同一口径，admin_verify.go 的
+	// CASE 排序）。运营进战队页第一眼就是没审的队；整改重提的队也会立刻
+	// 顶到最上面，而不是沉在一堆 created_at 相近的老队中间。
+	if err := query.Order("CASE WHEN verify_status = 'pending' THEN 0 ELSE 1 END ASC, updated_at DESC").
+		Limit(normalizeAdminLimit(limit)).Find(&teams).Error; err != nil {
 		return nil, err
 	}
 	views := make([]*TeamView, 0, len(teams))

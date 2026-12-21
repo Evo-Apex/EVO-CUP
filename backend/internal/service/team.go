@@ -1053,6 +1053,19 @@ func teamUpdateColumns(team *model.Team, in UpdateTeamInput) (map[string]any, er
 			columns["description"] = desc
 		}
 	}
+	// 波 P27 整改重提：被驳回的队，队长只要真改了任何一项资料，就视为
+	// 「照着驳回理由改完了」——状态打回 pending、清掉上一轮 verify_note、
+	// 抹掉审核时间戳，后台队列里这支队才会重新冒头。没有这个分支，驳回
+	// 是这条链路的死胡同：队长改了资料，状态还挂着 rejected，运营永远
+	// 不知道有人整改过。注意只动 rejected——approved 的队改资料不自动
+	// 打回（想重审的运营在后台手动改）；一个字段都没改的空提交不算
+	// 整改（上面 columns 为空时早就直接回视图了）。
+	if len(columns) > 0 && team.VerifyStatus == model.VerifyRejected {
+		columns["verify_status"] = string(model.VerifyPending)
+		columns["verify_note"] = ""
+		columns["verified_at"] = nil
+		columns["verified_by"] = nil
+	}
 	if len(columns) == 0 {
 		return nil, nil
 	}
@@ -1126,10 +1139,13 @@ func (s *Service) UpdateTeam(actor *model.User, teamID string, in UpdateTeamInpu
 		return nil, err
 	}
 	// 空 patch / 全是原值：连事务都不必开，直接回当前视图。
+	resubmitted := false
 	if columns, err := teamUpdateColumns(&team, in); err != nil {
 		return nil, err
 	} else if len(columns) == 0 {
 		return s.TeamDetail(team.ID, actor.ID)
+	} else {
+		resubmitted = team.VerifyStatus == model.VerifyRejected
 	}
 
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
@@ -1174,6 +1190,14 @@ func (s *Service) UpdateTeam(actor *model.User, teamID string, in UpdateTeamInpu
 			return nil, Conflict("战队名称或标签已被占用")
 		}
 		return nil, ErrFromDB(err, "更新战队资料失败")
+	}
+	// 波 P27：驳回 → 整改 → 重提这条链路要给队长一句准信。复用审核通知的
+	// pending 分支（「资料已重新进入待审核队列」），事务后发：回滚时不响。
+	if resubmitted {
+		var fresh model.Team
+		if err := s.DB.First(&fresh, "id = ?", team.ID).Error; err == nil {
+			s.notifyTeamVerify(&fresh)
+		}
 	}
 	return s.TeamDetail(team.ID, actor.ID)
 }
