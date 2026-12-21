@@ -54,12 +54,14 @@ function readKindParam(raw: string | null): TournamentKind | "" {
   return raw === "official" || raw === "community" ? raw : "";
 }
 
-const BRIEF_ITEMS = [
-  { icon: Trophy, label: "模式名额", value: "20 / 4 / 2 队" },
-  { icon: Timer, label: "报名截止", value: "开赛前 3 小时" },
-  { icon: ShieldHalf, label: "自动递补", value: "有队退赛候补顶上" },
-  { icon: Radio, label: "积分同步", value: "SSE 免刷新跳分" },
-];
+// 波 P29d：OPS BRIEF 看板隐藏（速报面板接管日历右栏）。常量留着，
+// 哪天爸爸想让它回来，删掉下面这行注释恢复 JSX 就行。
+// const BRIEF_ITEMS = [
+//   { icon: Trophy, label: "模式名额", value: "20 / 4 / 2 队" },
+//   { icon: Timer, label: "报名截止", value: "开赛前 3 小时" },
+//   { icon: ShieldHalf, label: "自动递补", value: "有队退赛候补顶上" },
+//   { icon: Radio, label: "积分同步", value: "SSE 免刷新跳分" },
+// ];
 
 const PLACEMENT_POINTS = [12, 9, 7, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
 
@@ -272,36 +274,9 @@ export default function Tournaments() {
         </div>
       </section>
 
-      {/* 波 P29b/P29c：数据看板正下方——左月历右 OPS BRIEF。 */}
-      <div className="grid gap-4 lg:grid-cols-[1fr_20rem] lg:items-start">
-        <CalendarStrip />
-
-        <div className="hud-frame clip-notch-sm border border-line/70 bg-void/70 p-4">
-          <div className="flex items-center justify-between border-b border-line/60 pb-2">
-            <span className="font-mono text-[12px] uppercase tracking-[0.28em] text-muted">OPS BRIEF</span>
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-ion">
-              <span className="h-1.5 w-1.5 animate-hud-pulse rounded-full bg-ion" />
-              ONLINE
-            </span>
-          </div>
-          <ul className="mt-2 divide-y divide-line/50">
-            {BRIEF_ITEMS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <li key={item.label} className="flex items-center gap-2.5 py-2">
-                  <Icon className="h-3.5 w-3.5 shrink-0 text-ember" />
-                  <span className="font-mono text-[12px] uppercase tracking-[0.16em] text-muted">
-                    {item.label}
-                  </span>
-                  <span className="ml-auto font-display text-xs tracking-[0.06em] text-ink">
-                    {item.value}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      </div>
+      {/* 波 P29b/P29c/P29d：数据看板正下方——日历全宽（右栏自带选中日
+          事件 + 近期赛事速报）；OPS BRIEF 看板隐藏（数据都在看板与详情里）。 */}
+      <CalendarStrip />
 
 
       {/* 紧凑筛选条 */}
