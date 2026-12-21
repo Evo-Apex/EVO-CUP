@@ -37,6 +37,8 @@ import { EVO_LOGO, useSkinIcon } from "@/lib/skinIcon";
 import { useBrand } from "@/lib/brand";
 import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { GlobalRefresh } from "@/components/notifications/GlobalRefresh";
+import { useFreshMe } from "@/features/profile/useFreshMe";
 
 /* --------------------------------------------------------------------------
  * 品牌资源：EVO 三平面图标来自 skinIcon，apex / ember 用品牌 app 图标
@@ -405,6 +407,10 @@ export function AppShell() {
   };
 
   const admin = isAdmin(user);
+  // 波 P28：/auth/me 提到全局挂载——审核状态是运营在后台改的，store 里的
+  // user 原本只在 Profile / Teams 两页才刷；提到 AppShell 后任何页面
+  // （建队按钮、报名闸）都在 60s 保鲜 + 标签页回焦时跟进审核结果。
+  useFreshMe();
   // 波 P7：顶部导航与侧栏共用同一个口径：能办赛的人才看到「我的赛事」。
   // 队长自动授权键（captain.tournaments.manage）进来的人同样可见——
   // 工作台内部再按 create / manage 分档。
@@ -554,6 +560,8 @@ export function AppShell() {
                   </div>
 
                   <NotificationBell />
+                  {/* 波 P28：顶栏全局刷新（手动一键 + 1/5/15 分钟自动档）。 */}
+                  <GlobalRefresh />
                   <PreferencesMenu />
 
                   {user ? (

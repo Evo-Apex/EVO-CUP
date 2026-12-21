@@ -56,6 +56,7 @@ export function RegistrationList({
   poolCount = 0,
   avgElo = 0,
   published = true,
+  revealed = true,
   unit = "队",
   className,
 }: {
@@ -66,6 +67,8 @@ export function RegistrationList({
   avgElo?: number;
   /** 波 P23：名单是否已公布——false 时只渲染摘要卡。 */
   published?: boolean;
+  /** 波 P28：平均 ELO 是否已到公开时机（跟随名额公开 reveal 闸；reveal=0 全程公开=手动常亮）。 */
+  revealed?: boolean;
   /** 波 P24：计数单位——队（默认）或人（单人报名场）。 */
   unit?: string;
   className?: string;
@@ -90,11 +93,16 @@ export function RegistrationList({
           <span className="ml-1.5 text-sm font-medium text-muted">{unit}已报名</span>
         </div>
         <div className="mt-3.5 grid grid-cols-2 gap-2">
-          <SummaryCell label="平均 ELO" value={avgElo > 0 ? String(avgElo) : "—"} accent="text-flare" />
+          {/* 波 P28：平均 ELO 跟随名额公开时机——没到点先露锁，到点/全程公开才给数。 */}
+          <SummaryCell
+            label="平均 ELO"
+            value={revealed && avgElo > 0 ? String(avgElo) : "—"}
+            accent="text-flare"
+          />
           <SummaryCell label="状态" value="圈定中" />
         </div>
         <p className="mt-3 font-mono text-[12px] leading-relaxed tracking-[0.14em] text-muted">
-          名单由工作人员圈定后公布。
+          {revealed ? "名单由工作人员圈定后公布。" : "名单由工作人员圈定后公布；平均 ELO 与名额数据一同公开。"}
         </p>
       </div>
     );
@@ -133,8 +141,21 @@ export function RegistrationList({
           </div>
           <Badge tone="success">名单已公布</Badge>
         </div>
+        {/* 波 P28：公布分支补摘要格——报名池队数 + 平均 ELO。
+            ELO 跟随名额公开时机（revealed 闸），没到点开赛前 N 小时先露锁。 */}
+        {poolCount > 0 || avgElo > 0 ? (
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <SummaryCell label="报名池" value={`${poolCount} ${unit}`} />
+            <SummaryCell
+              label="平均 ELO"
+              value={revealed && avgElo > 0 ? String(avgElo) : "—"}
+              accent="text-flare"
+            />
+            <SummaryCell label="状态" value="已公布" />
+          </div>
+        ) : null}
         <p className="mt-2 font-mono text-[12px] tracking-[0.14em] text-muted">
-          候补按顺位递补。
+          {revealed ? "候补按顺位递补。" : "候补按顺位递补；平均 ELO 与名额数据一同公开。"}
         </p>
       </div>
 

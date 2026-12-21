@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   CalendarDays,
+  ChevronDown,
   FilePlus2,
   Filter,
   Radio,
@@ -66,6 +67,18 @@ export default function Tournaments() {
   const [status, setStatus] = useState(() => searchParams.get("status") ?? "");
   const [kind, setKind] = useState<TournamentKind | "">(() => readKindParam(searchParams.get("kind")));
   const [keyword, setKeyword] = useState("");
+  // 波 P28：已结束赛事默认收起，点「已结束 N」条才展开（挂在主列表末尾）。
+  // 显式点筛选条的「已结束」时不隐藏——那个筛选本身就是「只看已结束」。
+  const [showFinished, setShowFinished] = useState(
+    () => window.localStorage.getItem("anx.showFinished") === "1",
+  );
+  const toggleFinished = () => {
+    setShowFinished((value) => {
+      const next = !value;
+      window.localStorage.setItem("anx.showFinished", next ? "1" : "0");
+      return next;
+    });
+  };
   const token = useAuthStore((state) => state.token);
   const navigate = useNavigate();
   // 波 P9：申请办赛只对队长及以上露——tournaments.create（staff 线）或
@@ -162,6 +175,15 @@ export default function Tournaments() {
         ),
       )
     : scopedItems;
+
+  // 波 P28：已结束赛事拆出来垫底。默认「不显示」——运营看列表时前中后状态
+  // 混排太吵，翻历史去点筛选或展开这条；显式筛选 finished / 搜索命中的
+  // 除外（搜索是为了找旧赛，已结束就该在场）。
+  const finishedCount = filtered.filter((item) => item.status === "finished").length;
+  const collapseFinished = status !== "finished" && finishedCount > 0 && !normalizedKeyword;
+  const visibleItems = collapseFinished && !showFinished
+    ? filtered.filter((item) => item.status !== "finished")
+    : filtered;
 
   const confirmedSeats = overviewItems.reduce((sum, item) => sum + item.confirmedCount, 0);
   const liveCount = overviewItems.filter((item) => item.status === "ongoing").length;
@@ -366,7 +388,7 @@ export default function Tournaments() {
             </Button>
           }
         />
-      ) : filtered.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <EmptyState
           title={
             keyword
@@ -398,12 +420,42 @@ export default function Tournaments() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          {filtered.map((tournament) => (
-            <TiltCard key={tournament.id} className="h-full" max={4}>
-              <TournamentCard tournament={tournament} className="h-full" />
-            </TiltCard>
-          ))}
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+            {visibleItems.map((tournament) => (
+              <TiltCard key={tournament.id} className="h-full" max={4}>
+                <TournamentCard tournament={tournament} className="h-full" />
+              </TiltCard>
+            ))}
+          </div>
+
+          {/* 波 P28：已结束赛事折叠条——默认收起垫底，点开展开（状态记住）。 */}
+          {collapseFinished ? (
+            <div className="border border-line/70 bg-void/60">
+              <button
+                type="button"
+                onClick={toggleFinished}
+                aria-expanded={showFinished}
+                className="flex w-full items-center justify-center gap-2 px-4 py-3 font-mono text-[12px] uppercase tracking-[0.22em] text-muted transition-colors hover:bg-white/[0.03] hover:text-ink"
+              >
+                <ChevronDown
+                  className={cn("h-3.5 w-3.5 transition-transform", showFinished && "rotate-180")}
+                />
+                已结束赛事 {finishedCount} 场 · {showFinished ? "点击收起" : "点击展开"}
+              </button>
+              {showFinished ? (
+                <div className="grid gap-4 border-t border-line/70 p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                  {filtered
+                    .filter((item) => item.status === "finished")
+                    .map((tournament) => (
+                      <TiltCard key={tournament.id} className="h-full" max={4}>
+                        <TournamentCard tournament={tournament} className="h-full" />
+                      </TiltCard>
+                    ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
 

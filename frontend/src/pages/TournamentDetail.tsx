@@ -660,8 +660,16 @@ export default function TournamentDetail() {
                   title="报名队伍"
                   hint={
                     tournament.rosterPublished
-                      ? `${tournament.confirmedCount} 队正选 · ${tournament.waitlistCount} 队候补`
-                      : `${tournament.poolCount ?? 0} 队已报名 · 平均 ELO ${tournament.registrationAvgElo ?? 0}`
+                      ? `${tournament.confirmedCount} 队正选 · ${tournament.waitlistCount} 队候补${
+                          entrySlots(tournament).revealed && (tournament.registrationAvgElo ?? 0) > 0
+                            ? ` · 平均 ELO ${tournament.registrationAvgElo}`
+                            : ""
+                        }`
+                      : `${tournament.poolCount ?? 0} 队已报名 · ${
+                          entrySlots(tournament).revealed
+                            ? `平均 ELO ${tournament.registrationAvgElo ?? 0}`
+                            : "名额数据开赛前公开"
+                        }`
                   }
                 />
                 <RegistrationList
@@ -669,6 +677,7 @@ export default function TournamentDetail() {
                   poolCount={tournament.poolCount}
                   avgElo={tournament.registrationAvgElo}
                   published={tournament.rosterPublished}
+                  revealed={entrySlots(tournament).revealed}
                 />
               </Card>
             </TabsContent>
