@@ -756,6 +756,44 @@ function NewTournamentDialog({
           />
         </div>
 
+        {/* 波 P16：报名关闭方式——fill 报满即停（老行为）/ deadline 截止时间模式。
+            波 P17 审查：挪到开赛时间正下方——截止默认锚在开赛前，两者联动放一起才不忽略。 */}
+        <div className="space-y-2 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-medium text-ink">报名关闭方式</span>
+            <div className="ml-auto flex overflow-hidden border border-line/70">
+              {([["fill", "报满即停"], ["deadline", "截止时间"]] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`px-2.5 py-1 text-[12px] ${
+                    watch("registrationMode") === value
+                      ? "bg-[color:var(--accent)] text-white"
+                      : "text-muted hover:text-ink"
+                  }`}
+                  onClick={() => setValue("registrationMode", value, { shouldDirty: true })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="text-[12px] leading-relaxed text-muted">
+            {watch("registrationMode") === "fill"
+              ? "报满自动截止：确认队伍到上限就关报名。截止时间模式报满转候补，审核剔除释放席位后还能继续报、继续补。"
+              : "截止时间模式：窗口内不封顶，报满转候补；审核剔除释放席位后，后面的人还能继续补位。"}
+          </p>
+          {watch("registrationMode") === "deadline" ? (
+            <input
+              type="datetime-local"
+              className="w-full border border-line/70 bg-panel-2 px-3 py-2 text-[13px] text-ink"
+              {...register("registrationDeadline")}
+            />
+          ) : (
+            <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
+          )}
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-3">
           <Field>
             <Label htmlFor="nt-format">赛制</Label>
@@ -871,43 +909,6 @@ function NewTournamentDialog({
             </span>
           </span>
         </label>
-
-        {/* 波 P16：报名关闭方式——fill 报满即停（老行为）/ deadline 截止时间模式。 */}
-        <div className="space-y-2 border border-line/70 bg-panel-2/40 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <span className="text-[13px] font-medium text-ink">报名关闭方式</span>
-            <div className="ml-auto flex overflow-hidden border border-line/70">
-              {([["fill", "报满即停"], ["deadline", "截止时间"]] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={`px-2.5 py-1 text-[12px] ${
-                    watch("registrationMode") === value
-                      ? "bg-[color:var(--accent)] text-white"
-                      : "text-muted hover:text-ink"
-                  }`}
-                  onClick={() => setValue("registrationMode", value, { shouldDirty: true })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="text-[12px] leading-relaxed text-muted">
-            {watch("registrationMode") === "fill"
-              ? "报满自动截止：确认队伍到上限就关报名。截止时间模式报满转候补，审核剔除释放席位后还能继续报、继续补。"
-              : "截止时间模式：窗口内不封顶，报满转候补；审核剔除释放席位后，后面的人还能继续补位。"}
-          </p>
-          {watch("registrationMode") === "deadline" ? (
-            <input
-              type="datetime-local"
-              className="w-full border border-line/70 bg-panel-2 px-3 py-2 text-[13px] text-ink"
-              {...register("registrationDeadline")}
-            />
-          ) : (
-            <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
-          )}
-        </div>
 
         <div className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <p className="flex items-center gap-1.5 text-flare">
@@ -1235,6 +1236,44 @@ function EditTournamentDialog({
           </Field>
         </div>
 
+        {/* 波 P16：报名关闭方式——fill 报满即停（老行为）/ deadline 截止时间模式。
+            波 P17 审查：挪到开赛时间正下方——截止默认锚在开赛前，两者联动放一起才不忽略。 */}
+        <div className="space-y-2 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-medium text-ink">报名关闭方式</span>
+            <div className="ml-auto flex overflow-hidden border border-line/70">
+              {([["fill", "报满即停"], ["deadline", "截止时间"]] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`px-2.5 py-1 text-[12px] ${
+                    watch("registrationMode") === value
+                      ? "bg-[color:var(--accent)] text-white"
+                      : "text-muted hover:text-ink"
+                  }`}
+                  onClick={() => setValue("registrationMode", value, { shouldDirty: true })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="text-[12px] leading-relaxed text-muted">
+            {watch("registrationMode") === "fill"
+              ? "报满自动截止：确认队伍到上限就关报名。截止时间模式报满转候补，审核剔除释放席位后还能继续报、继续补。"
+              : "截止时间模式：窗口内不封顶，报满转候补；审核剔除释放席位后，后面的人还能继续补位。"}
+          </p>
+          {watch("registrationMode") === "deadline" ? (
+            <input
+              type="datetime-local"
+              className="w-full border border-line/70 bg-panel-2 px-3 py-2 text-[13px] text-ink"
+              {...register("registrationDeadline")}
+            />
+          ) : (
+            <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
+          )}
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           {/* 赛点制下整个「总局数」不渲染也不提交：赛程长度由赛点封盘决定 */}
           {format === "points" ? (
@@ -1339,43 +1378,6 @@ function EditTournamentDialog({
             </span>
           </span>
         </label>
-
-        {/* 波 P16：报名关闭方式——fill 报满即停（老行为）/ deadline 截止时间模式。 */}
-        <div className="space-y-2 border border-line/70 bg-panel-2/40 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <span className="text-[13px] font-medium text-ink">报名关闭方式</span>
-            <div className="ml-auto flex overflow-hidden border border-line/70">
-              {([["fill", "报满即停"], ["deadline", "截止时间"]] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={`px-2.5 py-1 text-[12px] ${
-                    watch("registrationMode") === value
-                      ? "bg-[color:var(--accent)] text-white"
-                      : "text-muted hover:text-ink"
-                  }`}
-                  onClick={() => setValue("registrationMode", value, { shouldDirty: true })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="text-[12px] leading-relaxed text-muted">
-            {watch("registrationMode") === "fill"
-              ? "报满自动截止：确认队伍到上限就关报名。截止时间模式报满转候补，审核剔除释放席位后还能继续报、继续补。"
-              : "截止时间模式：窗口内不封顶，报满转候补；审核剔除释放席位后，后面的人还能继续补位。"}
-          </p>
-          {watch("registrationMode") === "deadline" ? (
-            <input
-              type="datetime-local"
-              className="w-full border border-line/70 bg-panel-2 px-3 py-2 text-[13px] text-ink"
-              {...register("registrationDeadline")}
-            />
-          ) : (
-            <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
-          )}
-        </div>
 
         {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
         {mode === "battle_royale" ? (
