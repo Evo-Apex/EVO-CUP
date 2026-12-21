@@ -61,6 +61,12 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
       : tournament.killsCapPerMatch > 0
         ? `${tournament.killsCapPerMatch} 分`
         : "不限";
+  // 波 P29b：名额行右侧、队伍数左边挂平均 ELO——报名均分是聚合情报，
+  // 不随名额 reveal 闸藏（闸藏的是占用/剩余/候补这些名额压力数据）。
+  const avgEloLabel =
+    (tournament.registrationAvgElo ?? 0) > 0 ? (
+      <span className="tabular-nums text-flare">ELO {tournament.registrationAvgElo}</span>
+    ) : null;
 
   return (
     <Link
@@ -126,14 +132,23 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
                 名额
               </span>
               {slots.revealed ? (
-                <span className="tabular-nums text-ink">
-                  {slots.used}
-                  <span className="text-muted"> / {slots.total} {slots.unit}</span>
+                <span className="inline-flex items-center gap-1.5 tabular-nums text-ink">
+                  {avgEloLabel}
+                  {avgEloLabel ? <span className="text-line">·</span> : null}
+                  <span>
+                    {slots.used}
+                    <span className="text-muted"> / {slots.total} {slots.unit}</span>
+                  </span>
                 </span>
               ) : (
                 // 波 P26：未到公开时机——只露总名额，分子/剩余/候补开赛前 N 小时才亮。
-                <span className="tabular-nums text-ink">
-                  共 {slots.total} <span className="text-muted">{slots.unit}</span>
+                // 波 P29b：平均 ELO 不受闸管，队伍数左边照露。
+                <span className="inline-flex items-center gap-1.5 tabular-nums text-ink">
+                  {avgEloLabel}
+                  {avgEloLabel ? <span className="text-line">·</span> : null}
+                  <span>
+                    共 {slots.total} <span className="text-muted">{slots.unit}</span>
+                  </span>
                 </span>
               )}
             </div>

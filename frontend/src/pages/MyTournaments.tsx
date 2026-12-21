@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +16,10 @@ import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import type { MyRegistrationRow, TournamentView } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { isAdmin, useAuthStore } from "@/store/auth";
+
+// 波 P29b：办赛工作台并进本页——能办赛的人第四个 chip，内容就是原 /organizer 页。
+const OrganizerPage = lazy(() => import("@/pages/Organizer"));
 
 /* --------------------------------------------------------------------------
  * 波 P29：参与的赛事（原「我的赛事」位）
@@ -35,6 +39,9 @@ const BUCKETS: { key: Bucket; label: string; icon: typeof FileClock }[] = [
   { key: "done", label: "已结束", icon: Trophy },
 ];
 
+/** 第四个 chip 的哨兵值：办赛工作台（波 P29b，仅能办赛的人可见）。 */
+type TabKey = Bucket | "workbench";
+
 function bucketOf(row: MyRegistrationRow): Bucket {
   const t = row.tournament;
   if (row.reviewStatus === "pending" || row.reviewStatus === "info_requested") return "review";
@@ -44,7 +51,20 @@ function bucketOf(row: MyRegistrationRow): Bucket {
 }
 
 export default function MyTournaments() {
-  const [tab, setTab] = useState<Bucket>("review");
+  const [tab, setTab] = useState<TabKey>("review");
+  const user = useAuthStore((state) => state.user);
+
+  // 能办赛的闸与 AppShell 导航同款：admin / organizer 角色 / 队长自动授权键。
+  const permsQuery = useQuery({
+    queryKey: ["me", "permissions"],
+    queryFn: () => api.get<{ permissions?: string[] }>("/me/permissions"),
+    enabled: Boolean(user),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const captainAllowed =
+    permsQuery.data?.permissions?.includes("captain.tournaments.manage") ?? false;
+  const canOrganize = isAdmin(user) || user?.role === "organizer" || captainAllowed;
 
   const query = useQuery({
     queryKey: ["me", "registrations"],
@@ -65,8 +85,10 @@ export default function MyTournaments() {
     done: grouped.done.length,
   };
   // 默认落在第一个非空分组：审核中 > 待开始 > 已结束。
-  const effectiveTab: Bucket = counts[tab] > 0 ? tab : counts.review > 0 ? "review" : counts.upcoming > 0 ? "upcoming" : "done";
-  const list = grouped[effectiveTab];
+  const firstBucket: Bucket = counts.review > 0 ? "review" : counts.upcoming > 0 ? "upcoming" : "done";
+  const effectiveTab: TabKey = tab === "workbench" ? "workbench" : counts[tab] > 0 ? tab : firstBucket;
+  const bucket: Bucket = effectiveTab === "workbench" ? firstBucket : effectiveTab;
+  const list = grouped[bucket];
 
   return (
     <>
@@ -85,16 +107,9 @@ export default function MyTournaments() {
               官方赛 · 社区赛 · 申请中的报名，全在这里
             </p>
           </div>
-          <Link
-            to="/organizer"
-            className="clip-notch-sm flex items-center gap-1.5 border border-line/80 bg-white/[0.03] px-3 py-2 font-mono text-[12px] uppercase tracking-[0.16em] text-muted transition-colors hover:border-ember/40 hover:text-ink"
-          >
-            <Wrench className="h-3.5 w-3.5" />
-            办赛工作台
-          </Link>
         </div>
 
-        {/* 三段筛选 */}
+        {/* 分段筛选 +（能办赛的人）办赛工作台 */}
         <div className="flex flex-wrap items-center gap-2 border-b border-line/70 pb-3">
           {BUCKETS.map(({ key, label, icon: Icon }) => (
             <button
@@ -113,10 +128,29 @@ export default function MyTournaments() {
               <span className="tabular-nums">{counts[key]}</span>
             </button>
           ))}
+          {canOrganize ? (
+            <button
+              type="button"
+              onClick={() => setTab("workbench")}
+              className={cn(
+                "ml-auto flex items-center gap-1.5 border px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.16em] transition-colors",
+                effectiveTab === "workbench"
+                  ? "border-ember/60 bg-ember/[0.08] text-ember"
+                  : "border-line/80 text-muted hover:text-ink",
+              )}
+            >
+              <Wrench className="h-3.5 w-3.5" />
+              办赛工作台
+            </button>
+          ) : null}
         </div>
 
-        {/* 列表 */}
-        {query.isLoading ? (
+        {/* 办赛工作台：原 /organizer 页整体内嵌（懒加载，普通玩家不背这个 chunk）。 */}
+        {effectiveTab === "workbench" ? (
+          <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+            <OrganizerPage />
+          </Suspense>
+        ) : query.isLoading ? (
           <div className="grid gap-3">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-24 w-full" />
@@ -141,14 +175,14 @@ export default function MyTournaments() {
           <EmptyState
             icon={<CalendarClock className="h-8 w-8" />}
             title={
-              effectiveTab === "review"
+              bucket === "review"
                 ? "没有等审核的报名"
-                : effectiveTab === "upcoming"
+                : bucket === "upcoming"
                   ? "没有待开始的赛事"
                   : "还没有已结束的记录"
             }
             description={
-              effectiveTab === "upcoming"
+              bucket === "upcoming"
                 ? "去赛事矩阵报个名，这里就会亮起来。"
                 : "提交报名或打完一场后，这里会自动归档。"
             }
@@ -164,7 +198,7 @@ export default function MyTournaments() {
         ) : (
           <div className="grid gap-3">
             {list.map((row) => (
-              <RegistrationRowCard key={row.id} row={row} bucket={effectiveTab} />
+              <RegistrationRowCard key={row.id} row={row} bucket={bucket} />
             ))}
           </div>
         )}

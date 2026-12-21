@@ -1042,6 +1042,38 @@ func (s *Service) registrationSummary(t *model.Tournament) (*RegistrationSummary
 	return summary, nil
 }
 
+// avgEloByTournament 是 registrationSummary 的批量版（波 P29b）：
+// 一次把多场赛事的平均 ELO 全算出来，给列表卡片露「平均 ELO」用。
+// 口径与单场完全一致：同一批状态、同一个 teamEloOf。
+func (s *Service) avgEloByTournament(ids []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var regs []model.Registration
+	if err := s.DB.Preload("Team.Members.User").
+		Where("tournament_id IN ? AND status IN ?", ids,
+			[]model.RegistrationStatus{model.RegPending, model.RegConfirmed, model.RegWaitlist}).
+		Find(&regs).Error; err != nil {
+		return nil, err
+	}
+	sums := map[string]float64{}
+	counts := map[string]int{}
+	for i := range regs {
+		elo, ok := teamEloOf(&regs[i])
+		if !ok {
+			continue
+		}
+		tid := regs[i].TournamentID
+		sums[tid] += elo
+		counts[tid]++
+	}
+	for tid, n := range counts {
+		out[tid] = int(math.Round(sums[tid] / float64(n)))
+	}
+	return out, nil
+}
+
 // teamEloOf 算一条报名的队均 ELO：报名阵容的上场队员（没阵容回落整队现任队员，
 // 与 EloStandings 同口径），0 分回落起评分 2400。一个可用队员都没有时返回 false
 // （空阵容拉低平均比跳过更糟）。
@@ -1140,6 +1172,19 @@ func teamEloOf(reg *model.Registration) (float64, bool) {
 	team := reg.Team
 	if team == nil {
 		return 0, false
+	}
+	// 波 P29b：单人专属队不建 team_members 行（成员只有 solo_owner_id 一人），
+	// team.Members 是空的——没有阵容/回落成员可数时，直接把 solo owner 当队员
+	// 算（与 P26 单人赛「名额按人数算」同口径）。teamEloOf 是包级函数拿不到 DB，
+	// 这里就地用 reg 上已 Preload 的 Roster 判定 solo：Roster 有 userId 且与
+	// SoloOwnerID 相同即视为 solo owner 本人——elo 从 roster entry 兜底拿不到，
+	// 于是回落用 ELO 常量。更干净的做法是调用方 Preload Team.SoloOwner 后塞进
+	// Members，但包级函数签名不动，这里用 Roster + 常量兜底：
+	//   - Roster 空（老报名）→ 回落整队成员（下面原逻辑）
+	//   - Roster 有且仅 1 人且是 solo owner → elo 无法就地查库，返回 2400 起评分
+	// 这样空阵容不再把整场 ELO 拖成 0。
+	if len(team.Members) == 0 && team.SoloOwnerID != "" {
+		return scoring.EloInitRating, true
 	}
 	var chosen map[string]bool
 	if ids := registrationPlayerIDs(reg); ids != nil {

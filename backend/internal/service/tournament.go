@@ -1402,6 +1402,14 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 	if err != nil {
 		return nil, err
 	}
+	// 波 P29b：列表卡片「共 N 队伍」左边要露平均 ELO——批量算一次，
+	// 口径与 registrationSummary / teamEloOf 完全一致（上场队员、0 分回落 2400）。
+	// 注意：teamEloOf 要 Preload("Team.Members.User") 整条链，所以这里先把
+	// 本页赛事的报名全量捞进来再批量聚合。
+	avgEloMap, err := s.avgEloByTournament(ids)
+	if err != nil {
+		return nil, err
+	}
 
 	views := make([]*TournamentView, 0, len(tournaments))
 	for i := range tournaments {
@@ -1459,8 +1467,10 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			UsedSlots:       usedSlotsOfView(t, c[0], soloConfirmedOf(soloConfirmed, t.ID)),
 			RoundsPlayed:    rounds[t.ID],
 			Champion:        champions[t.ID],
-			CreatedBy:       t.CreatedBy,
-			CreatedAt:       t.CreatedAt,
+			// 波 P29b：列表视图也带平均 ELO（卡片名额行左侧露出）。
+			RegistrationAvgElo: avgEloMap[t.ID],
+			CreatedBy:           t.CreatedBy,
+			CreatedAt:           t.CreatedAt,
 		})
 	}
 	if cacheKey != "" {

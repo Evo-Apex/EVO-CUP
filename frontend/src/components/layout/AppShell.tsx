@@ -518,11 +518,9 @@ export function AppShell() {
                         end={item.end}
                       />
                     ))}
-                    {/* 波 P29：参与的赛事对全员可见；办赛工作台仍只对能办赛的人出。 */}
+                    {/* 波 P29：参与的赛事对全员可见。波 P29b：办赛工作台撤出导航，
+                        并进参与的赛事页当第四个 chip（能办赛的人才出那个 chip）。 */}
                     <NavItem to="/my-tournaments" label={t("nav.myTournaments", "参与的赛事")} />
-                    {organizer ? (
-                      <NavItem to="/organizer" label={t("nav.organizer", "办赛工作台")} />
-                    ) : null}
                     {admin ? (
                       <a
                         href={ADMIN_HREF}

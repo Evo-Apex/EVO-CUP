@@ -211,6 +211,8 @@ export default function Tournaments() {
         description="浏览 ApexNexus 官方与社区赛事：大逃杀 20 队、娱乐 4 队、竞技场 2 队 3v3，候补自动递补、开赛前 3 小时截止报名与 ALGS 实时计分。"
         canonicalPath="/tournaments"
       />
+      {/* 波 P29b：作战日历拎到页面最顶——一点进赛事页月历先入眼。 */}
+      <CalendarStrip />
       {/* 全宽页头 */}
       <section className="relative -mx-4 -mt-8 overflow-hidden border-b border-line/70 sm:-mx-6 sm:-mt-10 lg:-mx-10">
         <div aria-hidden className="pointer-events-none absolute inset-0">
@@ -467,9 +469,6 @@ export default function Tournaments() {
           ) : null}
         </div>
       )}
-
-      {/* 波 P29：作战日历并进赛事页——顶部月历，点 chip 跳详情。 */}
-      <CalendarStrip />
 
       {/* 赛制说明 */}
       <div className="cv-auto pt-2 [[data-skin=evo]_&]:bg-panel-2 [[data-skin=evo]_&]:py-6">
