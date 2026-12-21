@@ -146,6 +146,30 @@ func (s *Service) AdminPlayerStats(tournamentID, q string, page, limit int) (*Ad
 		eloN++
 	}
 
+	// 3b. 无队用户（自由人）：TeamMember 没覆盖到的也列出来，场次 0 仍可见——
+	// 「个人数据」不该把没队的玩家藏掉。
+	var teamless []model.User
+	if err := s.DB.Not("id IN (?)", s.DB.Table("team_members").Select("user_id")).Find(&teamless).Error; err != nil {
+		return nil, err
+	}
+	for _, u := range teamless {
+		if needle != "" {
+			hay := strings.ToLower(u.Username + " " + u.Nickname)
+			if !strings.Contains(hay, needle) {
+				continue
+			}
+		}
+		rows = append(rows, AdminPlayerStatRow{
+			UserID:   u.ID,
+			Username: u.Username,
+			Nickname: u.Nickname,
+			Elo:      u.EloRating,
+			EloGames: u.EloGames,
+		})
+		eloSum += u.EloRating
+		eloN++
+	}
+
 	// 4. 排序：积分 ↓ 击杀 ↓ ELO ↓。
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Points != rows[j].Points {
