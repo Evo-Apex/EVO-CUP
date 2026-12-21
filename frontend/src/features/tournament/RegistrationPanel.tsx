@@ -93,7 +93,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   const withdrawMutation = useMutation({
     mutationFn: () => api.post<void>(`/tournaments/${tournament.id}/withdraw`),
     onSuccess: () => {
-      toast.success("已退出报名，名额已释放给候补队伍");
+      toast.success("已退出报名");
       setWithdrawOpen(false);
       setRoomCode(null);
       invalidateAll();
@@ -175,7 +175,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                   ? "该报名已被取消资格，请联系裁判。"
                   : registration.status === "withdrawn"
                     ? "该报名已被移出或退赛，席位已释放；有说明见下，可重新提交报名。"
-                    : "报名已提交，等待裁判确认。"}
+                    : "报名已进池子，工作人员会圈定参赛名单，名单与候补确定后公布。"}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

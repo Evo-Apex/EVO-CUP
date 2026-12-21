@@ -2,12 +2,14 @@ package service
 
 import (
 	"errors"
+	"math"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/lobby"
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/YtMour/ApexNexus/backend/internal/scoring"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -38,6 +40,11 @@ const (
 	ActionReviewApprove     RegistrationAction = "review-approve"
 	ActionReviewReject      RegistrationAction = "review-reject"
 	ActionReviewRequestInfo RegistrationAction = "review-request-info"
+	// 以下两个是圈定动作（波 P23 池化报名）：报名先进池子（pending），
+	// 管理员事后圈名单——select 进名单（分配器判位，满了落候补）、
+	// bench 移回池子（释放名额，候补自动递补）。防炸鱼就是「先别选那支高分队」。
+	ActionSelect RegistrationAction = "select"
+	ActionBench  RegistrationAction = "bench"
 )
 
 // 后台报名操作的通知类型。
@@ -51,6 +58,8 @@ const (
 	notifyRegistrationReviewAppr   = "registration_review_approved"     // 审核通过
 	notifyRegistrationReviewRej    = "registration_review_rejected"     // 审核驳回
 	notifyRegistrationReviewInfo   = "registration_review_info_request" // 要求补充材料
+	notifyRegistrationSelected     = "registration_selected"            // 圈进名单（波 P23）
+	notifyRegistrationBenched      = "registration_benched"             // 移回池子（波 P23）
 )
 
 // registrationActionNoteMax 是备注的字符上限。
@@ -65,10 +74,11 @@ func normalizeRegistrationAction(raw string) (RegistrationAction, error) {
 	action := RegistrationAction(strings.ToLower(strings.TrimSpace(raw)))
 	switch action {
 	case ActionDisqualify, ActionWithdraw, ActionRestore, ActionPromoteSubstitute,
-		ActionReviewApprove, ActionReviewReject, ActionReviewRequestInfo:
+		ActionReviewApprove, ActionReviewReject, ActionReviewRequestInfo,
+		ActionSelect, ActionBench:
 		return action, nil
 	default:
-		return "", BadRequest("未知的报名操作：%s（可选 disqualify / withdraw / restore / promote-substitute / review-approve / review-reject / review-request-info）", strings.TrimSpace(raw))
+		return "", BadRequest("未知的报名操作：%s（可选 disqualify / withdraw / restore / promote-substitute / review-approve / review-reject / review-request-info / select / bench）", strings.TrimSpace(raw))
 	}
 }
 
@@ -90,6 +100,10 @@ func RegistrationActionLabel(action RegistrationAction) string {
 		return "审核驳回"
 	case ActionReviewRequestInfo:
 		return "要求补充材料"
+	case ActionSelect:
+		return "入选名单"
+	case ActionBench:
+		return "移回池子"
 	default:
 		return string(action)
 	}
@@ -99,7 +113,9 @@ func RegistrationActionLabel(action RegistrationAction) string {
 func registrationStatusLabel(status model.RegistrationStatus) string {
 	switch status {
 	case model.RegPending:
-		return "待审核"
+		// 波 P23：池化报名后 pending 的语义是「在池子等圈定」，
+		// 审核闸赛事的 pending 也在池子里（审核只是附加维度）。
+		return "在池子"
 	case model.RegConfirmed:
 		return "已确认"
 	case model.RegWaitlist:
@@ -172,6 +188,32 @@ func planRegistrationTransition(
 		}
 		// 名额交给分配器实时判：正队没腾出位置就是满的，Reserve 会回 waitlist / 满。
 		return current, true, nil
+
+	case ActionSelect:
+		// 波 P23 圈定：池子里 / 候补里的队进最终名单。名额同样交给分配器实时判
+		// （满了落候补），plan 只负责把非法起点拦在门外。
+		switch current {
+		case model.RegPending, model.RegWaitlist:
+		default:
+			return current, false, Conflict(
+				"只有池子里或候补中的报名可以入选名单（当前状态：%s）",
+				registrationStatusLabel(current),
+			)
+		}
+		return model.RegConfirmed, true, nil
+
+	case ActionBench:
+		// 波 P23 圈定：正选 / 候补移回池子。释放名额走 removing 分支
+		// （正选被移会触发候补自动递补），plan 这里不碰分配器。
+		switch current {
+		case model.RegConfirmed, model.RegWaitlist:
+		default:
+			return current, false, Conflict(
+				"只有已确认或候补中的报名可以移回池子（当前状态：%s）",
+				registrationStatusLabel(current),
+			)
+		}
+		return model.RegPending, false, nil
 
 	default:
 		return current, false, BadRequest("未知的报名操作")
@@ -250,7 +292,16 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 		return nil, err
 	}
 
-	// restore 是唯一要「把队伍重新塞回名额系统」的动作。
+	previous := reg.Status
+	// 波 P23 select：候补队列里的队先摘出队列再要位——Reserve 对已注册的队伍
+	// 是幂等返回既有状态，不先摘掉，名额空出来它也升不上正选。
+	if normalized == ActionSelect && previous == model.RegWaitlist && s.Alloc != nil {
+		if _, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID); allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
+			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
+		}
+	}
+
+	// restore / select 是「把队伍重新塞回名额系统」的动作。
 	// 先让分配器原子判位，再用它的结论覆盖 plan 的结果：
 	// plan 看的是数据库快照，分配器看的是实时容量，两者冲突时以能真正防止超卖的一方为准。
 	slotReserved := false
@@ -269,10 +320,10 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 
 	// 原来占着位置的队伍被移出时必须通知名额系统：
 	// 正选被移出会触发候补自动递补，候补被移出则只是从队列里摘掉（不会递补）。
-	previous := reg.Status
 	promoted := ""
 	occupiedSlot := previous == model.RegConfirmed || previous == model.RegWaitlist
-	releasing := next == model.RegDisqualified || next == model.RegWithdrawn
+	// bench（移回池子）与判罚移出同一性质：正选被移同样触发候补自动递补。
+	releasing := next == model.RegDisqualified || next == model.RegWithdrawn || normalized == ActionBench
 	if occupiedSlot && releasing && s.Alloc != nil {
 		teamID, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
 		if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
@@ -317,9 +368,10 @@ func (s *Service) adminRegistrationAction(actor *model.User, registrationID, act
 	if promoted != "" {
 		s.markPromoted(t.ID, promoted, time.Now().UTC())
 	}
-	// 候补位次是队列的镜面：只要这次操作动了队列（恢复进候补、从候补里摘人），
-	// 就要按分配器的真实顺序重排一次，否则列表里会出现两个「第 2 位」。
-	if next == model.RegWaitlist || (previous == model.RegWaitlist && releasing) {
+	// 候补位次是队列的镜面：只要这次操作动了队列（恢复进候补、从候补里摘人、
+	// bench 正选触发递补），就要按分配器的真实顺序重排一次，
+	// 否则列表里会出现两个「第 2 位」。
+	if next == model.RegWaitlist || (previous == model.RegWaitlist && releasing) || promoted != "" {
 		s.syncWaitlistPositions(t.ID)
 	}
 	s.InvalidateTournaments(t.ID)
@@ -502,9 +554,10 @@ func (s *Service) notifyRegistrationAction(
 	}
 	// 波 P：取消资格 / 移出报名是「通知全隊」——队长可能不在，队里队员也得知道
 	// 自己的报名被动了，否则比赛开始前才会发现人不见了；
-	// 替补顶上 / 恢复是好事，队长知道就够。
+	// 波 P23：bench（移回池子）同性质，也发全隊；
+	// 替补顶上 / 恢复 / 入选是好事，队长知道就够。
 	recipients := []string{captainID}
-	if action == ActionDisqualify || action == ActionWithdraw {
+	if action == ActionDisqualify || action == ActionWithdraw || action == ActionBench {
 		recipients = s.teamMemberUserIDs(reg.TeamID)
 	}
 	link := "/tournaments/" + t.ID
@@ -520,6 +573,20 @@ func (s *Service) notifyRegistrationAction(
 		notifType = notifyRegistrationWithdrawn
 		title = "报名已被移出"
 		body = prefix + "的报名已被工作人员移出，名额已释放，候补队伍将依次递补。"
+	case action == ActionSelect:
+		if next == model.RegConfirmed {
+			notifType = notifyRegistrationSelected
+			title = "已入选参赛名单"
+			body = prefix + "的报名已被工作人员圈进参赛名单，开赛前 5 分钟可在赛事页查看房间码。"
+		} else {
+			notifType = NotifyWaitlist
+			title = "已进候补"
+			body = prefix + "的报名已入选，当前名额已满，队伍进入候补队列，有正选退出时自动递补。"
+		}
+	case action == ActionBench:
+		notifType = notifyRegistrationBenched
+		title = "报名已移回池子"
+		body = prefix + "的报名已被工作人员移回报名池，等待重新圈定；有说明见下。"
 	case action == ActionPromoteSubstitute:
 		notifType = NotifyPromoted
 		title = "替补已顶上"
@@ -875,4 +942,162 @@ func sortedMercenaryIDs(merc map[string]*model.User, limit int) []string {
 		ids = ids[:limit]
 	}
 	return ids
+}
+
+/* -------------------------------------------------------------------------- */
+/* 波 P23：池化报名 —— 公开摘要、公布名单、公开列表闸                            */
+/* -------------------------------------------------------------------------- */
+
+// RegistrationSummary 是报名的公开摘要：名单公布前，公开侧只露
+// 「N 队已报名 + 报名平均 ELO」两个数，不露名单也不露候补——
+// 「1/20 名额占用」的压迫感会劝退队伍，池子先收人，
+// 管理员事后圈定名单与候补，圈完再公布。
+type RegistrationSummary struct {
+	// Count 是池子里的队数：pending + confirmed + waitlist（不含已退赛 / 已取消资格）。
+	Count int `json:"count"`
+	// AvgElo 是报名平均 ELO（四舍五入取整）：各队「队均 ELO」的平均，
+	// 队均按报名阵容的上场队员算（没阵容回落整队成员），与 ELO 榜同口径。
+	AvgElo int `json:"avgElo"`
+}
+
+// RegistrationSummaryFor 按赛事 ID 取报名摘要（后台公布按钮旁的读数用）。
+func (s *Service) RegistrationSummaryFor(tournamentID string) (*RegistrationSummary, error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	return s.registrationSummary(t)
+}
+
+// registrationSummary 计算池子报名的摘要。
+func (s *Service) registrationSummary(t *model.Tournament) (*RegistrationSummary, error) {
+	var regs []model.Registration
+	if err := s.DB.Preload("Team.Members.User").
+		Where("tournament_id = ? AND status IN ?", t.ID,
+			[]model.RegistrationStatus{model.RegPending, model.RegConfirmed, model.RegWaitlist}).
+		Find(&regs).Error; err != nil {
+		return nil, err
+	}
+	summary := &RegistrationSummary{Count: len(regs)}
+	var total float64
+	teams := 0
+	for i := range regs {
+		elo, ok := teamEloOf(&regs[i])
+		if !ok {
+			continue
+		}
+		total += elo
+		teams++
+	}
+	if teams > 0 {
+		summary.AvgElo = int(math.Round(total / float64(teams)))
+	}
+	return summary, nil
+}
+
+// teamEloOf 算一条报名的队均 ELO：报名阵容的上场队员（没阵容回落整队现任队员，
+// 与 EloStandings 同口径），0 分回落起评分 2400。一个可用队员都没有时返回 false
+// （空阵容拉低平均比跳过更糟）。
+func teamEloOf(reg *model.Registration) (float64, bool) {
+	team := reg.Team
+	if team == nil {
+		return 0, false
+	}
+	var chosen map[string]bool
+	if ids := registrationPlayerIDs(reg); ids != nil {
+		chosen = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			chosen[id] = true
+		}
+	}
+	var total float64
+	count := 0
+	for _, member := range team.Members {
+		if member.User == nil || (chosen != nil && !chosen[member.UserID]) {
+			continue
+		}
+		rating := member.User.EloRating
+		if rating <= 0 {
+			rating = scoring.EloInitRating
+		}
+		total += rating
+		count++
+	}
+	if count == 0 {
+		return 0, false
+	}
+	return total / float64(count), true
+}
+
+// PublicRegistrationList 是公开报名接口的回包（波 P23）：
+// 名单未公布时 items 为空、只带摘要；公布后 items 才是完整列表。
+// 摘要两个字段两种状态都带——前端圈定前后都要显示「N 队已报名 · 平均 ELO」。
+type PublicRegistrationList struct {
+	Items     []*RegistrationView `json:"items"`
+	Count     int                 `json:"count"`
+	AvgElo    int                 `json:"avgElo"`
+	Published bool                `json:"published"`
+}
+
+// PublicRegistrations 返回公开报名列表（含公布闸）：
+// RosterPublishedAt 为空时 items 一律清空，公开侧只剩摘要。
+// 自己的报名不受影响——myRegistration 走 TournamentDetail，单独带。
+func (s *Service) PublicRegistrations(tournamentID string) (*PublicRegistrationList, error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.registrations(t.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	summary, err := s.registrationSummary(t)
+	if err != nil {
+		return nil, err
+	}
+	published := t.RosterPublishedAt != nil
+	if !published {
+		items = nil
+	}
+	return &PublicRegistrationList{
+		Items:     items,
+		Count:     summary.Count,
+		AvgElo:    summary.AvgElo,
+		Published: published,
+	}, nil
+}
+
+// SetRosterPublished 是后台「公布名单 / 撤回公布」开关（波 P23）：
+// published=true 写时间戳（名单 + 候补对外可见），false 清空
+// （重新回到只露摘要的池子状态，可以边圈边改）。
+// 权限走后台闸；公开视图由调用方的 SSE 广播与缓存失效同步。
+func (s *Service) SetRosterPublished(actor *model.User, tournamentID string, published bool) (*model.Tournament, error) {
+	if err := s.RequireAdminAccess(actor); err != nil {
+		return nil, err
+	}
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return nil, err
+	}
+	var updErr error
+	if published {
+		updErr = s.DB.Model(&model.Tournament{}).Where("id = ?", t.ID).
+			Update("roster_published_at", time.Now().UTC()).Error
+	} else {
+		updErr = s.DB.Model(&model.Tournament{}).Where("id = ?", t.ID).
+			Update("roster_published_at", nil).Error
+	}
+	if updErr != nil {
+		if published {
+			return nil, ErrFromDB(updErr, "公布名单失败")
+		}
+		return nil, ErrFromDB(updErr, "撤回公布失败")
+	}
+	s.InvalidateTournaments(t.ID)
+	s.publishTournament(t.ID)
+	var fresh model.Tournament
+	if err := s.DB.First(&fresh, "id = ?", t.ID).Error; err == nil {
+		return &fresh, nil
+	}
+	return t, nil
 }

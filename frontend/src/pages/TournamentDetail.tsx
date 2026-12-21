@@ -646,11 +646,17 @@ export default function TournamentDetail() {
                 <SectionTitle
                   index="ROSTER"
                   title="报名队伍"
-                  hint={`${tournament.confirmedCount} / ${tournament.maxTeams} 已确认 · ${tournament.waitlistCount} 队候补`}
+                  hint={
+                    tournament.rosterPublished
+                      ? `${tournament.confirmedCount} 队正选 · ${tournament.waitlistCount} 队候补`
+                      : `${tournament.poolCount ?? 0} 队已报名 · 平均 ELO ${tournament.registrationAvgElo ?? 0}`
+                  }
                 />
                 <RegistrationList
                   registrations={registrationList}
-                  maxTeams={tournament.maxTeams}
+                  poolCount={tournament.poolCount}
+                  avgElo={tournament.registrationAvgElo}
+                  published={tournament.rosterPublished}
                 />
               </Card>
             </TabsContent>

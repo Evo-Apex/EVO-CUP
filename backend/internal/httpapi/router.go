@@ -390,6 +390,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/users", adminBulk.createUser)
 	admin.GET("/registrations", adminMgr.registrations)
 	admin.POST("/tournaments/:id/registrations", adminMgr.adminRegisterTeam)
+	// 波 P23：圈完名单按「公布名单」，名单 + 候补对外可见；撤回回到只露摘要。
+	admin.POST("/tournaments/:id/roster-publish", adminMgr.rosterPublish)
 	// 批量判罚 / 审计检索 / 今日待办：后台运营三件套
 	admin.POST("/registrations/actions", adminExtra.registrationBulkAction)
 	admin.GET("/audit/filtered", adminExtra.auditFiltered)

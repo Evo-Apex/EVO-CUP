@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -243,13 +244,60 @@ func (h *adminHandler) teams(c *gin.Context) {
 }
 
 // registrations 返回报名列表；省略 tournamentId 时取最近 10 场赛事。
+// 波 P23：带 tournamentId 时额外带名单公布元信息（公布开关旁的读数）。
 func (h *adminHandler) registrations(c *gin.Context) {
-	items, err := h.svc.AdminRegistrations(c.Query("tournamentId"))
+	tournamentID := c.Query("tournamentId")
+	items, err := h.svc.AdminRegistrations(tournamentID)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
+	body := gin.H{"items": items}
+	if strings.TrimSpace(tournamentID) != "" {
+		published, count, avgElo, metaErr := h.svc.AdminRegistrationMeta(tournamentID)
+		if metaErr == nil {
+			body["published"] = published
+			body["count"] = count
+			body["avgElo"] = avgElo
+		}
+	}
+	respondOK(c, http.StatusOK, body)
+}
+
+// rosterPublishInput 是 POST /api/admin/tournaments/:id/roster-publish 的入参。
+type rosterPublishInput struct {
+	Published bool `json:"published"`
+}
+
+// rosterPublish 是后台「公布名单 / 撤回公布」开关（波 P23）：
+// 圈完名单按公布，名单 + 候补对外可见；撤回则回到只露摘要的池子状态。
+func (h *adminHandler) rosterPublish(c *gin.Context) {
+	var in rosterPublishInput
+	if !bindJSON(c, &in) {
+		return
+	}
+	t, err := h.svc.SetRosterPublished(currentUser(c), c.Param("id"), in.Published)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	action := "撤回名单公布"
+	if in.Published {
+		action = "公布名单"
+	}
+	detail := action + "：" + t.Title
+	if t.RosterPublishedAt != nil {
+		detail += "（" + t.RosterPublishedAt.Format(time.RFC3339) + "）"
+	}
+	h.svc.RecordAudit(currentUser(c), "tournament.roster_publish", "tournament", t.ID, detail)
+	publishedAt := ""
+	if t.RosterPublishedAt != nil {
+		publishedAt = t.RosterPublishedAt.Format(time.RFC3339)
+	}
+	respondOK(c, http.StatusOK, gin.H{
+		"rosterPublished":   t.RosterPublishedAt != nil,
+		"rosterPublishedAt": publishedAt,
+	})
 }
 
 // adminRegisterTeamInput 是 POST /api/admin/tournaments/:id/registrations 的入参。

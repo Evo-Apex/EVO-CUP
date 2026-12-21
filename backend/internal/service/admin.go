@@ -3,11 +3,13 @@ package service
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/YtMour/ApexNexus/backend/internal/scoring"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -66,6 +68,9 @@ type AdminRegistrationView struct {
 	// 验证资料快照，按阵容顺序排。审核弹窗与战队档案从这里取两张截图
 	// （上赛季排位 + 历史段位）、缺项与资料审核状态，不再看队长报名时报的附件。
 	RosterVerifications []*RosterVerifyBrief `json:"rosterVerifications"`
+	// TeamAvgElo 是队均 ELO（波 P23）：报名阵容上场队员的平均分（0 分回落 2400），
+	// 后台圈名单时按它防炸鱼——分高得离谱的队先按住，别让公开摘要的平均分被一支鱼队拉爆。
+	TeamAvgElo int `json:"teamAvgElo"`
 }
 
 // RosterVerifyBrief 是审核材料源的单人快照：资料面字段 + 两张截图 + 缺项。
@@ -793,6 +798,7 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 			view.RosterVerifications = s.rosterVerifyBriefs(item.Roster)
 			out = append(out, view)
 		}
+		s.attachTeamAvgElo(out)
 		return out, nil
 	}
 
@@ -817,7 +823,67 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 			out = append(out, view)
 		}
 	}
+	s.attachTeamAvgElo(out)
 	return out, nil
+}
+
+// attachTeamAvgElo 给后台报名行补队均 ELO（波 P23）：把所有行的阵容 userId
+// 收齐后一次 IN 查询取分，圈名单时按它识别炸鱼队，不是一行一条查询。
+// 查不到分（旧阵容没账号 ID）的行留 0，前端显示「——」。
+func (s *Service) attachTeamAvgElo(views []*AdminRegistrationView) {
+	if len(views) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(views)*4)
+	seen := map[string]bool{}
+	for _, view := range views {
+		for _, entry := range view.Roster {
+			id := strings.TrimSpace(entry.UserID)
+			if id != "" && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	ratings := make(map[string]float64, len(ids))
+	if len(ids) > 0 {
+		var rows []model.User
+		if err := s.DB.Select("id", "elo_rating").Where("id IN ?", ids).Find(&rows).Error; err == nil {
+			for i := range rows {
+				rating := rows[i].EloRating
+				if rating <= 0 {
+					rating = scoring.EloInitRating
+				}
+				ratings[rows[i].ID] = rating
+			}
+		}
+	}
+	for _, view := range views {
+		total, count := 0.0, 0
+		for _, entry := range view.Roster {
+			if rating, ok := ratings[strings.TrimSpace(entry.UserID)]; ok {
+				total += rating
+				count++
+			}
+		}
+		if count > 0 {
+			view.TeamAvgElo = int(math.Round(total / float64(count)))
+		}
+	}
+}
+
+// AdminRegistrationMeta 返回后台报名页的赛事元信息（波 P23）：
+// 名单是否公布 + 池子读数（队数 / 平均 ELO），公布开关旁边显示。
+func (s *Service) AdminRegistrationMeta(tournamentID string) (published bool, count int, avgElo int, err error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return false, 0, 0, err
+	}
+	summary, err := s.registrationSummary(t)
+	if err != nil {
+		return false, 0, 0, err
+	}
+	return t.RosterPublishedAt != nil, summary.Count, summary.AvgElo, nil
 }
 
 // rosterVerifyBriefs 给审核弹窗与战队档案按阵容顺序摆好验证资料：

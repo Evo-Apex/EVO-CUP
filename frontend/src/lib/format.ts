@@ -84,7 +84,9 @@ export function formatLabel(format?: string | null): string {
 }
 
 export const REG_STATUS_LABELS: Record<string, string> = {
-  pending: "待审核",
+  // 波 P23 池化报名：pending 是「进了报名池、等管理员圈名单」，
+  // 审核闸赛事的 pending 也是同一个池子语义，统一叫「在池子」。
+  pending: "在池子",
   confirmed: "已确认",
   waitlist: "候补中",
   disqualified: "已取消资格",

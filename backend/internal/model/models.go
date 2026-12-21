@@ -595,6 +595,11 @@ type Tournament struct {
 	// RegistrationDeadline 显式报名截止时间（波 P16）：nil = 没设，按开赛前 3 小时算。
 	// 设了之后所有「报名是否截止」的闸（报名、落点抽签、选点推进）都读它。
 	RegistrationDeadline *time.Time `json:"registrationDeadline"`
+	// RosterPublishedAt 名单公布时间（波 P23 池化报名）：nil = 还没公布，
+	// 公开侧只显示「N 队已报名 + 报名平均 ELO」，名单与候补一律不露——
+	// 报满 1/20 的压迫感会劝退队伍，池子先收人，管理员事后圈定名单再公布。
+	// 管理员圈完名单按「公布名单」后写时间戳，名单 + 候补对外可见。
+	RosterPublishedAt *time.Time `json:"rosterPublishedAt"`
 	Format               Format     `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。

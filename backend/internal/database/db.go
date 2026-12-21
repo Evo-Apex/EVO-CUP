@@ -64,6 +64,7 @@ func backfillCaptainRoles(db *gorm.DB) error {
 // Migrate 执行 AutoMigrate；生产环境可替换为独立迁移工具。
 func Migrate(db *gorm.DB) error {
 	hadEloSwitch := db.Migrator().HasTable(&model.Tournament{}) && db.Migrator().HasColumn(&model.Tournament{}, "elo_enabled")
+	hadRosterPublished := db.Migrator().HasTable(&model.Tournament{}) && db.Migrator().HasColumn(&model.Tournament{}, "roster_published_at")
 	if err := db.AutoMigrate(
 		&model.User{},
 		&model.Team{},
@@ -136,6 +137,14 @@ func Migrate(db *gorm.DB) error {
 	// 第一次加上「计入 ELO」时，已有的官方大逃杀默认算；以后由管理员自己勾，不再动。
 	if !hadEloSwitch {
 		if err := db.Exec(`UPDATE tournaments SET elo_enabled = true WHERE kind = 'official' AND mode = 'battle_royale'`).Error; err != nil {
+			return err
+		}
+	}
+	// 波 P23：第一次加上「名单公布」列时，存量赛事一律视为已公布（保留老行为——
+	// 名单一直是公开的）；新建赛事默认未公布，管理员圈完名单与候补再按「公布名单」。
+	// 只在加列那一次跑，之后 hadRosterPublished 为真不再动，新建赛事的 nil 不会被误填。
+	if !hadRosterPublished {
+		if err := db.Exec(`UPDATE tournaments SET roster_published_at = created_at WHERE roster_published_at IS NULL`).Error; err != nil {
 			return err
 		}
 	}

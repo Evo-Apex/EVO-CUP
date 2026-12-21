@@ -98,13 +98,20 @@ func (h *tournamentHandler) registrations(c *gin.Context) {
 	if !ok {
 		return
 	}
-	items, err := h.svc.Registrations(id)
+	out, err := h.svc.PublicRegistrations(id)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	// 公开报名名单：QQ / 段位截图 / 徽章 / 阵容一律是空值，可安全地做 ETag 复用。
-	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
+	// 公开报名名单（波 P23）：名单未公布时 items 为空、只带摘要（队数 + 平均 ELO）；
+	// 公布后 items 才是完整列表。摘要两种状态都带，前端圈定前后都要显示。
+	// QQ / 段位截图 / 徽章 / 阵容一律是空值，可安全地做 ETag 复用。
+	respondPublicJSON(c, http.StatusOK, gin.H{
+		"items":     out.Items,
+		"count":     out.Count,
+		"avgElo":    out.AvgElo,
+		"published": out.Published,
+	})
 }
 
 // teamStats 是后台「赛事战队管理 / 审核」弹窗里的选手战绩（波 P16）：

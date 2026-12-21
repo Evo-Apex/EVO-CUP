@@ -9,7 +9,9 @@ import {
   Search,
   ShieldX,
   Trash2,
+  TrendingUp,
   TriangleAlert,
+  Undo2,
   UserMinus,
   UsersRound,
   X,
@@ -60,6 +62,8 @@ interface AdminRegistrationRow {
   teamSize?: number;
   tournamentId: string;
   tournamentTitle: string;
+  /** 波 P23：队均 ELO（报名阵容上场队员的平均分，0 分回落 2400）。圈名单防炸鱼看它。 */
+  teamAvgElo?: number;
 }
 
 /** POST /api/admin/registrations/actions 的回包：逐条执行，失败项单独列出（不影响其它条）。 */
@@ -68,7 +72,7 @@ interface BatchActionPayload {
   failed?: { id: string; message: string }[];
 }
 
-type RegistrationActionKey = "disqualify" | "withdraw" | "restore";
+type RegistrationActionKey = "disqualify" | "withdraw" | "restore" | "select" | "bench";
 
 /** 三个动作的文案集中在这里：列表按钮、确认弹窗、toast 用同一套说法，避免前后对不上。 */
 const ACTION_META: Record<
@@ -104,6 +108,20 @@ const ACTION_META: Record<
     caution: "恢复后队长会收到站内通知。",
     success: "已恢复报名",
   },
+  select: {
+    label: "入选名单",
+    dialogTitle: "圈进参赛名单",
+    effect: "报名转为「已确认」，占用正选名额；名额已满时自动落入候补队列。",
+    caution: "队长会收到站内通知；防炸鱼就靠这个——分高得离谱的队先按住不选。",
+    success: "已入选名单",
+  },
+  bench: {
+    label: "移回池子",
+    dialogTitle: "移回报名池",
+    effect: "报名转为「在池子」，释放正选名额；候补第一顺位自动递补。",
+    caution: "全队都会收到站内通知；名单已公布的话，之后要重新公布才会更新。",
+    success: "已移回池子",
+  },
 };
 
 /** 状态徽章配色：与前台报名列表的语义保持一致（正选绿 / 候补橙 / 处罚红）。 */
@@ -132,19 +150,37 @@ const ACTION_ENABLED: Record<RegistrationActionKey, (status: string) => boolean>
   disqualify: (status) => status !== "disqualified",
   withdraw: (status) => status !== "withdrawn",
   restore: (status) => status === "withdrawn" || status === "disqualified",
+  select: (status) => status === "pending" || status === "waitlist",
+  bench: (status) => status === "confirmed" || status === "waitlist",
 };
 
 /* -------------------------------------------------------------------------- */
 /* 数据                                                                        */
 /* -------------------------------------------------------------------------- */
 
-async function fetchAdminRegistrations(tournamentId: string): Promise<AdminRegistrationRow[]> {
+/** 波 P23：带赛事时的回包还多出公布元信息（公布开关旁的读数）。 */
+interface RegistrationsPayload {
+  rows: AdminRegistrationRow[];
+  published: boolean;
+  count: number;
+  avgElo: number;
+}
+
+async function fetchAdminRegistrations(tournamentId: string): Promise<RegistrationsPayload> {
   const query = tournamentId ? `?tournamentId=${encodeURIComponent(tournamentId)}` : "";
-  const payload = await api.get<{ items?: AdminRegistrationRow[] } | AdminRegistrationRow[]>(
-    `/admin/registrations${query}`,
-  );
-  if (Array.isArray(payload)) return payload;
-  return payload?.items ?? [];
+  const payload = await api.get<
+    | { items?: AdminRegistrationRow[]; published?: boolean; count?: number; avgElo?: number }
+    | AdminRegistrationRow[]
+  >(`/admin/registrations${query}`);
+  if (Array.isArray(payload)) {
+    return { rows: payload, published: false, count: payload.length, avgElo: 0 };
+  }
+  return {
+    rows: payload?.items ?? [],
+    published: payload?.published ?? false,
+    count: payload?.count ?? payload?.items?.length ?? 0,
+    avgElo: payload?.avgElo ?? 0,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -403,6 +439,8 @@ function BulkSelectionBar({
   onDisqualify,
   onWithdraw,
   onRestore,
+  onEnterRoster,
+  onBench,
   onDelete,
   onCancel,
 }: {
@@ -411,16 +449,40 @@ function BulkSelectionBar({
   onDisqualify: () => void;
   onWithdraw: () => void;
   onRestore: () => void;
+  onEnterRoster: () => void;
+  onBench: () => void;
   onDelete: () => void;
   onCancel: () => void;
 }) {
   return (
-    <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 border border-ember/40 bg-panel/95 px-3.5 py-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] backdrop-blur">
+    <div className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-4xl flex-wrap items-center gap-x-3 gap-y-2 border border-ember/40 bg-panel/95 px-3.5 py-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.9)] backdrop-blur">
       <Meta className="flex items-center gap-1.5">
         <ListChecks className="h-3.5 w-3.5 text-ember" />
         已选 <span className="text-ink tabular-nums">{count}</span> 条
       </Meta>
       <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
+          onClick={onEnterRoster}
+          disabled={busy}
+          title={`批量圈进参赛名单（${count} 条）`}
+        >
+          <TrendingUp className="h-3.5 w-3.5" />
+          入选
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
+          onClick={onBench}
+          disabled={busy}
+          title={`批量移回报名池（${count} 条）`}
+        >
+          <Undo2 className="h-3.5 w-3.5" />
+          移回池子
+        </Button>
         <Button
           variant="ghost"
           size="sm"
@@ -612,6 +674,7 @@ function BulkDeleteDialog({
 /* -------------------------------------------------------------------------- */
 
 export function Registrations({ tournamentId }: { tournamentId: string }) {
+  const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -639,7 +702,24 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
     enabled: tournamentId !== "",
   });
 
-  const rows = registrationsQuery.data ?? [];
+  const data = registrationsQuery.data;
+  const rows = data?.rows ?? [];
+
+  // 波 P23：公布名单开关——published=true 对外露名单+候补，false 回到只露摘要。
+  const publishMutation = useMutation({
+    mutationFn: (published: boolean) =>
+      api.post<{ rosterPublished: boolean }>(
+        `/admin/tournaments/${tournamentId}/roster-publish`,
+        { published },
+      ),
+    onSuccess: (_res, published) => {
+      toast.success(published ? "名单已公布，对外可见名单与候补" : "已撤回公布，公开侧回到只露摘要");
+      void queryClient.invalidateQueries({ queryKey: qk.admin("registrations", tournamentId || "none") });
+      void queryClient.invalidateQueries({ queryKey: qk.tournament(tournamentId) });
+      void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
 
   const filtered = useMemo(() => {
     return rows.filter((row) => {
@@ -751,11 +831,32 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
         description="按赛事查看报名名单，处理违规与退赛，名额自动递补。"
         actions={
           <>
-            <Meta>
-              共 <span className="text-ink">{rows.length}</span> 条 · 正选{" "}
-              <span className="text-ink">{rows.filter((row) => row.status === "confirmed").length}</span> ·
-              候补 <span className="text-ink">{rows.filter((row) => row.status === "waitlist").length}</span>
-            </Meta>
+            {tournamentId !== "" ? (
+              <Meta>
+                池子 <span className="text-ink">{data?.count ?? 0}</span> 队 · 平均 ELO{" "}
+                <span className="text-ink">{data?.avgElo ?? 0}</span> ·{" "}
+                <span className={data?.published ? "text-ion" : "text-flare"}>
+                  {data?.published ? "名单已公布" : "圈定中"}
+                </span>
+              </Meta>
+            ) : (
+              <Meta>
+                共 <span className="text-ink">{rows.length}</span> 条 · 正选{" "}
+                <span className="text-ink">{rows.filter((row) => row.status === "confirmed").length}</span> ·
+                候补 <span className="text-ink">{rows.filter((row) => row.status === "waitlist").length}</span>
+              </Meta>
+            )}
+            {tournamentId !== "" ? (
+              <Button
+                variant={data?.published ? "outline" : "primary"}
+                size="sm"
+                onClick={() => publishMutation.mutate(!data?.published)}
+                disabled={publishMutation.isPending || batchBusy}
+              >
+                <TrendingUp className="h-3.5 w-3.5" />
+                {data?.published ? "撤回公布" : "公布名单"}
+              </Button>
+            ) : null}
             <Button
               variant="outline"
               size="sm"
@@ -849,7 +950,7 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[1120px]">
+          <TableWrap minWidth="min-w-[1280px]">
             <THead>
               <TH className="w-10">
                 <input
@@ -862,12 +963,13 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                   className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
                 />
               </TH>
-              <TH className="w-[18%]">队伍</TH>
-              <TH className="w-[20%]">赛事</TH>
+              <TH className="w-[16%]">队伍</TH>
+              <TH className="w-[18%]">赛事</TH>
               <TH className="w-[8rem]">状态</TH>
+              <TH className="w-[5rem]">队均 ELO</TH>
               <TH className="w-[5rem]">候补位</TH>
               <TH className="w-[9rem] max-[1365px]:hidden">提交时间</TH>
-              <TH className="w-[16rem] text-right">操作</TH>
+              <TH className="w-[24rem] text-right">操作</TH>
             </THead>
             <tbody>
               {pageRows.map((row) => (
@@ -911,6 +1013,12 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                   <TD>
                     <StatusBadge status={row.status} />
                   </TD>
+                  <TD
+                    className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted"
+                    title="报名阵容上场队员的平均 ELO（0 分回落 2400）"
+                  >
+                    {row.teamAvgElo && row.teamAvgElo > 0 ? row.teamAvgElo : "——"}
+                  </TD>
                   <TD className="font-mono text-[12px] tabular-nums text-muted">
                     {row.status === "waitlist" && row.waitlistPos > 0 ? `#${row.waitlistPos}` : "——"}
                   </TD>
@@ -918,7 +1026,7 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                     {formatDateTime(row.createdAt)}
                   </TD>
                   <TD>
-                    <div className="flex items-center justify-end gap-0.5">
+                    <div className="flex flex-wrap items-center justify-end gap-0.5">
                       <Button
                         variant="ghost"
                         size="sm"
@@ -963,6 +1071,36 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         恢复
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
+                        title={
+                          ACTION_ENABLED.select(row.status)
+                            ? `把 ${row.team?.name ?? "该队"} 圈进参赛名单`
+                            : "只有池子里或候补中的报名可以入选名单"
+                        }
+                        disabled={batchBusy || !ACTION_ENABLED.select(row.status)}
+                        onClick={() => openAction(row, "select")}
+                      >
+                        <TrendingUp className="h-3.5 w-3.5" />
+                        入选
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
+                        title={
+                          ACTION_ENABLED.bench(row.status)
+                            ? `把 ${row.team?.name ?? "该队"} 移回报名池`
+                            : "只有已确认或候补中的报名可以移回池子"
+                        }
+                        disabled={batchBusy || !ACTION_ENABLED.bench(row.status)}
+                        onClick={() => openAction(row, "bench")}
+                      >
+                        <Undo2 className="h-3.5 w-3.5" />
+                        移回池子
                       </Button>
                     </div>
                   </TD>
@@ -1027,6 +1165,8 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
           onDisqualify={() => openBatchAction("disqualify")}
           onWithdraw={() => openBatchAction("withdraw")}
           onRestore={() => openBatchAction("restore")}
+          onEnterRoster={() => openBatchAction("select")}
+          onBench={() => openBatchAction("bench")}
           onDelete={() => setBulkDeleteOpen(true)}
           onCancel={clearSelection}
         />

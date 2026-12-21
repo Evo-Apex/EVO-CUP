@@ -148,7 +148,7 @@ export function RegistrationFormDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="确认报名"
-      description={`${team.name} · ${team.tag} —— 只声明上场阵容；开了审核的赛事由赛事组核对队员资料后放行。`}
+      description={`${team.name} · ${team.tag} —— 只声明上场阵容；提交后进报名池，工作人员会圈定参赛名单，名单与候补确定后公布。`}
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>

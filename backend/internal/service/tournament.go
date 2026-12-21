@@ -261,10 +261,19 @@ type TournamentView struct {
 	ConfirmedCount   int               `json:"confirmedCount"`
 	WaitlistCount    int               `json:"waitlistCount"`
 	RegisteredCount  int               `json:"registeredCount"`
-	RoundsPlayed     int               `json:"roundsPlayed"`
-	Champion         *TeamBrief        `json:"champion,omitempty"`
-	RoomCodeUnlocked bool              `json:"roomCodeUnlocked"`
-	MyRegistration   *RegistrationView `json:"myRegistration,omitempty"`
+	// PoolCount 池子里的队数（波 P23）：pending + confirmed + waitlist，
+	// 公开侧「N 队已报名」的读数；RegisteredCount 仍按老口径（正选+候补）。
+	PoolCount int `json:"poolCount"`
+	// RosterPublished 名单是否已公布（波 P23）：false 时公开侧只露摘要
+	// （队数 + 平均 ELO），名单与候补不公开。
+	RosterPublished bool `json:"rosterPublished"`
+	// RegistrationAvgElo 报名平均 ELO（波 P23，四舍五入取整）：
+	// 各队「队均 ELO」的平均，公开侧摘要卡显示。
+	RegistrationAvgElo int                `json:"registrationAvgElo"`
+	RoundsPlayed       int                `json:"roundsPlayed"`
+	Champion           *TeamBrief         `json:"champion,omitempty"`
+	RoomCodeUnlocked   bool               `json:"roomCodeUnlocked"`
+	MyRegistration     *RegistrationView  `json:"myRegistration,omitempty"`
 	// CreatedBy 建赛人（波 P11）：队长记分面板按它判定「我是创建者」。
 	CreatedBy string    `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -1390,6 +1399,11 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		}
 	}
 	c := counts[t.ID]
+	// 波 P23：摘要每次详情都算——圈定前后公开侧都要显示「N 队已报名 · 平均 ELO」。
+	summary, err := s.registrationSummary(t)
+	if err != nil {
+		return nil, nil, err
+	}
 	view := &TournamentView{
 		ID:                   t.ID,
 		Slug:                 t.Slug,
@@ -1428,6 +1442,9 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		ConfirmedCount:   c[0],
 		WaitlistCount:    c[1],
 		RegisteredCount:  c[0] + c[1],
+		PoolCount:        c[0] + c[1] + c[2],
+		RosterPublished:  t.RosterPublishedAt != nil,
+		RegistrationAvgElo: summary.AvgElo,
 		RoundsPlayed:     rounds[t.ID],
 		RoomCodeUnlocked: s.roomCodeUnlocked(t),
 		CreatedBy:        t.CreatedBy,
@@ -1453,6 +1470,11 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 			view.MyRegistration = mine
 		}
 		views = append(views, rv)
+	}
+	// 波 P23：名单未公布时公开列表一律不露——前端只拿摘要（队数 + 平均 ELO）。
+	// myRegistration 挂在视图上不受影响，队长照常看到自己的报名。
+	if t.RosterPublishedAt == nil {
+		views = nil
 	}
 	return view, views, nil
 }
@@ -1620,11 +1642,13 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		// 波 P12 加「换人重交」：审核已通过但队员有变（有人打不了），
 		// 赛前（报名中 / 已截止未开赛）队长可改阵容重交，重新进审核队列；
 		// 开赛打过之后名单冻结，不再收重交。
-		resubmittable := t.ReviewRequired &&
-			(existing.ReviewStatus == model.RegReviewRejected ||
-				existing.ReviewStatus == model.RegReviewInfoRequests ||
-				(existing.ReviewStatus == model.RegReviewApproved &&
-					(t.Status == model.TStatusRegistering || t.Status == model.TStatusCheckin)))
+		// 波 P23：还在池子里的报名（pending 没被圈）也能直接重交换阵容。
+		resubmittable := existing.Status == model.RegPending ||
+			(t.ReviewRequired &&
+				(existing.ReviewStatus == model.RegReviewRejected ||
+					existing.ReviewStatus == model.RegReviewInfoRequests ||
+					(existing.ReviewStatus == model.RegReviewApproved &&
+						(t.Status == model.TStatusRegistering || t.Status == model.TStatusCheckin))))
 		if !resubmittable {
 			return nil, Conflict("该战队已报名本赛事")
 		}
@@ -1644,8 +1668,12 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 			existing.SeasonBadges = normalizeSeasonBadges(in.SeasonBadges)
 		}
 		existing.Roster = roster
-		existing.ReviewStatus = model.RegReviewPending
-		existing.ReviewNote = ""
+		// 波 P23：开了审核闸才重置审核状态——池子赛没有审核维度，
+		// 重交不该把「空串 = 没开闸」染成 pending。
+		if t.ReviewRequired {
+			existing.ReviewStatus = model.RegReviewPending
+			existing.ReviewNote = ""
+		}
 		if existing.Status == model.RegWithdrawn {
 			existing.Status = model.RegPending
 		}
@@ -1663,33 +1691,21 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		return nil, err
 	}
 
-	// 审核闸（波 L）：开了 reviewRequired 的赛事，新报名先落待审核、不占名额，
-	// 后台 review-approve 之后才向分配器要位置；没开闸的赛事走老路径立即判位。
+	// 波 P23 池化报名：新报名一律先进池子（pending）、不向分配器要名额——
+	// 公开侧在名单公布前只显示「N 队已报名 + 平均 ELO」，1/20 的名额压迫感
+	// 不再劝退队伍；管理员事后从池子里圈定最终名单与候补（select / bench），
+	// 圈中的队才由圈定动作向分配器要位。审核闸只决定带不带 reviewStatus
+	// （材料流），不再决定占不占位。
 	reviewStatus := ""
 	if t.ReviewRequired {
 		reviewStatus = model.RegReviewPending
-	}
-	status := model.RegConfirmed
-	waitlistPos := 0
-	if reviewStatus == "" {
-		outcome, allocErr := s.Alloc.Reserve(s.ctx(), t.ID, team.ID, t.MaxTeams)
-		if allocErr != nil {
-			return nil, E(500, "allocator_error", "名额系统繁忙，请稍后重试")
-		}
-		if outcome.Status == lobby.StatusWaitlist {
-			status = model.RegWaitlist
-		}
-		waitlistPos = outcome.WaitlistPos
-	} else {
-		status = model.RegPending
 	}
 	reg := &model.Registration{
 		ID:                    uuid.NewString(),
 		TournamentID:          t.ID,
 		TeamID:                team.ID,
-		Status:                status,
+		Status:                model.RegPending,
 		Slot:                  model.RegSlotMain,
-		WaitlistPos:           waitlistPos,
 		ReviewStatus:          reviewStatus,
 		ContactQQ:             contactQQ,
 		LastRankScreenshotURL: screenshotURL,
@@ -1697,9 +1713,6 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		Roster:                roster,
 	}
 	if err := s.DB.Create(reg).Error; err != nil {
-		if reviewStatus == "" {
-			_, _ = s.Alloc.Remove(s.ctx(), t.ID, team.ID)
-		}
 		return nil, Conflict("报名失败：该战队可能已报名")
 	}
 	s.syncWaitlistPositions(t.ID)
@@ -1714,20 +1727,15 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	// 绝不能因为它把已经成功的报名回滚掉，也不能挡住后面的报名结果通知。
 	s.registerMercenaryLoans(t, &team, reg.Roster)
 
-	// 报名结果通知：给队长（提交人）留一条站内消息，失败不影响报名。
-	if status == model.RegWaitlist {
-		s.notify(user.ID, NotifyWaitlist, "已进入候补",
-			fmt.Sprintf("「%s」当前候补第 %d 位，有正选队伍退赛时会自动递补。", t.Title, waitlistPos),
-			"/tournaments/"+t.ID)
-	} else if reviewStatus == model.RegReviewPending {
-		// 审核闸（波 L）：开了闸的赛事提交完不算「名额已确认」，
-		// 先告诉队长材料进了审核队列，别让他提前去找房间码。
+	// 报名结果通知：池化报名——开了审核闸的告诉队长材料进了审核队列；
+	// 没开闸的告诉他进了报名池，名单由工作人员事后圈定、确定后公布。
+	if reviewStatus == model.RegReviewPending {
 		s.notify(user.ID, NotifyRegistration, "报名已提交，等待审核",
 			fmt.Sprintf("「%s」的报名已提交，工作人员审核通过后会通知你。", t.Title),
 			"/tournaments/"+t.ID)
 	} else {
-		s.notify(user.ID, NotifyRegistration, "报名成功",
-			fmt.Sprintf("「%s」名额已确认，开赛前 5 分钟可在赛事页查看房间码。", t.Title),
+		s.notify(user.ID, NotifyRegistration, "报名已提交",
+			fmt.Sprintf("「%s」的报名已进报名池，工作人员会圈定参赛名单，名单与候补确定后公布。", t.Title),
 			"/tournaments/"+t.ID)
 	}
 

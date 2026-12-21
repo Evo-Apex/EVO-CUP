@@ -280,6 +280,12 @@ export interface TournamentView {
   confirmedCount: number;
   waitlistCount: number;
   registeredCount: number;
+  /** 波 P23：池子里的队数（pending + confirmed + waitlist），公开侧「N 队已报名」。 */
+  poolCount?: number;
+  /** 波 P23：名单是否已公布——false 时公开侧只露摘要（队数 + 平均 ELO）。 */
+  rosterPublished?: boolean;
+  /** 波 P23：报名平均 ELO（取整），公开侧摘要卡显示。 */
+  registrationAvgElo?: number;
   roundsPlayed: number;
   champion?: TeamBrief | null;
   roomCodeUnlocked: boolean;

@@ -1,7 +1,6 @@
 import { Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/misc";
 import { EmptyState, RegStatusBadge, TeamLogo } from "@/components/hud";
 import { cn } from "@/lib/utils";
 import type { RegistrationView } from "@/lib/types";
@@ -29,19 +28,77 @@ function sortRegistrations(items: RegistrationView[]): RegistrationView[] {
   });
 }
 
+/** 摘要格：圈定前公开侧的读数（队数 / 平均 ELO）。 */
+function SummaryCell({ label, value, accent }: { label: string; value: string; accent?: string }) {
+  return (
+    <div className="border border-line/70 bg-white/[0.02] p-2.5">
+      <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">{label}</div>
+      <div
+        className={cn(
+          "mt-1 font-display text-xl font-bold leading-none tabular-nums",
+          accent ?? "text-white",
+        )}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 波 P23 池化报名的公开名单：
+ *   - 名单未公布（圈定中）：只露摘要——「N 队已报名 + 平均 ELO」，
+ *     没有 1/20 名额占用条，队看不见压迫感，只管报；
+ *   - 名单已公布：露完整名单 + 候补，头部只报队数不报容量占比。
+ */
 export function RegistrationList({
   registrations,
-  maxTeams,
+  poolCount = 0,
+  avgElo = 0,
+  published = true,
   className,
 }: {
   registrations: RegistrationView[];
-  maxTeams: number;
+  /** 波 P23：池子里的队数（N 队已报名）。 */
+  poolCount?: number;
+  /** 波 P23：报名平均 ELO（取整）。 */
+  avgElo?: number;
+  /** 波 P23：名单是否已公布——false 时只渲染摘要卡。 */
+  published?: boolean;
   className?: string;
 }) {
+  if (!published) {
+    if (poolCount === 0) {
+      return (
+        <EmptyState
+          icon={<Users className="h-8 w-8" />}
+          title="还没有队伍报名"
+          description="队长提交报名后，这里会显示报名队数与平均 ELO；名单由工作人员圈定后公布。"
+        />
+      );
+    }
+    return (
+      <div className={cn("border border-line/70 bg-black/25 p-4", className)}>
+        <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">
+          报名队伍
+        </div>
+        <div className="mt-1.5 font-display text-3xl font-bold leading-none tabular-nums text-white">
+          {poolCount}
+          <span className="ml-1.5 text-sm font-medium text-muted">队已报名</span>
+        </div>
+        <div className="mt-3.5 grid grid-cols-2 gap-2">
+          <SummaryCell label="平均 ELO" value={avgElo > 0 ? String(avgElo) : "—"} accent="text-flare" />
+          <SummaryCell label="状态" value="圈定中" />
+        </div>
+        <p className="mt-3 font-mono text-[12px] leading-relaxed tracking-[0.14em] text-muted">
+          名单与候补由工作人员圈定后公布；公布前不显示名单，报多报少都不影响入选。
+        </p>
+      </div>
+    );
+  }
+
   const confirmed = registrations.filter((item) => item.status === "confirmed").length;
   const waitlist = registrations.filter((item) => item.status === "waitlist").length;
-  const capacity = maxTeams > 0 ? maxTeams : 20;
-  const percent = Math.min(100, (confirmed / capacity) * 100);
 
   if (registrations.length === 0) {
     return (
@@ -61,21 +118,20 @@ export function RegistrationList({
         <div className="flex items-end justify-between gap-3">
           <div>
             <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">
-              名额占用
+              参赛名单
             </div>
             <div className="mt-1 font-display text-2xl font-bold leading-none tabular-nums text-white">
               {confirmed}
-              <span className="text-sm font-medium text-muted"> / {capacity}</span>
+              <span className="text-sm font-medium text-muted"> 队正选</span>
+              {waitlist > 0 ? (
+                <span className="text-sm font-medium text-muted"> · {waitlist} 队候补</span>
+              ) : null}
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Badge tone="success">已确认 {confirmed}</Badge>
-            <Badge tone="warning">候补 {waitlist}</Badge>
-          </div>
+          <Badge tone="success">名单已公布</Badge>
         </div>
-        <Progress value={percent} className="mt-3" />
         <p className="mt-2 font-mono text-[12px] tracking-[0.14em] text-muted">
-          {percent >= 100 ? "名额已满，新报名进入候补队列" : `剩余 ${capacity - confirmed} 个名额`}
+          名单由工作人员圈定后公布；候补按顺位递补。
         </p>
       </div>
 
