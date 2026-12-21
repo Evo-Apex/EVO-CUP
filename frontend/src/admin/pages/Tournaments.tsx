@@ -356,6 +356,26 @@ const editSchema = z
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
     /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
     map: z.string().max(48, "地图 id 最多 48 个字符"),
+    /** 队伍名额（波 P24）：与创建对话框同口径，存量赛事也能改。 */
+    maxTeams: z
+      .number({ invalid_type_error: "请填写队伍名额" })
+      .int("队伍名额必须是整数")
+      .min(1, "至少 1 队")
+      .max(200, "最多 200 队"),
+    /** 公开报名名额（波 P24）：0 = 不限。 */
+    publicTeamSlots: z
+      .number({ invalid_type_error: "请填写公开名额" })
+      .int("公开名额必须是整数")
+      .min(0, "0 表示不限")
+      .max(200, "最多 200 队"),
+    /** 单人报名（波 P24）。 */
+    soloEnabled: z.boolean(),
+    /** 单人名额（波 P24）：缺省 60。 */
+    soloCap: z
+      .number({ invalid_type_error: "请填写单人名额" })
+      .int("单人名额必须是整数")
+      .min(1, "至少 1 人")
+      .max(500, "最多 500 人"),
 
     totalMatches: z
       .number({ invalid_type_error: "请填写总局数" })
@@ -373,6 +393,13 @@ const editSchema = z
   })
   .superRefine((values, ctx) => {
     requireTotalMatchesWhenPoints(values, ctx);
+    if (values.publicTeamSlots > 0 && values.publicTeamSlots > values.maxTeams) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["publicTeamSlots"],
+        message: "公开名额不能大于队伍名额",
+      });
+    }
   });
 
 type EditValues = z.infer<typeof editSchema>;
@@ -498,6 +525,11 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     startsAt: snapshot.startsAtLocal,
     roomCode: "",
     map: tournament?.map ?? "",
+
+    maxTeams: tournament?.maxTeams ?? 20,
+    publicTeamSlots: tournament?.publicTeamSlots ?? 0,
+    soloEnabled: tournament?.soloEnabled ?? false,
+    soloCap: tournament?.soloCap ?? 60,
 
     totalMatches: snapshot.totalMatches,
     matchPointThreshold: snapshot.matchPointThreshold,
@@ -1137,6 +1169,15 @@ function EditTournamentDialog({
     if (values.roomCode.trim()) payload.roomCode = values.roomCode.trim();
     // 波 P10：地图改动才提交；空串也是合法改动（清掉已选地图）。
     if ((values.map ?? "") !== (tournament?.map ?? "")) payload.map = values.map ?? "";
+    // 波 P24：参赛名额改动才提交（后端 PATCH 已支持四字段）。
+    if (values.maxTeams !== (tournament?.maxTeams ?? 20)) payload.maxTeams = values.maxTeams;
+    if (values.publicTeamSlots !== (tournament?.publicTeamSlots ?? 0)) {
+      payload.publicTeamSlots = values.publicTeamSlots;
+    }
+    if (values.soloEnabled !== (tournament?.soloEnabled ?? false)) {
+      payload.soloEnabled = values.soloEnabled;
+    }
+    if (values.soloCap !== (tournament?.soloCap ?? 60)) payload.soloCap = values.soloCap;
 
     // 只有积分制才提交总局数：赛点制下列表里的局数只用来显示「已打 X 局」，
     // 回写会把赛点封盘的赛程长度改掉。
@@ -1379,6 +1420,72 @@ function EditTournamentDialog({
           ) : (
             <p className="text-[12px] text-muted">截止时间没填 = 开赛前 3 小时截止。</p>
           )}
+        </div>
+
+        {/* 波 P24：参赛名额 —— 存量赛事也能改队伍名额 / 公开名额 / 单人报名。 */}
+        <div className="space-y-3 border border-line/70 bg-panel-2/40 px-4 py-2.5">
+          <span className="text-[13px] font-medium text-ink">参赛名额</span>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field>
+              <Label htmlFor="et-max-teams">队伍名额</Label>
+              <Input
+                id="et-max-teams"
+                type="number"
+                min={1}
+                max={200}
+                className="font-mono tabular-nums"
+                {...register("maxTeams", { valueAsNumber: true })}
+              />
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                队伍总名额
+              </p>
+              <FieldError>{errors.maxTeams?.message}</FieldError>
+            </Field>
+            <Field>
+              <Label htmlFor="et-public-slots">公开报名名额</Label>
+              <Input
+                id="et-public-slots"
+                type="number"
+                min={0}
+                max={200}
+                className="font-mono tabular-nums"
+                {...register("publicTeamSlots", { valueAsNumber: true })}
+              />
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                0 = 不限 · 例总 20 公开 15，留 5 格给自己人
+              </p>
+              <FieldError>{errors.publicTeamSlots?.message}</FieldError>
+            </Field>
+          </div>
+          <div className="space-y-2 border-t border-line/60 pt-2.5">
+            <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[color:var(--accent)]"
+                checked={watch("soloEnabled")}
+                onChange={(event) => setValue("soloEnabled", event.target.checked, { shouldDirty: true })}
+              />
+              单人报名
+              <span className="text-[12px] text-muted">没有队的玩家以个人身份报名，名额按人数算</span>
+            </label>
+            {watch("soloEnabled") ? (
+              <div className="max-w-52">
+                <Label htmlFor="et-solo-cap">单人名额</Label>
+                <Input
+                  id="et-solo-cap"
+                  type="number"
+                  min={1}
+                  max={500}
+                  className="font-mono tabular-nums"
+                  {...register("soloCap", { valueAsNumber: true })}
+                />
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+                  单人正选上限，满了落候补 · 默认 60
+                </p>
+                <FieldError>{errors.soloCap?.message}</FieldError>
+              </div>
+            ) : null}
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
