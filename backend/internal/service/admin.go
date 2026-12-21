@@ -49,6 +49,9 @@ type AdminStats struct {
 	News                int64                     `json:"news"`
 	Ongoing             int64                     `json:"ongoing"`
 	Waitlist            int64                     `json:"waitlist"`
+	// MercenaryOpen 佣兵市场开放人数（波 P19）：赛事/战队域数据栏用——
+	// 那几页不该看用户域的超管/维护者计数，看的是「有多少自由雇佣兵可挖」。
+	MercenaryOpen       int64                     `json:"mercenaryOpen"`
 	RecentRegistrations []AdminRecentRegistration `json:"recentRegistrations"`
 	StatusBreakdown     []AdminStatusCount        `json:"statusBreakdown"`
 }
@@ -141,6 +144,10 @@ func (s *Service) AdminStats() (*AdminStats, error) {
 	}
 	if breakdown != nil {
 		stats.StatusBreakdown = breakdown
+	}
+	// 波 P19：佣兵市场开放人数进同一份回包，赛事/战队域数据栏不用再多打一次用户接口。
+	if mercOpen, err := s.MercenaryOpenCount(); err == nil {
+		stats.MercenaryOpen = mercOpen
 	}
 	return stats, nil
 }

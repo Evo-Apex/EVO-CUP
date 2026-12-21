@@ -4,10 +4,14 @@ import { api, qk } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /**
- * 后台数据栏（波 P19 抽共享）：用户管理页顶部那条「总用户 / 超级管理员 / 维护者 /
- * 玩家 / 待审核 / 佣兵市场开放」原来是 Users.tsx 和 TeamManageDialog.tsx 各抄一份的
- * StatCard，波 P19 抽到这里统一口径，数据栏组件 AdminStatsStrip 自取数，
- * 任何后台页挂一行就能用。
+ * 后台数据栏（波 P19 抽共享，波 P19.1 分域）：
+ *
+ * 原来只有用户管理页顶部那一条，波 P19 抽成组件挂到了四个页面——但赛事战队管理、
+ * 赛事管理、战队管理挂上去的是「总用户 / 超管 / 维护者 / 玩家」这种**用户域**计数，
+ * 跟页面干的活（赛事 / 战队 / 报名）对不上。波 P19.1 拆成两个域：
+ * - variant="users"：用户管理页——总用户 / 超管 / 维护者 / 玩家 / 待审核 / 佣兵市场；
+ * - variant="tournaments"：赛事 / 战队域页面——赛事 / 进行中 / 战队 / 报名 / 待审核 / 佣兵市场，
+ *   走 /admin/stats 一份回包（波 P19.1 后端补了 mercenaryOpen 字段）。
  */
 export function StatCard({
   label,
@@ -33,17 +37,16 @@ export function StatCard({
   );
 }
 
+const STRIP_GRID = "grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6";
+
 interface AdminUsersStats {
   total: number;
   roleCounts?: Record<string, number>;
   mercenaryCount?: number;
 }
 
-/**
- * 六格数据栏：全量口径（不是当前页计数）——角色分布走 roleCounts（关键词全量），
- * 待审走审核队列 total，佣兵市场走后端 MercenaryOpenCount。limit=1 只为拿计数头。
- */
-export function AdminStatsStrip({ className }: { className?: string }) {
+/** 用户域：总用户 / 超级管理员 / 维护者 / 玩家 / 待审核 / 佣兵市场开放。 */
+function UsersStatsStrip({ className }: { className?: string }) {
   const usersQuery = useQuery({
     queryKey: qk.admin("users", "stats-strip"),
     queryFn: () => api.get<AdminUsersStats>("/admin/users?limit=1"),
@@ -61,7 +64,7 @@ export function AdminStatsStrip({ className }: { className?: string }) {
   const roleCounts = usersQuery.data?.roleCounts ?? {};
 
   return (
-    <div className={cn("grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6", className)}>
+    <div className={cn(STRIP_GRID, className)}>
       <StatCard label="总用户" value={usersQuery.data?.total ?? 0} />
       <StatCard label="超级管理员" value={roleCounts.admin ?? 0} />
       <StatCard label="维护者" value={roleCounts.maintainer ?? 0} />
@@ -70,4 +73,53 @@ export function AdminStatsStrip({ className }: { className?: string }) {
       <StatCard label="佣兵市场开放" value={usersQuery.data?.mercenaryCount ?? 0} tone="ember" />
     </div>
   );
+}
+
+interface AdminStatsPayload {
+  tournaments: number;
+  ongoing: number;
+  teams: number;
+  registrations: number;
+  mercenaryOpen: number;
+  statusBreakdown?: { status: string; count: number }[];
+}
+
+/**
+ * 赛事 / 战队域：赛事 / 进行中 / 战队 / 报名 / 待审核 / 佣兵市场开放。
+ * 一份 /admin/stats 回包全有（mercenaryOpen 是波 P19.1 后端补的）；
+ * 待审核 = 报名状态分布里 status=pending 的计数。
+ */
+function TournamentStatsStrip({ className }: { className?: string }) {
+  const statsQuery = useQuery({
+    queryKey: qk.admin("stats", "strip"),
+    queryFn: () => api.get<AdminStatsPayload>("/admin/stats"),
+    staleTime: 60_000,
+  });
+  const data = statsQuery.data;
+  const pending = data?.statusBreakdown?.find((row) => row.status === "pending")?.count ?? 0;
+
+  return (
+    <div className={cn(STRIP_GRID, className)}>
+      <StatCard label="赛事" value={data?.tournaments ?? 0} />
+      <StatCard label="进行中" value={data?.ongoing ?? 0} tone="ember" />
+      <StatCard label="战队" value={data?.teams ?? 0} />
+      <StatCard label="报名" value={data?.registrations ?? 0} />
+      <StatCard label="待审核" value={pending} tone="warning" />
+      <StatCard label="佣兵市场开放" value={data?.mercenaryOpen ?? 0} tone="ember" />
+    </div>
+  );
+}
+
+/** 数据栏入口：variant 选域——用户管理挂 users，赛事/战队域页面挂 tournaments。 */
+export function AdminStatsStrip({
+  variant = "users",
+  className,
+}: {
+  variant?: "users" | "tournaments";
+  className?: string;
+}) {
+  if (variant === "tournaments") {
+    return <TournamentStatsStrip className={className} />;
+  }
+  return <UsersStatsStrip className={className} />;
 }

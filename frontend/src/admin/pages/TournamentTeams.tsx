@@ -46,7 +46,7 @@ export default function TournamentTeams() {
         description="上方选赛事（官方 / 社区 × 进行中 / 已结束分段、可搜索），下面两个标签共用这个选择：报名与审核走审核 / 递补 / 移出 / 批量，战队名单搜队直接放进 confirmed 报名。"
       />
 
-      <AdminStatsStrip />
+      <AdminStatsStrip variant="tournaments" />
 
       <Panel>
         <div className="flex flex-wrap items-center gap-3">

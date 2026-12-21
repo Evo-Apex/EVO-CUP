@@ -1234,7 +1234,7 @@ export default function Teams() {
         }
       />
 
-      <AdminStatsStrip />
+      <AdminStatsStrip variant="tournaments" />
 
       <Panel>
         <Toolbar>
@@ -1400,6 +1400,16 @@ export default function Teams() {
                     <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-ink">
                       {team.memberCount}
                       <span className="ml-1 text-[11px] text-muted">人</span>
+                      {/* 波 P19.1：生效中的雇佣兵单独标出来——人数列原来只有一个总数，
+                          看名单时还得点开才知道里面有没有买来的火力。 */}
+                      {team.mercenaryCount ? (
+                        <span
+                          className="ml-1.5 text-[11px] text-ember"
+                          title="含生效中的雇佣兵（最多 2 人计入报名）"
+                        >
+                          · 含 {team.mercenaryCount} 佣兵
+                        </span>
+                      ) : null}
                     </TD>
                     <TD>
                       {captain ? (

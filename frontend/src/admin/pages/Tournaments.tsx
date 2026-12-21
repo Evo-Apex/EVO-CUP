@@ -2027,7 +2027,7 @@ export default function Tournaments() {
         }
       />
 
-      <AdminStatsStrip />
+      <AdminStatsStrip variant="tournaments" />
 
       <Panel>
         <Toolbar>
