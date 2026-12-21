@@ -1922,7 +1922,10 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	if hasExisting {
+	if existing.Status == model.RegDisqualified {
+		return nil, Conflict("该队已被取消本场资格，不能重新报名")
+	}
+	if hasExisting && existing.Status != model.RegWithdrawn {
 		// 重新提交路径（波 L）：开了审核闸的赛事，被驳回 / 要求补充的报名
 		// 允许队长用新材料原地重交，回到待审核等下一轮；其余状态照旧报冲突。
 		// 波 P12 加「换人重交」：审核已通过但队员有变（有人打不了），
@@ -1957,17 +1960,25 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 			existing.SeasonBadges = normalizeSeasonBadges(in.SeasonBadges)
 		}
 		existing.Roster = roster
-		// 波 P23：开了审核闸才重置审核状态——池子赛没有审核维度，
-		// 重交不该把「空串 = 没开闸」染成 pending。
-		if t.ReviewRequired {
+		// 已退回修改的报名重交后需复审，包括历史 rejected；普通免审报名仍直接待选。
+		if t.ReviewRequired || existing.ReviewStatus == model.RegReviewRejected || existing.ReviewStatus == model.RegReviewInfoRequests {
 			existing.ReviewStatus = model.RegReviewPending
-			existing.ReviewNote = ""
 		}
-		if existing.Status == model.RegWithdrawn {
-			existing.Status = model.RegPending
-		}
-		if err := s.DB.Save(&existing).Error; err != nil {
-			return nil, ErrFromDB(err, "重新提交报名失败")
+		existing.ReviewNote, existing.ReviewedBy, existing.ReviewedAt = "", "", nil
+		err = s.DB.Transaction(func(tx *gorm.DB) error {
+			result := tx.Model(&existing).Where("status = ? AND updated_at = ?", existing.Status, existing.UpdatedAt).
+				Select("contact_qq", "last_rank_screenshot_url", "season_badges", "roster", "review_status", "review_note", "reviewed_by", "reviewed_at").
+				Updates(&existing)
+			if result.Error != nil {
+				return ErrFromDB(result.Error, "重新提交报名失败")
+			}
+			if result.RowsAffected == 0 {
+				return Conflict("报名已变更，请刷新后重新提交")
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
 		s.InvalidateTournaments(t.ID)
 		s.publishTournament(t.ID)
@@ -2002,8 +2013,28 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		SeasonBadges:          normalizeSeasonBadges(in.SeasonBadges),
 		Roster:                roster,
 	}
-	if err := s.DB.Create(reg).Error; err != nil {
-		return nil, Conflict("报名失败：该战队可能已报名")
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		if !hasExisting {
+			if err := tx.Create(reg).Error; err != nil {
+				return Conflict("报名失败：该战队可能已报名")
+			}
+			return nil
+		}
+		// 移出后重报复用原报名 ID，历史判罚和审计不变，按本次提交时间排候补。
+		reg.ID = existing.ID
+		reg.CreatedAt = time.Now().UTC()
+		result := tx.Model(reg).Where("status = ? AND updated_at = ?", model.RegWithdrawn, existing.UpdatedAt).
+			Select("*").Omit("id", "Team", "Tournament").Updates(reg)
+		if result.Error != nil {
+			return ErrFromDB(result.Error, "重新报名失败")
+		}
+		if result.RowsAffected == 0 {
+			return Conflict("报名已变更，请刷新后重新提交")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	s.syncWaitlistPositions(t.ID)
 	// 波 P11：报名满员自动截止（不用等开赛前 3 小时的定时闸）。
@@ -2189,8 +2220,9 @@ func (s *Service) promoteNextRegistration(t *model.Tournament, excludeRegID stri
 		if used+cost > capacity {
 			continue
 		}
-		if err := s.DB.Model(&model.Registration{}).Where("id = ?", cand.ID).
-			Update("status", model.RegConfirmed).Error; err != nil {
+		result := s.DB.Model(&model.Registration{}).Where("id = ? AND status = ?", cand.ID, model.RegWaitlist).
+			Update("status", model.RegConfirmed)
+		if result.Error != nil || result.RowsAffected == 0 {
 			continue
 		}
 		return cand.TeamID
@@ -2278,8 +2310,9 @@ func (s *Service) promoteNextSoloRegistration(tournamentID, excludeRegID string)
 	if err != nil {
 		return ""
 	}
-	if err := s.DB.Model(&model.Registration{}).Where("id = ?", next.ID).
-		Update("status", model.RegConfirmed).Error; err != nil {
+	result := s.DB.Model(&model.Registration{}).Where("id = ? AND status = ?", next.ID, model.RegWaitlist).
+		Update("status", model.RegConfirmed)
+	if result.Error != nil || result.RowsAffected == 0 {
 		return ""
 	}
 	return next.TeamID
@@ -2589,13 +2622,21 @@ func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) 
 	if !isTeamCaptain(reg.Team, user.ID) {
 		return Forbidden("仅队长可操作退赛")
 	}
+	if reg.Status == model.RegDisqualified || reg.Status == model.RegWithdrawn {
+		return Conflict("报名已失效，无法退赛")
+	}
 
 	promoted, allocErr := s.Alloc.Remove(s.ctx(), t.ID, reg.TeamID)
 	if allocErr != nil && !errors.Is(allocErr, lobby.ErrNotRegistered) {
 		return E(500, "allocator_error", "名额系统繁忙，请稍后重试")
 	}
-	if err := s.DB.Delete(reg).Error; err != nil {
-		return err
+	deleted := s.DB.Where("status = ? AND updated_at = ?", reg.Status, reg.UpdatedAt).Delete(reg)
+	if deleted.Error != nil || deleted.RowsAffected == 0 {
+		s.rebuildAllocator(s.ctx(), t.ID)
+		if deleted.Error != nil {
+			return deleted.Error
+		}
+		return Conflict("报名已变更，请刷新后重试")
 	}
 	// 退赛了，这场的雇佣兵租借也跟着没了（和后台删报名一样，见 admin_bulk.go），
 	// 雇佣兵和战队之间的关系也就能解除了（见 mercenaryLocks）。
@@ -2735,16 +2776,16 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 	if err := s.DB.Where("tournament_id = ? AND team_id = ?", tournamentID, teamID).First(&reg).Error; err != nil {
 		return
 	}
-	if reg.Status == model.RegConfirmed {
+	if reg.Status != model.RegWaitlist {
 		return
 	}
-	// 只有真正从候补转正才发通知，重复递补不会刷屏。
-	wasWaitlist := reg.Status != model.RegConfirmed
-	if err := s.DB.Model(&reg).Updates(map[string]any{
+	// 递补与取消资格可能并发，只更新仍在候补中的队伍。
+	promoted := s.DB.Model(&reg).Where("status = ?", model.RegWaitlist).Updates(map[string]any{
 		"status":       model.RegConfirmed,
 		"waitlist_pos": 0,
 		"promoted_at":  now,
-	}).Error; err != nil {
+	})
+	if promoted.Error != nil || promoted.RowsAffected == 0 {
 		return
 	}
 	reg.Status = model.RegConfirmed
@@ -2757,11 +2798,9 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 	s.publish(tournamentID, "registration", rv)
 
 	// 候补转正通知：递补成功后告诉队长。
-	if wasWaitlist {
-		s.notify(s.teamCaptainID(teamID), NotifyPromoted, "候补转正",
-			"有正选队伍退赛，你的队伍已自动递补进入正选，开赛前 5 分钟可在赛事页查看房间码。",
-			"/tournaments/"+tournamentID)
-	}
+	s.notify(s.teamCaptainID(teamID), NotifyPromoted, "候补转正",
+		"有正选队伍退赛，你的队伍已自动递补进入正选，开赛前 5 分钟可在赛事页查看房间码。",
+		"/tournaments/"+tournamentID)
 }
 
 func (s *Service) syncWaitlistPositions(tournamentID string) {

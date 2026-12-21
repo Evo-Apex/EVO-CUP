@@ -495,6 +495,10 @@ func (s *Service) adminDeleteRegistrationCore(actor *model.User, registrationID 
 	if err != nil {
 		return err
 	}
+	// 老版批量删除入口不能抹掉退赛记录或解除本场的资格限制。
+	if reg.Status == model.RegWithdrawn || reg.Status == model.RegDisqualified {
+		return Conflict("已移出或取消资格的报名需要保留记录，不能删除")
+	}
 	t, err := s.loadTournament(reg.TournamentID)
 	if err != nil {
 		return err
@@ -547,7 +551,14 @@ func (s *Service) adminDeleteRegistrationCore(actor *model.User, registrationID 
 			Delete(&model.MercenaryLoan{}).Error; err != nil {
 			return err
 		}
-		return tx.Where("id = ?", reg.ID).Delete(&model.Registration{}).Error
+		result := tx.Where("id = ? AND status = ?", reg.ID, reg.Status).Delete(&model.Registration{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return Conflict("报名状态已变更，请刷新后重试")
+		}
+		return nil
 	})
 	if err != nil {
 		// 事务失败就把刚才对名额系统的改动倒回去，尽量不留半截状态。

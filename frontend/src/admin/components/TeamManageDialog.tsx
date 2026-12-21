@@ -1,18 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Loader2,
-  MessageSquareText,
   RotateCcw,
   Search,
-  Trash2,
   UserPlus,
   UsersRound,
-  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -20,11 +17,11 @@ import { TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Input, Label, Select, Textarea } from "@/components/ui/form";
+import { Input, Label, Select } from "@/components/ui/form";
 import { api, qk } from "@/lib/api";
-import { formatDateTime, regStatusLabel, thumbUrl } from "@/lib/format";
+import { formatDateTime, thumbUrl } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { RegistrationRosterEntry, RosterVerifyBrief, TeamView } from "@/lib/types";
+import type { TeamView } from "@/lib/types";
 
 import {
   EmptyBlock,
@@ -38,39 +35,18 @@ import {
 import { StatCard } from "./AdminStats";
 import { TeamDossierDialog } from "./TeamDossierDialog";
 import { ImageLightbox } from "./ImageLightbox";
-import { ReviewBadge, TeamReviewDialog } from "./TeamReviewDialog";
+import {
+  registrationSeatLabel, ReviewActions, ReviewBadge, reviewResult, TeamReviewDialog,
+  type ReviewAction, type ReviewRegRow,
+} from "./TeamReviewDialog";
 
-/**
- * 赛事战队管理：针对一场赛事手动添加 / 删除战队。
- *
- * 添加走 POST /admin/tournaments/:id/registrations（运营拍板，不走选手侧
- * 报名闸）；删除复用 bulk-delete 的 registrations 资源（单条或批量），
- * 与报名管理页同一套名额副作用，不另开口径。
- *
- * 添加区与报名列表各自分页（10 条/页）：添加区支持队名过滤、只看可添加、
- * 页内多选批量添加（逐条提交、失败汇总进 toast）；报名列表支持过滤、
- * 多选批量移出。点队名开战队档案弹窗。队伍数据一次拉全 200 支，
- * 添加区 / 档案弹窗共用这份映射，不再各发请求。
- */
+function reviewGroup(row: ManageRegRow) {
+  if (row.status === "withdrawn" || row.status === "disqualified") return "inactive";
+  return row.reviewStatus === "rejected" ? "info_requested" : row.reviewStatus;
+}
 
-interface ManageRegRow {
-  id: string;
-  status: string;
-  /** 赛位：main 正赛 / substitute 替补（后端 RegistrationView.slot）。 */
-  slot?: string;
-  createdAt: string;
-  team: { id: string; name: string; tag: string; logoUrl: string } | null;
+interface ManageRegRow extends ReviewRegRow {
   teamSize?: number;
-  roster?: RegistrationRosterEntry[];
-  contactQq?: string;
-  lastRankScreenshotUrl?: string;
-  seasonBadges?: string[];
-  /** 审核材料源（波 L2）：后端摊平的队员验证资料快照。 */
-  rosterVerifications?: RosterVerifyBrief[];
-  /** 审核维度（波 L）：空串 = 本场没开审核闸。 */
-  reviewStatus?: string;
-  reviewNote?: string;
-  reviewedAt?: string | null;
 }
 
 /** 列表截图缩略图（波 L2 换源）：队员验证资料的两张截图，行里摆前两张 + 余数。 */
@@ -96,7 +72,7 @@ export function TeamManagePanel({
   open = true,
   scope = "admin",
 }: {
-  tournament: { id: string; title: string } | null;
+  tournament: { id: string; title: string; reviewRequired?: boolean } | null;
   open?: boolean;
   /** 波 P7：organizer = 队长 / 组织者的我的赛事工作台，接口走 /organizer/* 前缀（归属闸在服务层）。 */
   scope?: "admin" | "organizer";
@@ -108,21 +84,18 @@ export function TeamManagePanel({
   const [keyword, setKeyword] = useState("");
   const [search, setSearch] = useState("");
   const [teamFilter, setTeamFilter] = useState("");
-  const [confirmId, setConfirmId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [dossierTeamId, setDossierTeamId] = useState<string | null>(null);
-  // 审核区状态（波 L）：审核筛选、单条审核弹窗、截图灯箱、批量补充说明。
-  const [reviewFilter, setReviewFilter] = useState<"all" | "pending" | "info_requested" | "approved" | "rejected">("all");
+  const [reviewFilter, setReviewFilter] = useState("all");
   const [reviewRowId, setReviewRowId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
-  const [bulkInfoOpen, setBulkInfoOpen] = useState(false);
-  const [bulkNote, setBulkNote] = useState("");
   // 添加区自己的状态：分页 + 多选 + 只看可添加。报名列表不分页——
   // 单场赛事最多 20 支队（Papa 2026-12-18 口径），一屏放得下。
   const [pickerPage, setPickerPage] = useState(1);
+  const pickerId = useId();
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerSelected, setPickerSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTaken, setHideTaken] = useState(false);
-  // 添加区的赛位选择：正赛占名额，替补不占名额等「顶上」。
   const [addSlot, setAddSlot] = useState<"main" | "substitute">("main");
 
   useEffect(() => {
@@ -131,22 +104,20 @@ export function TeamManagePanel({
   }, [keyword]);
 
   useEffect(() => {
-    if (!open) {
-      setKeyword("");
-      setSearch("");
-      setTeamFilter("");
-      setConfirmId(null);
-      setSelectedIds(new Set());
-      setDossierTeamId(null);
-      setPickerPage(1);
-      setPickerSelected(new Set());
-      setHideTaken(false);
-      setReviewRowId(null);
-      setLightboxUrl(null);
-      setBulkInfoOpen(false);
-      setBulkNote("");
-    }
-  }, [open]);
+    setKeyword("");
+    setSearch("");
+    setTeamFilter("");
+    setSelectedIds(new Set());
+    setDossierTeamId(null);
+    setPickerOpen(false);
+    setPickerPage(1);
+    setPickerSelected(new Set());
+    setHideTaken(false);
+    setReviewRowId(null);
+    setReviewFilter("all");
+    setAddSlot("main");
+    setLightboxUrl(null);
+  }, [open, tournamentId]);
 
   useEffect(() => {
     setPickerPage(1);
@@ -172,14 +143,17 @@ export function TeamManagePanel({
     enabled: open,
   });
 
-  const rows = regsQuery.data?.items ?? [];
-  // 「已在阵中」只挡活记录：withdrawn / disqualified 的队后端走复活分支，
-  // 界面上不该把它们灰掉，否则移出过的队再也加不回来。
+  const rows = useMemo(() => (regsQuery.data?.items ?? []).map((row) =>
+    tournament?.reviewRequired && !row.reviewStatus && row.status === "pending"
+      ? { ...row, reviewStatus: "pending" }
+      : row,
+  ), [regsQuery.data, tournament?.reviewRequired]);
+  // 移出后可重新添加。取消资格的战队必须先由管理员明确恢复。
   const takenTeamIds = useMemo(
     () =>
       new Set(
         rows
-          .filter((row) => ["pending", "confirmed", "waitlist"].includes(row.status))
+          .filter((row) => row.status !== "withdrawn")
           .map((row) => row.team?.id)
           .filter(Boolean),
       ),
@@ -220,8 +194,7 @@ export function TeamManagePanel({
   const filteredRows = useMemo(() => {
     const needle = teamFilter.trim().toLowerCase();
     return rows.filter((row) => {
-      // 审核筛选（波 L）：低段位赛一屏只看某一档审核状态。
-      if (reviewFilter !== "all" && (row.reviewStatus ?? "") !== reviewFilter) return false;
+      if (reviewFilter !== "all" && reviewGroup(row) !== reviewFilter) return false;
       if (!needle) return true;
       const name = (row.team?.name ?? "").toLowerCase();
       const tag = (row.team?.tag ?? "").toLowerCase();
@@ -229,24 +202,24 @@ export function TeamManagePanel({
     });
   }, [rows, teamFilter, reviewFilter]);
 
-  // 赛位计数：正赛占名额的那批 + 替补那批，表头一眼看满没满。
-  const mainSlotCount = useMemo(() => rows.filter((row) => row.slot !== "substitute").length, [rows]);
-  const subSlotCount = rows.length - mainSlotCount;
-
-  // 数据栏（波 L）：跟用户管理页同款 StatCard，口径是本场全部报名。
+  // 审核资格与席位分别统计，保留的退赛记录不计入本场有效报名。
   const reviewStats = useMemo(() => {
-    const count = (predicate: (row: ManageRegRow) => boolean) => rows.filter(predicate).length;
+    const active = rows.filter((row) => reviewGroup(row) !== "inactive");
+    const count = (predicate: (row: ManageRegRow) => boolean) => active.filter(predicate).length;
     return {
-      total: rows.length,
+      total: active.length,
       pending: count((row) => row.reviewStatus === "pending"),
-      info: count((row) => row.reviewStatus === "info_requested"),
+      info: count((row) => reviewGroup(row) === "info_requested"),
       approved: count((row) => row.reviewStatus === "approved"),
-      rejected: count((row) => row.reviewStatus === "rejected"),
-      sub: subSlotCount,
+      inactive: rows.length - active.length,
+      main: count((row) => row.status === "confirmed" && row.slot !== "substitute"),
+      waitlist: count((row) => row.status === "waitlist"),
+      sub: count((row) => row.slot === "substitute"),
     };
-  }, [rows, subSlotCount]);
+  }, [rows]);
 
-  const pageIds = useMemo(() => filteredRows.map((row) => row.id), [filteredRows]);
+  const pageIds = useMemo(() => filteredRows.filter((row) => reviewGroup(row) !== "inactive").map((row) => row.id), [filteredRows]);
+  const selected = pageIds.filter((id) => selectedIds.has(id));
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
   const togglePage = () => {
     setSelectedIds((prev) => {
@@ -266,8 +239,11 @@ export function TeamManagePanel({
   };
 
   const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: qk.admin(`${scope}-registrations`, `manage:${tournamentId}`) });
     void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
     void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin", "stats"] });
+    void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
   };
 
   const addMutation = useMutation({
@@ -277,8 +253,7 @@ export function TeamManagePanel({
         { teamId: vars.teamId, slot: vars.slot },
       ),
     onSuccess: (saved) => {
-      toast.success(`战队「${saved.team?.name ?? ""}」已添加进本场赛事`);
-      setConfirmId(null);
+      toast.success(`战队「${saved.team?.name ?? ""}」已添加 · ${registrationSeatLabel(saved)}`);
       invalidate();
     },
     onError: (error) => {
@@ -331,31 +306,13 @@ export function TeamManagePanel({
     },
   });
 
-  const removeMutation = useMutation({
-    mutationFn: (registrationId: string) =>
-      api.post<{ deleted?: number }>(
-        scope === "organizer" ? "/organizer/registrations/bulk-delete" : "/admin/bulk-delete",
-        { resource: "registrations", ids: [registrationId] },
-      ),
-    onSuccess: () => {
-      toast.success("战队已移出本场赛事");
-      setConfirmId(null);
-      invalidate();
-    },
-    onError: (error) => {
-      toast.error((error as Error).message);
-    },
-  });
-
-  // 移出报名·留行 / 恢复（波 M3，M4 移进审核弹窗）：withdraw 按钮挪进
-  // TeamReviewDialog  footer 驳回旁边；行内只留恢复（withdrawn / disqualified）。
   const restoreMutation = useMutation({
     mutationFn: (registrationId: string) =>
       api.post<ManageRegRow>(`${prefix}/registrations/${encodeURIComponent(registrationId)}/actions`, {
         action: "restore",
       }),
     onSuccess: (saved) => {
-      toast.success(`「${saved.team?.name ?? ""}」已恢复回本场`);
+      toast.success(`「${saved.team?.name ?? ""}」已恢复 · ${registrationSeatLabel(saved)}`);
       invalidate();
     },
     onError: (error) => {
@@ -363,50 +320,18 @@ export function TeamManagePanel({
     },
   });
 
-  const bulkRemoveMutation = useMutation({
-    mutationFn: (ids: string[]) =>
-      api.post<{ deleted?: number; failed?: unknown[] }>(
-        scope === "organizer" ? "/organizer/registrations/bulk-delete" : "/admin/bulk-delete",
-        { resource: "registrations", ids },
-      ),
-    onSuccess: (result, vars) => {
-      const failed = Array.isArray(result?.failed) ? result.failed.length : 0;
-      toast.success(
-        failed > 0
-          ? `移出 ${vars.length - failed} 支，${failed} 支被拒绝`
-          : `${vars.length} 支战队已移出本场赛事`,
-      );
-      setSelectedIds(new Set());
-      invalidate();
-    },
-    onError: (error) => {
-      toast.error((error as Error).message);
-    },
-  });
-
-  // 批量审核（波 L）：走报名批量动作端点，与单条审核同一条服务路径。
   const bulkReviewMutation = useMutation({
-    mutationFn: (vars: { action: string; note?: string }) =>
-      api.post<{ items?: ManageRegRow[]; failed?: { id: string; message: string }[] }>(
-        `${prefix}/registrations/actions`,
-        { ids: [...selectedIds], action: vars.action, note: vars.note ?? "" },
-      ),
+    mutationFn: (vars: ReviewAction & { ids: string[] }) =>
+      api.post<{ failed?: { id: string; message: string }[] }>(`${prefix}/registrations/actions`, vars),
     onSuccess: (result, vars) => {
-      const failed = result?.failed?.length ?? 0;
-      const label =
-        vars.action === "review-approve"
-          ? "审核通过"
-          : vars.action === "review-reject"
-            ? "审核驳回"
-            : "已要求补充材料";
-      toast.success(
-        failed > 0
-          ? `${label} ${selectedCount - failed} 条，${failed} 条被拒绝`
-          : `${label} ${selectedCount} 条`,
-      );
-      setSelectedIds(new Set());
-      setBulkInfoOpen(false);
-      setBulkNote("");
+      const failed = result.failed ?? [];
+      const done = vars.ids.length - failed.length;
+      if (failed.length) {
+        toast.error(`成功 ${done} 支，失败 ${failed.length} 支。${failed[0].message}`);
+      } else {
+        toast.success(`${reviewResult[vars.action]} · ${done} 支战队`);
+      }
+      setSelectedIds(new Set(failed.map((item) => item.id)));
       invalidate();
     },
     onError: (error) => {
@@ -415,12 +340,11 @@ export function TeamManagePanel({
   });
 
   const pending =
+    promoteMutation.isPending ||
+    restoreMutation.isPending ||
     addMutation.isPending ||
     batchAddMutation.isPending ||
-    removeMutation.isPending ||
-    bulkRemoveMutation.isPending ||
     bulkReviewMutation.isPending;
-  const selectedCount = selectedIds.size;
   const pickerSelectedCount = pickerSelected.size;
   const dossierTeam =
     allTeams.find((team) => team.id === dossierTeamId) ?? null;
@@ -431,15 +355,30 @@ export function TeamManagePanel({
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        <StatCard label="报名总数" value={reviewStats.total} />
+        <StatCard label="有效报名" value={reviewStats.total} />
         <StatCard label="待审核" value={reviewStats.pending} tone="warning" />
-        <StatCard label="待补充" value={reviewStats.info} tone="ember" />
+        <StatCard label="退回修改" value={reviewStats.info} tone="ember" />
         <StatCard label="审核通过" value={reviewStats.approved} />
-        <StatCard label="已驳回" value={reviewStats.rejected} tone="ember" />
         <StatCard label="替补席" value={reviewStats.sub} />
+        <StatCard label="已移出或取消资格" value={reviewStats.inactive} />
       </div>
 
-      <div className="border border-line/70 bg-void/30 p-3">
+      {scope === "admin" && (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 gap-2"
+          aria-expanded={pickerOpen}
+          aria-controls={pickerId}
+          onClick={() => setPickerOpen((value) => !value)}
+        >
+          <UserPlus className="size-4" aria-hidden />
+          手动添加战队
+          {pickerSelectedCount > 0 && <span>（已选 {pickerSelectedCount}）</span>}
+          <ChevronDown aria-hidden className={cn("size-4", pickerOpen && "rotate-180")} />
+        </Button>
+      )}
+      <div id={pickerId} hidden={scope === "admin" && !pickerOpen} className="border border-line/70 bg-void/30 p-3">
         <div className="mb-1.5 flex flex-wrap items-center gap-2">
           <Label htmlFor="team-manage-search" className="block">
             添加战队
@@ -505,6 +444,7 @@ export function TeamManagePanel({
                   <input
                     type="checkbox"
                     checked={pickerSelected.has(team.id)}
+                    disabled={taken || pending}
                     onChange={() => togglePicker(team.id)}
                     aria-label={`选择战队 ${team.name}`}
                     className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-ember"
@@ -523,7 +463,7 @@ export function TeamManagePanel({
                   </span>
                   {taken ? (
                     <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted/70">
-                      已在阵中
+                      {rows.some((row) => row.team?.id === team.id && row.status === "disqualified") ? "已取消资格" : "已在阵中"}
                     </span>
                   ) : (
                     <Button
@@ -578,89 +518,48 @@ export function TeamManagePanel({
           <UsersRound className="h-3.5 w-3.5 text-muted" />
           <Meta>当前报名（{filteredRows.length}）</Meta>
           <span className="font-mono text-[11px] tabular-nums text-muted/70">
-            正 {mainSlotCount} · 补 {subSlotCount}
+            正选 {reviewStats.main} · 候补 {reviewStats.waitlist}
           </span>
           {regsQuery.isFetching ? <Loader2 className="h-3 w-3 animate-spin text-muted" /> : null}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <Select
               className="h-7 w-28 text-[12px]"
               value={reviewFilter}
-              onChange={(event) =>
-                setReviewFilter(event.target.value as typeof reviewFilter)
-              }
+              onChange={(event) => {
+                setReviewFilter(event.target.value);
+                setSelectedIds(new Set());
+              }}
               aria-label="审核筛选"
             >
               <option value="all">全部审核</option>
               <option value="pending">待审核</option>
-              <option value="info_requested">待补充</option>
+              <option value="info_requested">退回修改</option>
               <option value="approved">审核通过</option>
-              <option value="rejected">已驳回</option>
+              <option value="inactive">已移出或取消资格</option>
             </Select>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
               <Input
                 value={teamFilter}
-                onChange={(event) => setTeamFilter(event.target.value)}
+                onChange={(event) => {
+                  setTeamFilter(event.target.value);
+                  setSelectedIds(new Set());
+                }}
                 placeholder="过滤队名…"
                 className="h-7 w-40 pl-8 text-[12px]"
                 autoComplete="off"
               />
             </div>
-            {selectedCount > 0 ? (
-              <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 gap-1 px-2"
-                  title="批量审核通过"
-                  disabled={pending}
-                  onClick={() => bulkReviewMutation.mutate({ action: "review-approve" })}
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  通过（{selectedCount}）
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 gap-1 px-2 text-ember"
-                  title="批量审核驳回"
-                  disabled={pending}
-                  onClick={() => bulkReviewMutation.mutate({ action: "review-reject" })}
-                >
-                  <XCircle className="h-3.5 w-3.5" />
-                  驳回
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 gap-1 px-2 text-flare"
-                  title="批量要求补充材料"
-                  disabled={pending}
-                  onClick={() => setBulkInfoOpen(true)}
-                >
-                  <MessageSquareText className="h-3.5 w-3.5" />
-                  补充
-                </Button>
-              </>
-            ) : null}
-            {selectedCount > 0 ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 gap-1.5 px-2 text-ember"
-                disabled={pending}
-                onClick={() => bulkRemoveMutation.mutate([...selectedIds])}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                移出选中（{selectedCount}）
-              </Button>
-            ) : null}
           </div>
         </div>
+        {selected.length > 0 && (
+          <ReviewActions
+            key={selected.join(",")}
+            count={selected.length}
+            busy={pending}
+            onSubmit={(request) => bulkReviewMutation.mutate({ ...request, ids: selected })}
+          />
+        )}
         <TableWrap>
           <table className="w-full">
             <THead>
@@ -669,7 +568,7 @@ export function TeamManagePanel({
                   type="checkbox"
                   checked={allPageSelected}
                   onChange={togglePage}
-                  disabled={pageIds.length === 0}
+                  disabled={pending || pageIds.length === 0}
                   aria-label="选择本页全部"
                   className="h-3.5 w-3.5 cursor-pointer accent-ember"
                 />
@@ -694,8 +593,8 @@ export function TeamManagePanel({
                 <TR>
                   <TD colSpan={9}>
                     <EmptyBlock
-                      title={teamFilter ? "没有匹配的战队" : "还没有战队报名"}
-                      hint={teamFilter ? "换个过滤词试试" : "上面搜一支战队，点「添加」放进本场赛事"}
+                      title={rows.length ? "没有匹配的战队" : "还没有战队报名"}
+                      hint={rows.length ? "请调整筛选条件" : scope === "admin" ? "可展开「手动添加战队」搜索并添加" : "上面搜一支战队，点「添加」放进本场赛事"}
                     />
                   </TD>
                 </TR>
@@ -705,7 +604,8 @@ export function TeamManagePanel({
                     <TD>
                       <input
                         type="checkbox"
-                        checked={selectedIds.has(row.id)}
+                        checked={reviewGroup(row) !== "inactive" && selectedIds.has(row.id)}
+                        disabled={pending || reviewGroup(row) === "inactive"}
                         onChange={() => toggleRow(row.id)}
                         aria-label={`选择 ${row.team?.name ?? row.id}`}
                         className="h-3.5 w-3.5 cursor-pointer accent-ember"
@@ -739,15 +639,12 @@ export function TeamManagePanel({
                               : "ion"
                         }
                       >
-                        {regStatusLabel(row.status)}
+                        {registrationSeatLabel(row)}
                       </Badge>
-                      {row.slot === "substitute" ? (
-                        <Badge tone="muted">替补</Badge>
-                      ) : null}
                     </TD>
                     <TD>
                       <div className="flex flex-col items-start gap-0.5">
-                        <ReviewBadge status={row.reviewStatus} />
+                        {reviewGroup(row) !== "inactive" && <ReviewBadge status={row.reviewStatus} />}
                         {row.reviewNote ? (
                           <span
                             className="max-w-full truncate font-mono text-[10px] text-muted"
@@ -813,11 +710,11 @@ export function TeamManagePanel({
                           size="sm"
                           variant="ghost"
                           className="h-8 px-2.5"
-                          title="审核这条报名"
-                          aria-label={`审核 ${row.team?.name ?? ""} 的报名`}
+                          disabled={pending}
+                          aria-label={`${reviewGroup(row) === "inactive" ? "查看" : "审核"} ${row.team?.name ?? ""} 的报名`}
                           onClick={() => setReviewRowId(row.id)}
                         >
-                          <ClipboardCheck className="h-4 w-4" />
+                          <ClipboardCheck className="h-4 w-4" />{reviewGroup(row) === "inactive" ? "查看" : "审核"}
                         </Button>
                         {row.slot === "substitute" &&
                         row.status !== "withdrawn" &&
@@ -833,56 +730,20 @@ export function TeamManagePanel({
                             顶上
                           </Button>
                         ) : null}
-                        {row.status === "withdrawn" || row.status === "disqualified" ? (
+                        {row.status === "withdrawn" || (row.status === "disqualified" && scope === "admin") ? (
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
                             className="h-8 px-2.5 text-ion"
                             disabled={pending || restoreMutation.isPending}
-                            title="恢复回本场（已退赛 / 已判罚）"
+                            title="恢复本场报名"
                             aria-label={`恢复 ${row.team?.name ?? ""} 的报名`}
                             onClick={() => restoreMutation.mutate(row.id)}
                           >
                             <RotateCcw className="h-4 w-4" />
                           </Button>
                         ) : null}
-                        {confirmId === row.id ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-8 px-2.5 text-ember"
-                              disabled={pending}
-                              onClick={() => removeMutation.mutate(row.id)}
-                            >
-                              确认移出
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-8 px-2.5"
-                              disabled={pending}
-                              onClick={() => setConfirmId(null)}
-                            >
-                              取消
-                            </Button>
-                          </span>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-9 w-9"
-                            title="移出本场赛事"
-                            aria-label={`移出《${tournament?.title ?? ""}》的战队 ${row.team?.name ?? ""}`}
-                            onClick={() => setConfirmId(row.id)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        )}
                       </div>
                     </TD>
                   </TR>
@@ -904,6 +765,7 @@ export function TeamManagePanel({
       />
 
       <TeamReviewDialog
+        scope={scope}
         row={reviewRow}
         team={reviewTeam}
         tournamentTitle={tournament?.title ?? ""}
@@ -916,49 +778,6 @@ export function TeamManagePanel({
       />
 
       <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
-
-      <Dialog
-        open={bulkInfoOpen}
-        onOpenChange={setBulkInfoOpen}
-        title="批量要求补充材料"
-        description={`对选中的 ${selectedCount} 条报名发送补充说明`}
-        className="max-w-md"
-      >
-        <div className="space-y-3">
-          <div>
-            <Label htmlFor="bulk-review-note">补充说明（随通知发给队长）</Label>
-            <Textarea
-              id="bulk-review-note"
-              rows={3}
-              value={bulkNote}
-              onChange={(event) => setBulkNote(event.target.value.slice(0, 120))}
-              placeholder="例：补一张带 ID 的段位截图"
-            />
-            <p className="mt-1 text-right font-mono text-[11px] tabular-nums text-muted">
-              {bulkNote.length} / 120
-            </p>
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setBulkInfoOpen(false)}>
-              取消
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={pending || bulkNote.trim().length === 0}
-              onClick={() =>
-                bulkReviewMutation.mutate({
-                  action: "review-request-info",
-                  note: bulkNote.trim(),
-                })
-              }
-            >
-              <MessageSquareText className="h-3.5 w-3.5" />
-              发送
-            </Button>
-          </div>
-        </div>
-      </Dialog>
     </div>
   );
 }
@@ -979,7 +798,7 @@ export function TeamManageDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="赛事战队管理"
-      description={tournament ? `《${tournament.title}》· 手动添加 / 删除参赛战队` : undefined}
+      description={tournament ? `《${tournament.title}》· 添加战队与审核报名` : undefined}
       className="max-w-3xl"
     >
       <TeamManagePanel tournament={tournament} open={open} />

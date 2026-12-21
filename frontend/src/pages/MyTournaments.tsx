@@ -13,6 +13,7 @@ import { Seo } from "@/components/Seo";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/hud";
 import { Skeleton } from "@/components/ui/misc";
+import { registrationNotice } from "@/features/tournament/registrationNotice";
 import { api } from "@/lib/api";
 import type { MyRegistrationRow, TournamentView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ const OrganizerPage = lazy(() => import("@/pages/Organizer"));
  * 波 P29：参与的赛事（原「我的赛事」位）
  *
  * Papa 口径：申请的比赛 + 参加的官方 / 社区赛事全在这页，按三段分：
- *   - 审核中：报名 reviewStatus 是 pending / info_requested（闸开着、等运营点头）
+ *   - 审核中：报名待审核或退回修改，包含早期 rejected 记录
  *   - 待开始：报名有效（confirmed / waitlist / pending 无审核闸）且赛事未落幕
  *   - 已结束：赛事 finished / cancelled，或报名被取消资格
  * 办赛工作台（/organizer）不删——能办赛的人从页头「办赛工作台」按钮进。
@@ -44,9 +45,9 @@ type TabKey = Bucket | "workbench";
 
 function bucketOf(row: MyRegistrationRow): Bucket {
   const t = row.tournament;
-  if (row.reviewStatus === "pending" || row.reviewStatus === "info_requested") return "review";
   if (t.status === "finished" || t.status === "cancelled") return "done";
-  if (row.status === "disqualified") return "done";
+  if (row.status === "disqualified" || row.status === "withdrawn") return "done";
+  if (row.reviewStatus === "pending" || row.reviewStatus === "info_requested" || row.reviewStatus === "rejected") return "review";
   return "upcoming";
 }
 
@@ -209,6 +210,7 @@ export default function MyTournaments() {
 
 function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: Bucket }) {
   const t: TournamentView = row.tournament;
+  const notice = registrationNotice(row, t);
   const startsAt = new Date(t.startsAt).getTime();
   const countdown =
     startsAt > Date.now()
@@ -235,16 +237,21 @@ function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: 
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-2">
-          {countdown ? (
+          {countdown && bucket !== "done" ? (
             <span className="font-mono text-[12px] tabular-nums text-ion">{countdown}后开赛</span>
           ) : null}
-          <StatusBadge row={row} bucket={bucket} />
+          {notice ? <Badge tone={notice.tone}>{notice.label}</Badge> : <StatusBadge row={row} bucket={bucket} />}
         </span>
       </div>
 
-      {row.reviewStatus === "pending" || row.reviewStatus === "info_requested" ? (
+      {notice ? (
+        <div className="mt-2 space-y-1 break-words text-xs leading-relaxed">
+          {notice.reason && <p className="whitespace-pre-wrap text-ink">{notice.reason}</p>}
+          <p className="text-muted">{notice.detail}</p>
+        </div>
+      ) : bucket === "review" ? (
         <p className="mt-2 font-mono text-[12px] leading-relaxed tracking-[0.12em] text-flare">
-          {row.reviewStatus === "info_requested" ? "赛事组要你补资料" : "报名已提交，等赛事组审核"}
+          报名已提交，等赛事组审核
           {row.reviewNote ? ` · ${row.reviewNote}` : ""}
         </p>
       ) : null}
@@ -253,9 +260,9 @@ function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: 
           候补顺位 #{row.waitlistPos}，正选缺位自动递补
         </p>
       ) : null}
-      {bucket === "done" ? (
+      {t.status === "cancelled" || t.status === "finished" ? (
         <p className="mt-2 font-mono text-[12px] tracking-[0.12em] text-muted">
-          {t.status === "cancelled" ? "赛事已取消" : t.status === "finished" ? "赛事已结束" : "报名已取消资格"}
+          {t.status === "cancelled" ? "赛事已取消" : "赛事已结束"}
           {t.champion?.name ? ` · 冠军 ${t.champion.name}` : ""}
         </p>
       ) : null}
@@ -265,11 +272,7 @@ function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: 
 
 function StatusBadge({ row, bucket }: { row: MyRegistrationRow; bucket: Bucket }) {
   if (bucket === "review") {
-    return row.reviewStatus === "info_requested" ? (
-      <Badge tone="warning">补资料</Badge>
-    ) : (
-      <Badge tone="warning">审核中</Badge>
-    );
+    return <Badge tone="warning">审核中</Badge>;
   }
   if (bucket === "done") {
     return row.tournament.status === "cancelled" ? (

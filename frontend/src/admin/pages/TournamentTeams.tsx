@@ -35,7 +35,7 @@ type Tab = "registrations" | "teams";
  * 选中态走 tournamentSelection 的全局存储 + localStorage，与用户成绩管理页共享。
  */
 export default function TournamentTeams() {
-  const [tab, setTab] = useState<Tab>("registrations");
+  const [tab, setTab] = useState<Tab>("teams");
   const [selected, setSelected] = useSelectedTournament();
   const { items, loading } = useTournamentOptions();
   const current = items.find((item) => item.id === selected) ?? null;
@@ -55,7 +55,7 @@ export default function TournamentTeams() {
       <PageHeader
         eyebrow="运营"
         title="赛事战队管理"
-        description="上方选赛事（官方 / 社区 × 进行中 / 已结束分段、可搜索），下面两个标签共用这个选择：报名与审核走审核 / 递补 / 移出 / 批量，战队名单搜队直接放进 confirmed 报名。"
+        description="选择赛事后，在「报名审核」中审核材料、退回修改或手动添加战队，在「战队名单」中调整名额和候补。"
         actions={
           <div className="w-72">
             <TournamentPicker items={items} value={current?.id ?? ""} onChange={setSelected} />
@@ -75,8 +75,8 @@ export default function TournamentTeams() {
 
       <AdminTabs
         tabs={[
-          { key: "registrations", label: "报名与审核" },
-          { key: "teams", label: "战队名单" },
+          { key: "teams", label: "报名审核" },
+          { key: "registrations", label: "战队名单" },
         ]}
         value={tab}
         onChange={setTab}

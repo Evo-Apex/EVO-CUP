@@ -90,7 +90,7 @@ export const REG_STATUS_LABELS: Record<string, string> = {
   confirmed: "已确认",
   waitlist: "候补中",
   disqualified: "已取消资格",
-  withdrawn: "已退赛",
+  withdrawn: "已移出报名",
 };
 
 export function regStatusLabel(status?: string | null): string {
@@ -101,8 +101,8 @@ export function regStatusLabel(status?: string | null): string {
 const REG_REVIEW_LABELS: Record<string, string> = {
   pending: "待审核",
   approved: "审核通过",
-  rejected: "已驳回",
-  info_requested: "待补充",
+  rejected: "退回修改",
+  info_requested: "退回修改",
 };
 
 /** 报名审核状态（波 L）的中文：空串 = 没开审核闸，由调用方决定显示什么。 */
