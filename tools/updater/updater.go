@@ -593,12 +593,21 @@ func (r *Runner) ManualRollback() (string, string, error) {
 
 // ───────────────────────── exec 封装 ─────────────────────────
 
-// composeRun 拼 `COMPOSE_BIN -f COMPOSE_FILE --project-directory COMPOSE_DIR <子命令>`，
+// composeRun 拼 `<COMPOSE_BIN [compose] -f COMPOSE_FILE --project-directory COMPOSE_DIR <子命令>>`，
 // stdout+stderr 合并返回 (exitCode, output)。env 透传 os.Environ + COMPOSE_PROJECT_DIR
 // （compose 认这个定位 .env）。输出由调用方 logTail 截 4KB 进日志。
 // stdin 非 nil 时喂给子进程（pg_dump 的重定向、docker login 的 --password-stdin 用）。
+//
+// 铺设日实锤（job 20261222-111257）：COMPOSE_BIN=docker（插件形态）时必须补
+// `compose` 子命令 token，否则拼出 `docker -f ... pull` 撞 docker 自己的 flag
+// 解析器 → "unknown shorthand flag: 'f' in -f" 退出码 125。独立二进制形态
+// （docker-compose）反之不补。判据用 basename：docker → 插件形态。
 func (r *Runner) composeRun(stdin []byte, args ...string) (int, string) {
-	full := append([]string{"-f", r.cfg.ComposeFile, "--project-directory", r.cfg.ComposeDir}, args...)
+	head := []string{"-f", r.cfg.ComposeFile, "--project-directory", r.cfg.ComposeDir}
+	if filepath.Base(r.cfg.ComposeBin) == "docker" {
+		head = append([]string{"compose"}, head...)
+	}
+	full := append(head, args...)
 	cmd := exec.Command(r.cfg.ComposeBin, full...)
 	cmd.Dir = r.cfg.ComposeDir
 	cmd.Env = append(os.Environ(), "COMPOSE_PROJECT_DIR="+r.cfg.ComposeDir)

@@ -211,7 +211,28 @@ fi
 systemctl daemon-reload
 systemctl enable --now "$SERVICE_NAME"
 
-# 7b. 起来后硬验证：服务 active + socket 文件真实存在，缺一打印修法不静默。
+# 7b. compose 目录写权：Updater 要对 .env 做原子写（.env.tmp + rename），
+#     pin 落笔与回滚两段都要；宝塔建目录是 root:root，updater 用户 997 撞墙
+#     （job 20261222-111257 回滚段 open .env.tmp: permission denied 实锤）。
+#     ACL 优先（目录还有宝塔面板自己的 root 写权，不能整目录 chown 给 updater）。
+if command -v setfacl >/dev/null 2>&1; then
+  setfacl -m u:"$UPDATER_USER":rwx "$COMPOSE_DIR"
+  [ -f "${COMPOSE_DIR}/.env" ] && setfacl -m u:"$UPDATER_USER":rw "${COMPOSE_DIR}/.env"
+  echo "+ compose 目录 ACL：${UPDATER_USER} 可写 $COMPOSE_DIR"
+else
+  apt-get install -y acl >/dev/null 2>&1 || yum install -y acl >/dev/null 2>&1 || true
+  if command -v setfacl >/dev/null 2>&1; then
+    setfacl -m u:"$UPDATER_USER":rwx "$COMPOSE_DIR"
+    [ -f "${COMPOSE_DIR}/.env" ] && setfacl -m u:"$UPDATER_USER":rw "${COMPOSE_DIR}/.env"
+    echo "+ compose 目录 ACL（补装 acl 后）：${UPDATER_USER} 可写 $COMPOSE_DIR"
+  else
+    echo "!! 没有 setfacl 且装不上 acl——手动二选一："
+    echo "!!   setfacl -m u:${UPDATER_USER}:rwx ${COMPOSE_DIR}"
+    echo "!!   chgrp ${UPDATER_GROUP} ${COMPOSE_DIR} ${COMPOSE_DIR}/.env && chmod g+w ${COMPOSE_DIR} ${COMPOSE_DIR}/.env"
+  fi
+fi
+
+# 7c. 起来后硬验证：服务 active + socket 文件真实存在，缺一打印修法不静默。
 sleep 1
 if ! systemctl is-active --quiet "$SERVICE_NAME"; then
   echo "!! 服务没有起来。修法："
