@@ -150,6 +150,10 @@ EOF
 fi
 
 # 把 UPDATER_GID 回写进 compose .env（没有这行时），api 容器的 group_add 要对齐它。
+# COMPOSE_ENV 在这里无条件定义：上面写 config.env 的分支里也有一份，但重跑时
+# config.env 已存在走跳过分支，那份定义不会执行——set -u 下这里就是 unbound
+# （v34.0.0 铺设实锤：重跑死在这，后面装 unit + login 两节全没跑）。
+COMPOSE_ENV="${COMPOSE_DIR}/.env"
 if [ -f "$COMPOSE_ENV" ] && ! grep -qE '^UPDATER_GID=' "$COMPOSE_ENV"; then
   echo "UPDATER_GID=${UPDATER_GID}" >> "$COMPOSE_ENV"
   echo "+ compose .env 追加 UPDATER_GID=${UPDATER_GID}"

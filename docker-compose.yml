@@ -70,8 +70,11 @@ services:
       UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-2097152}
       # ---- 自动更新（契约 §3）----
       # 版本号真值是 CI 构建时 ldflags 注入的二进制变量，这里的 env 只是展示兜底
-      APP_VERSION: ${APP_VERSION:-dev}
-      GIT_SHA: ${GIT_SHA:-unknown}
+      # 版本注入不在这里传：镜像 build 时 Dockerfile 已 ENV 烘焙 APP_VERSION/GIT_SHA
+      # （release.yml 传 build-arg）。compose 若无条件注入 ${APP_VERSION:-dev} 会把
+      # 镜像自带值盖成 dev——Updater 的 version_checking 拿 health.version 比对清单，
+      # 遮蔽 = 每次更新都误判 version_mismatch 回滚（v34.0.0 铺设当天实锤过）。
+      # 本地 dev 构建没传 build-arg 时 Dockerfile 默认就是 dev，语义天然一致。
       # Updater unix socket 的容器内路径（固定值，宿主路径由下面的 volumes 挂进来）
       UPDATER_SOCKET: ${UPDATER_SOCKET:-/run/apexnexus-updater.sock}
       # socket JSON-lines 协议的 HMAC 签名密钥，必须与宿主
