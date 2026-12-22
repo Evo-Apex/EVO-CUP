@@ -192,6 +192,24 @@ func (r *Runner) runPipeline(st *JobState, m *Manifest) {
 	// ④ pulling：先 docker login（配了凭据才登），再 compose pull api web
 	//    两镜像一起 pull：灰度不省这一步——web 的镜像也要在动 web 之前就位，
 	//    否则第二段 recreate 会现场去 GHCR 拉，把「灰度」变成「二次赌博」。
+	//
+	//    ⚠️ pin 必须先于 pull 落笔（铺设日 job 20261222-113750 实锤）：
+	//    compose pull 的目标 tag 来自 .env——旧顺序「pull → 校验 → 写 pin」里
+	//    pull 读到的还是 .env 里的旧 tag（34.0.0，本地已有 7 秒空转），回头
+	//    inspect 目标 tag（34.0.4）自然 "No such image" → digest_mismatch 回滚。
+	//    改成「写 pin → pull → 校验」：失败时 rollbackOrFail 照旧恢复
+	//    last_good.env 并 up -d（锚点在 ③ 已写，容器还是旧镜像在跑，
+	//    .env 短暂指向新 tag 无副作用——重建只会发生在回滚或 ⑦ 的 up 里）。
+	//    pin 注释行仍按契约 §14.1.1 留在 ⑦f（digest 审计盖章），这次只提前
+	//    两行镜像指针本身。
+	r.store.Transition(st, "recreating", "info", fmt.Sprintf(
+		"改写 .env 镜像指针 → %s / %s（先于 pull，compose 才拉得到目标 tag）", m.APIRef(), m.WebRef()))
+	if err := r.writeEnvImages(m.APIRef(), m.WebRef(), "", ""); err != nil {
+		st.FailureClass = strPtr(ClassComposeError)
+		r.rollbackOrFail(st, m, ClassComposeError, err.Error())
+		return
+	}
+
 	r.store.Transition(st, "pulling", "info", "docker compose pull api web 开始")
 	if err := r.ghcrLogin(); err != nil {
 		st.FailureClass = strPtr(ClassPullFailed)
@@ -234,12 +252,14 @@ func (r *Runner) runPipeline(st *JobState, m *Manifest) {
 		_ = r.store.Save(st)
 	}
 
-	// ⑦ recreating：改 .env 两行镜像指针（tmp+rename）。
+	// ⑦ recreating：.env 两行镜像指针已在 pull 之前改写（见 ④ 的注释——
+	//    compose pull 读 .env 定目标 tag，pin 必须走在 pull 前面）。
+	//    这里补的是「镜像已就位、pull 已通过」的确认节拍；canary 段的
+	//    PhaseDetail 从这里起算。
 	//    pin 注释这一步**先剥不写**：契约 §14.1.1 把写 pin 放在 ⑦f（⑦e 探针通过之后），
 	//    此刻新版还没跑起来，pin 上去就等于给没验过的镜像盖章。
 	//    失败进 ⑦f 之前旧 pin 已被剥掉是预期形态（宁可暂时没有，也不要一条陈旧的）。
-	r.store.Transition(st, "recreating", "info", fmt.Sprintf(
-		"改写 .env 镜像指针 → %s / %s", m.APIRef(), m.WebRef()))
+	r.store.Transition(st, "recreating", "info", "镜像就位，重建 api / web")
 	if r.cfg.Canary {
 		st.PhaseDetail = PhaseAPIRecreate
 	}
