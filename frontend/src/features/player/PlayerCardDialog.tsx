@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { MemberAvatar, RoleBadge } from "@/features/team/shared";
+import { AstraMedal } from "@/features/medals/AstraMedal";
 import { LegendIcon } from "@/components/LegendIcon";
 import { ApiError } from "@/lib/api";
 import { formatFullDateTime } from "@/lib/format";
@@ -318,6 +319,7 @@ function PlayerCardBody({ data, degradedReason, retry, isFetching, onNavigate }:
             {data.bio || (data.degraded ? "选手资料接口恢复后可查看简介。" : "这位选手还没有写简介。")}
           </p>
         </div>
+        <AstraMedal userId={data.userId} compact />
       </div>
 
       {/* 降级说明：接口 404 / 未上线时，这里给出原因与重试入口 */}

@@ -14,6 +14,7 @@ import {
   tournamentModeSummary,
 } from "@/features/applications/meta";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
+import { CaptainQqGroup } from "@/features/tournament/CaptainQqGroup";
 import { api, qk } from "@/lib/api";
 import { entrySlots } from "@/lib/entry_slots";
 import { countdown, formatDateTime, formatLabel, hasStarted } from "@/lib/format";
@@ -69,13 +70,11 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
     ) : null;
 
   return (
-    <Link
-      to={`/tournaments/${tournament.id}`}
-      onMouseEnter={prefetchDetail}
-      onFocus={prefetchDetail}
-      className={cn("group block h-full", className)}
-    >
+    <div className={cn("group block h-full", className)}>
       <article className="hud-frame clip-notch-sm relative flex h-full flex-col overflow-hidden border border-line/80 bg-panel/70 transition-all duration-300 group-hover:-translate-y-1 group-hover:border-ember/50 group-hover:shadow-[0_26px_70px_-34px_var(--accent)]">
+        <Link to={`/tournaments/${tournament.id}`} aria-label={`进入赛场 · ${tournament.title}`}
+          className="absolute inset-0 z-[5] focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ember"
+          onMouseEnter={prefetchDetail} onFocus={prefetchDetail} />
         {/* 顶部边缘光 */}
         <span className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-transparent to-transparent transition-all duration-300 group-hover:via-ember/90" />
 
@@ -195,6 +194,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
             </div>
           </dl>
 
+          <CaptainQqGroup tournamentId={tournament.id} />
           {tournament.champion ? (
             <div className="flex items-center gap-1.5 border border-ember/30 bg-ember/[0.07] px-2 py-1.5">
               <Trophy className="h-3 w-3 shrink-0 text-ember" />
@@ -225,7 +225,7 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
           </div>
         </div>
       </article>
-    </Link>
+    </div>
   );
 }
 

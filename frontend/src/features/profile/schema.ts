@@ -58,7 +58,7 @@ export const imageUrlField = z
     "请重新上传图片（只接受上传接口返回的地址）",
   );
 
-export const profileSchema = z
+const profileFields = z
   .object({
     // 昵称是提交赛事组审核的必填项：报名名单、选手卡片、转会池展示的都是它。
     nickname: z.string().trim().min(2, "昵称至少 2 个字").max(24, "昵称最多 24 个字"),
@@ -77,8 +77,7 @@ export const profileSchema = z
     bestRankTier: z.union([z.literal(""), z.enum(RANK_VALUES)]),
     avatarUrl: imageUrlField,
     bio: z.string().trim().max(200, "简介最多 200 个字符"),
-    // 两个开关始终随表单提交：后端用指针区分「没传」与「传 false」，
-    // 不传等于玩家永远关不掉它。
+    // 关掉开关时也要显式提交 false。
     openToTransfer: z.boolean(),
     mercenaryAvailable: z.boolean(),
     livePlatform: z.union([z.literal(""), z.enum(LIVE_PLATFORM_VALUES)]),
@@ -92,13 +91,28 @@ export const profileSchema = z
         (value) => value === "" || /^https?:\/\//i.test(value),
         "直播链接需以 http:// 或 https:// 开头",
       ),
-  })
-  .refine((values) => values.livePlatform === "" || values.liveUrl.trim() !== "", {
-    // path 必须指到链接输入框：根节点的错误 react-hook-form 渲染不出来，
-    // 玩家只会看到「保存没反应」却不知道缺什么。
-    path: ["liveUrl"],
-    message: "选了直播平台就要填直播间或视频链接",
   });
+
+const settingFields = {
+  livePlatform: true,
+  liveUrl: true,
+  openToTransfer: true,
+  mercenaryAvailable: true,
+} as const;
+
+const settings = profileFields.pick(settingFields);
+export type SettingsValues = z.infer<typeof settings>;
+
+function hasLiveUrl(values: SettingsValues) {
+  return values.livePlatform === "" || values.liveUrl.trim() !== "";
+}
+
+const liveUrlError = { path: ["liveUrl"], message: "选了直播平台就要填直播间或视频链接" };
+
+// 审核前仍保存整份档案。通过后两张表单各自校验、提交各自的字段。
+export const profileSchema = profileFields.refine(hasLiveUrl, liveUrlError);
+export const identitySchema = profileFields.omit(settingFields);
+export const settingsSchema = settings.refine(hasLiveUrl, liveUrlError);
 
 export type ProfileFormValues = z.infer<typeof profileSchema>;
 

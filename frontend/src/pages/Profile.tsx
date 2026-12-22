@@ -1,10 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RankMedalWall } from "@/features/profile/RankMedalWall";
-import { RANK_TIERS, normalizeRank } from "@/lib/ranks";
+import { RANK_TIERS } from "@/lib/ranks";
 import {
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
+  KeyRound,
+  PencilLine,
   IdCard,
   ImageIcon,
   ImageOff,
@@ -20,12 +22,11 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, FormProvider, useForm, useFormContext } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Aurora } from "@/components/fx/Aurora";
-import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { EmptyState, SectionTitle, TeamLogo } from "@/components/hud";
@@ -37,6 +38,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { Separator } from "@/components/ui/misc";
 import { readElo, type EloSource } from "@/features/player/elo";
 import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
+import { AstraMedal } from "@/features/medals/AstraMedal";
 import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import {
   LIVE_PLATFORMS,
@@ -44,6 +46,9 @@ import {
   livePlatformLabel,
   missingVerifyFields,
   profileSchema,
+  settingsSchema,
+  identitySchema,
+  type SettingsValues,
   toFormValues,
   type ProfileFormValues,
 } from "@/features/profile/schema";
@@ -277,45 +282,154 @@ function VerifyCard({
   );
 }
 
+function SettingsFields({ saving, approved }: { saving: boolean; approved: boolean }) {
+  const form = useFormContext<SettingsValues>();
+  const livePlatform = form.watch("livePlatform");
+  return (
+    <>
+      <div className="space-y-3 border-t border-line/70 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-display text-sm font-semibold tracking-wider text-ink">直播信息</div>
+          <Badge tone={livePlatform ? "ion" : "muted"}>
+            {livePlatform ? livePlatformLabel(livePlatform) : "不直播"}
+          </Badge>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <Label htmlFor="profile-live-platform">直播平台</Label>
+            <Controller
+              control={form.control}
+              name="livePlatform"
+              render={({ field }) => (
+                <Select
+                  id="profile-live-platform"
+                  value={field.value}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    field.onChange(next);
+                    // 切回「不直播」时顺手清掉链接：否则会留下一条没有平台归属的链接，
+                    // 下次再选平台时它又冒出来，玩家会以为之前清空没保存成功。
+                    if (!next) form.setValue("liveUrl", "", { shouldDirty: true, shouldValidate: true });
+                  }}
+                  onBlur={field.onBlur}
+                  disabled={saving}
+                >
+                  {LIVE_PLATFORMS.map((item) => (
+                    <option key={item.value || "none"} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            />
+            <FieldError>{form.formState.errors.livePlatform?.message}</FieldError>
+          </Field>
+
+          {livePlatform ? (
+            <Field>
+              <Label htmlFor="profile-live-url">直播间 / 视频链接</Label>
+              <Input
+                id="profile-live-url"
+                disabled={saving}
+                placeholder="https://live.douyin.com/..."
+                inputMode="url"
+                autoComplete="url"
+                maxLength={LIVE_URL_MAX_LENGTH}
+                {...form.register("liveUrl")}
+              />
+              <FieldError>{form.formState.errors.liveUrl?.message}</FieldError>
+            </Field>
+          ) : (
+            <p className="text-[12px] leading-relaxed text-muted sm:pt-6">
+              选择平台后填写直播间或视频链接，比赛日会展示在选手卡片上。
+            </p>
+          )}
+        </div>
+        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+          链接仅支持 HTTP 或 HTTPS，最多 {LIVE_URL_MAX_LENGTH} 个字符。
+        </p>
+      </div>
+
+      <div className="space-y-2 border-t border-line/70 pt-4">
+        <div className="font-display text-sm font-semibold tracking-wider text-ink">转会与雇佣兵</div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Controller
+            control={form.control}
+            name="openToTransfer"
+            render={({ field }) => (
+              <ToggleSetting
+                label="接受转会"
+                hint="有战队时，开启后可收到其他队长的转会邀请，换队需你确认。自由选手可直接收到入队邀请。"
+                checked={field.value}
+                onChange={field.onChange}
+                disabled={saving}
+              />
+            )}
+          />
+          <Controller
+            control={form.control}
+            name="mercenaryAvailable"
+            render={({ field }) => (
+              <ToggleSetting
+                label="可接雇佣兵"
+                hint="开启后可接受最多 3 支战队的雇佣兵邀请，不影响所属战队。"
+                checked={field.value}
+                onChange={field.onChange}
+                disabled={saving}
+              />
+            )}
+          />
+        </div>
+        {!approved && <p className="text-xs text-muted">直播信息和开关随「保存档案」一起提交。</p>}
+      </div>
+    </>
+  );
+}
+
+function settingsValues(user: User): SettingsValues {
+  const { livePlatform, liveUrl, openToTransfer, mercenaryAvailable } = toFormValues(user);
+  return { livePlatform, liveUrl, openToTransfer, mercenaryAvailable };
+}
+
+type ProfileUpdate = ProfileFormValues | SettingsValues;
+
 function ProfileForm({ user }: { user: User }) {
+  const approved = user.verifyStatus === "approved";
+  const [panel, setPanel] = useState<"identity" | "password" | null>(null);
+  const settings = useForm<SettingsValues>({
+    resolver: zodResolver(settingsSchema),
+    defaultValues: settingsValues(user),
+  });
   const updateUser = useAuthStore((state) => state.setUser);
   const queryClient = useQueryClient();
   const [rankExamplesOpen, setRankExamplesOpen] = useState(false);
 
   const form = useForm<ProfileFormValues>({
-    resolver: zodResolver(profileSchema),
+    resolver: zodResolver(approved ? identitySchema : profileSchema),
     defaultValues: toFormValues(user),
   });
 
-  // 审核必填项提示要在输入过程中实时变化：字段一共六个，整份 watch 的代价可以忽略。
-  const watched = form.watch();
-  const missing = missingVerifyFields(watched);
-  // 没选平台时藏起链接输入：后端允许空平台，界面上也不该留一个填了也会被忽略的框。
-  const livePlatform = form.watch("livePlatform");
+  const missing = approved ? [] : missingVerifyFields(form.watch());
 
   const mutation = useMutation({
-    mutationFn: (values: ProfileFormValues) => api.patch<User>("/me", values),
-    onSuccess: (updated: User | null | undefined, values: ProfileFormValues) => {
-      if (updated && typeof updated === "object") {
-        // 老后端回的 user 里可能还没有 livePlatform / liveUrl：用本次提交的值兜底，
-        // 否则一保存就把刚选的平台与链接清空，玩家会以为保存没生效。
-        const merged: User = {
-          ...updated,
-          livePlatform: updated.livePlatform ?? values.livePlatform,
-          liveUrl: updated.liveUrl ?? values.liveUrl,
-        };
-        updateUser(merged);
-        form.reset(toFormValues(merged));
+    mutationFn: async ({ values }: { values: ProfileUpdate; section: "identity" | "settings" }) => {
+      return api.patch<User>("/me", values);
+    },
+    onSuccess: (updated, { section, values }) => {
+      const merged = { ...user, ...values, ...updated };
+      if (section === "settings") {
+        settings.reset(settingsValues(merged));
       } else {
-        const fallback = { ...user, ...form.getValues() };
-        updateUser(fallback);
+        form.reset(toFormValues(merged));
+        setPanel(null);
       }
+      updateUser(merged);
       void queryClient.invalidateQueries({ queryKey: qk.me() });
       // 档案页顶部状态来自 GET /auth/me（useFreshMe 的 ["auth-me"]），
       // 只失效 qk.me() 不会让它重拉；直播链接与审核截图都要靠这次刷新落到页头。
       void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
       void queryClient.invalidateQueries({ queryKey: qk.myLft() });
-      toast.success("档案已更新");
+      toast.success(section === "settings" ? "设置已保存" : "档案已更新");
     },
     onError: (error) => {
       toast.error((error as Error).message);
@@ -362,19 +476,17 @@ function ProfileForm({ user }: { user: User }) {
     verifyMutation.mutate(note);
   };
 
-  return (
-    <div className="space-y-4">
-      <VerifyCard user={user} missing={missing} submitting={verifyMutation.isPending} onSubmit={submitVerify} />
-      {/* 判罚卡紧跟审核卡：两者都是「赛事组给的结果」，放在一起比散在页脚更好找；
-          卡片自己判登录与空数据，未登录或一条判罚都没有时整块不渲染 */}
-      <MyPenaltiesCard />
+  const identityPanel = (
+    <div id="profile-identity-panel" hidden={approved && panel !== "identity"} className={approved ? "mt-4" : undefined}>
       <Card className="relative overflow-hidden p-5 sm:p-6">
       <div className="pointer-events-none absolute inset-0 hud-grid opacity-[0.12]" />
       <div className="relative flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="font-mono text-[12px] tracking-[0.3em] text-ember/80">01 / IDENTITY</div>
+          {!approved && <div className="font-mono text-[12px] tracking-[0.3em] text-ember/80">01 / IDENTITY</div>}
           <h2 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.08em] text-ink">编辑档案</h2>
-          <p className="mt-1 text-xs text-muted">这些信息会展示在战队阵容页与自由人市场，请填写真实信息。</p>
+          <p className="mt-1 text-xs text-muted">
+            这些信息会展示在战队阵容页与自由人市场，请填写真实信息。
+          </p>
         </div>
         <div className="flex gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={() => form.reset(toFormValues(user))}>
@@ -386,7 +498,10 @@ function ProfileForm({ user }: { user: User }) {
 
       <Separator className="my-4" />
 
-      <form className="relative space-y-5" onSubmit={form.handleSubmit((values) => mutation.mutate(values))}>
+      <form
+        className="relative space-y-5"
+        onSubmit={form.handleSubmit((values) => mutation.mutate({ section: "identity", values }))}
+      >
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <Field>
             <Label htmlFor="profile-nickname">昵称（2-24 字，必填）</Label>
@@ -574,102 +689,11 @@ function ProfileForm({ user }: { user: User }) {
           <FieldError>{form.formState.errors.bio?.message}</FieldError>
         </Field>
 
-        <div className="space-y-3 border-t border-line/70 pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">直播信息</div>
-            <Badge tone={livePlatform ? "ion" : "muted"}>
-              {livePlatform ? livePlatformLabel(livePlatform) : "不直播"}
-            </Badge>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <Label htmlFor="profile-live-platform">直播平台</Label>
-              <Controller
-                control={form.control}
-                name="livePlatform"
-                render={({ field }) => (
-                  <Select
-                    id="profile-live-platform"
-                    value={field.value}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      field.onChange(next);
-                      // 切回「不直播」时顺手清掉链接：否则会留下一条没有平台归属的链接，
-                      // 下次再选平台时它又冒出来，玩家会以为之前清空没保存成功。
-                      if (!next) form.setValue("liveUrl", "");
-                    }}
-                    onBlur={field.onBlur}
-                    disabled={mutation.isPending}
-                  >
-                    {LIVE_PLATFORMS.map((item) => (
-                      <option key={item.value || "none"} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              />
-              <FieldError>{form.formState.errors.livePlatform?.message}</FieldError>
-            </Field>
-
-            {livePlatform ? (
-              <Field>
-                <Label htmlFor="profile-live-url">直播间 / 视频链接</Label>
-                <Input
-                  id="profile-live-url"
-                  placeholder="https://live.douyin.com/..."
-                  inputMode="url"
-                  autoComplete="url"
-                  maxLength={LIVE_URL_MAX_LENGTH}
-                  {...form.register("liveUrl")}
-                />
-                <FieldError>{form.formState.errors.liveUrl?.message}</FieldError>
-              </Field>
-            ) : (
-              <p className="text-[12px] leading-relaxed text-muted sm:pt-6">
-                选择平台后填写直播间或视频链接，比赛日会展示在选手卡片上。
-              </p>
-            )}
-          </div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
-            链接只支持 http(s)，最多 {LIVE_URL_MAX_LENGTH} 个字符，随「保存档案」一起提交
-          </p>
-        </div>
-
-        <div className="space-y-2 border-t border-line/70 pt-4">
-          <div className="font-mono text-[12px] uppercase tracking-[0.22em] text-muted">转会与雇佣兵</div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Controller
-              control={form.control}
-              name="openToTransfer"
-              render={({ field }) => (
-                <ToggleSetting
-                  label="接受转会"
-                  hint="在队里时开启：其他队长才能在自由选手市场挖你，真正换队仍需你本人同意。自由身不用开——队长本来就能在市场里邀请你入队。"
-                  checked={field.value}
-                  onChange={field.onChange}
-                  disabled={mutation.isPending}
-                />
-              )}
-            />
-            <Controller
-              control={form.control}
-              name="mercenaryAvailable"
-              render={({ field }) => (
-                <ToggleSetting
-                  label="可接雇佣兵"
-                  hint="打开后队长可以邀请你当雇佣兵，最多 3 支战队；不影响你所属的战队。"
-                  checked={field.value}
-                  onChange={field.onChange}
-                  disabled={mutation.isPending}
-                />
-              )}
-            />
-          </div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
-            两个开关随「保存档案」一起提交
-          </p>
-        </div>
+        {!approved && (
+          <FormProvider {...form}>
+            <SettingsFields saving={mutation.isPending} approved={false} />
+          </FormProvider>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-4">
           <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
@@ -682,6 +706,68 @@ function ProfileForm({ user }: { user: User }) {
         </div>
       </form>
       </Card>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      {!approved && (
+        <VerifyCard user={user} missing={missing} submitting={verifyMutation.isPending} onSubmit={submitVerify} />
+      )}
+      <MyPenaltiesCard />
+      {approved && (
+        <Card className="p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-mono text-xs tracking-[0.3em] text-ember/80">01 / SETTINGS</div>
+              <h2 className="mt-1 font-display text-xl font-bold tracking-wider text-ink">常用设置</h2>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(["identity", "password"] as const).map((name) => {
+                const expanded = panel === name;
+                const Icon = name === "identity" ? PencilLine : KeyRound;
+                return (
+                  <Button
+                    key={name}
+                    type="button"
+                    variant={expanded ? "secondary" : "outline"}
+                    aria-expanded={expanded}
+                    aria-controls={`profile-${name}-panel`}
+                    className="h-11 gap-1.5 px-3 text-[13px] tracking-wide"
+                    onClick={() => setPanel(expanded ? null : name)}
+                  >
+                    <Icon className="size-4" />
+                    {name === "identity" ? "编辑档案" : "修改密码"}
+                    <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} />
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+          <div id="profile-password-panel" hidden={panel !== "password"} className="mt-4">
+            {panel === "password" && <AccountSecurityCard onSaved={() => setPanel(null)} />}
+          </div>
+          {identityPanel}
+          <FormProvider {...settings}>
+            <form
+              className="mt-4 space-y-5"
+              onSubmit={settings.handleSubmit((values) => mutation.mutate({ section: "settings", values }))}
+            >
+              <SettingsFields saving={mutation.isPending} approved />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-4">
+                <span className="text-xs text-muted" role="status">
+                  {settings.formState.isDirty ? "有未保存的设置" : "上次更新 " + fromNow(user.updatedAt)}
+                </span>
+                <Button type="submit" disabled={!settings.formState.isDirty || mutation.isPending}>
+                  <Save className="size-4" />
+                  保存设置
+                </Button>
+              </div>
+            </form>
+          </FormProvider>
+        </Card>
+      )}
+      {!approved && identityPanel}
     </div>
   );
 }
@@ -714,8 +800,8 @@ export default function Profile() {
     );
   }
 
+  const approved = user.verifyStatus === "approved";
   const teams = teamsQuery.data?.items ?? [];
-  const teammateCount = teams.reduce((sum, team) => sum + team.members.length, 0);
   // 只给 http(s) 链接渲染直播入口：老数据 / 手工改库可能塞进 javascript: 这类伪协议，
   // 直接放进 <a href> 等于给自己留一个点击即执行的洞。
   const liveHref = /^https?:\/\//i.test(user.liveUrl ?? "") ? (user.liveUrl ?? "") : "";
@@ -730,18 +816,23 @@ export default function Profile() {
         <Aurora className="absolute inset-0" intensity={0.4} />
         <div className="hud-grid pointer-events-none absolute inset-0 opacity-25 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
         <div className="relative px-4 pb-8 pt-8 sm:px-6 sm:pb-10 sm:pt-10 lg:px-10">
-          <div className="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:gap-x-7">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-[0.32em] text-ember">
-                <span className="h-px w-8 bg-ember" />
+              <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-wider text-ember sm:tracking-[0.32em]">
+                <span className="hidden h-px w-8 bg-ember sm:block" />
                 OPERATOR DOSSIER · 作战档案
               </div>
               <h1 className="mt-3 font-display text-4xl font-bold uppercase leading-[0.95] tracking-[0.03em] text-ink sm:text-5xl">
                 <GradientText>个人档案</GradientText>
               </h1>
-              <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-                完善作战身份信息，队长与队友可据此判断定位与实力。改动即时同步到战队阵容与自由人市场。
-              </p>
+            </div>
+            <AstraMedal userId={user.id} />
+            <div className="col-span-2 row-start-2 sm:col-span-1 sm:col-start-1">
+              {!approved && (
+                <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
+                  完善作战身份信息，队长与队友可据此判断定位与实力。改动即时同步到战队阵容与自由人市场。
+                </p>
+              )}
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Badge tone={isAdmin(user) ? "ember" : "ion"}>{isAdmin(user) ? "赛事裁判" : "注册玩家"}</Badge>
                 <Badge tone="muted">{user.username}</Badge>
@@ -751,23 +842,6 @@ export default function Profile() {
                 <Badge tone={user.rankScreenshotUrl && user.historyRankScreenshotUrl ? "success" : "muted"}>
                   {user.rankScreenshotUrl && user.historyRankScreenshotUrl ? "段位凭证已上传" : "段位凭证待补齐"}
                 </Badge>
-              </div>
-            </div>
-
-            <div className="grid w-full grid-cols-2 gap-px border border-line/60 bg-line/40 lg:max-w-md">
-              <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">所属战队</div>
-                <CountUp
-                  to={teams.length}
-                  className="mt-1 block font-display text-2xl font-bold leading-none text-ion tabular-nums"
-                />
-              </div>
-              <div className="bg-void/80 px-4 py-3.5">
-                <div className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">战队人数</div>
-                <CountUp
-                  to={teammateCount}
-                  className="mt-1 block font-display text-2xl font-bold leading-none text-flare tabular-nums"
-                />
               </div>
             </div>
           </div>
@@ -910,25 +984,36 @@ export default function Profile() {
                 {user.rankScreenshotUrl && user.historyRankScreenshotUrl ? "已上传" : "待补齐"}
               </Badge>
             </div>
-            <RankMedalWall
-              best={normalizeRank(user.bestRankTier) || normalizeRank(user.rankTier)}
-              className="mt-3"
-            />
-            <div className="mt-3 space-y-3">
-              <RankShot title="上赛季排位" url={user.rankScreenshotUrl} />
-              <RankShot title="历史段位" url={user.historyRankScreenshotUrl ?? ""} />
-            </div>
-            <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
-              两张图随「保存档案」写入资料
-            </p>
+            {approved ? (
+              <details className="mt-3 border-t border-line/70">
+                <summary className="cursor-pointer pt-3 text-sm text-muted hover:text-ink">查看段位截图</summary>
+                <div className="mt-3 space-y-3">
+                  <RankShot title="上赛季排位" url={user.rankScreenshotUrl} />
+                  <RankShot title="历史段位" url={user.historyRankScreenshotUrl ?? ""} />
+                </div>
+              </details>
+            ) : (
+              <>
+                <div className="mt-3 space-y-3">
+                  <RankShot title="上赛季排位" url={user.rankScreenshotUrl} />
+                  <RankShot title="历史段位" url={user.historyRankScreenshotUrl ?? ""} />
+                </div>
+                <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.14em] text-muted/70">
+                  两张图随「保存档案」写入资料
+                </p>
+              </>
+            )}
           </Card>
 
           {/* 账号安全放最后：改密是低频操作，不该压住段位凭证 */}
-          <AccountSecurityCard />
+          {!approved && <AccountSecurityCard />}
         </div>
 
         <div className="space-y-6 lg:col-span-8">
-          <ProfileForm user={user} />
+          <ProfileForm
+            key={`${user.id}-${approved}`}
+            user={user}
+          />
           <MyOverstatCard />
           <MyMercenaryCard available={Boolean(user.mercenaryAvailable)} />
         </div>

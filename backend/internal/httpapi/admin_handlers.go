@@ -328,6 +328,12 @@ func (h *adminHandler) tournaments(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	c.Header("Cache-Control", "private, no-store")
+	if h.svc.RequirePermissionForUser(currentUser(c), service.PermTournamentsUpdate) != nil {
+		for _, item := range items {
+			item.CaptainQQGroup = ""
+		}
+	}
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 

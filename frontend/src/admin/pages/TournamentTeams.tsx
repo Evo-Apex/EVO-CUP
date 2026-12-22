@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 
-import { AdminStatsStrip } from "@/admin/components/AdminStats";
+import { Dialog } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { TeamManagePanel } from "@/admin/components/TeamManageDialog";
 import { TournamentPicker } from "@/admin/components/TournamentPicker";
 import {
@@ -8,94 +11,87 @@ import {
   useSelectedTournament,
   useTournamentOptions,
 } from "@/admin/components/tournamentSelection";
-
-import {
-  AdminTabs,
-  EmptyBlock,
-  Meta,
-  PageHeader,
-  Panel,
-  SkeletonRows,
-  TableWrap,
-} from "../components/AdminKit";
+import { AdminTabs, EmptyBlock, PageHeader, Panel, SkeletonRows } from "../components/AdminKit";
 import { Registrations } from "./Registrations";
+import { TeamRoster } from "../components/TeamRoster";
 
-type Tab = "registrations" | "teams";
-
-/**
- * 赛事战队管理页（波 P7 合并，波 P18 重做选择器，波 P19 抽共享，波 P20 布局重设计）：
- *
- * 波 P20 布局诊断：原来选择器占内容区一条全宽横栏、标签是浮在中间的方框按钮，
- * 两个页面级控件挤在同一片中间区域，观感断裂。重设计后——
- * - **选择器进页头动作区**（右上，紧凑）：「在看哪场赛事」是页头语境，回到标题行；
- *   Meta（共 N 场 · 进行中 N）走页头 meta 槽。
- * - **标签改下划线标签栏**（AdminTabs，左对齐 ember 下划线）：内容区视图切换的标准位。
- * - 中间那条全宽选择栏消失，内容区直接顶上来。
- *
- * 选中态走 tournamentSelection 的全局存储 + localStorage，与用户成绩管理页共享。
- */
-export default function TournamentTeams() {
-  const [tab, setTab] = useState<Tab>("registrations");
+export default function TournamentTeams({ canEditGroup }: { canEditGroup: boolean }) {
+  const [params, setParams] = useSearchParams();
   const [selected, setSelected] = useSelectedTournament();
   const { items, loading } = useTournamentOptions();
-  const current = items.find((item) => item.id === selected) ?? null;
+  const [dirty, setDirty] = useState(false);
+  const navigate = useNavigate();
+  const [pendingChange, setPendingChange] = useState<(() => void) | null>(null);
+  function changeView(action: () => void) {
+    if (dirty) setPendingChange(() => action);
+    else action();
+  }
+  const requested = params.get("event");
+  // 显式指定的赛事失效时不能静默跳到另一场。
+  const current = requested
+    ? items.find((item) => item.id === requested)
+    : items.find((item) => item.id === selected) ?? items.find((item) => !isFinished(item.status)) ?? items[0];
+  const manual = current?.kind !== "community" && current?.entryMode === "teams";
+  const editing = manual && !current?.rosterPublished && ["registering", "checkin"].includes(current?.status ?? "");
+  const tab = params.get("tab") === "review" ? "review" : editing && params.get("tab") === "changes" ? "changes" : "roster";
 
-  // 默认选中第一场进行中的赛事；一场进行中的都没有时退回列表第一场。
-  // 存储里的选择还活着（且仍有效）就不动它——跨页面带过来的上下文优先。
   useEffect(() => {
-    if (selected && items.some((item) => item.id === selected)) return;
-    const first = items.find((item) => !isFinished(item.status)) ?? items[0];
-    if (first) setSelected(first.id);
-  }, [selected, items, setSelected]);
+    if (!current) return;
+    if (current.id !== selected) setSelected(current.id);
+    if (!requested) setParams({ event: current.id, tab }, { replace: true });
+  }, [current?.id, requested, selected, setSelected, setParams, tab]);
 
-  const activeCount = items.filter((item) => !isFinished(item.status)).length;
+  if (loading) return <SkeletonRows />;
+  const back = <Link to="/admin/tournaments" onClick={(e) => {
+    if (!dirty || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    changeView(() => navigate("/admin/tournaments"));
+  }} className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
+    <ArrowLeft size={16} /> 返回赛事列表
+  </Link>;
+  if (!current) return <Panel>{back}<EmptyBlock title="未找到这场赛事" /></Panel>;
 
   return (
     <div className="space-y-4">
+      {back}
       <PageHeader
-        eyebrow="运营"
-        title="赛事战队管理"
-        description="上方选赛事（官方 / 社区 × 进行中 / 已结束分段、可搜索），下面两个标签共用这个选择：报名与审核走审核 / 递补 / 移出 / 批量，战队名单搜队直接放进 confirmed 报名。"
+        eyebrow="赛事管理"
+        title={current.title}
         actions={
-          <div className="w-72">
-            <TournamentPicker items={items} value={current?.id ?? ""} onChange={setSelected} />
+          <div className="w-full sm:w-72">
+            <TournamentPicker items={items} value={current.id} onChange={(event) => {
+              if (event !== current.id) changeView(() => setParams({ event, tab }));
+            }} />
           </div>
         }
-        meta={
-          <>
-            <span>
-              共 <span className="text-ink">{items.length}</span> 场 · 进行中{" "}
-              <span className="text-ink">{activeCount}</span>
-            </span>
-          </>
-        }
       />
-
-      <AdminStatsStrip variant="tournaments" />
-
       <AdminTabs
         tabs={[
-          { key: "registrations", label: "报名与审核" },
-          { key: "teams", label: "战队名单" },
+          { key: "review", label: "报名审核" },
+          { key: "roster", label: "参赛名单" },
+          ...(editing ? [{ key: "changes", label: "退赛与资格处理" }] : []),
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={(next) => {
+          if (tab !== next) changeView(() => setParams({ event: current.id, tab: next }, { replace: true }));
+        }}
       />
-
-      {tab === "registrations" ? (
-        <Registrations tournamentId={current?.id ?? ""} />
-      ) : current ? (
-        <TeamManagePanel tournament={current} />
-      ) : loading ? (
-        <Panel>
-          <TableWrap>
-            <SkeletonRows rows={4} />
-          </TableWrap>
-        </Panel>
+      {tab === "review" ? (
+        <TeamManagePanel key={current.id} tournament={current} />
+      ) : editing && tab === "roster" ? (
+        <TeamRoster key={current.id} tournament={current} canEditGroup={canEditGroup} onDirtyChange={setDirty} changeView={changeView} />
       ) : (
-        <Panel>
-          <EmptyBlock title="还没有赛事" hint="先在赛事管理里建一场赛事" />
-        </Panel>
+        <Registrations key={current.id} tournamentId={current.id} manual={manual} />
+      )}
+      {pendingChange && (
+        <Dialog open title="正选勾选尚未保存" description={current.title}
+          onOpenChange={() => setPendingChange(null)}
+          footer={<>
+            <Button variant="outline" onClick={() => setPendingChange(null)}>继续编辑</Button>
+            <Button onClick={() => { setPendingChange(null); pendingChange(); }}>放弃本次更改</Button>
+          </>}>
+          <p className="text-sm text-muted">继续操作会丢失本次勾选。要保留更改，请返回并保存草稿。</p>
+        </Dialog>
       )}
     </div>
   );

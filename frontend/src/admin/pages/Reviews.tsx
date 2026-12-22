@@ -1,5 +1,5 @@
 /**
- * 审核管理：选手资料审核 + 战队资料审核收进一页两个标签。
+ * 审核管理：选手和战队资料审核。勋章管理独立于两类审核，不写入审核结果。
  *
  * 选手走 /admin/player-verifications（通过 / 驳回 / 要求补充三动作），
  * 战队走 /admin/teams 的 verifyStatus / verifyNote 两个字段——「要求补充」
@@ -10,11 +10,13 @@
  */
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, RefreshCw, Search, UserCheck, Users } from "lucide-react";
+import { BadgeCheck, Medal, RefreshCw, Search, UserCheck, Users } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { AdminOverstatForm, OverstatClaimsPanel, useOverstatClaims } from "@/admin/components/OverstatClaims";
 import { PlayerVerificationPanel, PrevNoteBlock } from "@/admin/components/PlayerVerificationPanel";
+import { MedalManager } from "@/admin/components/MedalManager";
 import { refreshElo } from "@/admin/components/elo/shared";
 import { TeamLogo } from "@/components/hud";
 import { Badge } from "@/components/ui/badge";
@@ -45,14 +47,18 @@ type Tab = "players" | "teams";
 
 type BulkAction = "approve" | "reject" | "request-info";
 
-const TABS: { value: Tab; label: string; icon: typeof UserCheck }[] = [
+const TABS: { value: Tab | "medals"; label: string; icon: typeof UserCheck }[] = [
   { value: "players", label: "选手审核", icon: UserCheck },
   { value: "teams", label: "战队审核", icon: Users },
+  { value: "medals", label: "勋章管理", icon: Medal },
 ];
 
-export default function Reviews() {
+export default function Reviews({ canManageUsers }: { canManageUsers: boolean }) {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<Tab>("players");
+  const [params, setParams] = useSearchParams();
+  const showMedals = canManageUsers;
+  const requested = params.get("tab");
+  const tab = requested === "medals" && showMedals ? "medals" : requested === "teams" ? "teams" : "players";
   const [teamStatus, setTeamStatus] = useState("pending");
   const [teamKeyword, setTeamKeyword] = useState("");
   // Overstat 待确认账号：页签角标把它和选手审核一起算（同一页处理）。
@@ -139,15 +145,23 @@ export default function Reviews() {
       <PageHeader
         eyebrow="ops"
         title="审核管理"
-        description="选手资料与战队资料的审核队列：通过 / 拒绝 / 要求补充，支持多选批量。"
+        description={tab === "medals"
+          ? "选择勋章，查看获章选手或调整授予记录。"
+          : "选手资料与战队资料的审核队列：通过 / 拒绝 / 要求补充，支持多选批量。"}
         actions={
-          <div className="flex items-center gap-1.5">
-            {TABS.map((item) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {TABS.filter((item) => item.value !== "medals" || showMedals).map((item) => (
               <Button
                 key={item.value}
                 variant={tab === item.value ? "primary" : "ghost"}
                 size="sm"
-                onClick={() => setTab(item.value)}
+                aria-pressed={tab === item.value}
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  if (item.value === "players") next.delete("tab");
+                  else next.set("tab", item.value);
+                  setParams(next, { replace: true });
+                }}
               >
                 <item.icon className="mr-1.5 h-4 w-4" />
                 {item.label}
@@ -162,7 +176,9 @@ export default function Reviews() {
         }
       />
 
-      {tab === "players" ? (
+      {tab === "medals" ? (
+        <MedalManager />
+      ) : tab === "players" ? (
         <div className="space-y-4">
           {/* 选手审核用 Users 页同款旧界面：PlayerVerificationPanel 单一来源，bulk 开多选批量。 */}
           <AdminOverstatForm />

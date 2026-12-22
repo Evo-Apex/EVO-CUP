@@ -12,6 +12,7 @@ import { Label, Select } from "@/components/ui/form";
 import { RegStatusBadge, TeamLogo } from "@/components/hud";
 import { MIN_PLAYERS_TO_REGISTER, registrableCount } from "@/features/mercenary/shared";
 import { RegistrationFormDialog } from "@/features/tournament/RegistrationFormDialog";
+import { registrationNotice, registrationOpen } from "./registrationNotice";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
 import { api, qk } from "@/lib/api";
 import { entryModeOf, entrySlots } from "@/lib/entry_slots";
@@ -73,7 +74,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   const teams = teamsQuery.data?.items ?? [];
   const myTeam = registration?.team ? teams.find((item) => item.id === registration.team?.id) : null;
   // 波 P24：单人报名的「队」就是本人专属单人队，本人天然是队长（退赛 / 看房间码同权）。
-  const isCaptain = Boolean(registration?.solo) || myTeam?.captainId === user?.id;
+  const isCaptain = Boolean(registration?.solo || (myTeam && user && myTeam.captainId === user.id));
   const captainTeams = teams.filter((team) => team.captainId === user?.id);
 
   useEffect(() => {
@@ -89,6 +90,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["tournament"] });
     void queryClient.invalidateQueries({ queryKey: ["standings"] });
+    void queryClient.invalidateQueries({ queryKey: ["me", "registrations"] });
     void queryClient.invalidateQueries({ queryKey: qk.myTeams() });
   };
 
@@ -163,9 +165,54 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
     );
   }
 
+  const notice = registration && registrationNotice(registration, tournament);
+  const soloDialog = (
+    <Dialog
+      open={soloOpen && (!registration || (isCaptain && registration.solo === true && Boolean(notice?.action)))}
+      onOpenChange={setSoloOpen}
+      title={notice?.action ?? "单人报名"}
+      description={notice?.detail ?? "没有队也能报，以个人身份进报名池。"}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => setSoloOpen(false)}>
+            取消
+          </Button>
+          <Button disabled={soloMutation.isPending} onClick={() => soloMutation.mutate()}>
+            {soloMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            确认报名
+          </Button>
+        </>
+      }
+    >
+      <p className="text-sm leading-relaxed text-muted">
+        以
+        <span className="mx-1 font-display text-ink">
+          {user?.nickname || user?.username || "你"}
+        </span>
+        的身份提交报名？
+      </p>
+    </Dialog>
+  );
+
   /* ---------- 已有报名 ---------- */
   if (registration) {
     const team = registration.team;
+    const inactive = registration.status === "withdrawn" || registration.status === "disqualified";
+    const metal = tournament.metalExemptionEnabled && !registration.solo && registration.slot !== "substitute";
+    const manualReview = metal && (registration.manualReviewRequired ||
+      registration.reviewStatus === "rejected" || registration.reviewStatus === "info_requested");
+    const metalPending = Boolean(metal && registration.status === "pending" && registration.reviewStatus === "pending");
+    const metalReviewDetail = manualReview
+      ? "退回修改后需人工复核，即使全员有免审资格也不例外。"
+      : "赛管只需复核未获免审的选手。";
+    const canWithdraw = !inactive && isCaptain && tournament.status === "registering";
+    const canChangeRoster = !notice && !registration.solo && registrationOpen(tournament) &&
+      (registration.status === "pending" || registration.status === "confirmed") &&
+      (registration.reviewStatus === "approved" || !registration.reviewStatus || metalPending);
+    const submitLabel = notice?.action ?? (canChangeRoster ? "换人重交" : null);
+    const canSubmit = isCaptain && Boolean(submitLabel);
+    const awaitingSelection = registration.status === "pending" && registration.reviewStatus === "approved";
+    const substitute = registration.status === "confirmed" && registration.slot === "substitute";
     // 2026-12-15 起取消签到：已确认的队伍到开赛前 5 分钟就能拿房间码。
     const canFetchRoomCode = registration.status === "confirmed" && tournament.roomCodeUnlocked;
     const badges = registration.seasonBadges ?? [];
@@ -181,18 +228,28 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
         <CardHeader>
           <div className="flex items-start justify-between gap-2">
             <CardTitle>我的报名</CardTitle>
-            <RegStatusBadge status={registration.status} />
+            {notice ? (
+              <Badge tone={notice.tone}>{notice.label}</Badge>
+            ) : awaitingSelection ? (
+              <Badge tone="ion">{registration.metalAutoApproved ? "金属杯免审 · 待选" : "审核通过 · 待选"}</Badge>
+            ) : metalPending ? (
+              <Badge tone="warning">审核中</Badge>
+            ) : substitute ? (
+              <Badge tone="muted">替补席</Badge>
+            ) : (
+              <RegStatusBadge status={registration.status} />
+            )}
           </div>
           <CardDescription>
-            {registration.status === "waitlist"
-              ? "候补中，顺位递补。"
-              : registration.status === "confirmed"
-                ? "已确认，开赛前 5 分钟在这里看房间码。"
-                : registration.status === "disqualified"
-                  ? "已被取消资格，请联系裁判。"
-                  : registration.status === "withdrawn"
-                    ? "已退出，席位已释放。"
-                    : "已进报名池，名单确定后公布。"}
+            {notice ? notice.detail
+              : awaitingSelection && registration.metalAutoApproved ? "本场阵容已自动通过审核，正选名单由赛管另行确定。"
+              : metalPending ? metalReviewDetail
+              : awaitingSelection ? "报名材料已通过审核，尚未入选正选或候补，请等待赛事组确定名单。"
+              : substitute ? "当前为替补席，请等待赛事组安排。"
+              : registration.status === "waitlist" ? "候补中，顺位递补。"
+              : registration.status === "confirmed" ? "已确认，开赛前 5 分钟在这里看房间码。"
+              : "已进报名池，名单确定后公布。"}
+            {notice?.reason && <span className="mt-1 block whitespace-pre-wrap break-words text-ink">{notice.reason}</span>}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -218,7 +275,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           <div className="grid grid-cols-2 gap-2">
             <InfoCell
               label="候补位次"
-              value={registration.waitlistPos > 0 ? `#${registration.waitlistPos}` : "—"}
+              value={registration.status === "waitlist" && registration.waitlistPos > 0 ? `#${registration.waitlistPos}` : "—"}
               accent="text-flare"
             />
             <InfoCell label="报名截止" value={formatDateTime(tournament.registrationClosesAt)} />
@@ -306,7 +363,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             </div>
           ) : null}
 
-          <div className="space-y-2 border border-line/70 bg-black/25 p-3">
+          <div hidden={inactive} className="space-y-2 border border-line/70 bg-black/25 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                 房间码
@@ -357,70 +414,37 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
                 </span>
               </div>
             ) : (
-              <p className="text-xs leading-relaxed text-muted">开赛前 5 分钟解锁。</p>
+              <p className="text-xs leading-relaxed text-muted">仅确认参赛后可在开赛前 5 分钟获取房间码。</p>
             )}
           </div>
 
-          {/* 审核维度（波 L）：开了审核闸的赛事，把审核进度与补充说明摆给队长看。 */}
-          {registration.reviewStatus === "pending" ? (
+          {!inactive && !metalPending && registration.reviewStatus === "pending" ? (
             <p className="border border-ion/30 bg-ion/[0.06] px-3 py-2 text-xs leading-relaxed text-ion">
               材料审核中，结果会通知你。
             </p>
           ) : null}
-          {registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected" ? (
-            <div
-              className={cn(
-                "border px-3 py-2 text-xs leading-relaxed",
-                registration.reviewStatus === "rejected"
-                  ? "border-ember/30 bg-ember/[0.06] text-ember"
-                  : "border-flare/30 bg-flare/[0.06] text-flare",
-              )}
+          {canSubmit && canChangeRoster && registration.reviewStatus === "approved" ? (
+            <p className="border border-line/70 bg-panel-2/40 px-3 py-2 text-xs leading-relaxed text-muted">
+              {manualReview ? "换人重交后仍需人工复核。"
+                : metal ? "换人重交后，系统会按新阵容重新判断免审资格。"
+                : "队员有变？换人后重新提交，会再走一轮审核。"}
+            </p>
+          ) : null}
+          {canSubmit && (
+            <Button
+              variant="secondary"
+              className="w-full"
+              onClick={() => registration.solo ? setSoloOpen(true) : setFormOpen(true)}
             >
-              <p>
-                {registration.reviewStatus === "rejected"
-                  ? "审核未通过，补齐材料后重新提交。"
-                  : "材料需要补充，补交后重新提交。"}
-              </p>
-              {registration.reviewNote ? (
-                <p className="mt-1 text-muted">工作人员说明：{registration.reviewNote}</p>
-              ) : null}
-            </div>
-          ) : null}
-          {/* 波 P12：换人重交——审核已通过但队员有变，赛前队长可改阵容重交，
-              重新进审核队列（席位保住，开赛打过之后名单冻结）。
-              波 P26 修：免审核赛事 reviewStatus 是空串（models.go「空串 = 没开闸」），
-              老条件只认 approved，免审核赛的换人重交入口整个隐身——空串视同 approved。 */}
-          {registration.reviewStatus === "approved" &&
-          isCaptain &&
-          !registration.solo &&
-          (tournament.status === "registering" || tournament.status === "checkin") ? (
-            <div className="border border-line/70 bg-panel-2/40 px-3 py-2 text-xs leading-relaxed text-muted">
-              <p>队员有变？换人后重新提交，会再走一轮审核。</p>
-            </div>
-          ) : null}
-          {registration.status === "withdrawn" && registration.reviewNote ? (
-            <div className="border border-line px-3 py-2 text-xs leading-relaxed text-muted">
-              移出说明：{registration.reviewNote}
-            </div>
-          ) : null}
-          {((registration.reviewStatus === "info_requested" || registration.reviewStatus === "rejected") ||
-            ((registration.reviewStatus === "approved" || registration.reviewStatus === "") &&
-              !registration.solo &&
-              (tournament.status === "registering" || tournament.status === "checkin"))) &&
-          isCaptain ? (
-            <Button variant="secondary" className="w-full" onClick={() => setFormOpen(true)}>
-              {registration.reviewStatus === "info_requested" ||
-              registration.reviewStatus === "rejected"
-                ? "重新提交报名"
-                : "换人重交"}
+              {submitLabel}
             </Button>
-          ) : null}
+          )}
 
-          {!isCaptain ? (
+          {!inactive && !isCaptain && tournament.status === "registering" ? (
             <p className="text-xs leading-relaxed text-muted">仅队长可退赛。</p>
           ) : null}
 
-          {tournament.status === "registering" && isCaptain ? (
+          {canWithdraw ? (
             <Button
               variant="outline"
               className="w-full"
@@ -432,12 +456,14 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           ) : null}
         </CardContent>
 
-        {/* 波 P4：重交对话框原先只挂在未报名分支，「已有报名」分支的重新提交按钮
-            setFormOpen(true) 之后没有 dialog 监听——点了毫无反应。补挂在这支。 */}
+        {registration.solo && soloDialog}
         <RegistrationFormDialog
-          open={formOpen}
+          open={formOpen && canSubmit && !registration.solo}
           onOpenChange={setFormOpen}
           tournamentId={tournament.id}
+          metalReview={metal ? (manualReview ? "manual" : "auto") : undefined}
+          previousRoster={metal && !inactive ? roster : undefined}
+          requireChange={Boolean(metal && canChangeRoster)}
           mercenaryEnabled={Boolean(tournament.mercenaryEnabled)}
           minAverageElo={tournament.minAverageElo ?? 0}
           team={myTeam ?? null}
@@ -445,10 +471,10 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
         />
 
         <Dialog
-          open={withdrawOpen}
+          open={withdrawOpen && canWithdraw}
           onOpenChange={setWithdrawOpen}
           title="退出报名"
-          description="退出后名额释放，无法撤回。"
+          description="退出后保留报名记录，报名仍开放时可以重新报名。"
           footer={
             <>
               <Button variant="secondary" onClick={() => setWithdrawOpen(false)}>
@@ -496,8 +522,10 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
       : selectedTeam.verifyStatus !== "approved"
         ? "战队还没通过赛事组审核，通过后才能报名。"
         : null;
+  const metalClosed = tournament.metalExemptionEnabled && !registrationOpen(tournament);
+  const openForTeams = tournament.status === "registering" && !metalClosed;
   const canRegister =
-    tournament.status === "registering" &&
+    openForTeams &&
     Boolean(selectedTeam) &&
     enoughPlayers &&
     !teamBlock;
@@ -527,7 +555,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
       <CardHeader>
         <CardTitle>报名通道</CardTitle>
         <CardDescription>
-          {tournament.status === "registering"
+          {openForTeams
             ? `${formatDateTime(tournament.registrationClosesAt)} 截止。`
             : `当前状态「${statusLabel(tournament.status)}」，报名已关闭。`}
         </CardDescription>
@@ -631,7 +659,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
               }}
             >
               <Ticket className="h-4 w-4" />
-              {tournament.status === "registering" ? "提交报名" : "报名已关闭"}
+              {openForTeams ? "提交报名" : "报名已关闭"}
             </Button>
 
             <p className="text-center font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
@@ -641,9 +669,10 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             {soloBlock}
 
             <RegistrationFormDialog
-              open={formOpen}
+              open={formOpen && !metalClosed}
               onOpenChange={setFormOpen}
               tournamentId={tournament.id}
+              metalReview={tournament.metalExemptionEnabled ? "auto" : undefined}
               mercenaryEnabled={Boolean(tournament.mercenaryEnabled)}
               minAverageElo={tournament.minAverageElo ?? 0}
               team={selectedTeam}
@@ -652,31 +681,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           </>
         )}
 
-        <Dialog
-          open={soloOpen}
-          onOpenChange={setSoloOpen}
-          title="单人报名"
-          description="没有队也能报，以个人身份进报名池。"
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setSoloOpen(false)}>
-                取消
-              </Button>
-              <Button disabled={soloMutation.isPending} onClick={() => soloMutation.mutate()}>
-                {soloMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                确认报名
-              </Button>
-            </>
-          }
-        >
-          <p className="text-sm leading-relaxed text-muted">
-            以
-            <span className="mx-1 font-display text-ink">
-              {user?.nickname || user?.username || "你"}
-            </span>
-            的身份提交报名？
-          </p>
-        </Dialog>
+        {soloDialog}
 
         {/* 波 P25：混合形态队长岔路——带战队参赛占 3 人，单人参赛占 1 人（队伍席位解放）。 */}
         <Dialog

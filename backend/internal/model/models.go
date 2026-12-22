@@ -591,7 +591,8 @@ type Tournament struct {
 	// ReviewRequired 报名审核闸（波 L）：低段位赛要人工过队长材料。
 	// 开了之后队长侧新报名先落「待审核」且不占名额，后台 review-approve
 	// 之后才向分配器要位置；驳回 / 要求补充可由队长原地重新提交。
-	ReviewRequired bool `gorm:"not null;default:false" json:"reviewRequired"`
+	ReviewRequired        bool `gorm:"not null;default:false" json:"reviewRequired"`
+	MetalExemptionEnabled bool `gorm:"not null;default:false" json:"metalExemptionEnabled"`
 	// RegistrationMode 报名关闭方式（波 P16）：fill = 报满自动截止（波 P11 老行为，
 	// 单向门）；deadline = 只在截止时间关——报满转候补，审核剔除释放席位后
 	// 后面的人还能继续报、候补还能继续补，不会一刀切到「报名截止」。
@@ -604,6 +605,8 @@ type Tournament struct {
 	// 报满 1/20 的压迫感会劝退队伍，池子先收人，管理员事后圈定名单再公布。
 	// 管理员圈完名单按「公布名单」后写时间戳，名单 + 候补对外可见。
 	RosterPublishedAt *time.Time `json:"rosterPublishedAt"`
+	// 不随报名、邀请等关联赛事序列化，群号只能由授权视图单独返回。
+	CaptainQQGroup string `gorm:"column:captain_qq_group;size:12;not null;default:''" json:"-"`
 	// PublicTeamSlots 公开报名名额（波 P24）：0 = 不限（跟 MaxTeams 一样）。
 	// 例：MaxTeams=20、PublicTeamSlots=15 → 公开池子圈正选最多 15 支，
 	// 剩下 5 格留给后台直接添加的自己人（adminRegisterTeam 仍按 MaxTeams 判位）。
@@ -705,14 +708,17 @@ type Registration struct {
 	Roster                []RosterEntry `gorm:"serializer:json;type:jsonb" json:"roster"`
 	// 审核维度（波 L）：与 Status 分开记——Status 是名额口径（占不占位），
 	// ReviewStatus 是人工审核口径。空串 = 本场没开审核闸，历史报名一律这个值。
-	ReviewStatus string      `gorm:"size:16;not null;default:'';index" json:"reviewStatus"`
-	ReviewNote   string      `gorm:"size:200" json:"reviewNote"`
-	ReviewedBy   string      `gorm:"size:36" json:"reviewedBy"`
-	ReviewedAt   *time.Time  `json:"reviewedAt"`
-	CreatedAt    time.Time   `json:"createdAt"`
-	UpdatedAt    time.Time   `json:"updatedAt"`
-	Team         *Team       `gorm:"foreignKey:TeamID" json:"team,omitempty"`
-	Tournament   *Tournament `gorm:"foreignKey:TournamentID" json:"tournament,omitempty"`
+	ReviewStatus string `gorm:"size:16;not null;default:'';index" json:"reviewStatus"`
+	// 区分自动免审、人工通过。赛管退回后再次提交也不能绕过复核。
+	MetalAutoApproved    bool        `gorm:"not null;default:false" json:"metalAutoApproved"`
+	ManualReviewRequired bool        `gorm:"not null;default:false" json:"manualReviewRequired"`
+	ReviewNote           string      `gorm:"size:200" json:"reviewNote"`
+	ReviewedBy           string      `gorm:"size:36" json:"reviewedBy"`
+	ReviewedAt           *time.Time  `json:"reviewedAt"`
+	CreatedAt            time.Time   `json:"createdAt"`
+	UpdatedAt            time.Time   `json:"updatedAt"`
+	Team                 *Team       `gorm:"foreignKey:TeamID" json:"team,omitempty"`
+	Tournament           *Tournament `gorm:"foreignKey:TournamentID" json:"tournament,omitempty"`
 }
 
 // 报名审核状态：Registration.ReviewStatus 的取值（波 L）。

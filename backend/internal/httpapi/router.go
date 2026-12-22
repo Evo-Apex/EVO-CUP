@@ -115,6 +115,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/tournaments/:id/mercenaries", tournaments.mercenaries)
 	api.GET("/tournaments/:id/elo-standings", tournaments.eloStandings)
 	api.GET("/players/:id", players.profile)
+	api.GET("/players/:id/laurels", players.laurels)
+	api.GET("/players/:id/metal-medal", players.metalMedal)
 	api.GET("/players/:id/elo-history", players.eloHistory)
 
 	// 转会：大厅公开只读，池子与报价需要登录
@@ -189,6 +191,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.PATCH("", auth.updateProfile)
 	me.PATCH("/password", auth.changePassword)
 	me.GET("/teams", teams.mine)
+	me.GET("/captain-qq-groups", tournaments.captainQQGroups)
 	me.GET("/registrations", tournaments.myRegistrations) // 波 P29：参与的赛事（我的报名 + 赛事快照）
 	me.GET("/lft", lft.me)
 	me.PUT("/lft", lft.upsert)
@@ -347,6 +350,10 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/teams/:id/suspend", adminTeam.suspendTeam)
 	admin.POST("/teams/:id/resume", adminTeam.resumeTeam)
 	admin.GET("/player-verifications", adminVerify.list)
+	admin.GET("/laurels", players.laurelReview)
+	admin.GET("/metal-medals", players.metalMedals)
+	admin.PATCH("/metal-medals/:id", players.adjustMetalMedal)
+	admin.PATCH("/laurels/:id", players.adjustLaurel)
 	admin.PATCH("/player-verifications/:id", adminVerify.review)
 	admin.GET("/transfers", transfers.adminList)
 	admin.GET("/mercenary-loans", merc.adminList)
@@ -385,6 +392,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/tournaments/:id/registrations", adminMgr.adminRegisterTeam)
 	// 波 P23：圈完名单按「公布名单」，名单 + 候补对外可见；撤回回到只露摘要。
 	admin.POST("/tournaments/:id/roster-publish", adminMgr.rosterPublish)
+	admin.GET("/tournaments/:id/team-roster", adminMgr.teamRoster)
+	admin.PUT("/tournaments/:id/team-roster", adminMgr.saveTeamRoster)
+	admin.POST("/tournaments/:id/team-roster/publish", adminMgr.publishTeamRoster)
 	// 批量判罚 / 审计检索 / 今日待办：后台运营三件套
 	admin.POST("/registrations/actions", adminExtra.registrationBulkAction)
 	admin.GET("/audit/filtered", adminExtra.auditFiltered)

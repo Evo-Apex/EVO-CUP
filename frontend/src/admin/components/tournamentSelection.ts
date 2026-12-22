@@ -19,6 +19,10 @@ export interface TourOption {
   startsAt: string;
   /** 官方自办 / 社区申请。 */
   kind: string;
+  entryMode?: string;
+  rosterPublished?: boolean;
+  captainQqGroup?: string;
+  reviewRequired?: boolean;
 }
 
 /** 进行中的状态集合：其余（finished/cancelled）算已结束。 */
@@ -79,6 +83,10 @@ export function useTournamentOptions() {
     status: item.status,
     startsAt: item.startsAt ?? "",
     kind: item.kind ?? "official",
+    entryMode: item.entryMode ?? "teams",
+    rosterPublished: item.rosterPublished,
+    captainQqGroup: item.captainQqGroup,
+    reviewRequired: item.reviewRequired,
   }));
   return { items, loading: query.isLoading };
 }

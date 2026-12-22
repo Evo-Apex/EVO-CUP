@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm, type SetValueConfig } from "react-hook-form";
+import { CaptainQqGroupField, captainQqGroupField } from "../components/CaptainQqGroupField";
 import {
   CalendarClock,
   ClipboardList,
@@ -35,7 +36,6 @@ import { StartTimePicker, ceilToQuarter } from "@/components/StartTimePicker";
 import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
 import { AdminStatsStrip } from "@/admin/components/AdminStats";
-import { TeamManageDialog } from "@/admin/components/TeamManageDialog";
 import {
   TOURNAMENT_KINDS,
   TOURNAMENT_MODES,
@@ -272,8 +272,8 @@ const createSchema = z
     }),
     /** 雇佣兵开关：只影响报名校验，建赛时一次定死。 */
     mercenaryEnabled: z.boolean(),
-    /** 报名审核闸（波 L）：低段位赛先审后占位。 */
     reviewRequired: z.boolean(),
+    metalExemptionEnabled: z.boolean(),
     /** 报名关闭方式（波 P16）：fill 报满即停 / deadline 截止时间。 */
     registrationMode: z.enum(["fill", "deadline"]),
     /** 显式报名截止时间（波 P16）：空串 = 开赛前 3 小时。 */
@@ -293,6 +293,7 @@ const createSchema = z
       .max(20, "最多 20 局")
       .optional(),
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+    captainQqGroup: captainQqGroupField,
     /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
     map: z.string().max(48, "地图 id 最多 48 个字符"),
     /** 队伍名额（波 P24）：自定义总队数，缺省跟模式默认。 */
@@ -369,6 +370,7 @@ const editSchema = z
     }),
     mercenaryEnabled: z.boolean(),
     reviewRequired: z.boolean(),
+    metalExemptionEnabled: z.boolean(),
     registrationMode: z.enum(["fill", "deadline"]),
     registrationDeadline: z.string(),
     kind: z.enum(["official", "community"]),
@@ -378,6 +380,7 @@ const editSchema = z
       .min(1, "请选择开赛时间")
       .refine((value) => !Number.isNaN(new Date(value).getTime()), "开赛时间格式无效"),
     roomCode: z.string().trim().max(40, "房间码最多 40 个字符"),
+    captainQqGroup: captainQqGroupField,
     /** 地图（波 P10）：模式白名单里的 id，空串 = 不选。 */
     map: z.string().max(48, "地图 id 最多 48 个字符"),
     /** 队伍名额（波 P24）：与创建对话框同口径，存量赛事也能改。 */
@@ -483,12 +486,14 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
 interface EditSnapshot {
   title: string;
   description: string;
+  captainQqGroup: string;
   brand: string;
   format: string;
   kind: string;
   mode: string;
   mercenaryEnabled: boolean;
   reviewRequired: boolean;
+  metalExemptionEnabled: boolean;
   registrationMode: "fill" | "deadline";
   registrationDeadline: string;
   startsAtLocal: string;
@@ -501,6 +506,7 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
   return {
     title: tournament?.title ?? "",
     description: tournament?.description ?? "",
+    captainQqGroup: tournament?.captainQqGroup?.trim() ?? "",
     brand: tournament?.brand ?? "apexnexus",
     format: tournament?.format ?? "match_point",
     // 老赛事（改造前落库）没有 kind/mode 字段，按接口默认值兜底：
@@ -509,6 +515,7 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
     mode: tournament?.mode ?? "battle_royale",
     mercenaryEnabled: tournament?.mercenaryEnabled ?? false,
     reviewRequired: tournament?.reviewRequired ?? false,
+    metalExemptionEnabled: tournament?.metalExemptionEnabled ?? false,
     registrationMode: tournament?.registrationMode ?? "fill",
     registrationDeadline: tournament?.registrationDeadline
       ? toLocalInput(new Date(tournament.registrationDeadline))
@@ -536,11 +543,13 @@ function buildCreateDefaults(): CreateValues {
     landing: DEFAULT_LANDING,
     mercenaryEnabled: false,
     reviewRequired: false,
+    metalExemptionEnabled: false,
     registrationMode: "fill",
     registrationDeadline: "",
     matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
     totalMatches: DEFAULT_TOTAL_MATCHES,
     roomCode: "",
+    captainQqGroup: "",
     map: "",
     maxTeams: 20,
     publicTeamSlots: 0,
@@ -568,6 +577,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     landing: landingSettingOf(tournament),
     mercenaryEnabled: snapshot.mercenaryEnabled,
     reviewRequired: snapshot.reviewRequired,
+    metalExemptionEnabled: snapshot.metalExemptionEnabled,
     registrationMode: snapshot.registrationMode,
     registrationDeadline: snapshot.registrationDeadline,
     kind: snapshot.kind === "official" ? "official" : "community",
@@ -576,6 +586,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
       : "battle_royale") as TournamentMode,
     startsAt: snapshot.startsAtLocal,
     roomCode: "",
+    captainQqGroup: snapshot.captainQqGroup,
     map: tournament?.map ?? "",
 
     maxTeams: tournament?.maxTeams ?? 20,
@@ -602,6 +613,76 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     matchPointThreshold: snapshot.matchPointThreshold,
     status: status && isPatchableStatus(status) ? (status as EditValues["status"]) : "",
   };
+}
+
+type ReviewFields = Pick<CreateValues, "reviewRequired" | "metalExemptionEnabled">;
+
+function RegistrationReviewFields({
+  officialTeams,
+  reviewRequired,
+  metalExemptionEnabled,
+  setValue,
+}: ReviewFields & {
+  officialTeams: boolean;
+  setValue: (name: keyof ReviewFields, value: boolean, options: SetValueConfig) => void;
+}) {
+  const available = officialTeams && reviewRequired;
+  // 切回官方战队赛或重新开启审核后，需由赛管再次明确开启免审。
+  useEffect(() => {
+    if (!available && metalExemptionEnabled) {
+      setValue("metalExemptionEnabled", false, { shouldDirty: true });
+    }
+  }, [available, metalExemptionEnabled, setValue]);
+
+  return (
+    <div className="border border-line/70 bg-panel-2/40">
+      <label className="flex cursor-pointer items-start gap-2.5 px-4 py-2.5">
+        <input
+          type="checkbox"
+          name="reviewRequired"
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+          checked={reviewRequired}
+          onChange={(event) => setValue("reviewRequired", event.target.checked, { shouldDirty: true })}
+        />
+        <span className="min-w-0">
+          <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
+          <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+            {officialTeams
+              ? "审核通过后，由赛管在「参赛名单」勾选正选，其他合格战队按报名时间进入候补。"
+              : "新报名需要通过审核才能分配名额。"}
+          </span>
+        </span>
+      </label>
+      {officialTeams && (
+        <label className={cn(
+          "ml-4 flex items-start gap-2.5 border-t border-line/70 px-4 py-2.5",
+          available ? "cursor-pointer" : "cursor-not-allowed",
+        )}>
+          <input
+            type="checkbox"
+            name="metalExemptionEnabled"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+            checked={available && metalExemptionEnabled}
+            disabled={!available}
+            onChange={(event) => setValue("metalExemptionEnabled", event.target.checked, { shouldDirty: true })}
+          />
+          <span className="min-w-0">
+            <span className={cn("block text-[13px] font-medium", available ? "text-ink" : "text-muted")}>
+              金属杯免审
+            </span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+              {available ? (
+                <>
+                  本场报名阵容全员有免审资格时自动通过审核，仍需赛管勾选正选。
+                  <span className="block">只复核未获免审的选手。计入本场替补和雇佣兵，未报名本场的队员不计入。</span>
+                </>
+              ) : "请先启用报名审核。"}
+            </span>
+          </span>
+        </label>
+      )}
+    </div>
+  );
 }
 
 function NewTournamentDialog({
@@ -685,11 +766,13 @@ function NewTournamentDialog({
       landingSeconds: number;
       mercenaryEnabled: boolean;
       reviewRequired: boolean;
+      metalExemptionEnabled: boolean;
       registrationMode: "fill" | "deadline";
       registrationDeadline?: string;
       matchPointThreshold?: number;
       totalMatches?: number;
       roomCode?: string;
+      captainQqGroup?: string;
       map: string;
       // 波 P24/P25：参赛名额与报名形态（soloEnabled 由后端按形态派生，不再提交）。
       maxTeams: number;
@@ -733,6 +816,7 @@ function NewTournamentDialog({
       ...values.landing,
       mercenaryEnabled: values.mercenaryEnabled,
       reviewRequired: values.reviewRequired,
+      metalExemptionEnabled: values.metalExemptionEnabled,
       registrationMode: values.registrationMode,
       ...(values.registrationDeadline
         ? { registrationDeadline: new Date(values.registrationDeadline).toISOString() }
@@ -744,6 +828,7 @@ function NewTournamentDialog({
         : { matchPointThreshold: values.matchPointThreshold }),
       ...(description ? { description } : {}),
       ...(roomCode ? { roomCode } : {}),
+      ...(values.captainQqGroup ? { captainQqGroup: values.captainQqGroup } : {}),
       map: values.map ?? "",
       // 波 P24/P25：参赛名额 —— 形态 / 对应配额字段 / 公开名额（0=不限）。
       maxTeams: values.maxTeams,
@@ -1146,6 +1231,12 @@ function NewTournamentDialog({
           </Field>
         </div>
 
+        <CaptainQqGroupField
+          id="nt-captain-qq-group"
+          registration={register("captainQqGroup")}
+          error={errors.captainQqGroup?.message}
+        />
+
         <RewardsEditor id="nt-reward" form={rewardsForm} />
 
         {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
@@ -1183,19 +1274,12 @@ function NewTournamentDialog({
           </span>
         </label>
 
-        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
-          <input
-            type="checkbox"
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
-            {...register("reviewRequired")}
-          />
-          <span className="min-w-0">
-            <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
-            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
-              低段位赛要人工过材料：开了之后新报名先审后占位；后台手动添加的队直接记通过。
-            </span>
-          </span>
-        </label>
+        <RegistrationReviewFields
+          officialTeams={watch("kind") === "official" && watch("entryMode") === "teams"}
+          reviewRequired={watch("reviewRequired")}
+          metalExemptionEnabled={watch("metalExemptionEnabled")}
+          setValue={setValue}
+        />
 
         <div className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <p className="flex items-center gap-1.5 text-flare">
@@ -1265,7 +1349,7 @@ function EditTournamentDialog({
       api.patch<TournamentView>(`/admin/tournaments/${vars.id}`, vars.payload),
     onSuccess: (saved) => {
       toast.success(`《${saved.title}》已更新`);
-      void queryClient.invalidateQueries({ queryKey: qk.admin("tournaments") });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
       // 公共赛事列表的缓存键是 ["tournaments", 「status/kind 组合」]，
       // 用前缀 ["tournaments"] 失效才能一次刷掉所有筛选组合（含 ?kind=）。
       void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
@@ -1301,6 +1385,9 @@ function EditTournamentDialog({
     if (values.reviewRequired !== original.reviewRequired) {
       payload.reviewRequired = values.reviewRequired;
     }
+    if (values.metalExemptionEnabled !== original.metalExemptionEnabled) {
+      payload.metalExemptionEnabled = values.metalExemptionEnabled;
+    }
     if (values.registrationMode !== original.registrationMode) {
       payload.registrationMode = values.registrationMode;
     }
@@ -1315,6 +1402,9 @@ function EditTournamentDialog({
       payload.startsAt = new Date(values.startsAt).toISOString();
     }
     if (values.roomCode.trim()) payload.roomCode = values.roomCode.trim();
+    if (values.captainQqGroup !== original.captainQqGroup) {
+      payload.captainQqGroup = values.captainQqGroup;
+    }
     // 波 P10：地图改动才提交；空串也是合法改动（清掉已选地图）。
     if ((values.map ?? "") !== (tournament?.map ?? "")) payload.map = values.map ?? "";
     // 波 P24/P25：参赛名额改动才提交（后端 PATCH 已支持形态 + 配额全字段）。
@@ -1795,6 +1885,12 @@ function EditTournamentDialog({
           </Field>
         </div>
 
+        <CaptainQqGroupField
+          id="et-captain-qq-group"
+          registration={register("captainQqGroup")}
+          error={errors.captainQqGroup?.message}
+        />
+
         <RewardsEditor id="et-reward" form={rewardsForm} locked={rewardLocked} />
 
         <EloSettingField
@@ -1822,19 +1918,12 @@ function EditTournamentDialog({
           </span>
         </label>
 
-        <label className="flex cursor-pointer items-start gap-2.5 border border-line/70 bg-panel-2/40 px-4 py-2.5">
-          <input
-            type="checkbox"
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
-            {...register("reviewRequired")}
-          />
-          <span className="min-w-0">
-            <span className="block text-[13px] font-medium text-ink">启用报名审核</span>
-            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
-              低段位赛要人工过材料：开了之后新报名先审后占位；后台手动添加的队直接记通过。
-            </span>
-          </span>
-        </label>
+        <RegistrationReviewFields
+          officialTeams={watch("kind") === "official" && watch("entryMode") === "teams"}
+          reviewRequired={watch("reviewRequired")}
+          metalExemptionEnabled={watch("metalExemptionEnabled")}
+          setValue={setValue}
+        />
 
         {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
         {mode === "battle_royale" ? (
@@ -1983,7 +2072,8 @@ function CloneTournamentDialog({
         </Field>
 
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
-          赛制、模式、参赛门槛、奖励、跳点设置等配置会按服务端实现从原赛事带过来；报名名单、对局与已录成绩不会跟着复制。
+          复制赛制、模式、参赛门槛、奖励和跳点等设置。报名名单、对局和已录成绩不会复制。队长 QQ 群号请在新赛事中另行填写。
+          {tournament?.metalExemptionEnabled && "新赛事默认关闭金属杯免审。"}
         </p>
       </form>
     </Dialog>
@@ -2330,7 +2420,10 @@ function BulkDeleteTournamentsDialog({
   );
 }
 
+export const TeamManagementAccess = createContext(false);
+
 export default function Tournaments() {
+  const canManageTeams = useContext(TeamManagementAccess);
   const queryClient = useQueryClient();
 
   const [keyword, setKeyword] = useState("");
@@ -2339,8 +2432,6 @@ export default function Tournaments() {
   const [kindFilter, setKindFilter] = useState<string>("official");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<AdminTournament | null>(null);
-  /** 战队管理弹窗的目标赛事：手动添加 / 删除参赛队用。 */
-  const [manage, setManage] = useState<AdminTournament | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleting, setDeleting] = useState<AdminTournament | null>(null);
   const [opening, setOpening] = useState<AdminTournament | null>(null);
@@ -2674,7 +2765,7 @@ export default function Tournaments() {
                       <span className="text-muted">/{tournament.maxTeams}</span>
                     </div>
                     <div className="font-mono text-[11px] tabular-nums text-muted">
-                      候补 {tournament.waitlistCount} · 报名 {tournament.registeredCount}
+                      候补 {tournament.waitlistCount} · 报名 {tournament.poolCount ?? tournament.registeredCount}
                     </div>
                   </TD>
                   <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
@@ -2702,16 +2793,15 @@ export default function Tournaments() {
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        title="赛事战队管理"
-                        aria-label={`管理《${tournament.title}》的参赛战队`}
-                        onClick={() => setManage(tournament)}
-                      >
-                        <UsersRound className="h-3.5 w-3.5" />
-                      </Button>
+                      {canManageTeams && (
+                        <Link
+                          to={`/admin/tournaments/teams?event=${tournament.id}&tab=${tournament.reviewRequired && !tournament.rosterPublished ? "review" : "roster"}`}
+                          aria-label={`管理《${tournament.title}》的参赛战队`}
+                          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-8 gap-1 px-2")}
+                        >
+                          <UsersRound className="h-3.5 w-3.5" /> 管理
+                        </Link>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -2867,16 +2957,6 @@ export default function Tournaments() {
         </div>
       </Dialog>
 
-      {/* 波 P16：赛事战队管理弹窗原先嵌在录分 Dialog 里面——录分弹窗关着的时候
-          Radix 不渲染子节点，点按钮设了 manage 也永远弹不出来（「点了没反应」）。
-          挪到页面根上，和录分弹窗平级，各弹各的。 */}
-      <TeamManageDialog
-        tournament={manage}
-        open={Boolean(manage)}
-        onOpenChange={(open) => {
-          if (!open) setManage(null);
-        }}
-      />
     </div>
   );
 }

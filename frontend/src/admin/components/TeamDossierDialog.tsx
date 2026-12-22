@@ -179,7 +179,7 @@ export function TeamDossierDialog({
                 {reg.contactQq ? ` · 联系 QQ ${reg.contactQq}` : ""} · 报名于{" "}
                 {formatDateTime(reg.createdAt)}
               </Meta>
-              {reg.reviewStatus ? (
+              {reg.reviewStatus && reg.status !== "withdrawn" && reg.status !== "disqualified" ? (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <ReviewBadge status={reg.reviewStatus} />
                   {reg.reviewedAt ? (
@@ -190,7 +190,7 @@ export function TeamDossierDialog({
                 </div>
               ) : null}
               {reg.reviewNote ? (
-                <p className="text-[12px] leading-5 text-muted">审核备注：{reg.reviewNote}</p>
+                <p className="text-[12px] leading-5 text-muted">处理说明：{reg.reviewNote}</p>
               ) : null}
             </div>
           ) : null}

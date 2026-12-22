@@ -46,6 +46,7 @@ import CaptainScoringPanel from "@/features/tournament/CaptainScoringPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
+import { CaptainQqGroup } from "@/features/tournament/CaptainQqGroup";
 import { RewardsCard } from "@/features/tournament/RewardsCard";
 import StandingsTable from "@/features/tournament/StandingsTable";
 import { useSecondTick, useTournamentStream } from "@/features/tournament/useTournamentStream";
@@ -778,6 +779,7 @@ export default function TournamentDetail() {
         </div>
 
         <aside className="min-w-0 space-y-4 lg:col-span-4 lg:sticky lg:top-20">
+          <CaptainQqGroup tournamentId={tournament.id} />
           <RegistrationPanel tournament={tournament} />
           <RewardsCard tournament={tournament} />
 
