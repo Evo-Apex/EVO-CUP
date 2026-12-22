@@ -39,6 +39,13 @@ export default function TournamentTeams({ canEditGroup }: { canEditGroup: boolea
       items.find((item) => !isFinished(item.status)) ??
       items.find((item) => item.id === selected) ??
       items[0];
+  // 「切回进行中」直达（波 P30 补）：从赛事列表卡片带 ?event 点进来时显式指定优先——
+  // 那是有意的；但落在一场已结束的赛事上、场上又有进行中的赛事时，页头给一个
+  // 一键跳回，省得再开选择框翻。
+  const activeTournament = items.find((item) => !isFinished(item.status));
+  const canJumpToActive = Boolean(
+    current && activeTournament && !isFinished(activeTournament.status) && current.id !== activeTournament.id,
+  );
   const manual = current?.kind !== "community" && current?.entryMode === "teams";
   const editing = manual && !current?.rosterPublished && ["registering", "checkin"].includes(current?.status ?? "");
   const tab = params.get("tab") === "review" ? "review" : editing && params.get("tab") === "changes" ? "changes" : "roster";
@@ -67,6 +74,15 @@ export default function TournamentTeams({ canEditGroup }: { canEditGroup: boolea
         title={current.title}
         actions={
           <div className="w-full sm:w-72">
+            {canJumpToActive && activeTournament ? (
+              <button
+                type="button"
+                onClick={() => changeView(() => setParams({ event: activeTournament.id, tab }))}
+                className="mb-2 flex w-full items-center justify-center gap-1 border border-ion/40 bg-ion/[0.07] px-2 py-1 font-mono text-[11px] uppercase tracking-[0.12em] text-ion transition-colors hover:bg-ion/15"
+              >
+                切回进行中的赛事 · {activeTournament.title}
+              </button>
+            ) : null}
             <TournamentPicker items={items} value={current.id} onChange={(event) => {
               if (event !== current.id) changeView(() => setParams({ event, tab }));
             }} />
