@@ -29,9 +29,16 @@ export default function TournamentTeams({ canEditGroup }: { canEditGroup: boolea
   }
   const requested = params.get("event");
   // 显式指定的赛事失效时不能静默跳到另一场。
+  // 默认落点（波 P30）：从侧栏点进来时优先落在「进行中的赛事」——旧口径先吃
+  // 模块级 selected，队长上次留在哪场就钉在哪场，哪怕是三个月前结束的那场；
+  // 「选择框应该在我正在办的赛事里」才是进这页的预期。链路：
+  // URL 显式 event → selected 且仍在进行 → 任意进行中 → selected（全结束）→ 第一场。
   const current = requested
     ? items.find((item) => item.id === requested)
-    : items.find((item) => item.id === selected) ?? items.find((item) => !isFinished(item.status)) ?? items[0];
+    : items.find((item) => item.id === selected && !isFinished(item.status)) ??
+      items.find((item) => !isFinished(item.status)) ??
+      items.find((item) => item.id === selected) ??
+      items[0];
   const manual = current?.kind !== "community" && current?.entryMode === "teams";
   const editing = manual && !current?.rosterPublished && ["registering", "checkin"].includes(current?.status ?? "");
   const tab = params.get("tab") === "review" ? "review" : editing && params.get("tab") === "changes" ? "changes" : "roster";

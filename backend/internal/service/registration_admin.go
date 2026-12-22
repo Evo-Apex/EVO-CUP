@@ -1252,6 +1252,88 @@ func (s *Service) MyRegistrations(userID string) ([]MyRegistrationRow, error) {
 	}
 	return rows, nil
 }
+
+// ResubmitRegistration 是重交的队长侧通道：POST /api/me/registrations/:id/resubmit。
+//
+// 背景（2026-12-22 玩家反馈）：「退回修改」的通知告诉队长按说明修改后重新提交，
+// 可旧的重交入口藏在赛事详情页的报名表单里——要重新找入口、选队、填一遍；
+// 而审核材料（昵称 / 段位截图）本来就存在个人档案，于是大量队长改完档案
+// 点了「保存」就以为重交完成了。这条通道把重交变成显式动作：队长改好档案 →
+// 「参与的赛事」页点「重新提交审核」→ 按当前阵容与审核态原地回队。
+// 过闸与 register 的旧重交路径同款（波 P12 的阵容不撞人 + 平均 ELO），
+// 差别只在**不要求赛事还在报名期**——「退回修改」很多时候就是截止后退回的，
+// 卡报名期会把最需要重交的那批人挡在门外。
+func (s *Service) ResubmitRegistration(actor *model.User, registrationID string) (*AdminRegistrationView, error) {
+	var reg model.Registration
+	if err := s.DB.First(&reg, "id = ?", registrationID).Error; err != nil {
+		return nil, NotFound("报名不存在")
+	}
+	var team model.Team
+	if err := s.DB.Preload("Members.User").First(&team, "id = ?", reg.TeamID).Error; err != nil {
+		return nil, NotFound("战队不存在")
+	}
+	// 授权与旧重交路径同闸：队长本人 + 战队未停用（单人队的 owner 也走这条路）。
+	if err := AuthorizeTournamentRegistration(&team, actor); err != nil {
+		return nil, err
+	}
+	t, err := s.loadTournament(reg.TournamentID)
+	if err != nil {
+		return nil, err
+	}
+	// 状态闸：只有被退回 / 驳回的报名才算「可重交」。其余状态要么在审、
+	// 要么已过——重复点按在这里挡住，不靠前端按钮藏。
+	switch reg.ReviewStatus {
+	case model.RegReviewRejected, model.RegReviewInfoRequests:
+	default:
+		return nil, Conflict("这份报名不在退回状态，无需重新提交")
+	}
+	if t.Status == model.TStatusFinished || t.Status == model.TStatusCancelled {
+		return nil, Conflict("赛事已结束，不能再重新提交")
+	}
+	if reg.Status == model.RegDisqualified || reg.Status == model.RegWithdrawn {
+		return nil, Conflict("报名已不在有效状态，请先联系赛事组恢复")
+	}
+	if len(reg.Roster) == 0 {
+		return nil, Conflict("报名阵容为空，请从赛事详情页重新报名")
+	}
+	// 与旧重交路径同款两道闸：阵容不与别队相撞 + 平均 ELO 达标。
+	if err := s.checkRosterNotTaken(t.ID, team.ID, reg.Roster); err != nil {
+		return nil, err
+	}
+	if err := s.checkAverageElo(t.MinAverageElo, reg.Roster); err != nil {
+		return nil, err
+	}
+	// 审核态复位与 register 重交段同口径：需要人工复审 → 回 pending 队列；
+	// 免审赛事退回过的 → 空串直接回池子。note / 审核人清账，队列里不带旧话。
+	previousRoster := reg.Roster
+	reg.ManualReviewRequired = needsManualReview(&reg)
+	reg.MetalAutoApproved = false
+	if t.ReviewRequired || reg.ManualReviewRequired {
+		reg.ReviewStatus = model.RegReviewPending
+	} else {
+		reg.ReviewStatus = ""
+	}
+	reg.ReviewNote, reg.ReviewedBy, reg.ReviewedAt = "", "", nil
+	err = s.saveWithMetalReview(t, &reg, previousRoster, func(tx *gorm.DB) error {
+		result := tx.Model(&reg).
+			Where("status = ? AND updated_at = ?", reg.Status, reg.UpdatedAt).
+			Select("roster", "review_status", "review_note", "reviewed_by", "reviewed_at", "metal_auto_approved", "manual_review_required").
+			Updates(&reg)
+		if result.Error != nil {
+			return ErrFromDB(result.Error, "重新提交报名失败")
+		}
+		if result.RowsAffected == 0 {
+			return Conflict("报名已变更，请刷新后重新提交")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.InvalidateTournaments(t.ID)
+	s.publishTournament(t.ID)
+	return s.adminRegistrationView(t, &reg), nil
+}
 func teamEloOf(reg *model.Registration) (float64, bool) {
 	team := reg.Team
 	if team == nil {

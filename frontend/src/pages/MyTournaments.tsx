@@ -1,16 +1,19 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BadgeCheck,
   CalendarClock,
   FileClock,
+  Send,
   Trophy,
   Wrench,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { Seo } from "@/components/Seo";
 import { Badge } from "@/components/ui/badge";
+import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/hud";
 import { Skeleton } from "@/components/ui/misc";
 import { registrationNotice } from "@/features/tournament/registrationNotice";
@@ -218,6 +221,26 @@ function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: 
       ? formatCountdown(startsAt - Date.now())
       : null;
 
+  // 重交（波 P30）：被退回 / 驳回的报名，队长改好个人档案后在这里一键回队。
+  // 旧路径藏在赛事详情页报名表单里，队长改完档案点「保存」就以为重交了——
+  // 这个按钮把「重新提交审核」变成显式动作。
+  const queryClient = useQueryClient();
+  const [resubmitOpen, setResubmitOpen] = useState(false);
+  const resubmittable =
+    bucket === "review" &&
+    (row.reviewStatus === "rejected" || row.reviewStatus === "info_requested");
+  const resubmit = useMutation({
+    mutationFn: () => api.post<unknown>(`/me/registrations/${row.id}/resubmit`),
+    onSuccess: () => {
+      setResubmitOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["me", "registrations"] });
+      toast.success("已重新提交，等待赛事组复审");
+    },
+    onError: (error) => {
+      toast.error((error as Error).message);
+    },
+  });
+
   return (
     <article className="clip-notch-sm group relative space-y-2 border border-line/70 bg-white/[0.02] p-4 transition-colors hover:border-ember/40 hover:bg-white/[0.04]">
       <Link to={`/tournaments/${encodeURIComponent(t.id)}`} aria-label={`进入赛场 · ${t.title}`}
@@ -257,6 +280,22 @@ function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: 
           {row.reviewNote ? ` · ${row.reviewNote}` : ""}
         </p>
       ) : null}
+      {resubmittable ? (
+        <div className="relative z-10 mt-3 flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
+          <button
+            type="button"
+            disabled={resubmit.isPending}
+            onClick={() => setResubmitOpen(true)}
+            className="flex items-center gap-1.5 border border-ember/60 bg-ember/[0.08] px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.14em] text-ember transition-colors hover:bg-ember/15 disabled:opacity-50"
+          >
+            <Send className="h-3.5 w-3.5" />
+            重新提交审核
+          </button>
+          <span className="text-[11px] leading-relaxed text-muted">
+            按说明改好个人档案资料（昵称 / 段位截图）后，点此重新排队
+          </span>
+        </div>
+      ) : null}
       {bucket === "upcoming" && row.status === "waitlist" && row.waitlistPos > 0 ? (
         <p className="mt-2 font-mono text-[12px] tracking-[0.12em] text-muted">
           候补顺位 #{row.waitlistPos}，正选缺位自动递补
@@ -269,6 +308,44 @@ function RegistrationRowCard({ row, bucket }: { row: MyRegistrationRow; bucket: 
         </p>
       ) : null}
       <CaptainQqGroup tournamentId={t.id} />
+
+      <Dialog
+        open={resubmitOpen}
+        onOpenChange={setResubmitOpen}
+        title="重新提交审核"
+        description="赛事组会按你最新的个人档案资料（昵称、段位截图等）重新审核这份报名。"
+        footer={
+          <>
+            <Link
+              to="/profile"
+              className="flex h-9 items-center border border-line/80 px-3 font-mono text-[12px] tracking-[0.12em] text-muted transition-colors hover:text-ink"
+            >
+              先去修改档案
+            </Link>
+            <button
+              type="button"
+              disabled={resubmit.isPending}
+              onClick={() => resubmit.mutate()}
+              className="flex h-9 items-center gap-1.5 border border-ember/60 bg-ember/[0.12] px-4 font-mono text-[12px] uppercase tracking-[0.14em] text-ember transition-colors hover:bg-ember/20 disabled:opacity-50"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {resubmit.isPending ? "提交中…" : "确认重交"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-[13px] leading-relaxed">
+          {row.reviewNote ? (
+            <div className="border border-ember/40 bg-ember/10 px-3 py-2.5">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-ember/80">上次审核说明</p>
+              <p className="mt-1 whitespace-pre-wrap text-ink">{row.reviewNote}</p>
+            </div>
+          ) : null}
+          <p className="text-muted">
+            资料还没改好？先点「先去修改档案」，改完回来再按「确认重交」。重交后这份报名回到审核队列，赛事组会重新审。
+          </p>
+        </div>
+      </Dialog>
     </article>
   );
 }

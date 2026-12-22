@@ -140,6 +140,29 @@ func (h *tournamentHandler) myRegistrations(c *gin.Context) {
 	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
 }
 
+// resubmitRegistration 重交的队长侧通道：POST /api/me/registrations/:id/resubmit。
+//
+// 「参与的赛事」页的「重新提交审核」按钮走这里：被退回 / 驳回的报名一键回队。
+// 资料以服务端当前存的为准——所以按钮的对话框先引导「去改档案」再确认重交，
+// 治的就是「改完档案点保存以为已经重交」那批反馈。授权 / 状态闸全在服务层。
+func (h *tournamentHandler) resubmitRegistration(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	user := currentUser(c)
+	if user == nil {
+		respondError(c, service.Unauthorized("请先登录"))
+		return
+	}
+	view, err := h.svc.ResubmitRegistration(user, id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondPublicJSON(c, http.StatusOK, view)
+}
+
 // teamStats 是后台「赛事战队管理 / 审核」弹窗里的选手战绩（波 P16）：
 // 逐局整队成绩 + 每位队员的出场 / 传奇 / Overstat 个人累计。
 func (h *tournamentHandler) teamStats(c *gin.Context) {

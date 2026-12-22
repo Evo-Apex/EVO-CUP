@@ -206,6 +206,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.GET("/teams", teams.mine)
 	me.GET("/captain-qq-groups", tournaments.captainQQGroups)
 	me.GET("/registrations", tournaments.myRegistrations) // 波 P29：参与的赛事（我的报名 + 赛事快照）
+	me.POST("/registrations/:id/resubmit", tournaments.resubmitRegistration)
 	me.GET("/lft", lft.me)
 	me.PUT("/lft", lft.upsert)
 	me.DELETE("/lft", lft.close)
