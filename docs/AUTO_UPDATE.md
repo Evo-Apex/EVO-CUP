@@ -101,7 +101,7 @@ COMPOSE_FILE=docker-compose.yml
 COMPOSE_BIN=docker
 SOCKET_PATH=/run/apexnexus-updater/updater.sock
 STATE_DIR=/var/lib/apexnexus-updater
-RELEASE_MANIFEST_URL=https://github.com/<owner>/<repo>/releases/latest/download/release.json
+RELEASE_MANIFEST_URL=https://raw.githubusercontent.com/<owner>/<repo>/manifest/release.json
 UPDATE_HMAC_SECRET=<与服务器 .env 一致，openssl rand -hex 32>
 GHCR_USER=ytmour
 GHCR_TOKEN=<packages:read PAT>
@@ -608,7 +608,7 @@ Checklist（按顺序打勾）：
       GHCR_OWNER=<org>
       API_IMAGE=ghcr.io/<org>/apexnexus-api:<当前版本>
       WEB_IMAGE=ghcr.io/<org>/apexnexus-web:<当前版本>
-      RELEASE_MANIFEST_URL=https://github.com/<org>/apexnexus/releases/latest/download/release.json
+      RELEASE_MANIFEST_URL=https://raw.githubusercontent.com/<org>/apexnexus/manifest/release.json
       ```
 
       （`PREV_*` 不动——它们只是参考，指向旧仓的历史 tag 也无妨。）
@@ -617,7 +617,7 @@ Checklist（按顺序打勾）：
 
       ```dotenv
       # /etc/apexnexus-updater/config.env
-      RELEASE_MANIFEST_URL=https://github.com/<org>/apexnexus/releases/latest/download/release.json
+      RELEASE_MANIFEST_URL=https://raw.githubusercontent.com/<org>/apexnexus/manifest/release.json
       GHCR_USER=<bot 或成员用户名>
       GHCR_TOKEN=<新 PAT>
       ```

@@ -249,8 +249,12 @@ func (h *updateHandler) respondClientError(c *gin.Context, err error) {
 	if errors.As(err, &ce) {
 		switch ce.Code {
 		case updateclient.ErrCodeBadSig:
+			// 铺设日教训：这句固定文案曾把侦查方向带偏一整轮——E_BADSIG 的真因
+			// 可能是 secret 不一致、ts 单位/超窗、canonical 漂移任意一种，而
+			// 「两侧 secret 不一致」只是其中最小概率的那个。把 Updater 回的原始
+			// message 拼进来（验签失败: <原始原因>），让拒签现场自己说话。
 			respondUpdateError(c, http.StatusInternalServerError, "updater_auth",
-				"Updater 拒绝了请求签名：两侧 UPDATE_HMAC_SECRET 不一致（api 的 env 与 Updater 的 config.env）")
+				fmt.Sprintf("Updater 拒绝了请求签名（验签失败: %s）——优先核对两侧 UPDATE_HMAC_SECRET，其次看原始原因（ts 容差/nonce 重放/字段漂移）", ce.Message))
 		default:
 			respondUpdateError(c, http.StatusBadGateway, "updater_"+ce.Code, ce.Message)
 		}

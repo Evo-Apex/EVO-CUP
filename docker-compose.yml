@@ -76,7 +76,12 @@ services:
       # 遮蔽 = 每次更新都误判 version_mismatch 回滚（v34.0.0 铺设当天实锤过）。
       # 本地 dev 构建没传 build-arg 时 Dockerfile 默认就是 dev，语义天然一致。
       # Updater unix socket 的容器内路径（固定值，宿主路径由下面的 volumes 挂进来）
-      UPDATER_SOCKET: ${UPDATER_SOCKET:-/run/apexnexus-updater.sock}
+      # 目录挂载（不是文件挂载）：bind mount 在容器创建那一刻钉住源 inode，
+      # 挂文件时 Updater 每次重启都「摘旧 socket 文件、bind 新 inode」——
+      # 容器里还钉着旧 inode，connect 永远 ECONNREFUSED，且宿主 ls 看一切正常
+      # （v34.0.2 铺设日实锤）。挂目录则目录内的 inode 变动对容器透明。
+      # 路径两侧同构：容器内 /run/apexnexus-updater/updater.sock 与宿主一致。
+      UPDATER_SOCKET: ${UPDATER_SOCKET:-/run/apexnexus-updater/updater.sock}
       # socket JSON-lines 协议的 HMAC 签名密钥，必须与宿主
       # /etc/apexnexus-updater/config.env 一致；留空 = fail-closed，
       # Updater 拒绝一切带签名的请求，只信本机 CLI（契约 §5.2）
@@ -105,7 +110,7 @@ services:
       # 权限闸门靠宿主文件的 mode 0660 + updater 组（group_add）控制。
       # 宿主没有该路径时（本地开发）compose 会创建同名目录，后端检测到
       # 「不是 socket」→ check 接口 503 updater_unavailable，无害（契约 §3）。
-      - ${UPDATER_SOCK_HOST:-/run/apexnexus-updater/updater.sock}:/run/apexnexus-updater.sock
+      - ${UPDATER_SOCK_HOST:-/run/apexnexus-updater}:/run/apexnexus-updater
     depends_on:
       postgres:
         condition: service_healthy
