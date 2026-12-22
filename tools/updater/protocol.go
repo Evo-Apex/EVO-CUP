@@ -218,7 +218,11 @@ func VerifyRequest(r *Request, secret string) error {
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(CanonicalString(r.Op, r.JobID, r.TS, r.Nonce)))
-	if !hmac.Equal([]byte(strings.ToLower(r.Sig)), mac.Sum(nil)) {
+	// 必须 hex 编码后再比：r.Sig 是 64 字符 ASCII hex，mac.Sum 是 32 字节裸摘要。
+	// 铺设日实锤——这里少了 EncodeToString 时 hmac.Equal 拿 64 字节对 32 字节，
+	// 恒等比较永假 = 逢签必拒（后端/secret/socket 全部无辜），而既有测试没有
+	// Sign→Verify 全链路回环，对称盲区放过了它。golden 向量测试补防。
+	if !hmac.Equal([]byte(strings.ToLower(r.Sig)), []byte(hex.EncodeToString(mac.Sum(nil)))) {
 		return fmt.Errorf("HMAC 不匹配")
 	}
 	// HMAC 过了才记 nonce：防的是「合法签名重发」，伪造者过不了上一关。
