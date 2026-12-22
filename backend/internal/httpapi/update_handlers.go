@@ -108,8 +108,11 @@ func (h *updateHandler) check(c *gin.Context) {
 		return
 	}
 	if !socketAvailable(h.socketPath) {
+		// 必须 Sprintf 后传：respondUpdateError 的尾巴是 data ...any 变参，
+		// 直接追加 socketPath 会被当 data 塞进 JSON 信封，message 里的 %s 原样吐出
+		// （铺设日截图实锤）。
 		respondUpdateError(c, http.StatusServiceUnavailable, "updater_unavailable",
-			"Updater socket 不可用（%s）：不存在或不是 socket", h.socketPath)
+			fmt.Sprintf("Updater socket 不可用（%s）：不存在或不是 socket", h.socketPath))
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), updateCheckTimeout)

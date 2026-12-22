@@ -67,6 +67,12 @@ ReadWritePaths=/var/lib/apexnexus-updater /run/apexnexus-updater
 # systemd 在每次 start 前强制重建这棵目录，占位符从此无意义。
 RuntimeDirectory=apexnexus-updater
 RuntimeDirectoryMode=0775
+# RuntimeDirectoryPreserve=yes：默认语义「停止时删目录、启动时重建」——目录 inode
+# 每重启换一次，而 api 容器 bind mount 挂的是**目录 inode**（不是路径），重启后
+# 容器钉着被摘下的旧空目录 → UPDATER_SOCKET 不是 socket（铺设日 v34.0.4 重启实锤，
+# 与 compose 文件挂载钉死旧 socket inode 是同一口井的第二层）。Preserve=yes 让
+# 目录 inode 永驻，updater 每次重启只在目录内摘挂自己的 socket 文件。
+RuntimeDirectoryPreserve=yes
 
 [Install]
 WantedBy=multi-user.target
