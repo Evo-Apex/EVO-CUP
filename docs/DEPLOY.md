@@ -153,6 +153,35 @@ curl -s localhost:48880/api/health                 # data.version 应等于新 t
   AUTO_UPDATE.md §2.5 第 ⑨ 步）。
 - 开发机想要 build 模式：加 `docker-compose.dev.yml` override，**不要改主文件**。
 
+### 5.4 升级节奏（canary 默认开）
+
+- **默认灰度**：后台点一次更新不是 api/web 一把 recreate，而是 **api 先换 → 健康 + 版本复核 →
+  观察窗 30s（`CANARY_STABLE`，窗内每 5s 复查一次 api health）→ web 再换 → web 探针 30s 内
+  要有响应**。任一步失败自动 `rolling_back`：恢复 `last_good.env` 后 api web **一把回**
+  （回滚不灰度，不会停在「老 api + 新 web」的半程状态）。完整读法见
+  [AUTO_UPDATE.md](AUTO_UPDATE.md) §3.1，字段与失败分类见契约 §14.1.1。
+- **耗时预期**：比一次到位多约 30-60 秒（观察窗 30s + web 二次 recreate）；机器慢主要吃在
+  api 的启动预算 `HEALTH_TIMEOUT`（默认 120s），那部分灰度开不开都一样。
+- **紧急安全修复想快就临时关灰度**（改 config.env + restart，`config.env` 是启动时读的，
+  不 restart 不算改）：
+
+  ```bash
+  sudo sed -i 's/^CANARY=.*/CANARY=false/' /etc/apexnexus-updater/config.env
+  sudo systemctl restart apexnexus-updater
+  # ... 发版（一次到位，api web 一把 recreate）...
+  sudo sed -i 's/^CANARY=.*/CANARY=true/'  /etc/apexnexus-updater/config.env
+  sudo systemctl restart apexnexus-updater      # 发完开回来，否则以后每次都没有那 30 秒后悔窗
+  ```
+
+- **想调观察窗**：`CANARY_STABLE=60s`，同样要 `systemctl restart apexnexus-updater`；
+  `CANARY=false` 时该项不生效。web 探针地址在 `WEB_HEALTH_URL`（默认
+  `http://127.0.0.1:48773/`，`WEB_PORT` 改过要跟着改，否则每次发版都 `web_unhealthy` 回滚）。
+- **发完顺手看一眼审计留痕**：`.env` 里 `# pinned-api-digest=` / `# pinned-web-digest=` 两行
+  是本次生效镜像的 digest 留痕（注释、不是真值，Updater 每次幂等维护）——真值仍是
+  `digest_verifying` 步骤与清单的比对，见 AUTO_UPDATE.md §8。
+- **谁能点**：入口与三接口都要 `update.manage` 权限（超管默认有，角色矩阵跟随 `backup.read`
+  的默认值可调配）。
+
 ## 6. 常见排查
 
 | 现象 | 检查 |
@@ -161,7 +190,7 @@ curl -s localhost:48880/api/health                 # data.version 应等于新 t
 | **整站 /api 全部 502**（登录、验证码、埋点都挂） | ① `docker compose ps` 看 api 是否 Up/healthy；<br>② `docker compose logs api --tail 50` 找启动失败原因（数据库连不上 / JWT_SECRET / 迁移报错）；<br>③ 若 api 正常但仍 502：这是 nginx 启动时缓存了旧的容器 IP（api 重建后 IP 会变）。本版已改成运行时解析（resolver 127.0.0.11 + 变量 proxy_pass），**升级后需重启一次 web**：`docker compose restart web`；<br>④ 502 现在会返回 JSON `upstream_unavailable`，前端会把这句话直接显示出来。 |
 | 502 / 静态页正常但接口 404 | nginx 的 `/api/` 反代目标是否指向 `api:8080` |
 | 上传 413 | 反向代理层的 `client_max_body_size`（默认 4m）与 `UPLOAD_MAX_BYTES` |
-| 登录页没有验证码 / 一直「加载失败」 | ① `curl -s https://域名/api/auth/captcha | head -c 120` 应返回 `{"data":{"image":"data:image/svg+xml;base64,...`；<br>② 返回 HTML 或 404 → `/api/` 没反代到后端（静态站只部署了前端）；<br>③ 返回 429 → 该出口 IP 触发了限流（验证码 120/min，注册 5/min），多人共享 NAT/CDN 出口时调大或临时设 `RATE_LIMIT_ENABLED=false` 验证；<br>④ 前端报错文案会直接显示 HTTP 状态与原因，照着查。 |
+| 登录页没有验证码 / 一直「加载失败」 | ① `curl -s https://域名/api/auth/captcha \| head -c 120` 应返回 `{"data":{"image":"data:image/svg+xml;base64,...`；<br>② 返回 HTML 或 404 → `/api/` 没反代到后端（静态站只部署了前端）；<br>③ 返回 429 → 该出口 IP 触发了限流（验证码 120/min，注册 5/min），多人共享 NAT/CDN 出口时调大或临时设 `RATE_LIMIT_ENABLED=false` 验证；<br>④ 前端报错文案会直接显示 HTTP 状态与原因，照着查。 |
 | 首页还有资讯卡片，点进去空白 | 已修：首页不再拼写死的示例资讯，空库时显示「暂无资讯」；若仍看到旧卡片，是浏览器缓存了旧 bundle，强刷即可 |
 | 后台列表空 | 生产是空库，先建赛事；不要以为坏了 |
 

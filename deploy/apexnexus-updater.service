@@ -26,6 +26,21 @@
 #   /opt/apexnexus/.env（经 compose 子进程……）——注意 ProtectSystem=full 不挡
 #   /opt，只有 strict 才挡，所以 compose .env 改写不受影响。
 #
+# P30b：canary 灰度与 digest 留痕对本 unit 的影响（都是配置面，不是 unit 面）
+#   config.env 新增三项：CANARY（默认 true，只有 false 能关掉）/
+#   CANARY_STABLE（默认 30s）/ WEB_HEALTH_URL（默认 http://127.0.0.1:48773/）。
+#   它们只经 EnvironmentFile 进来，unit 本身不感知，所以没有新增 ReadWritePaths
+#   或 Capability；三项在 Go 侧都有内置缺省，老 config.env 不补也能跑灰度。
+#   canary 模式下 updater 在一个 job 里会跑两次 compose up（⑦a 先 --no-deps api，
+#   观察窗过了 ⑦d 再 --no-deps web），两次都在同一个进程、同一把 job 锁之下，
+#   所以 Restart=on-failure 的语义不变：更新窗口变长约 CANARY_STABLE + web 启动时间，
+#   期间 updater 仍在正常服务 status 请求（socket 每连接一条 goroutine，
+#   不会被流水线阻塞）。
+#   另一处落盘变化：⑦f 步（web 探针通过之后）updater 会往 compose .env 的镜像行
+#   下方写 `# pinned-api-digest=sha256:...` / `# pinned-web-digest=sha256:...`
+#   两行审计注释（幂等：先摘旧行再写新行，永远只有这两行；写失败只 warn 不中断）。
+#   同样是 /opt 下的普通文件写，ProtectSystem=full 不挡，无需改 unit。
+#
 # [Install]
 #   常规开机自启。install.sh 负责 enable --now。
 

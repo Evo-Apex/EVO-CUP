@@ -8,7 +8,14 @@
 //   - 锁用 mkdir（O_EXCL 语义）而不是 flock：锁目录本身就在 STATE_DIR 下，
 //     进程崩了留个空目录比留个 flock 好判断——启动时看 lock/ 里有没有 job 文件即可。
 //   - .env 改写走 tmp+rename：与 state.json 同一套原子纪律，避免 compose 读到半截。
-//   - 日志只记语义与镜像引用、digest 截 19 位（契约 §5.4）。
+//   - 日志只记语义与镜像引用、digest 截 19 位（契约 §5.4）；全量 digest 只落 state.json。
+//
+// P30b 两处扩展：
+//   - **canary 灰度**（canaryRollingUpdate）：一次更新拆成 api 先走 → 观察窗 → web 再走。
+//     api 是全链路健康判定的载体（healthcheck + 版本复核都打在它身上），web 只是静态壳；
+//     api 灰度失败时 web 还没被碰，回滚半径只有 api 一个容器。CANARY=false 退回一把 recreate。
+//   - **digest 审计留痕**：digest_verifying 通过后把两个 digest 记进 job 状态，
+//     healthy 后以 pin 注释形式回写进 compose .env（与镜像行同一次原子写）。
 package main
 
 import (
@@ -183,28 +190,36 @@ func (r *Runner) runPipeline(st *JobState, m *Manifest) {
 	}
 
 	// ④ pulling：先 docker login（配了凭据才登），再 compose pull api web
+	//    两镜像一起 pull：灰度不省这一步——web 的镜像也要在动 web 之前就位，
+	//    否则第二段 recreate 会现场去 GHCR 拉，把「灰度」变成「二次赌博」。
 	r.store.Transition(st, "pulling", "info", "docker compose pull api web 开始")
 	if err := r.ghcrLogin(); err != nil {
-		st.FailureClass = strPtr("pull_failed")
-		r.rollbackOrFail(st, m, "pull_failed", err.Error())
+		st.FailureClass = strPtr(ClassPullFailed)
+		r.rollbackOrFail(st, m, ClassPullFailed, err.Error())
 		return
 	}
 	if code, out := r.composeRun(nil, "pull", "api", "web"); code != 0 {
 		r.logTail(st, out)
-		st.FailureClass = strPtr("pull_failed")
-		r.rollbackOrFail(st, m, "pull_failed", fmt.Sprintf("compose pull 退出码 %d", code))
+		st.FailureClass = strPtr(ClassPullFailed)
+		r.rollbackOrFail(st, m, ClassPullFailed, fmt.Sprintf("compose pull 退出码 %d", code))
 		return
 	}
 	r.store.Transition(st, "pulling", "info", "docker compose pull api web 完成")
 
-	// ⑤ digest_verifying：inspect RepoDigests 与 manifest digest 比对
-	if _, _, err := r.inspectDigests(m); err != nil {
-		st.FailureClass = strPtr("digest_mismatch")
-		r.rollbackOrFail(st, m, "digest_mismatch", err.Error())
+	// ⑤ digest_verifying：inspect RepoDigests 与 manifest digest 比对。
+	//    通过后顺手把两个 digest 记进 job 状态（P30b E2 审计留痕）：
+	//    日志只截 19 位给人看，state.json / history 留全量——「这台机器跑过哪个
+	//    不可变镜像」只能靠它回答，tag 是会被重新推的。
+	apiDigest, webDigest, err := r.inspectDigests(m)
+	if err != nil {
+		st.FailureClass = strPtr(ClassDigestMismatch)
+		r.rollbackOrFail(st, m, ClassDigestMismatch, err.Error())
 		return
 	}
+	st.AppliedAPIDigest = apiDigest
+	st.AppliedWebDigest = webDigest
 	r.store.Transition(st, "digest_verifying", "info", fmt.Sprintf(
-		"digest 校验通过：api %s / web %s", shortDigest(m.APIDigest), shortDigest(m.WebDigest)))
+		"digest 校验通过：api %s / web %s", shortDigest(apiDigest), shortDigest(webDigest)))
 
 	// ⑥ dumping：pg_dump -Fc 到 dumps/<job>.dump；失败仅 warn 不中断
 	st.DumpPath = filepath.Join(r.paths.Dumps, st.JobID+".dump")
@@ -219,47 +234,172 @@ func (r *Runner) runPipeline(st *JobState, m *Manifest) {
 		_ = r.store.Save(st)
 	}
 
-	// ⑦ recreating：改 .env 两行（tmp+rename）→ compose up -d --no-deps api web
+	// ⑦ recreating：改 .env 两行镜像指针（tmp+rename）。
+	//    pin 注释这一步**先剥不写**：契约 §14.1.1 把写 pin 放在 ⑦f（⑦e 探针通过之后），
+	//    此刻新版还没跑起来，pin 上去就等于给没验过的镜像盖章。
+	//    失败进 ⑦f 之前旧 pin 已被剥掉是预期形态（宁可暂时没有，也不要一条陈旧的）。
 	r.store.Transition(st, "recreating", "info", fmt.Sprintf(
 		"改写 .env 镜像指针 → %s / %s", m.APIRef(), m.WebRef()))
-	if err := r.writeEnvImages(m.APIRef(), m.WebRef()); err != nil {
-		st.FailureClass = strPtr("compose_error")
-		r.rollbackOrFail(st, m, "compose_error", err.Error())
+	if r.cfg.Canary {
+		st.PhaseDetail = PhaseAPIRecreate
+	}
+	if err := r.writeEnvImages(m.APIRef(), m.WebRef(), "", ""); err != nil {
+		st.FailureClass = strPtr(ClassComposeError)
+		r.rollbackOrFail(st, m, ClassComposeError, err.Error())
 		return
 	}
-	if code, out := r.composeRun(nil, "up", "-d", "--no-deps", "api", "web"); code != 0 {
-		r.logTail(st, out)
-		st.FailureClass = strPtr("compose_error")
-		r.rollbackOrFail(st, m, "compose_error", fmt.Sprintf("compose up 退出码 %d", code))
-		return
-	}
-	r.store.Transition(st, "recreating", "info", "docker compose up -d --no-deps api web 完成")
 
-	// ⑧ waiting_healthy：轮询至 deadline
+	if r.cfg.Canary {
+		// ⑦′ canary：api 先走 → 观察窗 → web 再走 → ⑦f 补 pin。
+		// failure_class 由 canary 段自己判定（四类都可能：compose_error /
+		// health_timeout / version_mismatch / web_unhealthy），统一在这里进回滚分支。
+		class, reason, ok := r.canaryRollingUpdate(st, m)
+		if !ok {
+			st.FailureClass = strPtr(class)
+			r.rollbackOrFail(st, m, class, reason)
+			return
+		}
+	} else {
+		// ⑦″ 非 canary：P30 原样一把 recreate
+		if code, out := r.composeRun(nil, "up", "-d", "--no-deps", "api", "web"); code != 0 {
+			r.logTail(st, out)
+			st.FailureClass = strPtr(ClassComposeError)
+			r.rollbackOrFail(st, m, ClassComposeError, fmt.Sprintf("compose up 退出码 %d", code))
+			return
+		}
+		r.store.Transition(st, "recreating", "info", "docker compose up -d --no-deps api web 完成")
+
+		// ⑧ waiting_healthy：轮询至 deadline
+		deadline := time.Now().Add(r.cfg.HealthTimeout)
+		st.DeadlineAt = deadline.UTC().Format(time.RFC3339)
+		_ = r.store.Save(st)
+		r.store.Transition(st, "waiting_healthy", "info", "轮询 "+r.cfg.APIHealthURL)
+		health, err := r.waitHealthy(deadline)
+		if err != nil {
+			st.FailureClass = strPtr(ClassHealthTimeout)
+			r.rollbackOrFail(st, m, ClassHealthTimeout, err.Error())
+			return
+		}
+		r.store.Transition(st, "waiting_healthy", "info", "健康检查通过")
+
+		// ⑨ version_checking：health.version == manifest.version
+		r.store.Transition(st, "version_checking", "info", "复核 /api/health 的 version 字段")
+		gotVersion := health.Data.Version
+		if gotVersion != m.Version {
+			st.FailureClass = strPtr(ClassVersionMismatch)
+			r.rollbackOrFail(st, m, ClassVersionMismatch, fmt.Sprintf(
+				"version 复核失败：期望 %s 实得 %s", m.Version, gotVersion))
+			return
+		}
+	}
+
+	// ⑦f 写 pinned-* 审计注释行（契约 §14.1.2）：新版已经跑起来、digest 也对上了，
+	//     此刻才给这两个 digest 盖章。灰度与否都走这一步——审计留痕不该依赖灰度开关。
+	//     与 ⑦ 共用同一个 writeEnvImages（内核 renderEnvFile），只是这次带 digest。
+	r.store.Transition(st, "version_checking", "info", "写 .env 的 pinned-*-digest 审计注释行")
+	st.PhaseDetail = PhasePinned
+	if err := r.writeEnvImages(m.APIRef(), m.WebRef(), apiDigest, webDigest); err != nil {
+		// pin 写失败不该把一次成功的升级拖成回滚：镜像已经在新版上健康跑了，
+		// 丢的只是一行给人看的注释。warn 进日志、state 里留痕，继续归档。
+		appendLog(st, "warn", "写 pinned 注释行失败（不影响本次升级）: "+err.Error())
+		_ = r.store.Save(st)
+	} else {
+		appendLog(st, "info", fmt.Sprintf("pinned 注释行已写入 .env：api %s / web %s",
+			shortDigest(apiDigest), shortDigest(webDigest)))
+		_ = r.store.Save(st)
+	}
+
+	// ⑩ healthy：归档 + 清 dump + 释放锁。
+	// phase_detail 清空：契约 §14.1.1 的终态口径是「state=healthy → phase 空」，
+	// 分段游标只在执行期有意义。
+	st.PhaseDetail = ""
+	finish("healthy", "", false, fmt.Sprintf("更新完成：%s（%s）%s",
+		m.Version, m.CommitShort, canarySuffix(r.cfg.Canary)))
+}
+
+// canarySuffix 给终态日志加一句「这次是灰度上的」，让人 grep history 时一眼分组。
+func canarySuffix(canary bool) string {
+	if canary {
+		return "（canary 两段式：api → 观察窗 → web）"
+	}
+	return "（一把 recreate）"
+}
+
+// ───────────────────────── canary 两段式 recreate ─────────────────────────
+//
+// 为什么这么切：api 是全链路健康判定的载体——healthcheck 打它、版本复核打它、
+// 业务流量也走它；web 只是 nginx 静态壳，起不起来跟数据面无关。于是
+// 「api 换新 → 观察窗内它稳不稳 → 稳了再动 web」把风险最高的那一跳单独隔离：
+// api 出问题回滚时 web 还压着旧容器，用户看到的仍是「旧 web + 旧 api」的旧世界。
+//
+// 代价是更新窗口多一个观察窗（CANARY_STABLE，默认 30s），且 .env 在
+// 「api 新 / web 旧」的窗口期里描述的是未来状态——这个窗口是刻意的：
+// compose 只在 up 那一刻读 .env，web 没被 up 就还是旧容器在跑。
+//
+// 返回 (failure_class, reason, ok)：ok=false 时 class 必非空，
+// 调用方据此置 st.FailureClass 并进 rollbackOrFail（回滚不分段，api web 一把回）。
+func (r *Runner) canaryRollingUpdate(st *JobState, m *Manifest) (string, string, bool) {
+	// ── ⑦a 第一段：api ──（phase 已由调用方置 api_recreate）
+	r.store.Transition(st, "recreating", "info",
+		"canary api：docker compose up -d --no-deps api（web 暂不动）")
+	if code, out := r.composeRun(nil, "up", "-d", "--no-deps", "api"); code != 0 {
+		r.logTail(st, out)
+		return ClassComposeError, fmt.Sprintf("canary api compose up 退出码 %d", code), false
+	}
+	r.store.Transition(st, "recreating", "info", "docker compose up -d --no-deps api 完成")
+
+	// ── ⑦b api 健康轮询 + version 复核（都打在 api 上，同 §6.3 第 8-9 步） ──
+	st.PhaseDetail = PhaseAPIHealthy
 	deadline := time.Now().Add(r.cfg.HealthTimeout)
 	st.DeadlineAt = deadline.UTC().Format(time.RFC3339)
 	_ = r.store.Save(st)
-	r.store.Transition(st, "waiting_healthy", "info", "轮询 "+r.cfg.APIHealthURL)
+	r.store.Transition(st, "waiting_healthy", "info", "canary api：轮询 "+r.cfg.APIHealthURL)
 	health, err := r.waitHealthy(deadline)
 	if err != nil {
-		st.FailureClass = strPtr("health_timeout")
-		r.rollbackOrFail(st, m, "health_timeout", err.Error())
-		return
+		return ClassHealthTimeout, "canary api " + err.Error(), false
 	}
-	r.store.Transition(st, "waiting_healthy", "info", "健康检查通过")
+	r.store.Transition(st, "waiting_healthy", "info", "canary api 健康检查通过")
 
-	// ⑨ version_checking：health.version == manifest.version
-	r.store.Transition(st, "version_checking", "info", "复核 /api/health 的 version 字段")
-	gotVersion := health.Data.Version
-	if gotVersion != m.Version {
-		st.FailureClass = strPtr("version_mismatch")
-		r.rollbackOrFail(st, m, "version_mismatch", fmt.Sprintf(
-			"version 复核失败：期望 %s 实得 %s", m.Version, gotVersion))
-		return
+	r.store.Transition(st, "version_checking", "info", "canary api：复核 /api/health 的 version 字段")
+	if gotVersion := health.Data.Version; gotVersion != m.Version {
+		return ClassVersionMismatch, fmt.Sprintf(
+			"canary api version 复核失败：期望 %s 实得 %s", m.Version, gotVersion), false
 	}
+	r.store.Transition(st, "version_checking", "info",
+		fmt.Sprintf("canary api 复核通过（%s），准备进入观察窗", m.Version))
 
-	// ⑩ healthy：归档 + 清 dump + 释放锁
-	finish("healthy", "", false, fmt.Sprintf("更新完成：%s（%s）", m.Version, m.CommitShort))
+	// ── ⑦c 观察窗 ──
+	// 窗长是 CANARY_STABLE 自己算的，不复用 ⑦b 的健康 deadline：后者是「api 多久
+	// 该起来」，前者是「起来之后再看多久」，两件事挤一个 deadline 会让窗随
+	// HEALTH_TIMEOUT 摆动（配了 120s 就白等 120s）。
+	st.PhaseDetail = PhaseCanaryStable
+	r.store.Transition(st, "waiting_healthy", "info", fmt.Sprintf(
+		"canary 观察窗 %v：api 已在新版稳定运行（每 %v 复查一次健康，窗内挂掉即灰度失败）",
+		r.cfg.CanaryStable, canaryProbeInterval))
+	if err := r.observeCanary(time.Now().Add(r.cfg.CanaryStable)); err != nil {
+		return ClassHealthTimeout, "canary 观察窗内 api 不健康: " + err.Error(), false
+	}
+	r.store.Transition(st, "waiting_healthy", "info", fmt.Sprintf(
+		"canary 观察窗 %v 通过：api 已在新版稳定运行，放行 web", r.cfg.CanaryStable))
+
+	// ── ⑦d web recreate + ⑦e web 探针 ──
+	st.PhaseDetail = PhaseWebRecreate
+	r.store.Transition(st, "recreating", "info", "canary web：docker compose up -d --no-deps web")
+	if code, out := r.composeRun(nil, "up", "-d", "--no-deps", "web"); code != 0 {
+		r.logTail(st, out)
+		return ClassComposeError, fmt.Sprintf("canary web compose up 退出码 %d", code), false
+	}
+	r.store.Transition(st, "recreating", "info", "docker compose up -d --no-deps web 完成")
+
+	r.store.Transition(st, "recreating", "info", fmt.Sprintf(
+		"canary web 探针 %s，最长 %v（nginx 起来必有 HTTP 响应，状态码不挑）",
+		r.cfg.WebHealthURL, canaryWebProbeTimeout))
+	if err := r.waitWebHealthy(time.Now().Add(canaryWebProbeTimeout)); err != nil {
+		return ClassWebUnhealthy, err.Error(), false
+	}
+	r.store.Transition(st, "recreating", "info", "canary web 探针有响应，web 段通过")
+
+	return "", "", true
 }
 
 // rollbackOrFail 是 4-9 任一失败的公共分支：恢复 last_good.env → up → 再轮询健康。
@@ -267,7 +407,12 @@ func (r *Runner) runPipeline(st *JobState, m *Manifest) {
 // failure_class 已在调用处置好（记录「为什么升级失败」），回滚成功不改写它。
 func (r *Runner) rollbackOrFail(st *JobState, m *Manifest, class, reason string) {
 	appendLog(st, "error", fmt.Sprintf("%s → 回滚（%s）", class, reason))
-	r.store.Transition(st, "rolling_back", "info", "恢复 last_good.env 并重建")
+	// 回滚不分段：无论灰度死在哪一段，都是一把 up api web 全量回旧世界。
+	// phase_detail 此刻**保留原值**（能看出死在 canary_stable 还是 web_recreate），
+	// 由 failedFinish / 回滚成功那两条终态路径清空——契约的「终态 phase 空」口径
+	// 落在终态上，执行期留着游标反而有用。
+	r.store.Transition(st, "rolling_back", "info",
+		"恢复 last_good.env 并重建（回滚不分段：api web 一把 up -d --no-deps）")
 
 	lgAPI, lgWeb, err := ReadLastGood(r.paths)
 	if err != nil {
@@ -276,7 +421,9 @@ func (r *Runner) rollbackOrFail(st *JobState, m *Manifest, class, reason string)
 		failedFinish(r, st, class)
 		return
 	}
-	if err := r.writeEnvImages(lgAPI, lgWeb); err != nil {
+	// 两个 digest 传空：.env 指回旧 tag，而「旧 tag 对应哪个 digest」要翻
+	// history 才知道，pin 注释此刻说不清就宁可剥掉（见 writeEnvImages 注释）。
+	if err := r.writeEnvImages(lgAPI, lgWeb, "", ""); err != nil {
 		appendLog(st, "error", "回滚写 .env 失败: "+err.Error())
 		failedFinish(r, st, class)
 		return
@@ -298,6 +445,10 @@ func (r *Runner) rollbackOrFail(st *JobState, m *Manifest, class, reason string)
 	appendLog(st, "info", fmt.Sprintf("回滚完成：回到 %s / %s", lgAPI, lgWeb))
 	st.RolledBack = true
 	st.Previous = JobImages{APIImage: lgAPI, WebImage: lgWeb, Version: tagOf(lgAPI)}
+	// 回滚成功也不清 AppliedAPIDigest：它是「这次 job 尝试并校验过的镜像」的留痕，
+	// 抹掉反而丢信息——RolledBack=true 已经说明它没跑成。
+	// phase_detail 要清：终态口径是 phase 空（分段游标只在执行期有意义）。
+	st.PhaseDetail = ""
 	st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	st.State = "healthy"
 	_ = r.store.Save(st)
@@ -306,9 +457,11 @@ func (r *Runner) rollbackOrFail(st *JobState, m *Manifest, class, reason string)
 	r.releaseLock()
 }
 
-// failedFinish 是回滚也失败的终态。
+// failedFinish 是回滚也失败的终态。phase_detail 同样清空——
+// 「死在哪一段」这件事已经写在 failure_class 与最后几条日志里了。
 func failedFinish(r *Runner, st *JobState, class string) {
 	st.State = "failed"
+	st.PhaseDetail = ""
 	st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	_ = r.store.Save(st)
 	_ = ArchiveHistory(r.paths, st)
@@ -352,6 +505,11 @@ func (r *Runner) Status(jobID string) (StatusData, error) {
 		Target:       st.Target,
 		Previous:     st.Previous,
 		Logs:         st.Logs,
+		// P30b：canary 分段细节 + digest 审计，随 status 原样带出（omitempty，
+		// 老 job 快照里没这两个字段就是空串，前端按空处理）。
+		PhaseDetail:      st.PhaseDetail,
+		AppliedAPIDigest: st.AppliedAPIDigest,
+		AppliedWebDigest: st.AppliedWebDigest,
 	}, nil
 }
 
@@ -397,8 +555,12 @@ func (r *Runner) ManualRollback() (string, string, error) {
 		r.applyMu.Lock()
 		defer r.applyMu.Unlock()
 
+		// 手动回滚同样不分段、也不带 pin：与自动回滚一致（digest 走空 → 剥注释）。
+		// 回滚成功后 .env 指回旧 tag，此刻没人知道旧 tag 对应哪个 digest，
+		// 留一条说不清出处的注释比没有更误导人。
+		st.PhaseDetail = ""
 		r.store.Transition(st, "rolling_back", "info", "恢复 last_good.env 并重建")
-		if err := r.writeEnvImages(lgAPI, lgWeb); err != nil {
+		if err := r.writeEnvImages(lgAPI, lgWeb, "", ""); err != nil {
 			appendLog(st, "error", "回滚写 .env 失败: "+err.Error())
 			failedFinish(r, st, "compose_error")
 			return
@@ -419,6 +581,7 @@ func (r *Runner) ManualRollback() (string, string, error) {
 		appendLog(st, "info", "手动回滚完成")
 		st.RolledBack = true
 		st.State = "healthy"
+		st.PhaseDetail = ""
 		st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		_ = r.store.Save(st)
 		_ = ArchiveHistory(r.paths, st)
@@ -596,6 +759,112 @@ func (r *Runner) probeHealth(client *http.Client) healthResp {
 	return out
 }
 
+// ───────────────────────── canary 观察窗与 web 探针 ─────────────────────────
+
+const (
+	// canaryProbeInterval 是观察窗内的健康复查间隔（契约语义：每 5s 一次）。
+	canaryProbeInterval = 5 * time.Second
+	// canaryProbeTimeout 是单次观察探测的 HTTP 超时：健康接口是本地回环，
+	// 5s 还没答就是没答（不跟 waitHealthy 的 5s 抢语义，这里是「窗内掉线判定」）。
+	canaryProbeTimeout = 5 * time.Second
+	// canaryWebProbeTimeout 是 web 段的总预算：nginx 起来是毫秒级的事，
+	// 30s 拿不到任何响应只能是端口没映射或容器起崩了。
+	canaryWebProbeTimeout = 30 * time.Second
+	// canaryWebProbeInterval 是 web 探针的重试间隔（容器创建 + nginx 冷启动约 1-3s）。
+	canaryWebProbeInterval = 3 * time.Second
+)
+
+// observeCanary 在观察窗内每 canaryProbeInterval 复查一次 api 健康，
+// 任意一次探测失败即返回错误（= 灰度失败）。
+//
+// 为什么「一拍失败就判死」而不给重试余量：能走到这里说明 api 已经过了
+// waitHealthy 与版本复核两道，观察窗里再掉一次是「新版本上线后偶发 500 /
+// OOM 重启」的典型形态——正是灰度要抓的东西，容忍它等于把窗口白扔。
+// 探测超时另有一个上限（canaryProbeTimeout），不会让窗口的最后一次探测拖过 deadline。
+func (r *Runner) observeCanary(deadline time.Time) error {
+	client := &http.Client{Timeout: canaryProbeTimeout}
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil // 窗满且全程没掉线：灰度通过
+		}
+		// 窗尾不足一个间隔时只睡到 deadline，别多睡一拍把观察窗拖长。
+		sleep := canaryProbeInterval
+		if sleep > remaining {
+			sleep = remaining
+		}
+		time.Sleep(sleep)
+		if err := r.probeAPIAlive(client); err != nil {
+			return err
+		}
+	}
+}
+
+// probeAPIAlive 是观察窗的单次探测：只要求 HTTP 200 且 status=ok。
+// version 不重复比——它刚在 version_checking 比过，窗内要抓的是「掉了/歪了」，
+// 不是「又变了」（后者是另一次更新的事，不归这一段管）。
+func (r *Runner) probeAPIAlive(client *http.Client) error {
+	resp, err := client.Get(r.cfg.APIHealthURL)
+	if err != nil {
+		return fmt.Errorf("GET %s: %w", r.cfg.APIHealthURL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: HTTP %d", r.cfg.APIHealthURL, resp.StatusCode)
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	var out healthResp
+	if err := json.Unmarshal(body, &out); err != nil {
+		return fmt.Errorf("健康响应不是合法 JSON: %w", err)
+	}
+	if out.Data.Status != "ok" {
+		return fmt.Errorf("status=%q（非 ok）", out.Data.Status)
+	}
+	return nil
+}
+
+// waitWebHealthy 轮询 WEB_HEALTH_URL 到 deadline，期望拿到**任意 HTTP 响应**
+// （2xx/3xx/404 都算通：nginx 只要活着就会回，探的是「端口有人应」而不是业务语义）。
+// 判定细节：5xx 算「还在挣扎」继续轮询——web 容器起来时后端反代可能先回 502，
+// 那不是 web 不健康；连接层错误（拒绝/超时）同理继续等；只有 deadline 到点才算
+// web_unhealthy。最后一次判定依据留在错误消息里，日志能直接看出卡在哪。
+func (r *Runner) waitWebHealthy(deadline time.Time) error {
+	client := &http.Client{Timeout: canaryProbeTimeout}
+	last := "尚无响应"
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("web 探针 %s 在 %v 内没拿到可用响应（最后一次：%s）",
+				r.cfg.WebHealthURL, canaryWebProbeTimeout, last)
+		}
+		code, err := probeWebStatus(client, r.cfg.WebHealthURL)
+		switch {
+		case err != nil:
+			last = fmt.Sprintf("连接失败: %v", err)
+		case code < http.StatusInternalServerError:
+			return nil // 2xx/3xx/404/499…：nginx 应答了，web 段通过
+		default:
+			last = fmt.Sprintf("HTTP %d", code)
+		}
+		sleep := canaryWebProbeInterval
+		if sleep > remaining {
+			sleep = remaining
+		}
+		time.Sleep(sleep)
+	}
+}
+
+// probeWebStatus 只取状态码，响应体丢掉（nginx 首页几十 KB 没必要读）。
+func probeWebStatus(client *http.Client, url string) (int, error) {
+	resp, err := client.Get(url)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	return resp.StatusCode, nil
+}
+
 // ───────────────────────── .env 读写 ─────────────────────────
 
 // readEnvImages 从 compose 的 .env 读 API_IMAGE / WEB_IMAGE。
@@ -619,10 +888,28 @@ func (r *Runner) envImage(key string) string {
 // envValue 是 .env 单键读取（GIT_SHA 之类展示用）。
 func (r *Runner) envValue(key string) string { return r.envImage(key) }
 
-// writeEnvImages 改写 .env 的 API_IMAGE/WEB_IMAGE 两行（tmp+rename 原子写）。
-// 行存在就替换，不存在就在文件尾追加——.env 是人工维护的，键序不保证。
-// PREV_API_IMAGE/PREV_WEB_IMAGE 顺手写旧值（契约 §4：仅回滚参考，Updater 维护）。
-func (r *Runner) writeEnvImages(apiRef, webRef string) error {
+// pin 注释前缀：digest 审计留痕在 .env 里的形态（P30b E2）。
+// 写成注释而不是键，是因为 compose 读 .env 时注释无意义、不会被当成变量，
+// 而运维打开 .env 一眼就能看到「这两个 tag 此刻钉在哪个 digest 上」。
+const (
+	pinAPICommentPrefix = "# pinned-api-digest="
+	pinWebCommentPrefix = "# pinned-web-digest="
+)
+
+// writeEnvImages 改写 .env 的 API_IMAGE/WEB_IMAGE 两行（tmp+rename 原子写），
+// 并顺带维护紧跟其后的 pin 注释。行存在就替换，不存在就在文件尾追加——
+// .env 是人工维护的，键序不保证。PREV_API_IMAGE/PREV_WEB_IMAGE 顺手写旧值
+// （契约 §4：仅回滚参考，Updater 维护）。
+//
+// apiDigest/webDigest 传空串 = 本次不写 pin、并剥掉旧的：回滚路径正是这种情况——
+// .env 指回了旧 tag，而「旧 tag 对应哪个 digest」得翻 history 才知道，
+// 留一条说不清出处的注释比没有更误导人。
+//
+// 为什么 pin 注释必须和镜像行共用这一个函数（而不是再写一个 writeEnvPins）：
+// 两者要在**同一次原子写**里落地。分成两个函数就存在「.env 已是新镜像、pin 还是
+// 上一版」的中间态，而 compose 读 .env 不看注释、只有人看——这种不一致最阴：
+// 出事时你信了那条注释，就去 pull 了错的 digest。
+func (r *Runner) writeEnvImages(apiRef, webRef, apiDigest, webDigest string) error {
 	path := r.cfg.EnvPath()
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -631,32 +918,101 @@ func (r *Runner) writeEnvImages(apiRef, webRef string) error {
 	oldAPI := r.envImage("API_IMAGE")
 	oldWeb := r.envImage("WEB_IMAGE")
 
-	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
-	setKey := func(lines []string, key, val string) []string {
-		found := false
-		for i, l := range lines {
-			if strings.HasPrefix(strings.TrimSpace(l), key+"=") {
-				lines[i] = key + "=" + val
-				found = true
-			}
-		}
-		if !found {
-			lines = append(lines, key+"="+val)
-		}
-		return lines
-	}
-	// 先记旧值再改（PREV_* 参考用）
-	_ = setKey(lines, "PREV_API_IMAGE", oldAPI)
-	_ = setKey(lines, "PREV_WEB_IMAGE", oldWeb)
-	lines = setKey(lines, "API_IMAGE", apiRef)
-	lines = setKey(lines, "WEB_IMAGE", webRef)
-
-	body := strings.Join(lines, "\n") + "\n"
+	body := renderEnvFile(string(raw), oldAPI, oldWeb, apiRef, webRef, apiDigest, webDigest)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// renderEnvFile 是 writeEnvImages 的纯函数内核（文本进、文本出，好单测）：
+// 剥旧 pin → 记 PREV_* → 换两行镜像 → 在镜像行下方重插 pin。
+func renderEnvFile(raw, oldAPI, oldWeb, apiRef, webRef, apiDigest, webDigest string) string {
+	lines := strings.Split(strings.TrimRight(raw, "\n"), "\n")
+
+	// ① 先剥旧 pin 注释：必须走在替换镜像行之前。反过来的话新注释插到镜像行下方、
+	//    旧注释却留在原位（或更下方），每次更新叠一层。
+	lines = stripPinComments(lines)
+
+	// ② 旧值先记进 PREV_*（仅回滚参考）
+	lines = setEnvKey(lines, "PREV_API_IMAGE", oldAPI)
+	lines = setEnvKey(lines, "PREV_WEB_IMAGE", oldWeb)
+	lines = setEnvKey(lines, "API_IMAGE", apiRef)
+	lines = setEnvKey(lines, "WEB_IMAGE", webRef)
+
+	// ③ pin 两行成块贴在镜像行下方（契约 §14.1.2 的 dotenv 示例就是这个形状：
+	//    API_IMAGE / WEB_IMAGE 之后紧跟 pinned-api / pinned-web 两行）。
+	//    为什么是「成块」而不是各贴各的键下面：两行连在一起才好一眼读全、
+	//    也才好被「摘旧行再追加」的幂等逻辑整块替换；散开写的话人工删一行
+	//    会留下不对称的残骸。
+	lines = insertPinBlock(lines, apiDigest, webDigest)
+
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// setEnvKey 就地替换 key 行（命中多行全替换），没有则追加到文件尾。
+func setEnvKey(lines []string, key, val string) []string {
+	found := false
+	for i, l := range lines {
+		if strings.HasPrefix(strings.TrimSpace(l), key+"=") {
+			lines[i] = key + "=" + val
+			found = true
+		}
+	}
+	if !found {
+		lines = append(lines, key+"="+val)
+	}
+	return lines
+}
+
+// stripPinComments 剥掉所有 pin 注释行（含手工留下的重复行与带缩进变体）。
+// 用 out[:0:0] 起新切片而不是复用 lines 的底层数组：lines 可能来自 ReadFile
+// 的字符串切片，原地写会污染调用方手里的 raw 视图。
+func stripPinComments(lines []string) []string {
+	out := lines[:0:0]
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, pinAPICommentPrefix) || strings.HasPrefix(t, pinWebCommentPrefix) {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// insertPinBlock 把两行 pin 注释成块插在镜像行下方：以 WEB_IMAGE 行为锚点
+// （契约 §14.1.2 的示例形状），没有 WEB_IMAGE 行就退到 API_IMAGE 行，
+// 两行都没有（理论上不会，setEnvKey 已保证）就落到文件尾。
+// 两个 digest 都为空 → 不插（配合 stripPinComments 就是「只剥不写」，回滚路径如此）。
+// 只给非空的那个写行：单侧缺 digest 时不至于留下一行空值的假注释。
+func insertPinBlock(lines []string, apiDigest, webDigest string) []string {
+	if apiDigest == "" && webDigest == "" {
+		return lines
+	}
+	block := make([]string, 0, 2)
+	if apiDigest != "" {
+		block = append(block, pinAPICommentPrefix+apiDigest)
+	}
+	if webDigest != "" {
+		block = append(block, pinWebCommentPrefix+webDigest)
+	}
+	anchor := -1
+	for _, key := range []string{"WEB_IMAGE", "API_IMAGE"} {
+		for i, l := range lines {
+			if strings.HasPrefix(strings.TrimSpace(l), key+"=") {
+				anchor = i
+				break
+			}
+		}
+		if anchor >= 0 {
+			break
+		}
+	}
+	out := make([]string, 0, len(lines)+len(block))
+	out = append(out, lines[:anchor+1]...)
+	out = append(out, block...)
+	return append(out, lines[anchor+1:]...)
 }
 
 // ───────────────────────── 锁与杂项 ─────────────────────────

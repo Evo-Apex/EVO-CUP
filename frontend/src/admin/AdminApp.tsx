@@ -148,10 +148,15 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage", "chat.delete"] },
       { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read" },
       // 版本更新：入口与数据备份同组（都是「站点自身怎么动」）。
-      // 刻意不挂 perm：/api/admin/update/{check,apply,status} 只挂 admin 组门槛，
-      // v1 不为它新增权限键（契约 §8）——挂了 perm 就会在权限窗口里被默认拒绝，
-      // 而矩阵里根本没人有这把键。闸门交给路由 gate() 与后端 adminOnly。
-      { to: "/admin/update", label: "版本更新", hint: "update", icon: Rocket, allow: ["admin"] },
+      // 挂 update.manage（契约 §14.1.3，P30b 起）：P30 波次上它时 nav 刻意不挂 perm——
+      // 那时三接口只挂 admin 组门槛、矩阵里没有这把键，挂上去等于「权限窗口一回来
+      // 就对所有人静默收起」。现在键落地了，口径与邻居一致：菜单显隐与接口闸门同一把锁，
+      // 无权限的角色左侧看不到入口，手输 /admin/update 由下面那个 gate() 弹回
+      // （gate 与侧栏共用 NAV_BY_PATH 这张表，不会漂成两套判定）；
+      // 后端 /api/admin/update/{check,apply,status} 三接口同口径判 update.manage。
+      // 爆炸半径与 backup.read 相同（能换整站镜像 ≈ 能带走整库），所以默认拿到
+      // backup.read 的角色就拿到它：超管恒有，维护员两把都没有。
+      { to: "/admin/update", label: "版本更新", hint: "update", icon: Rocket, allow: ["admin"], perm: "update.manage" },
       { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage" },
       // 管理员页挂 page.admins：超管在别人的个人权限抽屉里按人开关这个页面。
       // users.manage/roles.manage 给资格（谁能进后台管人），page.admins 做减法

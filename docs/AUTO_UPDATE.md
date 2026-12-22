@@ -5,7 +5,8 @@
 > [plans/AUTO_UPDATE_CONTRACT.md](plans/AUTO_UPDATE_CONTRACT.md) 为准，本文只引用它的章节号；
 > 契约改了而这里没改，以契约为准。
 >
-> 章节速查：§1 架构 · §2 首次铺设 · §3 日常发版 · §4 回滚 · §5 演练 · §6 组织迁移 · §7 故障排查 · §8 状态文件。
+> 章节速查：§1 架构 · §2 首次铺设 · §3 日常发版（含 §3.1 canary 灰度怎么读）· §4 回滚 ·
+> §5 演练 · §6 组织迁移 · §7 故障排查 · §8 状态文件。
 
 ---
 
@@ -106,6 +107,9 @@ GHCR_USER=ytmour
 GHCR_TOKEN=<packages:read PAT>
 API_HEALTH_URL=http://127.0.0.1:48880/api/health
 HEALTH_TIMEOUT=120s
+CANARY=true
+CANARY_STABLE=30s
+WEB_HEALTH_URL=http://127.0.0.1:48773/
 DUMP_KEEP=3
 ```
 
@@ -122,6 +126,9 @@ DUMP_KEEP=3
 | `GHCR_TOKEN` | Updater | `packages:read` PAT（§2.3 签发）；过期/撤销 → `pull_failed` |
 | `API_HEALTH_URL` | Updater | 健康轮询地址，走宿主机映射端口（`API_PORT` 改过就要跟着改） |
 | `HEALTH_TIMEOUT` | Updater | waiting_healthy 的总预算，默认 120s；机器慢/迁移多可加大 |
+| `CANARY` | Updater | 灰度总开关，默认 `true`：api 先换、稳 30s、再换 web（怎么读见 §3.1，契约 §14.1.1）。改成 `false` 退回一次到位——省下的 30 秒换来的是「web 也挂了才知道」，紧急安全修复才值得。**手滑填 `no`/`1` 不报错**：非 `false` 一律当 true，你以为关了其实没关 |
+| `CANARY_STABLE` | Updater | 观察窗长度，默认 `30s`；窗内每 5s 复查一次 api health。`30` 当秒算、`1m` 也收；填 `0` 等于「api 一活就动 web」（灰度基本白开），填 `300s` 就是每次发版白等五分钟 |
+| `WEB_HEALTH_URL` | Updater | web 存活探针，默认 `http://127.0.0.1:48773/`（走宿主映射端口，`WEB_PORT` 改过要跟着改）。它只要求「30s 内有 HTTP 响应」、状态码不挑——**指到 api 端口上也照样报绿**，于是 web 整层挂掉都没人吭声；指到不存在的端口 → 每次发版都 `web_unhealthy` 回滚（§7） |
 | `DUMP_KEEP` | Updater | `dumps/` 保留几份 pg_dump，默认 3（§8） |
 
 ### 2.3 `docker login ghcr.io`：packages:read PAT 签发
@@ -249,6 +256,10 @@ ls /opt/apexnexus        # 应剩：docker-compose.yml  .env（.env.example 可�
    刚发完 tag 想立刻看到 → 点「检查更新」；Updater 侧清单有 5 分钟缓存（契约 §5.3 ①），
    等 `manifest_cached_at` 过去或再点一次即可。
 
+   > 入口需要 **`update.manage`** 权限（P30b 起三接口都是路由级 enforce，契约 §14.1.3）：
+   > 超管默认有，角色矩阵里跟随 `backup.read` 的默认值可调配——没这把键的角色左侧看不到
+   > 「版本更新」这一项，手输 URL 也被路由级 gate 弹回。
+
 4. **apply**：点「开始更新」→ 若 `requires_db_migrate=true`，弹确认框列出
    `migrations_added`（这就是为什么要先看清第 2 步 CI 算出来的迁移清单，契约 §2.1）→
    输入 `UPDATE` 二次确认 → POST apply 拿 `job_id`（202）。
@@ -263,12 +274,92 @@ ls /opt/apexnexus        # 应剩：docker-compose.yml  .env（.env.example 可�
    页面每 2s 轮询 status；**recreating 窗口里 api 容器正在被换，502 / 404 / 网络错误一律
    视为「仍在进行」**，连续失败超 180s 才显示 failed（契约 §8 交互 4）——所以中途
    页面短暂报错别慌，别去 ssh。
+   （P30b 起这串 `state` 枚举不变，灰度分段看新增的 `phase_detail`——**默认就是灰度模式**，
+   怎么读见 §3.1。）
 
 6. **healthy 后刷新**：toast「更新完成」+ 顶部横幅提示刷新 → 浏览器强刷（web 镜像换了；
    `index.html` 是 no-cache、assets 带 hash，正常强刷一次即可，契约 §3.1）。
 
 7. **抽查**（30 秒习惯）：`curl -s localhost:48880/api/health` 看 version 对得上；
    传一张头像 / 开一篇旧资讯确认 uploads 卷没丢。
+
+### 3.1 canary 灰度发布怎么读
+
+`CANARY` 默认就是 `true`（契约 §14.1.1），所以**默认情况下一次发版不是一刀切**：api 先换，
+站住 30 秒，才动 web。于是日志天然分两段读——第一段看后端、第二段看前端壳，
+两段之间那 30 秒是**唯一免费的后悔窗口**。
+
+先学会一行命令看游标（`phase_detail` 就是「现在在灰度哪一段」，`state` 枚举 P30b 没变）：
+
+```bash
+grep -E '"(state|phase_detail|failure_class|rolled_back)"' /var/lib/apexnexus-updater/state.json
+# 想连日志一起看：把 logs 段的 ts/level/msg 也 grep 出来，或 jq '.logs[-8:]'
+```
+
+**第一段：api 灰度 + 观察窗**（形如，msg 文案以实现为准）：
+
+```text
+recreating       phase_detail=api_recreate    改写 .env 镜像指针 → ...:1.4.0 / ...:1.4.0
+recreating       phase_detail=api_recreate    docker compose up -d --no-deps api 完成
+waiting_healthy  phase_detail=api_healthy     轮询 http://127.0.0.1:48880/api/health
+waiting_healthy  phase_detail=api_healthy     健康检查通过
+version_checking phase_detail=api_healthy     复核 /api/health 的 version 字段
+waiting_healthy  phase_detail=canary_stable   观察窗 30s（每 5s 复查 api health）   ← 后悔窗开始
+```
+
+读法：
+
+- `up -d --no-deps api` 这行是分界——**它后面没有 web**。此刻老 web 还在跑、新 api 已经上，
+  站的是「新后端 + 老前端」的半程状态。能这么站的前提是迁移纪律「只加不改不删」
+  （契约 §12 决策 5）：老前端解析新 api 的响应必须还成立。
+- 「健康检查通过」和 version 复核两行都过了才算灰度第一段成功；version 核的是 **api 二进制里
+  的 ldflags 版本**（契约 §1.3），不是 `.env` 的 `APP_VERSION`。
+- `canary_stable` 出现 = 新 api 已经在扛真实流量。窗内每 5s 复查一次（常规健康轮询是 3s 一次，
+  窗内刻意放松：它不再是「等启动」，是「看它站不站得住」）。
+
+**第二段：web 跟进 + 探针 + 审计留痕**：
+
+```text
+recreating       phase_detail=web_recreate   docker compose up -d --no-deps web 完成
+recreating       phase_detail=web_recreate   web 探针 http://127.0.0.1:48773/ 有响应
+version_checking phase_detail=pinned         .env 补 pinned-api-digest / pinned-web-digest
+healthy                                 更新完成：1.4.0（a1b2c3d）
+```
+
+web 探针只要求「30s 内有 HTTP 响应」，**状态码不挑**——nginx 起来就返回东西（哪怕是 502 也算活）。
+所以它挡的是「web 容器根本没起来 / 端口指错」，不挡「web 起来了但页面是错的」，
+后者还得靠你自己开一眼浏览器。最后那两行 `pinned-*-digest` 是审计留痕（契约 §14.1.2），
+注释不是真值，别拿它做校验。
+
+**观察窗内 api 挂了会怎样**：窗内复查不过（容器退出循环、新迁移写崩、OOM）→ 走 `rolling_back`：
+恢复 `last_good.env` 后 `up -d --no-deps api web` **一把回**——**回滚不灰度**，不会退回
+「老 api + 新 web」这种半吊子，两个一起回锚点，然后重新轮询健康。终态是
+`healthy` + `rolled_back=true` + `failure_class=health_timeout`，前端红色横幅（契约 §8 交互 5）。
+你这边最多损失 30 秒；用户侧的损失是 api 换容器 + 回滚两次重启的窗口，而 web 在这两段
+**一次都没被动过**——这也是灰度真正省钱的地方：观察窗里 api 挂了，故障面只有 api 那一个容器，
+不像一次到位那样 api/web 一起翻车。
+
+**什么时候值得 `CANARY=false`**（紧急安全修复想快，就是它）：
+
+- 打的是**安全补丁**（鉴权 / JWT / 上传路径穿越之类），你在跟一个正在利用它的人赛跑，
+  每次发版省下的 30 秒都要抢；
+- 这次改动 **api web 必须原子生效**（新 api 的响应格式老前端根本解析不了），
+  半程窗口本身就是故障，观察窗纯属白等；
+- 迁移很大、pg_dump + 启动迁移本身要跑一两分钟，观察窗只是把「什么时候开始回滚判定」往后推。
+
+临时关（改 config.env + restart，**别改仓库**；config.env 是启动时读的，不 restart 不算改）：
+
+```bash
+sudo sed -i 's/^CANARY=.*/CANARY=false/' /etc/apexnexus-updater/config.env
+sudo systemctl restart apexnexus-updater
+# ... 发版 ...
+sudo sed -i 's/^CANARY=.*/CANARY=true/'  /etc/apexnexus-updater/config.env
+sudo systemctl restart apexnexus-updater      # 记得开回来，否则以后每次发版都没有后悔窗
+```
+
+> 演练影响：§5.1 坏 tag 演练在 `CANARY=true` 下轨迹会多两段（api 变 alpine → 观察窗复查不过 →
+> `rolling_back` 一把回），`failure_class` 仍是 `health_timeout`，验收点 A-E 一个不变。
+> 想专门演练 v1 那条一次到位路径，就临时 `CANARY=false` 再跑。
 
 ---
 
@@ -290,7 +381,9 @@ apply 落盘 job → 锚点：.env 两行先写进 last_good.env（先锚点后�
 
 要点：**回滚不需要网络重拉**——last_good 版本的镜像还在本地；回滚后的 healthy 是带
 `rolled_back=true` 的终态，前端显示红色横幅 + `failure_class` + 日志尾部（契约 §8 交互 5），
-六个 failure_class 见契约 §5.4。
+七个 failure_class（第七类 `web_unhealthy` 是 P30b 新增）见契约 §5.4 与 §14.1.1。
+canary 开着的时候注意：**回滚不灰度**——恢复 `last_good.env` 后 api web 一把回，
+不会退回「老 api + 新 web」的半程状态（契约 §14.1.1）。
 
 ### 4.2 手动回滚（三层兜底，从轻到重）
 
@@ -566,6 +659,7 @@ Checklist（按顺序打勾）：
 | `digest_mismatch` | 状态机停在 digest_verifying 后回滚；failure_class 同名（契约 §5.4、§6.3 第 5 步） | 本地缓存 tag 指向旧镜像 / ghproxy 之类的中间层缓存 / manifest 与镜像不配套 | ① `docker image inspect <img> --format '{{.RepoDigests}}'` 对比 release.json 的 digest；② `docker compose pull api web` 强制重拉（必要时先 `docker rmi`）；③ 核对 `RELEASE_MANIFEST_URL` 是否指对了仓/分支 |
 | `health_timeout` | waiting_healthy 挂满 `HEALTH_TIMEOUT` 后回滚；failure_class 同名（契约 §6.3 第 8 步） | api 起不来：迁移 SQL 报错、配置错、镜像本身坏、健康 URL 端口错 | ① `docker compose logs api --tail 100`（回滚前的日志先抄下来，或看 history/ 快照的 logs 字段）；② 手跑 §4.2 第二层确认能滚回；③ 修好后发 patch tag 重发；④ 数据写坏才动 §4.2 第三层 pg_restore |
 | `version_mismatch` | version_checking 失败回滚；failure_class 同名（契约 §6.3 第 9 步） | health 返回的 version ≠ manifest.version：镜像里是旧二进制（构建时 build-arg 没注入 / 拉到了 tag 缓存） | ① `curl -s localhost:48880/api/health` 看实际 version；② 查 release.yml 的 `APP_VERSION` build-arg 是否进了 Dockerfile（契约 §1.2、§9）；③ digest 比对排除缓存；④ 通常随 digest_mismatch 一起出现，先修 pull 链 |
+| `web_unhealthy` | web recreate 后 30s 探针不出声 → 回滚；failure_class 同名（契约 §14.1.1 ⑦e，**P30b 新增第七类**，只在 `CANARY=true` 时可能出现） | web 容器重建后 `WEB_HEALTH_URL` 没人应：nginx 起不来（`/api/` 反代缓存了旧容器 IP，见 DEPLOY.md §6 那条 502）、`WEB_PORT` 改了而 config.env 没跟着改、web 镜像本身坏 | ① `curl -i localhost:48773/` 直接打探针地址（**任何状态码都算活**，超时/拒绝才是真挂）；② `docker compose ps web` + `docker compose logs web --tail 50`（回滚前的日志先看 history/ 快照）；③ 核对 `WEB_HEALTH_URL` 端口 = `.env` 的 `WEB_PORT`；④ 已经自动回滚成 last_good（api web 一把回），修好后发 patch tag 重发；⑤ 想先把站跑起来不等探针：`CANARY=false` + `systemctl restart apexnexus-updater`（代价：web 挂了没人报） |
 
 > 通用三板斧：`cat /var/lib/apexnexus-updater/state.json`（当前 job 全量状态 + logs）、
 > `ls /var/lib/apexnexus-updater/history/`（历史 job 快照）、
@@ -580,6 +674,8 @@ Checklist（按顺序打勾）：
 | 路径 | 内容 | 格式 | 清理策略 |
 | --- | --- | --- | --- |
 | `state.json` | 当前/最近一个 job 的状态 | 单个 JSON：`job_id / state / failure_class / started_at / updated_at / deadline_at / target{api_image,web_image,version} / previous{...} / logs[{ts,level,msg}]`；**tmp+rename 原子写**，任何时刻读都是完整 JSON | 不清理，永远只有「最近一个」；完成时快照复制进 `history/` 后原地继续作为最新态 |
+| `state.json` 的 `phase_detail`（P30b 新增） | 灰度分段游标：现在在 canary 的哪一段 | 空 / `api_recreate` / `api_healthy` / `canary_stable` / `web_recreate` / `pinned`（契约 §14.1.1）；`CANARY=false` 时恒为空，P30b 之前的历史快照同理——**`state` 枚举没变，分段只认这个字段** | 跟着 state.json 一起原子写、一起归档进 `history/`，无独立文件、无独立清理 |
+| `.env` 的 `# pinned-*-digest=` 注释行（P30b 新增） | digest 审计留痕：「现在跑的两个 digest 当时是谁拉进来的」 | `/opt/apexnexus/.env` 里紧跟在 `API_IMAGE` / `WEB_IMAGE` 下方两行：`# pinned-api-digest=sha256:...` / `# pinned-web-digest=sha256:...`；**是注释不是变量**，compose 与 Updater 都不读它 | **幂等维护**：每次写 `.env` 先摘旧行再追加，永远只有这两行；人工删了下次 apply 自己长回来。**不是真值**——真值仍是 `digest_verifying` 步骤与 manifest 的比对（契约 §14.1.2）；结构化版本是 state.json 的 `applied_api_digest` / `applied_web_digest`，两处不一致时以字段为准 |
 | `history/` | 每个**完成** job 一份 state 快照 | 同 state.json 结构，按 job_id 命名 | 每次发版 +1，量极小（一年几十个）；要洁癖就 `find /var/lib/apexnexus-updater/history -type f -mtime +365 -delete`，没有强制 |
 | `last_good.env` | 回滚锚点 | dotenv **恰好两行**：`API_IMAGE=` / `WEB_IMAGE=`（契约 §6.1、§6.3 第 2 步：每次 apply 先锚点后动手） | 不清理；**只许 Updater 写**（或 §2.5 ⑧ 首次手建）；人只读不写，回滚时是抄它不是改它 |
 | `dumps/` | 升级前数据库快照 | `pg_dump -Fc` custom 格式（恢复用 pg_restore，见 §4.2 第三层）；文件名 `<job_id>.dump` | **自动**：保留 `DUMP_KEEP=3` 份（契约 §6.2），多余的 Updater 自己删；手动加删都行，别清空——这是数据兜底 |

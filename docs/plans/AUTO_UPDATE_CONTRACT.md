@@ -412,3 +412,139 @@ WantedBy=multi-user.target
 - canary：先 `up -d api` 观察 30s 再动 web。
 - 清单签名：release.json 附 minisign 签名，Updater 验签（防 Release Asset 被改）。
 - 多服务器：Updater 注册到 api，后台集中下发。
+
+## 14. 修订记录 · P30b
+
+> **追加式修订层**：§0-§13 是 P30 冻结正文（v1 五路施工的依据），**一字不动**；
+> P30b 扩展波追加的约定全落在本节。读法：本节与正文冲突时以本节为准，正文留着当
+> 施工依据与历史记录，靠 §14.3 的规则不再回改。
+>
+> 三件事：**canary 灰度**（14.1.1）、**digest 审计留痕**（14.1.2）、**`update.manage` 权限键**（14.1.3）。
+> 落地状态对照 §13 见 14.2。
+
+### 14.1 修订清单
+
+#### 14.1.1 canary 灰度（tools/updater）
+
+一次 apply 不再「api web 一把 recreate」，而是 **api 先行、web 跟进，中间夹一段观察窗**：
+
+```text
+④ pulling / ⑤ digest_verifying / ⑥ dumping            ← 三步不变：两个镜像都已 pull 完、校验完、库也 dump 了
+⑦ recreating  改写 .env 两行（tmp+rename）
+   ├─ CANARY=false（v1 旧行为）：up -d --no-deps api web   → ⑧ 一次到位
+   └─ CANARY=true（默认）：
+        ⑦a up -d --no-deps api                       只重建 api
+        ⑦b waiting_healthy + version_checking        健康轮询 + version 复核（都打在 api 上，同 §6.3 第 8-9 步）
+        ⑦c phase_detail=canary_stable                观察窗 CANARY_STABLE（默认 30s），窗内每 5s 复查 api health
+        ⑦d up -d --no-deps web                       web 再 recreate
+        ⑦e WEB_HEALTH_URL 探针                       30s 内必须有 HTTP 响应（状态码不挑，nginx 起来就返回东西）
+         ⑦f 写 pinned-* 审计注释行（14.1.2）
+⑧⑨⑩ 归档 history/ → healthy（§6.3 的 ⑧⑨ 只在回滚分支再走一遍）
+```
+
+**配置项**（`config.env`，三者都有默认值，不写也能跑；进程环境可覆盖，同 `loadConfig` 的既有规则）：
+
+| 键 | 默认 | 语义 | 备注 |
+| --- | --- | --- | --- |
+| `CANARY` | `true` | 灰度总开关；`false` 退回 §6.3 第 7 步一次到位 | 宽容解析：非 `false` 一律当 true（与 `HEALTH_TIMEOUT` 的宽容风格一致），代价是 `CANARY=no` 这种手滑不会报错、只是没关掉 |
+| `CANARY_STABLE` | `30s` | api 换完到动 web 之间的观察窗长度 | 走 `parseDurationLoose`，`30s` / `45` / `1m` 都收；`0` = 几乎不观察 |
+| `WEB_HEALTH_URL` | `http://127.0.0.1:48773/` | web 存活探针（宿主映射端口，`WEB_PORT` 改过要跟着改） | 只判「30s 内有无 HTTP 响应」，不判状态码、不判内容 |
+
+**状态机影响：`state` 枚举一个不加**（仍是 §5.4 那串），分段靠新字段 `phase_detail` 区分。
+取值：`api_recreate` / `api_healthy` / `canary_stable` / `web_recreate` / `pinned`；
+`CANARY=false` 时全程空字符串（旧 job 快照同理，向后兼容）。
+
+state ↔ phase_detail 对应关系（P30b 口径。**不变量**是「state 集合不增、分段只看 phase_detail」，
+实现若要换具体对应关系不算违约，回来改这张表即可）：
+
+| 段 | state | phase_detail |
+| --- | --- | --- |
+| ⑦ 写 .env + `up -d --no-deps api` | `recreating` | `api_recreate` |
+| ⑦b 轮询 api health | `waiting_healthy` | `api_healthy` |
+| ⑦b version 复核 | `version_checking` | `api_healthy` |
+| ⑦c 观察窗 | `waiting_healthy` | `canary_stable` |
+| ⑦d web recreate + ⑦e 探针 | `recreating` | `web_recreate` |
+| ⑧ 写 pinned 审计行（⑦f） | `version_checking` | `pinned` |
+| 终态 | `healthy` | 空 |
+
+**失败与回滚：灰度不灰回滚。** ⑦a-⑦e 任一步失败——观察窗内 api 挂了 → `health_timeout`、
+version 对不上 → `version_mismatch`、compose 非零退出 → `compose_error`、web 探针不出声 →
+`web_unhealthy`——都进 §6.3 的 `rolling_back`：恢复 `last_good.env` 后
+`up -d --no-deps api web` **一把回**，不再走灰度，之后照 §6.3 第 8-10 步重新轮询健康。
+也就是说**失败路径的形状与 v1 完全一致，canary 只改成功路径**；回滚不会停在
+「老 api + 新 web」这种半吊子状态。
+
+`state.json` / status data 新增三个字段：
+
+| 字段 | 类型 | 语义 |
+| --- | --- | --- |
+| `phase_detail` | string | 见上；空 = 未分段（`CANARY=false`，或 P30b 之前的历史快照） |
+| `applied_api_digest` | string | 本次真正生效的 api 镜像 digest（⑤ 步 `docker image inspect` 采到的那个，与 manifest 校验同源） |
+| `applied_web_digest` | string | 同上，web |
+
+`failure_class` **六类 → 七类**，更新后的完整表（§5.4 那句「六选一」以本表为准）：
+
+| failure_class | 触发点 | 说明 |
+| --- | --- | --- |
+| `manifest_error` | ① check / ③ apply 读清单 | 清单拉不到、解析失败或 version 缺失 |
+| `pull_failed` | ④ pulling | `docker login ghcr.io` 或 `compose pull` 非零退出 |
+| `digest_mismatch` | ⑤ digest_verifying | `RepoDigests` 与 manifest 的 `api_digest` / `web_digest` 不一致 |
+| `health_timeout` | ⑧ waiting_healthy（灰度期打 api，观察窗复查同） | 轮询满 `HEALTH_TIMEOUT` 仍不 ok |
+| `version_mismatch` | ⑨ version_checking | health 的 `version` ≠ `manifest.version` |
+| `compose_error` | ⑦ recreating / rolling_back | 写 `.env` 或 `compose up` 非零退出 |
+| `web_unhealthy` **（P30b 新增）** | ⑦e web 探针 | web recreate 后 30s 内 `WEB_HEALTH_URL` 没有任何 HTTP 响应；**只在 `CANARY=true` 时可能出现** |
+
+#### 14.1.2 digest 审计留痕（tools/updater）
+
+healthy 之前（⑦e 探针通过、归档之前）在 compose `.env` 的**镜像行下方**补两行注释：
+
+```dotenv
+API_IMAGE=ghcr.io/ytmour/apexnexus-api:1.4.0
+WEB_IMAGE=ghcr.io/ytmour/apexnexus-web:1.4.0
+# pinned-api-digest=sha256:1234567890abcdef...
+# pinned-web-digest=sha256:9876543210fedcba...
+```
+
+幂等维护：每次写 `.env` 先把已有的 `# pinned-*-digest=` 行摘掉，再按本次 digest 追加，
+所以 `.env` 里**永远只有这两行**、不会越滚越长；人工删掉也算合法操作，下次 apply 自己长回来。
+
+**性质说明（重要，别把它当配置读）**：这两行是**审计留痕，不是真值**——
+
+1. compose 不解析注释，`docker compose config` 也看不见它；
+2. Updater 不读它做校验——校验对象仍是 §6.3 第 5 步 `digest_verifying` 与 manifest 的比对；
+3. 所以它**不能把镜像钉死**：真要钉死得让 `.env` 存 `@sha256:` 引用（§13 的 pinning 候选，v2 才做）。
+
+它唯一回答的问题是「现在跑的这两个 digest，当时是谁拉进来的、跟清单对不对得上」。
+`applied_api_digest` / `applied_web_digest` 是同一份信息的结构化版本：**注释给人看，字段给
+`status` 接口与排障脚本看**，两处不一致时以字段为准（字段是内存真值，注释只是投影）。
+
+#### 14.1.3 `update.manage` 权限键
+
+- 权限目录新增一键：`update.manage`，中文名**「版本更新」**，与 `backup.read` 同组（系统组）。
+- 默认值：**超管恒持有**；其余角色跟随 `backup.read` 的默认值——「能下载整库备份」与
+  「能换整站镜像」是同一个爆炸半径口径，所以默认带 `backup.read` 的角色默认就有这把键。
+- **路由级 enforce**：`/api/admin/update/{check,apply,status}` 三接口全部挂 `update.manage`
+  闸门，不再是纯 `adminOnly`。check 也拦：「有没有新版本、当前跑哪个版本」本身就是信息泄露面。
+- 前端 nav「版本更新」项挂 `update.manage`：无权限角色左侧看不到入口，手输 `/admin/update`
+  由路由级 gate 弹回（与 nav_permission_keys 共用一张事实源表）。
+- §8 那条「perm 沿用 admin 组门槛（v1 不新增 perm 字符串）」「nav 刻意不挂 perm」
+  **由此作废**（正文不改字，以本小节为准）。
+
+### 14.2 §13 演进清单的落地状态
+
+| §13 候选 | 状态 | 落点 |
+| --- | --- | --- |
+| canary：先 `up -d api` 观察 30s 再动 web | ✅ P30b | 14.1.1——`CANARY` / `CANARY_STABLE` / `WEB_HEALTH_URL` 三键，回滚不灰度，`web_unhealthy` 第七类 |
+| digest pinning：`.env` 存 `@sha256:` | ◐ P30b **半落地** | 14.1.2——**留痕非强校验**：`pinned-*` 注释行 + `applied_*_digest` 字段先落地；引用形态仍是 tag，强校验留给 v2 |
+| `update.manage` 权限键 | ✅ P30b | 14.1.3——三接口路由级 enforce + nav 挂载 |
+| status 改 SSE 推送 | ❌ v2 | 仍是前端 2s 轮询 + 180s 容错窗（§8 交互 4） |
+| 清单签名（minisign） | ❌ v2 | `release.json` 仍是明文，完整性只靠 Release Asset 本身 |
+| 多服务器集中下发 | ❌ v2 | 仍是单机 Updater + 单 socket |
+
+第三行不来自 §13——`update.manage` 是 P30b 顺手补的权限收敛，列进来是因为它推翻的正是
+§8 的一条决定，属于契约级修订，得在修订记录里留名。
+
+### 14.3 契约文件自身的修订规则
+
+**追加 §N，正文 §0-§13 冻结不改字**：下一轮扩展只往文件末尾加一节「修订记录 · P<波次>」，
+修订段与正文冲突时以修订段为准；只有 v2 契约大改（重写编号）才动正文。

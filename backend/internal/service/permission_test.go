@@ -66,13 +66,14 @@ func TestPermissionCatalogShape(t *testing.T) {
 		}
 	}
 
-	// 33 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
+	// 34 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
 	keys := []string{
 		PermRegistrationsManage, PermUsersPassword,
 		PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete,
 		PermTeamsMembers, PermNewsPublish, PermFeedbackRead,
 		PermAppealsRead, PermAppealsReview, PermRolesManage,
 		PermBackupRead, PermBackupRestore, PermAuditRead, PermAuditExport,
+		PermUpdateManage,
 		PermSettingsManage, PermPermissionsManage, PermThemeManage,
 		PermAnalyticsRead, PermUsersManage, PermTeamsManage, PermTournamentsManage, PermEloManage,
 		PermNewsManage, PermChatDelete, PermChatManage, PermFeedbackManage, PermAppealsManage,
@@ -108,6 +109,16 @@ func TestPermissionCatalogShape(t *testing.T) {
 	}
 	if settings.Label != "站点设置" || settings.Group != permissionGroupSite {
 		t.Fatalf("settings.manage 的 label / group 不对：%+v", settings)
+	}
+
+	// update.manage（P30b，契约 §14.1.3）同口径钉一次：中文名与分组都是契约写死的
+	// 展示契约——侧栏 nav 那一项也叫「版本更新」，两边名字对不上运营就找不到是哪一格。
+	update, ok := permissionIndex[PermUpdateManage]
+	if !ok {
+		t.Fatal("update.manage 没登记进目录")
+	}
+	if update.Label != "版本更新" || update.Group != permissionGroupBackup {
+		t.Fatalf("update.manage 的 label / group 不对：%+v", update)
 	}
 
 	// 返回的是副本：调用方改目录不能污染下一次读（handler 会把它序列化出去）。
@@ -172,10 +183,10 @@ func TestDefaultRolePermissions(t *testing.T) {
 	}
 
 	// 最容易写错的边界，单独再钉一次：
-	// maintainer 无备份 / 审计导出 / 设置 / 权限矩阵 / 角色管理。
+	// maintainer 无备份 / 版本更新 / 审计导出 / 设置 / 权限矩阵 / 角色管理。
 	maintainer := defaults[string(model.RoleMaintainer)]
 	for _, key := range []string{
-		PermBackupRead, PermBackupRestore, PermAuditExport,
+		PermBackupRead, PermBackupRestore, PermUpdateManage, PermAuditExport,
 		PermSettingsManage, PermPermissionsManage, PermRolesManage,
 	} {
 		if maintainer[key] {

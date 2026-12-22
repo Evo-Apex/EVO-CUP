@@ -28,6 +28,11 @@
 # 干什么：
 #   建 updater 用户/组 → 建三个目录 → 装二进制 → 写 config.env（已存在不覆盖）→
 #   chmod/chown → 可选 docker login → daemon-reload + enable --now → 打印验证命令。
+#
+# P30b 注意：已存在 config.env 的机器**不会被自动补上 CANARY / CANARY_STABLE /
+# WEB_HEALTH_URL 三行**（脚本刻意不覆盖已有配置）。Updater 侧这三项都有内置缺省
+# （CANARY=true / 30s / http://127.0.0.1:48773/），所以老配置不加也能跑灰度；
+# 要改观察窗或 web 探针地址就手工 append 进 config.env 再 restart。
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
@@ -59,7 +64,8 @@ while [ $# -gt 0 ]; do
     --ghcr-user)    GHCR_USER="$2"; shift 2 ;;
     --ghcr-token)   GHCR_TOKEN="$2"; shift 2 ;;
     --login)        DO_LOGIN=1; shift ;;
-    -h|--help)      sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    # 2,35 与文件头注释块同步（头部加长时这里要跟着改，否则 --help 会截半截）
+    -h|--help)      sed -n '2,35p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "未知参数: $1（--help 看用法）" >&2; exit 2 ;;
   esac
 done
@@ -123,8 +129,16 @@ UPDATE_HMAC_SECRET=${SECRET}
 GHCR_USER=${GHCR_USER}
 GHCR_TOKEN=${GHCR_TOKEN}
 API_HEALTH_URL=http://127.0.0.1:48880/api/health
+WEB_HEALTH_URL=http://127.0.0.1:48773/
 HEALTH_TIMEOUT=120s
 DUMP_KEEP=3
+# canary 灰度发布（P30b）：一次更新拆成「api 先走 → 观察窗 → web 再走」。
+# api 是全链路健康判定的载体，它灰度失败时 web 还没被碰，回滚半径只有 api 一个容器。
+# 改 false 退回 P30 的一把 recreate（up -d --no-deps api web）。
+CANARY=true
+# 观察窗时长：api 换新并判健康后，窗内每 5s 复查一次健康，挂了即灰度失败回滚。
+# 支持 30s / 2m 这种写法，也支持裸秒数。
+CANARY_STABLE=30s
 EOF
   chmod 0640 "$CONFIG"
   chown root:"$UPDATER_GROUP" "$CONFIG"

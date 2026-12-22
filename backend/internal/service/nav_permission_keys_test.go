@@ -34,6 +34,7 @@ func TestNavPermissionKeysExistInCatalog(t *testing.T) {
 		"analytics.read",
 		"audit.read",
 		"backup.read",
+		"update.manage",
 		"settings.manage",
 	}
 	for _, key := range navKeys {

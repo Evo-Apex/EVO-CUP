@@ -121,6 +121,15 @@ type JobState struct {
 	// RolledBack 在「失败 → rolling_back → healthy」的终态里为 true（§5.4）：
 	// 更新回滚成功了，前端据此显示红色横幅而不是绿色完成。
 	RolledBack bool `json:"rolled_back"`
+
+	// PhaseDetail 是 P30b canary 灰度的分段游标（契约 §14.1.1）：
+	// api_recreate / api_healthy / canary_stable / web_recreate / pinned，终态清空。
+	// state 枚举不随灰度增加，前端分段展示只看这个字段；空串 = 非灰度路径或终态。
+	PhaseDetail string `json:"phase_detail,omitempty"`
+	// AppliedAPIDigest / AppliedWebDigest 是 digest_verifying 步校验通过并落地的
+	// 完整 digest（sha256:...），healthy 后随 pinned-* 注释写进 .env（§14.1.2 审计留痕）。
+	AppliedAPIDigest string `json:"applied_api_digest,omitempty"`
+	AppliedWebDigest string `json:"applied_web_digest,omitempty"`
 }
 
 // ClientError 是从 Updater 错误信封解析出的错误。Code 已去 E_ 前缀并小写

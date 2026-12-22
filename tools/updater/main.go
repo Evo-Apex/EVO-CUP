@@ -130,6 +130,26 @@ func loadConfig(path string) (*Config, error) {
 		cfg.DumpKeep = n
 	}
 
+	// P30b：canary 灰度三件套（契约 §14.1.1）。
+	// CANARY 缺省 true —— 新装机器与老机器都吃到灰度保护（老机器只多等一个观察窗，
+	// 换来的是「web 没被碰过就能回滚」的安全半径）。
+	// 解析刻意**宽容**：只有 `false` 能关掉它，其余一律当 true（契约 §14.1.1 的口径，
+	// 与 HEALTH_TIMEOUT 的宽容风格一致）。代价写在这儿：`CANARY=no` 手滑不报错、
+	// 只是没关掉——判断依据是「关灰度是少一层保护，不是少一层功能」，
+	// 猜错的两个方向里，多灰度一次比默默不灰度更安全。
+	cfg.Canary = parseCanaryFlag(lookup("CANARY"))
+	cfg.WebHealthURL = orDefault(lookup("WEB_HEALTH_URL"), defaultWebHealthURL)
+
+	if v := lookup("CANARY_STABLE"); v != "" {
+		d, err := parseDurationLoose(v)
+		if err != nil {
+			return nil, fmt.Errorf("CANARY_STABLE=%q: %w", v, err)
+		}
+		cfg.CanaryStable = d
+	} else {
+		cfg.CanaryStable = defaultCanaryStable
+	}
+
 	// COMPOSE_FILE 给相对路径时以 COMPOSE_DIR 为根拼绝对路径——compose 子进程
 	// 虽然会带 --project-directory，但 .env 改写与路径校验都在宿主侧做，绝对化最省心。
 	if !filepath.IsAbs(cfg.ComposeFile) {
@@ -169,6 +189,15 @@ func orDefault(v, fallback string) string {
 		return fallback
 	}
 	return strings.TrimSpace(v)
+}
+
+// parseCanaryFlag 解析 CANARY：空串（没配）→ true；只有 "false" 能关掉；其余一律 true。
+// 为什么不做严格 true/false 校验（契约 §14.1.1 明确选了宽容）：config.env 是人在 vim 里
+// 改的，为一个开关让进程拒绝启动不划算。真正的风险方向是不对称的——
+// 「以为关了其实没关」只是多等 30s 观察窗，「以为开了其实关了」是发版时少一层保护
+// 而没人知道；两种手滑里前者可接受，所以统一偏向 true，且不报错。
+func parseCanaryFlag(v string) bool {
+	return strings.ToLower(strings.TrimSpace(v)) != "false"
 }
 
 // parseDurationLoose 先按 time.ParseDuration（"120s"），失败再裸数字按秒算（"120"）。

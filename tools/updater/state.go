@@ -42,7 +42,41 @@ type JobState struct {
 	DumpPath string `json:"dump_path,omitempty"`
 	// CommitSHA 是目标 manifest 的 commit_short，进 job_id 后缀与日志。
 	CommitSHA string `json:"commit_sha,omitempty"`
+
+	// ── P30b：canary 阶段细节与 digest 审计留痕 ──
+	//
+	// PhaseDetail 是 state 之外的第二维：canary 模式下 recreating / waiting_healthy
+	// 两个状态值会被「api 段」和「web 段」各用一次（刻意不新增枚举，前端映射表不用改），
+	// 靠这个字段区分当下在哪一段。取值见 phase 常量组，空串 = 非 canary 或未进入分段。
+	PhaseDetail string `json:"phase_detail,omitempty"`
+	// AppliedAPIDigest / AppliedWebDigest 是 digest_verifying 通过后落定的两个镜像
+	// digest（sha256:hex 全量）。为什么存全量而日志只截 19 位：state.json 是留痕载体
+	// （审计要能回答「这台机器当时跑的是哪个不可变镜像」），日志是人读的、要短。
+	AppliedAPIDigest string `json:"applied_api_digest,omitempty"`
+	AppliedWebDigest string `json:"applied_web_digest,omitempty"`
 }
+
+// phase_detail 取值（契约 §14.1.1 冻结的五个值）。
+//
+// 为什么要有这一维：canary 模式下 recreating / waiting_healthy / version_checking
+// 三个状态值会被 api 段和 web 段各用一次（刻意**不新增 state 枚举**，前端映射表不用改），
+// 光看 state 分不清当下在哪一段。phase_detail 就是这个游标。
+//
+// 不变量：**state 集合不增、分段只看 phase_detail**；`CANARY=false` 时全程空字符串
+// （P30b 之前的历史快照同理，向后兼容）。终态 healthy 时也清空。
+const (
+	// PhaseAPIRecreate：写 .env + `up -d --no-deps api`（web 还压着旧容器）。
+	PhaseAPIRecreate = "api_recreate"
+	// PhaseAPIHealthy：api 的健康轮询与 version 复核（契约表里 state 分别是
+	// waiting_healthy / version_checking，phase 同值）。
+	PhaseAPIHealthy = "api_healthy"
+	// PhaseCanaryStable：观察窗，api 已在新版，每 5s 复查一次健康。
+	PhaseCanaryStable = "canary_stable"
+	// PhaseWebRecreate：web recreate + web 探针（⑦d/⑦e 同段）。
+	PhaseWebRecreate = "web_recreate"
+	// PhasePinned：⑦f 写 `# pinned-*-digest=` 审计注释行。
+	PhasePinned = "pinned"
+)
 
 // StateStore 封装 state.json 读写 + 日志环形。Runner 持有一个。
 type StateStore struct {
@@ -264,6 +298,12 @@ var secretEnvKeys = []string{
 
 // maskSecretsInOutput 逐行扫子进程输出：KEY 命中敏感名单 → 值换成 ***。
 // 只打码名单内的键，镜像引用（API_IMAGE 等）保留 —— 日志要能看出在拉什么。
+//
+// 与 E2 的 digest 注释行确认过不打架：pin 注释形如 `# pinned-api-digest=sha256:...`，
+// 它 (a) 以 # 开头，命中不了任何 `KEY=` 前缀比较；(b) 即便把 # 剥掉，键名
+// "pinned-api-digest" 也不在 secretEnvKeys 名单里；(c) 它本来就不是敏感项——
+// digest 是公开可查的镜像内容哈希，写进 .env 与 state.json 正是留痕的目的。
+// 名单里那五个才是「永不入库」凭据，两者互不干涉。
 func maskSecretsInOutput(text string) string {
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {

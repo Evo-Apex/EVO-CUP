@@ -31,6 +31,18 @@ const (
 	PermBackupRead = "backup.read"
 	// PermBackupRestore 允许从备份合并恢复（危险：会写库、发通知）。
 	PermBackupRestore = "backup.restore"
+	// PermUpdateManage 允许在后台「版本更新」页检查版本 / 触发更新 / 读回滚状态
+	// （/api/admin/update/{check,apply,status} 三接口共用这一把键）。
+	//
+	// 为什么单独一把键、且默认值完全跟随 backup.read（契约 AUTO_UPDATE_CONTRACT.md
+	// §14.1.3）：「下载整库备份」与「换掉整站镜像」是同一个爆炸半径——两者都能
+	// 一次把站点搬走。所以爆炸半径相同的键给同一批角色：超管恒持有（defaultPermissionsForRole
+	// 对 admin 遍历整张目录），其余角色跟着矩阵里 backup.read 那一格走；
+	// 维护员两把都没有（见 maintainerPermissions 的有意排除清单）。
+	//
+	// P30 波次刚上这条链路时，三接口只挂 admin 组门槛（契约 §8「v1 不新增权限键」）；
+	// P30b 补上这一键，把「能不能看 / 能不能按」从「是 staff」收紧成「有这把键」。
+	PermUpdateManage = "update.manage"
 	// PermAuditRead 允许查看审计流水与汇总。
 	PermAuditRead = "audit.read"
 	// PermAuditExport 允许导出审计 CSV。
@@ -133,6 +145,10 @@ type PermissionInfo struct {
 var permissionCatalog = []PermissionInfo{
 	{Key: PermBackupRead, Label: "备份下载", Group: permissionGroupBackup},
 	{Key: PermBackupRestore, Label: "备份恢复", Group: permissionGroupBackup},
+	// 版本更新紧跟备份两键：后端目录按「危险动作」聚类，它的爆炸半径与备份同级
+	// （契约 §14.1.3）。注意它落在权限页的「备份」组、而侧栏 nav 落在「系统」组——
+	// 两处是各自独立的分组，各跟随自己的邻居，不必强行对齐。
+	{Key: PermUpdateManage, Label: "版本更新", Group: permissionGroupBackup},
 	{Key: PermAuditRead, Label: "审计查看", Group: permissionGroupAudit},
 	{Key: PermAuditExport, Label: "审计导出", Group: permissionGroupAudit},
 	// 社区治理：反馈 / 申诉。
@@ -234,9 +250,10 @@ func resolvePermissionAliases(permissions map[string]bool, explicit map[string]b
 
 // maintainerPermissions 是管理维护员默认拿到的能力。
 //
-// 有意排除的六项：备份下载 / 备份恢复 / 审计导出 / 主题 / 站点设置 /
-// 权限矩阵 / 角色管理。它们要么一次动作就能把整库带走（备份），要么能改
-// 「谁有什么能力」（权限矩阵、角色管理），要么能改「玩家看到什么」
+// 有意排除的六项：备份下载 / 备份恢复 / 版本更新 / 审计导出 / 主题 / 站点设置 /
+// 权限矩阵 / 角色管理。它们要么一次动作就能把整库带走（备份），要么一次动作就能
+// 把整站镜像换掉（版本更新 update.manage——P30b 起跟着备份两键一起排除，同一口径），
+// 要么能改「谁有什么能力」（权限矩阵、角色管理），要么能改「玩家看到什么」
 // （域名与主题）或整站行为（站点设置），超出「维护日常内容」的职责边界。
 //
 // 旧版粗粒度键（users.manage / tournaments.manage ...）也显式列出来：

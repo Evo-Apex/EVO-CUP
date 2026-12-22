@@ -159,9 +159,20 @@ func VersionLess(a, b string) bool {
 		if errA == nil && errB == nil {
 			return na < nb
 		}
-		// 混合情形（一边数字一边字符串）：字符串段排后，稳定优先。
+		// 混合情形（一边数字段、一边非数字段）：统一规定「非数字段排在数字段之前」，
+		// 两个方向都走同一条规则，偏序才是全序。
+		//
+		// 为什么 P30b 把这里从 `return sa < sb` 改成显式两个分支：老写法只有
+		// 「sa 非数字」那一支特殊处理，反向落进字典序比较——于是
+		// VersionLess("1.4.rc","1.4.0") 与 VersionLess("1.4.0","1.4.rc") **同时为真**，
+		// check 的 has_update 会跟着方向抖：更到 rc 之后可能反复判定「还有更新」。
+		// 现在 rc 类段一律视为比正式版旧（符合直觉），unknown（.env 没 tag）
+		// 一律视为最旧——fresh install 正好落在「unknown → 可升级」这一侧。
 		if errA != nil && errB == nil {
 			return true // "1.4.rc" < "1.4.0"
+		}
+		if errA == nil && errB != nil {
+			return false // "1.4.0" > "1.4.rc"：上一支的反向，必须显式写死
 		}
 		return sa < sb
 	}

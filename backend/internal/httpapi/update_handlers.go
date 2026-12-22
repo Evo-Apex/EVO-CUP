@@ -14,6 +14,18 @@ package httpapi
 //     与迁移确认闸门用（§7.2：后端自己也挡一层，不依赖 Updater 校验）；
 //   - apply 在转发前检查 socket 是不是 socket、迁移确认位够不够；
 //   - status 纯透传。
+//
+// 权限（契约 §14.1.3，P30b）：三接口在 admin 组门槛（authRequired + adminOnly）
+// 之外还要 service.PermUpdateManage，判定写在每个 handler 的**第一行**。
+// 为什么是 handler 内而不是路由级中间件：全仓库这一族闸门（backup.read /
+// audit.read / permissions.manage / elo.manage ...）都在 handler 里用
+// RequirePermissionForUser(currentUser(c), X) 判——middleware.go 只有身份类
+// 中间件（authRequired / authOptional / adminOnly），没有「按权限键路由」的那一层。
+// 这里另开一个 requirePerm 中间件会变成第二套判定入口，而且它拿不到「user 感知」
+// 之外的东西（个人覆盖走的是 RequirePermissionForUser，与 /me/permissions 同源）。
+// 契约 §14.1.3 那句「路由级 enforce」按效果理解：三条路由**每一条**都过闸，
+// 而不是必须写在路由注册那一行。
+// check 也拦：「有没有新版本、当前跑哪个版本」本身就是信息泄露面。
 
 import (
 	"context"
@@ -47,9 +59,10 @@ const (
 
 // updateHandler 汇总后台「版本更新」三个接口。
 //
-// svc 在这三个接口里是透传型（不查库、不发通知）——保留它一是与邻居 handler
-// 构造模式一致（router.go 里一排 &xxxHandler{svc: svc}），二是 status 以后要
-// 落审计 / 发通知时不用再改构造签名。
+// svc 在三个接口里只做一件事：过 update.manage 闸门（requireUpdatePerm）。
+// 转发本身不查库、不发通知——保留 svc 另有两个理由：一是与邻居 handler 构造模式
+// 一致（router.go 里一排 &xxxHandler{svc: svc}），二是 status 以后要落审计 /
+// 发通知时不用再改构造签名。
 type updateHandler struct {
 	svc    *service.Service
 	client *updateclient.Client
@@ -64,15 +77,36 @@ type updateHandler struct {
 	lastCheckAt time.Time
 }
 
+// requireUpdatePerm 是三个接口共用的闸门：update.manage（契约 §14.1.3）。
+//
+// 放在 handler 第一行、任何转发 / 解 body 之前，两条理由：
+//  1. check / status 会去 dial 宿主 socket，apply 会解最多一个 JSON body——
+//     没权限的请求不该让服务器先干一次 IO 再回 403（与 backup_handler 的
+//     「闸门放在任何查询之前」同一条口径）；
+//  2. 三处调用点长得一样，漏一个就是「入口进得去、其中一条能直接打」的半残。
+//
+// user 感知（RequirePermissionForUser 而不是 RequirePermission）：超管在别人的
+// 个人权限抽屉里给某人开过 update.manage 时这里也要放行，与 /api/me/permissions
+// 的判定同源——前端 nav 就是按那份回包显隐的，两处不同源会出现「入口亮着、
+// 点进去 403」。超管自己在 user_permissions.go 里直接短路放行。
+func (h *updateHandler) requireUpdatePerm(c *gin.Context) error {
+	return h.svc.RequirePermissionForUser(currentUser(c), service.PermUpdateManage)
+}
+
 // check 查更新：GET /api/admin/update/check
 //
 // 流程（契约 §7.1）：
+//  0. update.manage 闸门（契约 §14.1.3：check 也拦，版本号本身就是信息泄露面）；
 //  1. socket 探活——路径不存在 / 是目录（本地开发 compose 挂不出 socket 的产物）
 //     / 不是 socket → 503 updater_unavailable；
 //  2. 转发 op=check（30s 超时，Updater 可能拉远端 manifest）；
 //  3. 成功 → 写缓存（5 分钟 TTL，供 apply 缺省值与迁移闸门）+ respondOK 透传；
 //  4. E_BADSIG → 500 updater_auth：两侧 UPDATE_HMAC_SECRET 不一致，要吼出来。
 func (h *updateHandler) check(c *gin.Context) {
+	if err := h.requireUpdatePerm(c); err != nil {
+		respondError(c, err)
+		return
+	}
 	if !socketAvailable(h.socketPath) {
 		respondUpdateError(c, http.StatusServiceUnavailable, "updater_unavailable",
 			"Updater socket 不可用（%s）：不存在或不是 socket", h.socketPath)
@@ -105,6 +139,7 @@ type applyInput struct {
 // apply 触发更新：POST /api/admin/update/apply → 202 {job_id, state:"queued"}
 //
 // 顺序有讲究（契约 §7.2）：
+//  0. update.manage 闸门——先于解 body（与 restore 的「先过闸再解 20MB」同理）；
 //  1. 解 body（target_version 空 → 取缓存 latest；缓存也没有 → 409 no_cached_check，
 //     提示先 check——缓存 5 分钟 TTL，这是最常见的第一次点击顺序）；
 //  2. 本地迁移闸门：缓存说 requires_db_migrate 且没带 confirm_migration →
@@ -114,6 +149,10 @@ type applyInput struct {
 // 为什么 202 而不是 200：apply 是异步 job，Updater 落盘 job 就回，
 // 之后 api 容器自己会被 recreate——响应发出即职责结束，状态靠 status 轮询。
 func (h *updateHandler) apply(c *gin.Context) {
+	if err := h.requireUpdatePerm(c); err != nil {
+		respondError(c, err)
+		return
+	}
 	var in applyInput
 	if !bindJSONOptional(c, &in) {
 		return
@@ -160,7 +199,14 @@ func (h *updateHandler) apply(c *gin.Context) {
 //
 // job_id 缺省空串 = Updater 返回最近一个 job（契约 §5.3 ③）——前端在
 // recreate 窗口期拿不到 job 上下文时靠这个兜底。纯透传。
+//
+// 权限与 check 同口径（update.manage）：状态里的 target / digest / 日志尾巴会
+// 暴露「宿主跑的是哪个 tag、更新进行到哪一步」，不能因为它是只读的就放开。
 func (h *updateHandler) status(c *gin.Context) {
+	if err := h.requireUpdatePerm(c); err != nil {
+		respondError(c, err)
+		return
+	}
 	jobID := strings.TrimSpace(c.Query("job_id"))
 	ctx, cancel := context.WithTimeout(c.Request.Context(), updateApplyTimeout)
 	defer cancel()

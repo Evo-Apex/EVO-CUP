@@ -99,6 +99,17 @@ type StatusData struct {
 	Target       JobImages `json:"target"`
 	Previous     JobImages `json:"previous"`
 	Logs         []LogLine `json:"logs"`
+
+	// ── P30b 新增（全部 omitempty：老 Updater 不带、新后端解不出就忽略，向后兼容） ──
+	//
+	// PhaseDetail 让前端在 canary 模式的两段 recreate 里分清当下是哪一段
+	// （契约 §14.1.1 五值：api_recreate / api_healthy / canary_stable /
+	// web_recreate / pinned），state 枚举本身不变；CANARY=false 与旧快照为空串。
+	PhaseDetail string `json:"phase_detail,omitempty"`
+	// AppliedAPIDigest / AppliedWebDigest 是本次 job 实际校验通过的镜像 digest，
+	// 供前端/运维回答「这次到底上了哪个不可变镜像」。
+	AppliedAPIDigest string `json:"applied_api_digest,omitempty"`
+	AppliedWebDigest string `json:"applied_web_digest,omitempty"`
 }
 
 // JobImages 是 target / previous 里的镜像引用对。
@@ -106,6 +117,49 @@ type JobImages struct {
 	APIImage string `json:"api_image"`
 	WebImage string `json:"web_image"`
 	Version  string `json:"version"`
+}
+
+// ───────────────────────── failure_class 全量清单（契约 §5.4 七选一） ─────────────────────────
+//
+// 这里刻意做成常量表 + 校验函数而不是散落七个字面量：P30b 加了第七类 web_unhealthy
+// （web 段起不来）之后，「哪一处在用哪一类」需要一眼能查。校验函数目前只被
+// 自测与 README 示例引用，但它是新增 failure_class 时的唯一清单——
+// 加类时改这里，编译器帮你找齐所有 switch。
+const (
+	ClassManifestError   = "manifest_error"   // 拉不到 / 解析不了 release.json
+	ClassPullFailed      = "pull_failed"      // docker compose pull 非 0 或 login 失败
+	ClassDigestMismatch  = "digest_mismatch"  // RepoDigests 与 manifest digest 不符
+	ClassHealthTimeout   = "health_timeout"   // waiting_healthy / 回滚后轮询超时
+	ClassVersionMismatch = "version_mismatch" // /api/health 的 version != manifest.version
+	ClassComposeError    = "compose_error"    // 写 .env 或 compose up 失败
+	ClassWebUnhealthy    = "web_unhealthy"    // P30b：canary web 段——nginx 30s 内没给任何 HTTP 响应
+)
+
+// FailureClasses 是全部合法 failure_class，顺序与契约 §5.4 列举顺序一致。
+func FailureClasses() []string {
+	return []string{
+		ClassManifestError,
+		ClassPullFailed,
+		ClassDigestMismatch,
+		ClassHealthTimeout,
+		ClassVersionMismatch,
+		ClassComposeError,
+		ClassWebUnhealthy,
+	}
+}
+
+// ValidFailureClass 判定一个 failure_class 是否在清单内。
+// 空串算合法（未置位 = 没有失败类别），这样调用方不必先判空。
+func ValidFailureClass(class string) bool {
+	if class == "" {
+		return true
+	}
+	for _, c := range FailureClasses() {
+		if c == class {
+			return true
+		}
+	}
+	return false
 }
 
 // LogLine 是日志条目（契约 §5.4 脱敏规则：只记语义与镜像引用，不 dump .env 全文）。
