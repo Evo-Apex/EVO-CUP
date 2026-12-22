@@ -41,6 +41,26 @@ type Config struct {
 	// UploadMaxBytes 是单个上传文件的上限（字节）。默认 2 MB：
 	// 再大就要吃满 nginx 的 client_max_body_size 与内存，收益却很低。
 	UploadMaxBytes int64
+
+	// ---- 版本与自动更新对接（docs/plans/AUTO_UPDATE_CONTRACT.md §1 / §5 / §7）----
+
+	// Version / GitSHA 是二进制身份，出现在 /api/health（Updater 更新完成后
+	// 靠 version 字段复核是否跑上了新镜像，契约 §1.4 / §6.3 第 9 步）。
+	// 优先级：ldflags 注入（CI 构建时 -X main.appVersion / -X main.gitSHA）>
+	// 环境变量 APP_VERSION / GIT_SHA > 默认 "dev" / "unknown"。
+	// Load 只读 env 这一层；ldflags 层是编译期变量、本包看不见，由 main.go
+	// 在 Load 返回后覆盖（契约 §1.3 的优先级就是在 main.go 里落地的）。
+	Version string
+	GitSHA  string
+	// UpdaterSocket 是宿主机 Updater 守护进程的 Unix socket 在容器内的路径
+	// （compose 固定挂载点，契约 §3）。默认 /run/apexnexus-updater.sock；
+	// 本地没跑 Updater 时 compose 会把这个路径挂成空目录，
+	// /admin/update/* 据此回 503 updater_unavailable（契约 §7.1）。
+	UpdaterSocket string
+	// UpdateHMACSecret 与 Updater 侧 config.env 共享，签 socket 请求用（契约 §5.2）。
+	// 空 = 未配置：Updater 对签名请求 fail-closed 全部拒绝，
+	// 所以三个更新接口一起吼 500 updater_auth 时，第一个该查的就是它。
+	UpdateHMACSecret string
 }
 
 const (
@@ -81,6 +101,13 @@ func Load() Config {
 
 		UploadDir:      env("UPLOAD_DIR", "uploads"),
 		UploadMaxBytes: envInt64("UPLOAD_MAX_BYTES", 2<<20),
+
+		// 版本 / 更新对接：env 层默认值即契约 §1.3 的最低优先级（dev/unknown）；
+		// ldflags 注入非空时由 main.go 覆盖 Version / GitSHA。
+		Version:          env("APP_VERSION", "dev"),
+		GitSHA:           env("GIT_SHA", "unknown"),
+		UpdaterSocket:    env("UPDATER_SOCKET", "/run/apexnexus-updater.sock"),
+		UpdateHMACSecret: env("UPDATE_HMAC_SECRET", ""),
 	}
 }
 

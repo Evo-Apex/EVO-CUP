@@ -1,0 +1,300 @@
+# ApexNexus 发布流水线（自动更新契约 §9）
+#
+# 触发条件（二选一）：
+#   1) 推 v* tag（git tag v1.4.0 && git push origin v1.4.0）—— 正常发版路径；
+#   2) workflow_dispatch 手动补发（输入必填 tag）—— 镜像被误删 / GHCR 故障重推、
+#      或 tag 打错内容后修复重发时使用。
+#
+# 为什么不用每次提交触发：GHCR 构建配额与 gha 缓存按 run 计数/占用，日常提交
+# 只跑 ci.yml 验证「能不能编译」；只有打了 semver tag 的提交才值得产出
+# 「带版本号的不可变发布物 + release.json 清单」给服务器 Updater 拉取。
+# tag 是给人看的，digest 是真值（契约 §0），所以清单里存 digest 而非 tag。
+#
+# 三个 job 的分工：
+#   api / web（并行）—— 各自 build-push 一个镜像到 ghcr.io，产三套 tag
+#     （<版本号> / sha-<短哈希> / latest），把 digest / imageid 作为 job output 交下去；
+#   manifest（needs api+web）—— 汇总两个 digest，按契约 §2.1 算 migrations 增量，
+#     生成 release.json 双写：GitHub Release Asset（主）+ manifest orphan 分支（备）。
+#
+# 镜像名全程由 github.repository_owner 推导（小写化后拼 ghcr.io/<owner>/…），
+# 不硬编码用户名——组织迁移只改 repo owner，workflow 零改动（契约 §9 末条）。
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要补发的 tag（如 v1.4.0，必须已存在）"
+        required: true
+        type: string
+
+# 同一 tag 连发两次时排队不取消：manifest job 要写固定路径，两个 run 交错会互相覆盖
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # gh release create + 推 manifest 分支
+  packages: write   # push 镜像到 GHCR
+
+env:
+  REGISTRY: ghcr.io
+  OWNER: ${{ github.repository_owner }}
+  # tag push 时 ref_name 就是 tag；dispatch 时取输入。统一在这收敛，三个 job 共用
+  TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  # ------------------------------------------------------------------
+  # API 镜像
+  # ------------------------------------------------------------------
+  api:
+    name: 构建 API 镜像
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      imageid: ${{ steps.build.outputs.imageid }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 解析版本与 owner
+        id: vars
+        run: |
+          # GHCR 仓库名全小写，owner 里可能出现大写（GitHub 允许），必须 lower
+          echo "owner_lc=${OWNER,,}" >> "$GITHUB_OUTPUT"
+          # 版本号 = tag 去 v 前缀（契约 §1.1）
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          # 短哈希 7 位，注入 ldflags 供 /api/health 的 git_sha 展示
+          echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          # dispatch 补发的 tag 必须真实存在，否则 metadata/清单全会错；
+          # 在最早的 job 里挡住（api/web 并行，谁先跑到谁挡）
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            git fetch --tags --force origin
+            if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              echo "::error::tag ${TAG} 不存在（补发要求 tag 已在仓库里）"
+              exit 1
+            fi
+          fi
+
+      - name: 安装 buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 计算镜像 tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ steps.vars.outputs.owner_lc }}/apexnexus-api
+          tags: |
+            type=raw,value=${{ steps.vars.outputs.version }}
+            type=sha,prefix=sha-
+            # latest 恒打：tag push 与 dispatch 补发都是「当前最好版本」，
+            # 契约 §9 的「仅默认分支 tag」在 tag 事件里拿不到分支归属，
+            # 用恒 latest 覆盖两种路径（服务器 .env 存 tag 形式，latest 只是逃生门）
+            type=raw,value=latest
+
+      - name: 构建并推送
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          # amd64 单架构写死：服务器是 x86_64，不加 qemu 多架构省配额
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.vars.outputs.version }}
+            GIT_SHA=${{ steps.vars.outputs.short }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+  # ------------------------------------------------------------------
+  # Web 镜像（与 api 同构，仅 context / 镜像名 / cache scope 不同）
+  # ------------------------------------------------------------------
+  web:
+    name: 构建 Web 镜像
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      imageid: ${{ steps.build.outputs.imageid }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 解析版本与 owner
+        id: vars
+        run: |
+          echo "owner_lc=${OWNER,,}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: 安装 buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 计算镜像 tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ steps.vars.outputs.owner_lc }}/apexnexus-web
+          tags: |
+            type=raw,value=${{ steps.vars.outputs.version }}
+            type=sha,prefix=sha-
+            type=raw,value=latest
+
+      - name: 构建并推送
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.vars.outputs.version }}
+            GIT_SHA=${{ steps.vars.outputs.short }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+  # ------------------------------------------------------------------
+  # 发布清单：汇总 digest → release.json → Release Asset + manifest 分支
+  # ------------------------------------------------------------------
+  manifest:
+    name: 发布清单（release.json）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [api, web]
+    steps:
+      - name: 检出代码（含全部 tag 历史）
+        uses: actions/checkout@v5
+        with:
+          # git describe / git diff 要跨 tag 比较，浅克隆会丢 tag 历史
+          fetch-depth: 0
+
+      - name: 计算迁移增量
+        id: migrate
+        run: |
+          # 契约 §2.1：上一个 semver tag → 本 tag 之间 backend/migrations 新增的 .sql
+          # 非空 → requires_db_migrate=true；没有上一个 tag（首个版本）视为无迁移
+          PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          echo "prev=${PREV:-<none>}" >> "$GITHUB_OUTPUT"
+          ADDED=""
+          if [ -n "$PREV" ]; then
+            ADDED=$(git diff --name-only "$PREV" "$TAG" -- backend/migrations \
+                    | grep '\.sql$' \
+                    | xargs -rn1 basename \
+                    | paste -sd, -)
+          fi
+          echo "added=${ADDED}" >> "$GITHUB_OUTPUT"
+
+      - name: 生成 changelog
+        id: notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 用 GitHub 的 release-notes 生成器（PR 标题聚合），失败不阻塞发布
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+            -f tag_name="$TAG" --jq .body > CHANGELOG.md 2>/dev/null \
+            || printf '## What'"'"'s changed\n- %s\n' "（changelog 自动生成失败，见 Release 页 diff）" > CHANGELOG.md
+
+      - name: 生成 release.json 并双写
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API_DIGEST: ${{ needs.api.outputs.digest }}
+          WEB_DIGEST: ${{ needs.web.outputs.digest }}
+        run: |
+          OWNER_LC="${OWNER,,}"
+          VERSION="${TAG#v}"
+          SHORT="${GITHUB_SHA::7}"
+          PUBLISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          # migrations_added → JSON 数组（空串 = []）
+          ADDED="${{ steps.migrate.outputs.added }}"
+          if [ -n "$ADDED" ] && [ "$ADDED" != "<none>" ]; then
+            REQUIRES_MIGRATE=true
+            MIGRATIONS_JSON=$(printf '%s' "$ADDED" | tr ',' '\n' | jq -R . | jq -s .)
+          else
+            REQUIRES_MIGRATE=false
+            MIGRATIONS_JSON='[]'
+          fi
+
+          jq -n \
+            --argjson schema 1 \
+            --arg version "$VERSION" \
+            --arg tag "$TAG" \
+            --arg commit "$GITHUB_SHA" \
+            --arg commit_short "$SHORT" \
+            --arg published_at "$PUBLISHED_AT" \
+            --arg api_image "${REGISTRY}/${OWNER_LC}/apexnexus-api" \
+            --arg web_image "${REGISTRY}/${OWNER_LC}/apexnexus-web" \
+            --arg api_tag "$VERSION" \
+            --arg web_tag "$VERSION" \
+            --arg api_digest "$API_DIGEST" \
+            --arg web_digest "$WEB_DIGEST" \
+            --argjson requires_db_migrate "$REQUIRES_MIGRATE" \
+            --argjson migrations_added "$MIGRATIONS_JSON" \
+            --rawfile changelog CHANGELOG.md \
+            '{
+               schema: $schema,
+               version: $version,
+               tag: $tag,
+               commit: $commit,
+               commit_short: $commit_short,
+               published_at: $published_at,
+               api_image: $api_image,
+               web_image: $web_image,
+               api_tag: $api_tag,
+               web_tag: $web_tag,
+               api_digest: $api_digest,
+               web_digest: $web_digest,
+               requires_db_migrate: $requires_db_migrate,
+               migrations_added: $migrations_added,
+               changelog: $changelog
+             }' > release.json
+
+          echo "=== release.json ==="
+          cat release.json
+
+          # ---- 主：Release Asset（补发时 Release 已存在 → upload --clobber 兜底）----
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，clobber 覆盖 asset"
+            gh release upload "$TAG" release.json --clobber
+          else
+            gh release create "$TAG" release.json \
+              --title "$TAG" \
+              --notes-file CHANGELOG.md
+          fi
+
+          # ---- 备：manifest orphan 分支固定路径覆盖写（契约 §2）----
+          # orphan = 无父提交，整个分支只有这一个文件；--force 因为每次都是新根
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan manifest
+          git rm -rq .                 # 清掉工作区里检出的一切，只留 release.json
+          git add release.json
+          git commit -m "manifest: ${TAG} (${VERSION})"
+          git push --force origin manifest
+
+      - name: 收尾提示
+        run: |
+          echo "上一 tag: ${{ steps.migrate.outputs.prev }}"
+          echo "新增迁移: ${{ steps.migrate.outputs.added }}"
+          echo "镜像 digest: api=${{ needs.api.outputs.digest }} web=${{ needs.web.outputs.digest }}"

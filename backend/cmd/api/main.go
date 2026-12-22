@@ -28,12 +28,33 @@ import (
 	"gorm.io/gorm"
 )
 
+// ldflags 注入目标（契约 §1.2）：
+//
+//	go build -trimpath -ldflags "-s -w -X main.appVersion=${APP_VERSION} -X main.gitSHA=${GIT_SHA}" ./cmd/api
+//
+// CI 在构建镜像时把 git tag 与短哈希烧进这里；本地 go run 没注入时两者是空串，
+// 版本就退回 config.Load() 从环境变量读到的值（APP_VERSION / GIT_SHA）。
+var (
+	appVersion string
+	gitSHA     string
+)
+
 func main() {
 	// 端口/数据库地址统一读仓库根目录 .env；容器内由 compose 注入环境变量。
 	if err := godotenv.Load("../.env", ".env"); err != nil {
 		log.Printf("dotenv: 未读取到 .env（容器内可忽略）：%v", err)
 	}
 	cfg := config.Load()
+	// 契约 §1.3 的版本优先级：ldflags > 环境变量 APP_VERSION / GIT_SHA > dev/unknown。
+	// Load() 只读 env 层；编译期注入了 ldflags 变量就以它为准——compose 的
+	// ENV APP_VERSION 只供展示、可能滞后于 .env，而二进制里的值才是「真在跑的这个」
+	// （Updater 更新后复核版本读的正是 /api/health 里这条链路）。
+	if strings.TrimSpace(appVersion) != "" {
+		cfg.Version = appVersion
+	}
+	if strings.TrimSpace(gitSHA) != "" {
+		cfg.GitSHA = gitSHA
+	}
 	if strings.Contains(cfg.JWTSecret, "change-me") || cfg.JWTSecret == "apexnexus-dev-secret" {
 		log.Printf("SECURITY WARNING: JWT_SECRET 仍是演示值，上线前必须替换为 32 字节以上随机密钥")
 	}

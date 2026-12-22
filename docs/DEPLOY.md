@@ -5,6 +5,10 @@
 
 ## 1. 生产部署（默认）
 
+> **两种模式并存**：本节是**源码构建模式**（`up -d --build`），适合开发机与首次铺设
+> ——第一次总得在本机 build 出镜像把基线跑起来。生产服务器日常发版推荐**镜像拉取模式**：
+> 服务器上只留 `docker-compose.yml` + `.env`，从 GHCR 拉官方镜像，见第 5 节「镜像拉取模式」。
+
 ```bash
 cp .env.example .env          # 首次
 # 至少改这三项（不要用默认值）：
@@ -97,7 +101,59 @@ docker run --rm -v apexnexus_apexnexus-uploads:/data -v "%cd%":/backup alpine ta
 - 用户改角色支持自建角色；后台菜单按权限显隐。
 - 备份为全站数据（含用户密码哈希，恢复后可直接登录），仅 backup.restore 可恢复；请按敏感文件保管。
 
-## 5. 常见排查
+## 5. 镜像拉取模式（生产推荐）
+
+> 为什么推荐：源码构建模式下每次发版都要在服务器上 `up -d --build`——Go 编译吃 CPU、
+> 前端构建慢、回滚要翻 git 历史。镜像模式把构建挪到 GitHub Actions（GHCR），服务器只留
+> `docker-compose.yml` + `.env` 两个文件：发版 = 打 tag，更新 = 后台点一下（或改两行
+> `.env` 指针后 `pull && up -d`），回滚 = 恢复 `.env` 里的镜像指针。自动更新、digest
+> 校验、失败自动回滚由宿主机 Updater 负责，完整运维手册见
+> [AUTO_UPDATE.md](AUTO_UPDATE.md)（架构 §1、首次铺设 §2、发版 §3、回滚 §4）。
+
+### 5.1 最短操作序列
+
+前提：服务器上的 `docker-compose.yml` 是镜像版（api/web 无 `build:` 段、走 `${API_IMAGE}` /
+`${WEB_IMAGE}` 变量）；`.env` 已含 `GHCR_OWNER` / `UPDATER_*` / `UPDATE_HMAC_SECRET` 等
+新增变量（清单见 AUTO_UPDATE.md §2.4）；`docker login` 的只读 PAT 签发步骤见 §2.3。
+
+```bash
+cd /opt/apexnexus            # COMPOSE_DIR：这个目录只需要 docker-compose.yml 和 .env
+
+# ① 登录 GHCR——注意以 updater 用户登：compose pull 是 Updater 以该用户身份跑的，
+#    root 登了不算（凭据存在各自主场的 ~/.docker/config.json 里）
+sudo -u updater -H bash -c 'read -rs T; docker login ghcr.io -u ytmour --password-stdin <<<"$T"'
+
+# ② .env 写镜像指针（人工维护；之后每次自动更新，Updater 会改写这两行）
+#    API_IMAGE=ghcr.io/ytmour/apexnexus-api:1.4.0
+#    WEB_IMAGE=ghcr.io/ytmour/apexnexus-web:1.4.0
+
+# ③ 拉镜像 + 只重建 api/web（postgres/redis/uploads 卷都不动）
+docker compose pull api web
+docker compose up -d --no-deps api web
+
+# ④ 验收
+docker compose ps                                  # 四个容器 Up / healthy
+curl -s localhost:48880/api/health                 # data.version 应等于新 tag 版本
+```
+
+### 5.2 两种模式的取舍
+
+| | 源码构建（第 1 节） | 镜像拉取（本节） |
+| --- | --- | --- |
+| 服务器要什么 | 整个仓库 + Go/Node 构建开销 | 只要 compose 文件 + .env |
+| 发版 | 登服务器 git pull + build | 打 tag，后台点一下 |
+| 回滚 | 翻 git 历史重新 build | 恢复 `.env` 两行指针，秒级 |
+| 适用 | 开发机、首次铺设基线、紧急救火 | **生产日常** |
+
+### 5.3 服务器上留什么、删什么
+
+- `docker-compose.yml` —— **必留**。Updater 的 compose 子进程从这里跑（`COMPOSE_DIR`）。
+- `.env` —— **必留**。镜像指针真值 + 全部敏感项所在（AUTO_UPDATE.md §1「真值在哪」）。
+- `backend/`、`frontend/`、`tools/` 等源码 —— 基线切换确认健康后可删（操作序列见
+  AUTO_UPDATE.md §2.5 第 ⑨ 步）。
+- 开发机想要 build 模式：加 `docker-compose.dev.yml` override，**不要改主文件**。
+
+## 6. 常见排查
 
 | 现象 | 检查 |
 | --- | --- |
@@ -109,7 +165,7 @@ docker run --rm -v apexnexus_apexnexus-uploads:/data -v "%cd%":/backup alpine ta
 | 首页还有资讯卡片，点进去空白 | 已修：首页不再拼写死的示例资讯，空库时显示「暂无资讯」；若仍看到旧卡片，是浏览器缓存了旧 bundle，强刷即可 |
 | 后台列表空 | 生产是空库，先建赛事；不要以为坏了 |
 
-## 6. 发布检查清单
+## 7. 发布检查清单
 
 - [ ] `.env` 的 `JWT_SECRET` 已替换为随机长串
 - [ ] `SEED_DEMO=false`、`CAPTCHA_DEV_CODE=`（空）

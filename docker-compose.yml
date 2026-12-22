@@ -1,5 +1,11 @@
 name: apexnexus
 
+# 主文件是「镜像拉取」模式（自动更新契约 §3）：api / web 不再带 build 段，
+# 镜像从 GHCR 拉，镜像指针真值在 .env 的 API_IMAGE / WEB_IMAGE 两行
+# （未设置时由 GHCR_OWNER + API_TAG / WEB_TAG 拼装）。服务器宿主 Updater
+# 升级时改写这两行 + docker compose pull/up，回滚 = 恢复旧值，宿主无需源码。
+# 本地源码开发用 override 叠一层（不改主文件）：
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 # 端口全部走冷门高位端口，避免与本机常见 5432 / 6379 / 8080 冲突。
 # 需要改端口时改 .env 里的 POSTGRES_PORT / REDIS_PORT / API_PORT 即可。
 services:
@@ -35,8 +41,9 @@ services:
       retries: 20
 
   api:
-    build:
-      context: ./backend
+    # 镜像拉取模式：API_IMAGE 整引用优先，否则按 GHCR_OWNER + API_TAG 拼（缺省 latest）。
+    # Updater 升级 = 改 .env 这两处指针后 pull；回滚 = 恢复旧指针，见契约 §3。
+    image: ${API_IMAGE:-ghcr.io/${GHCR_OWNER:-ytmour}/apexnexus-api:${API_TAG:-latest}}
     container_name: apexnexus-api
     environment:
       PORT: "8080"
@@ -61,8 +68,23 @@ services:
       # 目录挂在命名卷上，重建 / 升级 api 容器都不会丢图。
       UPLOAD_DIR: /app/uploads
       UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-2097152}
+      # ---- 自动更新（契约 §3）----
+      # 版本号真值是 CI 构建时 ldflags 注入的二进制变量，这里的 env 只是展示兜底
+      APP_VERSION: ${APP_VERSION:-dev}
+      GIT_SHA: ${GIT_SHA:-unknown}
+      # Updater unix socket 的容器内路径（固定值，宿主路径由下面的 volumes 挂进来）
+      UPDATER_SOCKET: ${UPDATER_SOCKET:-/run/apexnexus-updater.sock}
+      # socket JSON-lines 协议的 HMAC 签名密钥，必须与宿主
+      # /etc/apexnexus-updater/config.env 一致；留空 = fail-closed，
+      # Updater 拒绝一切带签名的请求，只信本机 CLI（契约 §5.2）
+      UPDATE_HMAC_SECRET: ${UPDATE_HMAC_SECRET:-}
     ports:
       - "${API_PORT:-48880}:8080"
+    # 宿主 socket 是 root:updater 0660，容器内进程是非 root 的 apex(10001)，
+    # 不把宿主 updater 组 gid 加进来，connect() 会吃权限拒绝。
+    # 各发行版建组的 gid 不同（Debian 系 999 / RHEL 系常见 998），.env 可覆盖。
+    group_add:
+      - "${UPDATER_GID:-999}"
     # 健康检查让 web 等 API 真正能响应再起，避免首屏就 502
     # 进程意外退出（数据库抖动、迁移报错修好后）自动拉起，不用人守着
     restart: unless-stopped
@@ -74,6 +96,13 @@ services:
       start_period: 20s
     volumes:
       - apexnexus-uploads:/app/uploads
+      # 只挂 socket 文件、不挂 docker.sock —— 契约 §12.1 红线：
+      # api 容器里没有 docker.sock / 源码 / GH token，只有 Updater 有。
+      # 故意不加 :ro：unix socket 的 connect() 需要写权限位，只读挂载会连不上，
+      # 权限闸门靠宿主文件的 mode 0660 + updater 组（group_add）控制。
+      # 宿主没有该路径时（本地开发）compose 会创建同名目录，后端检测到
+      # 「不是 socket」→ check 接口 503 updater_unavailable，无害（契约 §3）。
+      - ${UPDATER_SOCK_HOST:-/run/apexnexus-updater/updater.sock}:/run/apexnexus-updater.sock
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,8 +114,8 @@ services:
         condition: service_completed_successfully
 
   web:
-    build:
-      context: ./frontend
+    # 与 api 同理：镜像拉取模式，WEB_IMAGE 整引用优先，否则 GHCR_OWNER + WEB_TAG 拼
+    image: ${WEB_IMAGE:-ghcr.io/${GHCR_OWNER:-ytmour}/apexnexus-web:${WEB_TAG:-latest}}
     container_name: apexnexus-web
     restart: unless-stopped
     ports:

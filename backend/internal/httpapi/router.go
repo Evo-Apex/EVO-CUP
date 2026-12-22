@@ -8,6 +8,7 @@ import (
 
 	"github.com/YtMour/ApexNexus/backend/internal/config"
 	"github.com/YtMour/ApexNexus/backend/internal/service"
+	"github.com/YtMour/ApexNexus/backend/internal/updateclient"
 	"github.com/YtMour/ApexNexus/backend/internal/upload"
 )
 
@@ -83,12 +84,24 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	backups := &backupHandler{svc: svc}
 	penalties := &penaltyHandler{svc: svc}
 	uploads := &uploadHandler{svc: svc, store: uploadStore}
+	// 版本更新三接口（契约 §7）：socket 路径与 HMAC secret 从 cfg 来，
+	// client 无状态可并发，构造一次挂进 handler 复用。
+	update := &updateHandler{
+		svc:        svc,
+		socketPath: cfg.UpdaterSocket,
+		client:     updateclient.New(cfg.UpdaterSocket, cfg.UpdateHMACSecret),
+	}
 
 	router.GET("/api/health", func(c *gin.Context) {
+		// version / git_sha 是给 Updater 的更新复核用的（契约 §1.4 / §6.3 第 9 步）：
+		// Updater recreate 完 api 容器后 GET 这里，version 与 manifest 不符即判
+		// version_mismatch 走回滚。值来自 cfg（ldflags 注入 > env，见 main.go）。
 		c.JSON(http.StatusOK, gin.H{
 			"data": gin.H{
-				"status": "ok",
-				"time":   time.Now().UTC(),
+				"status":  "ok",
+				"time":    time.Now().UTC(),
+				"version": cfg.Version,
+				"git_sha": cfg.GitSHA,
 			},
 		})
 	})
@@ -395,6 +408,11 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/backup/estimate", backups.estimate)
 	admin.GET("/backup", backups.export)
 	admin.POST("/restore", backups.restore)
+	// 管理后台「版本更新」三件套（契约 §7）：都是宿主 Updater Unix socket 的
+	// HTTP 代理——api 容器内没有 docker / GH 凭据，只有 Updater 有（契约 §0 红线）。
+	admin.GET("/update/check", update.check)
+	admin.POST("/update/apply", update.apply)
+	admin.GET("/update/status", update.status)
 	admin.POST("/users", adminBulk.createUser)
 	admin.GET("/registrations", adminMgr.registrations)
 	admin.POST("/tournaments/:id/registrations", adminMgr.adminRegisterTeam)

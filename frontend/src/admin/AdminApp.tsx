@@ -17,6 +17,7 @@ import {
   Megaphone,
   Medal,
   Palette,
+  Rocket,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -46,6 +47,7 @@ import FeedbackQueue from "./pages/Feedback";
 import Appeals from "./pages/Appeals";
 import CasualVotesAdmin from "./pages/CasualVotes";
 import Backup from "./pages/Backup";
+import Update from "./pages/Update";
 import Penalties from "./pages/Penalties";
 import SettingsPage from "./pages/Settings";
 import DesignPage from "./pages/Design";
@@ -145,6 +147,11 @@ const NAV_GROUPS: NavGroup[] = [
       // 判罚列表接口只挂 adminOnly，页面入口对齐「能读申诉 / 能禁言」这两类实际闸门。
       { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage", "chat.delete"] },
       { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read" },
+      // 版本更新：入口与数据备份同组（都是「站点自身怎么动」）。
+      // 刻意不挂 perm：/api/admin/update/{check,apply,status} 只挂 admin 组门槛，
+      // v1 不为它新增权限键（契约 §8）——挂了 perm 就会在权限窗口里被默认拒绝，
+      // 而矩阵里根本没人有这把键。闸门交给路由 gate() 与后端 adminOnly。
+      { to: "/admin/update", label: "版本更新", hint: "update", icon: Rocket, allow: ["admin"] },
       { to: "/admin/permissions", label: "权限", hint: "perm", icon: ShieldCheck, allow: ["admin"], perm: "permissions.manage" },
       // 管理员页挂 page.admins：超管在别人的个人权限抽屉里按人开关这个页面。
       // users.manage/roles.manage 给资格（谁能进后台管人），page.admins 做减法
@@ -585,6 +592,7 @@ export function AdminApp() {
             <Route path="appeals" element={gate("/admin/appeals", <Appeals />)} />
             <Route path="casual-votes" element={gate("/admin/casual-votes", <CasualVotesAdmin />)} />
             <Route path="backup" element={gate("/admin/backup", <Backup />)} />
+            <Route path="update" element={gate("/admin/update", <Update />)} />
             <Route path="permissions" element={gate("/admin/permissions", <PermissionsPage />)} />
             <Route path="admins" element={gate("/admin/admins", <Admins />)} />
             {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 禁言的统一时间线，可撤销 */}

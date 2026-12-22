@@ -1226,3 +1226,82 @@ export interface AdminLegendStatRow {
   winRate: number;
   kills: number;
 }
+
+/* -------------------------------------------------------------------------- */
+/* 自动更新（GHCR 镜像拉取 + 宿主 Updater）                                    */
+/*                                                                             */
+/* 为什么这几个类型放这里而不是页面内：它们与 AuditLog / AdminStats 同级，        */
+/* 是「后端回包契约」的一部分，字段名跟着 Updater 的 socket 协议原样 snake_case   */
+/* 透传（契约 §7.1 / §7.3），后端不改名、前端也不在中间换一套 camelCase——         */
+/* 联调时 diff 一份 status JSON 就能一眼对上后端结构体。                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * GET /api/admin/update/check：Updater `op=check` 回包的透传（契约 §7.1）。
+ *
+ * current_version 来自服务器 .env 的镜像 tag，latest_version 来自 GitHub
+ * release.json；has_update 由 Updater 比过这两个值，前端不自己比字符串——
+ * semver 比大小不是 `!==` 能干的活。
+ */
+export interface UpdateCheck {
+  current_version: string;
+  /** 当前容器二进制的 commit；dev 构建是 unknown。 */
+  current_commit?: string;
+  latest_version: string;
+  has_update: boolean;
+  /** release.json 的 changelog（Markdown 原文，页面按等宽预格式呈现）。 */
+  changelog: string;
+  /** CI 在两个 tag 之间 diff backend/migrations 算出来的，服务器不猜。 */
+  requires_db_migrate: boolean;
+  /** 新增的迁移文件名（requires_db_migrate=true 时非空）。 */
+  migrations_added: string[];
+  published_at: string;
+  target_api_image: string;
+  target_web_image: string;
+  /** Updater 侧 manifest 的缓存时间（5 分钟）；刚发版可能读到旧缓存。 */
+  manifest_cached_at?: string;
+}
+
+/** apply 的 202 回包：job 落盘就返回，不等 Updater 真跑完。 */
+export interface UpdateApplyResult {
+  job_id: string;
+  state: string;
+}
+
+/** job 里的一组镜像引用：目标版本与「上一个好版本」（回滚锚点）。 */
+export interface UpdateJobTarget {
+  api_image: string;
+  web_image: string;
+  version: string;
+}
+
+/** 一条 job 日志。Updater 侧已脱敏：只有操作语义与镜像引用，digest 截前 19 位。 */
+export interface UpdateLog {
+  ts: string;
+  /** info / warn / error（未知值原样展示，不吞日志）。 */
+  level: string;
+  msg: string;
+}
+
+/**
+ * GET /api/admin/update/status：一个 job 的完整状态机快照（契约 §5.4 / §7.3）。
+ *
+ * state 取值：queued → pulling → digest_verifying → dumping → recreating →
+ * waiting_healthy → version_checking → healthy；执行态失败走 rolling_back，
+ * 回滚成功 = healthy + rolled_back=true，回滚也失败才是 failed。
+ */
+export interface UpdateJobState {
+  job_id: string;
+  state: string;
+  /** 六选一：manifest_error / pull_failed / digest_mismatch / health_timeout / version_mismatch / compose_error。 */
+  failure_class?: string | null;
+  started_at?: string;
+  updated_at?: string;
+  /** waiting_healthy 的超时时刻（HEALTH_TIMEOUT）；用来判断「还在等」还是「卡住」。 */
+  deadline_at?: string;
+  target: UpdateJobTarget;
+  previous: UpdateJobTarget;
+  logs: UpdateLog[];
+  /** 回滚标记：true 时 healthy 表示「已经退回 previous.version」。 */
+  rolled_back: boolean;
+}

@@ -1,0 +1,33 @@
+# ApexNexus 本地开发 override（只给主文件补回 build 段）
+#
+# 用法：
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# 为什么是 override 而不是改主文件：主文件（契约 §3）是服务器「镜像拉取」
+# 模式的真值——api/web 无 build、镜像指针在 .env，Updater 靠它自动升级。
+# 本地开发想跑源码构建时叠这层即可，主文件零改动。
+# 主文件的 image: 仍然生效，--build 会用源码构建并按该镜像名打 tag，
+# 正好把本地刚构建的镜像顶到 GHCR 引用上，compose 语义天然对齐。
+#
+# volumes 说明：本地开发时宿主通常没有 UPDATER_SOCK_HOST 指向的 socket 文件，
+# compose 会创建同名空目录挂进去——后端检测到路径不是 socket，check 接口返回
+# 503 updater_unavailable（契约 §3），无害不用管。真嫌碍眼可以在这里覆盖掉
+# api 的 sockets 挂载（compose 的 volumes 列表是追加合并，去不掉主文件条目，
+# 只能整段重写）：
+#   services:
+#     api:
+#       volumes:
+#         - apexnexus-uploads:/app/uploads
+#
+# 同理 group_add 在本地无 updater 组也时无副作用（gid 不存在只是多一个
+# 补充组号），一并留给主文件，不在这里覆盖。
+name: apexnexus
+
+services:
+  api:
+    build:
+      context: ./backend
+
+  web:
+    build:
+      context: ./frontend
