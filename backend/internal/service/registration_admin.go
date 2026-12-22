@@ -1028,8 +1028,11 @@ func (s *Service) registrationSummary(t *model.Tournament) (*RegistrationSummary
 	summary := &RegistrationSummary{Count: len(regs)}
 	var total float64
 	teams := 0
+	// 波 P29e：雇佣兵不在 team_members 里（租借只建 MercenaryLoan），成员循环
+	// 数不到——先把这批账号的 elo 一次查出来，teamEloOf 补算。
+	merc := s.mercenaryUserRows(regs)
 	for i := range regs {
-		elo, ok := teamEloOf(&regs[i])
+		elo, ok := teamEloOf(&regs[i], merc)
 		if !ok {
 			continue
 		}
@@ -1059,8 +1062,10 @@ func (s *Service) avgEloByTournament(ids []string) (map[string]int, error) {
 	}
 	sums := map[string]float64{}
 	counts := map[string]int{}
+	// 波 P29e：同 registrationSummary，雇佣兵账号批量查好再算。
+	merc := s.mercenaryUserRows(regs)
 	for i := range regs {
-		elo, ok := teamEloOf(&regs[i])
+		elo, ok := teamEloOf(&regs[i], merc)
 		if !ok {
 			continue
 		}
@@ -1168,24 +1173,12 @@ func (s *Service) MyRegistrations(userID string) ([]MyRegistrationRow, error) {
 	}
 	return rows, nil
 }
-func teamEloOf(reg *model.Registration) (float64, bool) {
+func teamEloOf(reg *model.Registration, merc map[string]*model.User) (float64, bool) {
 	team := reg.Team
 	if team == nil {
 		return 0, false
 	}
 	// 波 P29b：单人专属队不建 team_members 行（成员只有 solo_owner_id 一人），
-	// team.Members 是空的——没有阵容/回落成员可数时，直接把 solo owner 当队员
-	// 算（与 P26 单人赛「名额按人数算」同口径）。teamEloOf 是包级函数拿不到 DB，
-	// 这里就地用 reg 上已 Preload 的 Roster 判定 solo：Roster 有 userId 且与
-	// SoloOwnerID 相同即视为 solo owner 本人——elo 从 roster entry 兜底拿不到，
-	// 于是回落用 ELO 常量。更干净的做法是调用方 Preload Team.SoloOwner 后塞进
-	// Members，但包级函数签名不动，这里用 Roster + 常量兜底：
-	//   - Roster 空（老报名）→ 回落整队成员（下面原逻辑）
-	//   - Roster 有且仅 1 人且是 solo owner → elo 无法就地查库，返回 2400 起评分
-	// 这样空阵容不再把整场 ELO 拖成 0。
-	if len(team.Members) == 0 && team.SoloOwnerID != "" {
-		return scoring.EloInitRating, true
-	}
 	var chosen map[string]bool
 	if ids := registrationPlayerIDs(reg); ids != nil {
 		chosen = make(map[string]bool, len(ids))
@@ -1195,13 +1188,42 @@ func teamEloOf(reg *model.Registration) (float64, bool) {
 	}
 	var total float64
 	count := 0
-	for _, member := range team.Members {
-		if member.User == nil || (chosen != nil && !chosen[member.UserID]) {
+	memberSeen := make(map[string]bool, len(team.Members))
+	if len(team.Members) == 0 && team.SoloOwnerID != "" {
+		// 单人专属队（P29b 分支）：owner 一人按起评分入账，但不提前 return——
+		// 单人队 roster 里也可能挂雇佣兵补位，落到下面共用循环一起算。
+		total = scoring.EloInitRating
+		count = 1
+		memberSeen[team.SoloOwnerID] = true
+	} else {
+		for _, member := range team.Members {
+			if member.User == nil || (chosen != nil && !chosen[member.UserID]) {
+				continue
+			}
+			rating := member.User.EloRating
+			if rating <= 0 {
+				rating = scoring.EloInitRating
+			}
+			total += rating
+			count++
+			memberSeen[member.UserID] = true
+		}
+	}
+	// 波 P29e：雇佣兵补算——报名阵容里 mercenary:true 的人不写 team_members
+	// （租借只建 MercenaryLoan，见 mercenary.go 头注），上面的成员循环数不到。
+	// 赛规原文「上场名单的平均 ELO，雇佣兵也算在内」（赛事详情规则页同款措辞），
+	// 这里按同一口径把他们的分加进来：merc 是调用方批量查好的
+	// userId → 用户（含 elo_rating）；查无此人（账号已删）按起评分算。
+	for _, entry := range reg.Roster {
+		if !entry.Mercenary || entry.UserID == "" || memberSeen[entry.UserID] {
 			continue
 		}
-		rating := member.User.EloRating
-		if rating <= 0 {
-			rating = scoring.EloInitRating
+		if chosen != nil && !chosen[entry.UserID] {
+			continue
+		}
+		rating := scoring.EloInitRating
+		if u := merc[entry.UserID]; u != nil && u.EloRating > 0 {
+			rating = u.EloRating
 		}
 		total += rating
 		count++
@@ -1210,6 +1232,38 @@ func teamEloOf(reg *model.Registration) (float64, bool) {
 		return 0, false
 	}
 	return total / float64(count), true
+}
+
+// mercenaryUserRows 批量取「报名阵容里的雇佣兵」的账号行（波 P29e）。
+//
+// 雇佣兵不写 team_members（MercenaryLoan 只记租借关系），所有按成员表数人的
+// ELO 口径都漏他；调用方先收集 roster 里 mercenary:true 且有 userId 的人，
+// 一次 IN 查询拿全（id/username/nickname/elo_rating），传给 teamEloOf 补算，
+// EloStandings 也能拿它拼 Players 行。查不到的人不在 map 里，调用方按起评分兜底。
+func (s *Service) mercenaryUserRows(regs []model.Registration) map[string]*model.User {
+	ids := make([]string, 0, 8)
+	seen := make(map[string]bool, 8)
+	for i := range regs {
+		for _, entry := range regs[i].Roster {
+			if entry.Mercenary && entry.UserID != "" && !seen[entry.UserID] {
+				seen[entry.UserID] = true
+				ids = append(ids, entry.UserID)
+			}
+		}
+	}
+	out := make(map[string]*model.User, len(ids))
+	if len(ids) == 0 {
+		return out
+	}
+	var users []model.User
+	if err := s.DB.Select("id, username, nickname, elo_rating").
+		Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return out
+	}
+	for i := range users {
+		out[users[i].ID] = &users[i]
+	}
+	return out
 }
 
 // PublicRegistrationList 是公开报名接口的回包（波 P23）：

@@ -76,6 +76,9 @@ func (s *Service) EloStandings(tournamentID string) ([]*EloStandingRow, error) {
 		return nil, err
 	}
 	rows := make([]*EloStandingRow, 0, len(regs))
+	// 波 P29e：雇佣兵不写 team_members（租借只建 MercenaryLoan），只按成员表
+	// 拼行会漏掉他们——批量查好这批账号，成员循环后按 roster 补进 Players。
+	merc := s.mercenaryUserRows(regs)
 	for i := range regs {
 		team := regs[i].Team
 		if team == nil {
@@ -90,6 +93,7 @@ func (s *Service) EloStandings(tournamentID string) ([]*EloStandingRow, error) {
 			}
 		}
 		var total float64
+		memberSeen := make(map[string]bool, len(team.Members))
 		for _, member := range team.Members {
 			if member.User == nil || (chosen != nil && !chosen[member.UserID]) {
 				continue
@@ -99,10 +103,38 @@ func (s *Service) EloStandings(tournamentID string) ([]*EloStandingRow, error) {
 				rating = scoring.EloInitRating
 			}
 			total += rating
+			memberSeen[member.UserID] = true
 			row.Players = append(row.Players, EloStandingPlayer{
 				UserID:   member.User.ID,
 				Username: member.User.Username,
 				Nickname: member.User.Nickname,
+				Rating:   roundElo(rating),
+			})
+		}
+		// 雇佣兵补位：roster 里 mercenary:true 且不在成员表的人按同口径入账。
+		for _, entry := range regs[i].Roster {
+			if !entry.Mercenary || entry.UserID == "" || memberSeen[entry.UserID] {
+				continue
+			}
+			if chosen != nil && !chosen[entry.UserID] {
+				continue
+			}
+			rating := scoring.EloInitRating
+			username, nickname := "", entry.Nickname
+			if u := merc[entry.UserID]; u != nil {
+				if u.EloRating > 0 {
+					rating = u.EloRating
+				}
+				username, nickname = u.Username, u.Nickname
+				if nickname == "" {
+					nickname = entry.Nickname
+				}
+			}
+			total += rating
+			row.Players = append(row.Players, EloStandingPlayer{
+				UserID:   entry.UserID,
+				Username: username,
+				Nickname: nickname,
 				Rating:   roundElo(rating),
 			})
 		}
