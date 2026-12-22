@@ -729,8 +729,14 @@ func (r *Runner) dumpPostgres(st *JobState) error {
 	}
 	defer f.Close()
 
-	args := []string{"-f", r.cfg.ComposeFile, "--project-directory", r.cfg.ComposeDir,
-		"exec", "-T", "postgres", "pg_dump", "-U", "apex", "-d", "apexnexus", "-Fc"}
+	// 手动拼 args（composeRun 帮不了：Stdout 要重定向到 dump 文件）。
+	// compose token 必须与 composeRun 同款按 basename 补——铺设日 v34.0.5 的
+	// pg_dump exit 125 就是这里绕开 composeRun 后把「缺 compose」的病又带了一遍。
+	head := []string{"-f", r.cfg.ComposeFile, "--project-directory", r.cfg.ComposeDir}
+	if filepath.Base(r.cfg.ComposeBin) == "docker" {
+		head = append([]string{"compose"}, head...)
+	}
+	args := append(head, "exec", "-T", "postgres", "pg_dump", "-U", "apex", "-d", "apexnexus", "-Fc")
 	cmd := exec.Command(r.cfg.ComposeBin, args...)
 	cmd.Dir = r.cfg.ComposeDir
 	cmd.Env = append(os.Environ(), "COMPOSE_PROJECT_DIR="+r.cfg.ComposeDir)

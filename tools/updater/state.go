@@ -278,7 +278,13 @@ func sanitizeJobID(id string) string {
 
 // shortDigest 把 "sha256:abcdef0123..." 截前 19 位（契约 §5.4：digest 截前 19 位）。
 // "sha256:" 前缀 7 位 + 12 位 hex 足够定位一层层镜像，日志里不留全量 hash。
+// 入参容忍完整 RepoDigest 形态（"repo@sha256:..."，docker inspect RepoDigests
+// 的原样输出）：先取 @ 后的 digest 段再截——铺设日日志打出 "ghcr.io/ytmour/apex"
+// 就是这个没剥壳。
 func shortDigest(digest string) string {
+	if i := strings.Index(digest, "@"); i >= 0 {
+		digest = digest[i+1:]
+	}
 	if len(digest) <= 19 {
 		return digest
 	}
