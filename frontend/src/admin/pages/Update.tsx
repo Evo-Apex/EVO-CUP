@@ -986,7 +986,10 @@ export default function Update() {
               <Button
                 variant={needMigrate ? "danger" : "primary"}
                 size="sm"
-                disabled={(!needMigrate || !confirmed) || pending || inFlight}
+                // 铺设日实锤：此处曾写成 `(!needMigrate || !confirmed)`——无迁移时
+                // 恒真 → 按钮永久灰。语义应为「带迁移才需要暗号放行；无迁移点击
+                // 走 handleApply 的普通 confirm」。mock 恰好全走带迁移分支，测试失明。
+                disabled={(needMigrate && !confirmed) || pending || inFlight}
                 title={
                   inFlight
                     ? "已有 job 在跑"
