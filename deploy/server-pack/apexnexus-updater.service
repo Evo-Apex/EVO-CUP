@@ -1,0 +1,64 @@
+# ApexNexus Updater · systemd unit（契约 §6.4）
+#
+# 为什么这么配（逐段说清「为什么」）：
+#
+# [Unit]
+#   After/Wants docker.service：updater 起来第一件事可能就是 compose pull/up，
+#   docker daemon 没就绪时 compose 会直接报错退出——Wants 拉起来、After 排后面。
+#   network-online.target 是给 manifest 拉取（GitHub）留的：重启后网络未通时
+#   check 会失败，但那是可恢复错误，等网络好了下一次 check 自然恢复。
+#
+# [Service]
+#   User/Group=updater：独立非特权用户。它不碰 docker.sock（DoD 红线只约束 api 容器；
+#   updater 自己连 docker.sock 是为了 compose 子进程），权限面由 config.env 与
+#   SupplementaryGroups 显式声明。
+#   SupplementaryGroups=docker：compose 子进程通过 docker.sock 的组访问权。
+#   EnvironmentFile：config.env 既喂给 systemd（进程环境），updater 内部也会
+#   再解析一遍同一文件（裸跑调试时行为一致；进程环境优先，见 main.loadConfig）。
+#   ExecStart：-config 显式传路径，跟 install.sh 的目录约定对齐。
+#   Restart=on-failure：升级窗口里 api/web 容器重启可能让 compose 子进程短暂
+#   失败导致 updater 退出（例如 socket 被占）——on-failure 让它自己爬起来，
+#   启动时会清掉旧 socket 文件重挂。
+#   NoNewPrivileges：updater 不需要 setuid 提权任何东西。
+#   ProtectSystem=full：/usr /boot /etc 只读——config.env 是 0640 root:updater，
+#   updater 只读不写。
+#   ReadWritePaths：只有状态目录与 socket 运行时目录可写，升级改的是
+#   /opt/apexnexus/.env（经 compose 子进程……）——注意 ProtectSystem=full 不挡
+#   /opt，只有 strict 才挡，所以 compose .env 改写不受影响。
+#
+# P30b：canary 灰度与 digest 留痕对本 unit 的影响（都是配置面，不是 unit 面）
+#   config.env 新增三项：CANARY（默认 true，只有 false 能关掉）/
+#   CANARY_STABLE（默认 30s）/ WEB_HEALTH_URL（默认 http://127.0.0.1:48773/）。
+#   它们只经 EnvironmentFile 进来，unit 本身不感知，所以没有新增 ReadWritePaths
+#   或 Capability；三项在 Go 侧都有内置缺省，老 config.env 不补也能跑灰度。
+#   canary 模式下 updater 在一个 job 里会跑两次 compose up（⑦a 先 --no-deps api，
+#   观察窗过了 ⑦d 再 --no-deps web），两次都在同一个进程、同一把 job 锁之下，
+#   所以 Restart=on-failure 的语义不变：更新窗口变长约 CANARY_STABLE + web 启动时间，
+#   期间 updater 仍在正常服务 status 请求（socket 每连接一条 goroutine，
+#   不会被流水线阻塞）。
+#   另一处落盘变化：⑦f 步（web 探针通过之后）updater 会往 compose .env 的镜像行
+#   下方写 `# pinned-api-digest=sha256:...` / `# pinned-web-digest=sha256:...`
+#   两行审计注释（幂等：先摘旧行再写新行，永远只有这两行；写失败只 warn 不中断）。
+#   同样是 /opt 下的普通文件写，ProtectSystem=full 不挡，无需改 unit。
+#
+# [Install]
+#   常规开机自启。install.sh 负责 enable --now。
+
+[Unit]
+Description=ApexNexus host updater
+After=network-online.target docker.service
+Wants=docker.service
+
+[Service]
+User=updater
+Group=updater
+SupplementaryGroups=docker
+EnvironmentFile=/etc/apexnexus-updater/config.env
+ExecStart=/usr/local/bin/apexnexus-updater -config /etc/apexnexus-updater/config.env
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/apexnexus-updater /run/apexnexus-updater
+
+[Install]
+WantedBy=multi-user.target

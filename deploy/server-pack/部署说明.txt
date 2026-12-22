@@ -1,0 +1,72 @@
+ApexNexus 服务器铺设包（基线 v34.0.0 · 2026-12-22）
+====================================================
+
+包里有什么
+----------
+  apexnexus-updater    Linux amd64 宿主守护进程二进制（v34.0.0 编译，装一次就不管）
+  install.sh           安装脚本：建 updater 用户/组/目录 → 写 config.env →
+                       装 systemd → docker login → 起服务
+  docker-compose.yml   新版（镜像拉取模式）——覆盖服务器现有 compose 文件
+  env-append.env       追加进服务器 .env 的新变量段（HMAC secret、镜像指针已预填好）
+  部署说明.txt         本文件
+
+要填的只有两个变量
+------------------
+  COMPOSE_DIR = 服务器上现有 docker-compose.yml 和 .env 所在目录（如 /opt/apexnexus）
+  TOKEN       = YtMuxiao 签的那枚 ghp_...（repo + read:packages）
+
+步骤（SSH 上去，root 执行）
+---------------------------
+  # 宝塔把本 zip 上传到服务器解压（比如 /tmp/apexnexus-pack），然后：
+  PACK=/tmp/apexnexus-pack
+  COMPOSE_DIR=/opt/apexnexus        # ← 改成你的实际目录
+  TOKEN=ghp_xxxxxxxxxxxx            # ← 改成你的 token
+
+  # 1. 备份旧 compose，换新版
+  cd "$COMPOSE_DIR"
+  cp docker-compose.yml "docker-compose.yml.bak-$(date +%F)"
+  cp "$PACK/docker-compose.yml" .
+
+  # 2. .env 追加新变量段（原有内容不动）
+  cat "$PACK/env-append.env" >> .env
+
+  # 3. root 登一次 GHCR（第 5 步手动 pull 用；updater 那次由安装脚本代劳）
+  echo "$TOKEN" | docker login ghcr.io -u YtMuxiao --password-stdin
+
+  # 4. 装 Updater（--secret 不用传：脚本自动从 compose .env 读刚追加的那个）
+  cd "$PACK" && chmod +x install.sh
+  sudo ./install.sh \
+    --bin ./apexnexus-updater \
+    --compose-dir "$COMPOSE_DIR" \
+    --manifest-url "https://github.com/YtMour/ApexNexus/releases/latest/download/release.json" \
+    --ghcr-user YtMuxiao \
+    --ghcr-token "$TOKEN" \
+    --login
+
+  # 5. 切镜像模式（这辈子唯一一次）
+  cd "$COMPOSE_DIR"
+  docker compose pull api web
+  docker compose up -d --no-deps api web
+  docker compose ps                          # 四个容器 Up / healthy
+  curl -s localhost:48880/api/health         # version 应为 34.0.0
+
+  # 6. Updater 验证三件套
+  systemctl status apexnexus-updater         # active (running)
+  ss -xl | grep updater                      # socket 在听
+  journalctl -u apexnexus-updater -n 20      # 无报错
+
+  # 7. 后台闭环
+  浏览器进 http://服务器IP:48773/admin/update
+  （左侧栏 系统 → 版本更新）→ 点「检查更新」
+  应显示 34.0.0 → 34.0.0「已是最新」——这就证明私有库的
+  release.json 拉取和镜像指针全链路通了。
+
+备忘
+----
+  · 第 5 步 pull 报 404/not found → CI 那轮 manifest run 还没绿完；
+    去 Actions 页看 v34.0.0 的 Release 工作流，绿了再 pull。
+  · PAT 到期 → 重签一枚，重跑第 3 步 + install.sh 换 --ghcr-token 再 --login。
+  · 回滚锚点 /var/lib/apexnexus-updater/last_good.env 不用手写：
+    第一次 apply 时 Updater 自动落。
+  · 以后发版 = 本地 git push main + 打 tag 推 tag → 后台点按钮，服务器零操作。
+  · 详细手册（演练/回滚/组织迁移）：仓库 docs/AUTO_UPDATE.md
