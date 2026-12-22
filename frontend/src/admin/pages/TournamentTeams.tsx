@@ -66,6 +66,7 @@ export default function TournamentTeams({ canEditGroup }: { canEditGroup: boolea
           </div>
         }
       />
+      <AdminStatsStrip variant="tournaments" />
       <AdminTabs
         tabs={[
           { key: "review", label: "报名审核" },
