@@ -288,7 +288,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --orphan manifest
-          git rm -rq .                 # 清掉工作区里检出的一切，只留 release.json
+          # -f 是必须的：--orphan 切过去后 HEAD 没了，索引里所有文件都算
+          # 「staged changes」，不带 -f 的 git rm 会拒绝清场（v34.0.0 首轮就死在这）。
+          git rm -rqf .                # 清掉工作区里检出的一切，只留 release.json
           git add release.json
           git commit -m "manifest: ${TAG} (${VERSION})"
           git push --force origin manifest
