@@ -127,25 +127,19 @@ interface MyPermissionsPayload {
   permissions?: unknown;
 }
 
-interface PermissionCatalogPayload {
-  matrix?: Record<string, Record<string, boolean>>;
-}
-
 /**
- * 当前账号的备份能力：GET /api/me/permissions 为准，读不到才退到矩阵。
+ * 当前账号的备份能力：GET /api/me/permissions。
  *
- * 为什么以「我的权限」为准：它回的是这个账号实际拥有的键（数据库里的角色覆盖也算进去了）；
- * 矩阵只是「我这个角色的默认列」，拿它当日常口径会在「同一角色、只给个别人开恢复」时判错。
- * 矩阵只在 /me/permissions 没挂载 / 被网关拦掉时兜底，避免整页永远只读。
+ * 为什么以「我的权限」为准：它回的是这个账号实际拥有的键（数据库里的角色覆盖也算进去了）。
+ *
+ * EVO 剥除：原来读不到时还退到 GET /admin/permissions 的矩阵回退，
+ * 矩阵管理面下线后回退源没了——读不到就是一律 false，闸门语义不变。
  */
 function useBackupPermissions(): {
   loading: boolean;
   failed: boolean;
   has: (key: string) => boolean;
 } {
-  const user = useAuthStore((s) => s.user);
-  const role = String(user?.role ?? "").trim().toLowerCase();
-
   const meQuery = useQuery({
     queryKey: qk.admin("me-permissions"),
     queryFn: async () => {
@@ -158,23 +152,13 @@ function useBackupPermissions(): {
     staleTime: 60_000,
   });
 
-  const catalogQuery = useQuery({
-    // 与「权限」页的矩阵分开缓存：这一把只在「我的权限」读不到时兜底
-    queryKey: qk.admin("permissions", "gate"),
-    queryFn: () => api.get<PermissionCatalogPayload>("/admin/permissions"),
-    enabled: meQuery.isError,
-    retry: false,
-    staleTime: 60_000,
-  });
-
   const me = meQuery.data ?? null;
-  const column = catalogQuery.data?.matrix?.[role] ?? {};
 
   return {
-    loading: meQuery.isLoading || (meQuery.isError && catalogQuery.isLoading),
-    failed: meQuery.isError && catalogQuery.isError,
+    loading: meQuery.isLoading,
+    failed: meQuery.isError,
     // 拿不到结论时一律 false：宁可先禁用，也不要让没权限的人白填一遍 RESTORE。
-    has: (key: string) => (me !== null ? me.includes(key) : column[key] === true),
+    has: (key: string) => (me !== null ? me.includes(key) : false),
   };
 }
 

@@ -237,10 +237,13 @@ interface PermissionCatalogPayload {
 }
 
 /**
- * 当前账号的能力键：GET /api/me/permissions 为准，读不到才退到矩阵。
+ * 当前账号的能力键：GET /api/me/permissions。
  *
  * 与「数据备份」页用同一把缓存键（qk.admin("me-permissions")）：同一份能力清单
  * 在后台各页之间复用，不会因为多开一个后台页就多发一次请求。
+ *
+ * EVO 剥除：原来读不到时还退到 GET /admin/permissions 的矩阵回退，
+ * 矩阵管理面下线后回退源没了——读不到就是一律 false，闸门语义不变。
  */
 function usePermissionKeys(): { loading: boolean; failed: boolean; has: (key: string) => boolean; rank: number } {
   const user = useAuthStore((s) => s.user);
@@ -271,8 +274,8 @@ function usePermissionKeys(): { loading: boolean; failed: boolean; has: (key: st
   const column = catalogQuery.data?.matrix?.[role] ?? {};
 
   return {
-    loading: meQuery.isLoading || (meQuery.isError && catalogQuery.isLoading),
-    failed: meQuery.isError && catalogQuery.isError,
+    loading: meQuery.isLoading,
+    failed: meQuery.isError,
     // 拿不到结论时一律 false：宁可先禁用，也不要让没权限的人白填两遍密码。
     has: (key: string) => (me !== null ? me.includes(key) : column[key] === true),
     rank: meQuery.data?.rank ?? 0,

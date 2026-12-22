@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ClipboardCheck,
+  Ellipsis,
   ListChecks,
   Loader2,
   RefreshCw,
@@ -27,6 +28,7 @@ import { api, qk } from "@/lib/api";
 import { formatDateTime, regStatusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { BulkDeleteResult, TeamBrief } from "@/lib/types";
+import { CopyRosterButton } from "../components/CopyRosterButton";
 
 import {
   EmptyBlock,
@@ -53,7 +55,9 @@ import {
  * 因此这里既有一份报名资料字段（team / status / createdAt），也有跨赛事查看用的两个赛事字段。
  * status 故意写成 string：后端可能还有历史脏值（空串等），前端要能原样展示而不是崩在类型上。
  */
-interface AdminRegistrationRow {
+export interface AdminRegistrationRow {
+  reviewStatus?: string;
+  slot?: string;
   id: string;
   status: string;
   waitlistPos: number;
@@ -74,7 +78,7 @@ interface BatchActionPayload {
 
 type RegistrationActionKey = "disqualify" | "withdraw" | "restore" | "select" | "bench";
 
-/** 三个动作的文案集中在这里：列表按钮、确认弹窗、toast 用同一套说法，避免前后对不上。 */
+/** 列表、确认弹窗和操作结果共用的文案。 */
 const ACTION_META: Record<
   RegistrationActionKey,
   {
@@ -88,23 +92,23 @@ const ACTION_META: Record<
   }
 > = {
   disqualify: {
-    label: "取消资格",
-    dialogTitle: "取消报名资格",
-    effect: "报名转为「已取消资格」，队伍不再进入候补队列。",
-    caution: "正选名额会立刻释放，候补第一顺位将自动递补；队长会收到站内通知。",
+    label: "取消参赛资格",
+    dialogTitle: "取消参赛资格",
+    effect: "队伍将失去本场参赛资格，无法重新报名本场赛事。",
+    caution: "已占用的名额会释放，已有候补将依序递补。队长会收到站内通知。",
     success: "已取消资格",
   },
   withdraw: {
     label: "移出报名",
     dialogTitle: "移出报名名单",
-    effect: "报名转为「已退赛」，队伍从名单里移出。",
-    caution: "正选名额会立刻释放，候补第一顺位将自动递补；队长会收到站内通知。",
+    effect: "保留报名记录。报名开放期间，队长可以重新报名。",
+    caution: "已占用的名额会释放，已有候补将依序递补。队长会收到站内通知。",
     success: "已移出报名",
   },
   restore: {
     label: "恢复",
     dialogTitle: "恢复报名",
-    effect: "队伍重新回到名单：名额还有空位就转正，否则进入候补队列。",
+    effect: "队伍恢复报名。未公布的官方战队赛需由赛管重新确认席位。",
     caution: "恢复后队长会收到站内通知。",
     success: "已恢复报名",
   },
@@ -142,13 +146,9 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge tone={STATUS_TONE[status] ?? "default"}>{regStatusLabel(status)}</Badge>;
 }
 
-/**
- * 三种动作的可用性判断，与后端 planRegistrationTransition 一一对应：
- * 已经处在目标状态的动作禁用（后端会回 409），只有已退赛 / 已取消资格能恢复。
- */
 const ACTION_ENABLED: Record<RegistrationActionKey, (status: string) => boolean> = {
   disqualify: (status) => status !== "disqualified",
-  withdraw: (status) => status !== "withdrawn",
+  withdraw: (status) => status !== "withdrawn" && status !== "disqualified",
   restore: (status) => status === "withdrawn" || status === "disqualified",
   select: (status) => status === "pending" || status === "waitlist",
   bench: (status) => status === "confirmed" || status === "waitlist",
@@ -166,7 +166,7 @@ interface RegistrationsPayload {
   avgElo: number;
 }
 
-async function fetchAdminRegistrations(tournamentId: string): Promise<RegistrationsPayload> {
+export async function fetchAdminRegistrations(tournamentId: string): Promise<RegistrationsPayload> {
   const query = tournamentId ? `?tournamentId=${encodeURIComponent(tournamentId)}` : "";
   const payload = await api.get<
     | { items?: AdminRegistrationRow[]; published?: boolean; count?: number; avgElo?: number }
@@ -187,15 +187,12 @@ async function fetchAdminRegistrations(tournamentId: string): Promise<Registrati
 /* 确认弹窗                                                                    */
 /* -------------------------------------------------------------------------- */
 
-/**
- * 三个动作共用同一个确认弹窗：单条与批量也只是目标集合不同，交互与提交路径一致。
- * 备注不是必填 —— 有正当理由（违规细节、恢复原因）时写上，会原样带给队长；
- * 不写也不会阻塞操作，毕竟后台需要能一键止损。
- */
+/** 单条和批量共用确认弹窗。选定报名但尚未指定操作时，先展示「更多操作」。 */
 function ActionDialog({
   row,
   batch,
   action,
+  onChoose,
   onClose,
   onBatchComplete,
   onBusyChange,
@@ -205,6 +202,7 @@ function ActionDialog({
   /** 批量目标：非空即批量模式。 */
   batch: AdminRegistrationRow[];
   action: RegistrationActionKey | null;
+  onChoose: (action: RegistrationActionKey) => void;
   onClose: () => void;
   /** 批量成功后回调，页面据此清空选中集合。 */
   onBatchComplete: () => void;
@@ -215,7 +213,38 @@ function ActionDialog({
   const [note, setNote] = useState("");
 
   const batchMode = batch.length > 0;
-  const open = Boolean(action && (row || batchMode));
+  const open = Boolean(row || batchMode);
+  const targets = row ? [row] : batch;
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // 通用 Dialog 负责 Escape。Tab 在弹窗内循环，关闭后焦点回到操作入口。
+  useEffect(() => {
+    if (!open) return;
+    const trigger = document.activeElement;
+    const dialog = bodyRef.current?.closest('[role="dialog"]');
+    if (!dialog) return;
+    const trapTab = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const controls = dialog.querySelectorAll<HTMLElement>("button:enabled, textarea:enabled");
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    };
+    document.addEventListener("keydown", trapTab);
+    return () => {
+      document.removeEventListener("keydown", trapTab);
+      if (trigger instanceof HTMLElement) trigger.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const target = bodyRef.current?.querySelector<HTMLElement>("button:enabled, textarea");
+    (target ?? bodyRef.current)?.focus();
+  }, [open, action]);
 
   // 每次打开都清空备注，避免把上一支队伍 / 上一批的说明带到下一批身上。
   useEffect(() => {
@@ -223,6 +252,15 @@ function ActionDialog({
   }, [open]);
 
   const meta = action ? ACTION_META[action] : null;
+  const refreshRegistrations = () => {
+    for (const key of ["registrations", "admin-registrations", "team-roster", "tournaments", "stats"]) {
+      void queryClient.invalidateQueries({ queryKey: ["admin", key] });
+    }
+    for (const id of new Set(targets.map((item) => item.tournamentId))) {
+      void queryClient.invalidateQueries({ queryKey: qk.tournament(id) });
+    }
+    void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
+  };
 
   /** 单条：沿用既有的 /:id/actions，行为与之前完全一致。 */
   const mutation = useMutation({
@@ -233,9 +271,7 @@ function ActionDialog({
       }),
     onSuccess: (_saved, vars) => {
       toast.success(`${row?.team?.name ?? "该队伍"} ${ACTION_META[vars.action].success}`);
-      // 前缀失效：列表按赛事分键，一次刷掉全部分页；赛事下拉里的人数字段也会变。
-      void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
+      refreshRegistrations();
       onClose();
     },
     onError: (error) => {
@@ -266,8 +302,7 @@ function ActionDialog({
           `成功 ${okCount} 条，失败 ${failed.length} 条${reasons ? `：${reasons}` : ""}`,
         );
       }
-      void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
+      refreshRegistrations();
       onBatchComplete();
       onClose();
     },
@@ -283,6 +318,8 @@ function ActionDialog({
 
   const pending = mutation.isPending || batchMutation.isPending;
   const overLimit = note.trim().length > NOTE_MAX;
+  const reasonRequired = action === "disqualify";
+  const invalidNote = overLimit || (reasonRequired && !note.trim());
 
   return (
     <Dialog
@@ -292,8 +329,8 @@ function ActionDialog({
       }}
       title={
         batchMode
-          ? `${meta?.dialogTitle ?? "调整报名"}（${batch.length} 条）`
-          : (meta?.dialogTitle ?? "调整报名")
+          ? `${meta?.dialogTitle ?? "更多操作"}（${batch.length} 条）`
+          : (meta?.dialogTitle ?? "更多操作")
       }
       description={
         batchMode
@@ -303,7 +340,7 @@ function ActionDialog({
             : undefined
       }
       className="max-w-lg"
-      footer={
+      footer={action ? (
         <>
           <Button variant="ghost" type="button" onClick={onClose} disabled={pending}>
             取消
@@ -311,9 +348,9 @@ function ActionDialog({
           <Button
             variant={action === "disqualify" ? "danger" : "primary"}
             type="button"
-            disabled={pending || !action || (!row && !batchMode) || overLimit}
+            disabled={pending || invalidNote}
             onClick={() => {
-              if (!action) return;
+              if (pending || invalidNote) return;
               if (batchMode) {
                 batchMutation.mutate({
                   ids: batch.map((item) => item.id),
@@ -330,10 +367,12 @@ function ActionDialog({
             {pending ? "提交中" : `确认${meta?.label ?? "操作"}`}
           </Button>
         </>
-      }
+      ) : (
+        <Button type="button" variant="ghost" onClick={onClose}>取消</Button>
+      )}
     >
       {meta ? (
-        <div className="space-y-3">
+        <div ref={bodyRef} className="space-y-3">
           {batchMode ? (
             <div className="border border-line bg-void/40 px-3 py-2.5">
               <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
@@ -389,17 +428,22 @@ function ActionDialog({
           </div>
 
           <Field>
-            <Label htmlFor="registration-note">给队长的说明（可选）</Label>
+            <Label htmlFor="registration-note">
+              {reasonRequired ? "取消资格原因（必填）" : "给队长的说明（可选）"}
+            </Label>
             <Textarea
               id="registration-note"
               value={note}
+              required={reasonRequired}
+              disabled={pending}
+              aria-describedby="registration-note-hint"
               maxLength={NOTE_MAX}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="例如：第三局上场了报名阵容以外的队员，按规则取消本场资格。"
+              placeholder={reasonRequired ? "请说明违反的规则和具体情况" : "可填写本次调整的原因"}
               className="min-h-20 text-[13px]"
             />
             <div className="mt-1 flex justify-between font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-              <span>会随站内通知一并发给队长</span>
+              <span id="registration-note-hint">会随站内通知一并发给队长</span>
               <span className={cn("tabular-nums", overLimit ? "text-ember" : "text-muted/70")}>
                 {note.trim().length}/{NOTE_MAX}
               </span>
@@ -417,41 +461,56 @@ function ActionDialog({
             </p>
           )}
         </div>
-      ) : null}
+      ) : (
+        <div ref={bodyRef} tabIndex={-1} className="space-y-3">
+          {(["withdraw", "disqualify"] as const).map((key) => {
+            const blocked = targets.some((item) => !ACTION_ENABLED[key](item.status));
+            const Icon = key === "disqualify" ? ShieldX : UserMinus;
+            return (
+              <div key={key} className="space-y-1.5">
+                <Button
+                  type="button"
+                  variant={key === "disqualify" ? "danger" : "outline"}
+                  disabled={blocked}
+                  className="h-11 w-full justify-start tracking-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ion"
+                  aria-describedby={`registration-${key}-hint`}
+                  onClick={() => onChoose(key)}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  {ACTION_META[key].label}
+                </Button>
+                <p id={`registration-${key}-hint`} className="text-xs leading-relaxed text-muted">
+                  {blocked
+                    ? key === "disqualify"
+                      ? "所选报名中已有队伍被取消资格，不能重复操作。"
+                      : "已移出或已取消资格的队伍不能再次移出。"
+                    : ACTION_META[key].effect}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </Dialog>
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* 批量删除                                                                    */
-/* -------------------------------------------------------------------------- */
-
-/**
- * 底部批量条：固定贴底，长名单翻到哪儿都能直接执行。
- * z-40 压在页面内容上、低于弹窗 z-50，二次确认层不会被这条挡在后面。
- *
- * 三个状态动作（取消资格 / 移出 / 恢复）和批量删除放在同一条上：
- * 勾选只有一份，再分两条浮条会出现「勾了这行、两条都在数它」的错位感。
- */
+/** 长名单使用固定在底部的批量操作条。 */
 function BulkSelectionBar({
   count,
   busy,
-  onDisqualify,
-  onWithdraw,
+  onMore,
   onRestore,
   onEnterRoster,
   onBench,
-  onDelete,
   onCancel,
 }: {
   count: number;
   busy: boolean;
-  onDisqualify: () => void;
-  onWithdraw: () => void;
+  onMore: () => void;
   onRestore: () => void;
-  onEnterRoster: () => void;
-  onBench: () => void;
-  onDelete: () => void;
+  onEnterRoster?: () => void;
+  onBench?: () => void;
   onCancel: () => void;
 }) {
   return (
@@ -461,50 +520,30 @@ function BulkSelectionBar({
         已选 <span className="text-ink tabular-nums">{count}</span> 条
       </Meta>
       <div className="ml-auto flex flex-wrap items-center gap-1.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
-          onClick={onEnterRoster}
-          disabled={busy}
-          title={`批量圈进参赛名单（${count} 条）`}
-        >
-          <TrendingUp className="h-3.5 w-3.5" />
-          入选
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
-          onClick={onBench}
-          disabled={busy}
-          title={`批量移回报名池（${count} 条）`}
-        >
-          <Undo2 className="h-3.5 w-3.5" />
-          移回池子
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-ember hover:bg-ember/10"
-          onClick={onDisqualify}
-          disabled={busy}
-          title={`批量取消资格（${count} 条）`}
-        >
-          <ShieldX className="h-3.5 w-3.5" />
-          取消资格
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-muted hover:bg-white/5 hover:text-ink"
-          onClick={onWithdraw}
-          disabled={busy}
-          title={`批量移出报名（${count} 条）`}
-        >
-          <UserMinus className="h-3.5 w-3.5" />
-          移出报名
-        </Button>
+        {onEnterRoster && onBench && <>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
+            onClick={onEnterRoster}
+            disabled={busy}
+            title={`批量圈进参赛名单（${count} 条）`}
+          >
+            <TrendingUp className="h-3.5 w-3.5" />
+            入选
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
+            onClick={onBench}
+            disabled={busy}
+            title={`批量移回报名池（${count} 条）`}
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+            移回池子
+          </Button>
+        </>}
         <Button
           variant="ghost"
           size="sm"
@@ -517,15 +556,16 @@ function BulkSelectionBar({
           恢复
         </Button>
         <Button
-          variant="danger"
+          variant="ghost"
           size="sm"
-          className="h-7 gap-1 px-2 text-[12px]"
-          onClick={onDelete}
+          className="h-8 gap-1 px-2 text-[12px] tracking-[0.06em] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ion"
+          onClick={onMore}
           disabled={busy}
-          title={`批量删除报名记录（${count} 条）`}
+          aria-haspopup="dialog"
+          aria-label={`更多操作，已选 ${count} 条报名`}
         >
-          <Trash2 className="h-3.5 w-3.5" />
-          批量删除
+          <Ellipsis className="h-4 w-4" aria-hidden="true" />
+          更多操作
         </Button>
         <Button variant="ghost" size="sm" className="h-7 px-2" onClick={onCancel} disabled={busy}>
           <X className="h-3.5 w-3.5" />
@@ -536,144 +576,11 @@ function BulkSelectionBar({
   );
 }
 
-function BulkDeleteDialog({
-  rows,
-  open,
-  onOpenChange,
-  onResult,
-}: {
-  rows: AdminRegistrationRow[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  /** 把逐条结果交回页面：成功项从选中集合移除，失败项留下可重试。 */
-  onResult: (result: BulkDeleteResult) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [outcome, setOutcome] = useState<BulkDeleteResult | null>(null);
-
-  useEffect(() => {
-    if (open) setOutcome(null);
-  }, [open]);
-
-  const mutation = useMutation({
-    mutationFn: (ids: string[]) =>
-      api.post<BulkDeleteResult>("/admin/bulk-delete", { resource: "registrations", ids }),
-    onSuccess: (result) => {
-      setOutcome(result);
-      onResult(result);
-      // 删掉一条报名会重算名额 / 候补顺位，赛事的已确认数与分析里的报名数都会变。
-      void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "analytics"] });
-      if (result.failed === 0) {
-        toast.success(`成功 ${result.deleted}，失败 0`);
-        onOpenChange(false);
-        return;
-      }
-      const reasons = result.results
-        .filter((item) => !item.ok)
-        .slice(0, 10)
-        .map((item) => `${item.id.slice(0, 8)} · ${item.error || "未知原因"}`)
-        .join("；");
-      toast.error(`成功 ${result.deleted}，失败 ${result.failed}`, {
-        description: reasons,
-        duration: 15_000,
-      });
-    },
-    onError: (error) => {
-      toast.error((error as Error).message || "批量删除失败");
-    },
-  });
-
-  const pending = mutation.isPending;
-  const count = rows.length;
-  const failures = outcome?.results.filter((item) => !item.ok) ?? [];
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        // 请求进行中不许关窗，否则运营看不到逐条结果。
-        if (!next && pending) return;
-        onOpenChange(next);
-      }}
-      title={`批量删除报名（${count} 条）`}
-      description="不可撤销；服务端逐条判定，被拒绝的报名会原样保留。"
-      className="max-w-lg"
-      footer={
-        <>
-          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
-            {failures.length > 0 ? "关闭" : "取消"}
-          </Button>
-          <Button
-            variant="danger"
-            type="button"
-            disabled={pending || count === 0}
-            onClick={() => mutation.mutate(rows.map((row) => row.id))}
-          >
-            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-            {pending ? "删除中" : `确认删除 ${count} 条`}
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <div className="border border-line bg-void/40 px-3 py-2.5">
-          <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">批量目标</div>
-          <p className="mt-1 text-[13px] text-ink">
-            将对 <span className="font-mono tabular-nums">{count}</span> 条报名执行删除
-          </p>
-          <ul className="mt-2 flex flex-wrap gap-1">
-            {rows.slice(0, 6).map((row) => (
-              <li
-                key={row.id}
-                className="border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] text-muted"
-              >
-                {row.team?.name ?? "未知战队"}
-                {row.tournamentTitle ? ` · ${row.tournamentTitle}` : ""}
-              </li>
-            ))}
-            {count > 6 ? (
-              <li className="px-1.5 py-0.5 font-mono text-[11px] text-muted">…等 {count} 条</li>
-            ) : null}
-          </ul>
-        </div>
-
-        <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
-          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            删除后报名从名单上消失，正选名额与候补顺位立即重算；队长不会收到站内通知，
-            要说明原因请先用「移出报名」。
-          </span>
-        </p>
-
-        {outcome && failures.length > 0 ? (
-          <div className="space-y-1.5 border border-ember/40 bg-ember/10 px-3 py-2.5">
-            <div className="font-display text-[13px] font-semibold text-ink">
-              成功 {outcome.deleted}，失败 {outcome.failed}
-            </div>
-            <ul className="max-h-40 space-y-1 overflow-y-auto">
-              {failures.map((item) => (
-                <li
-                  key={item.id}
-                  className="break-words font-mono text-[11px] leading-relaxed text-ember"
-                >
-                  {item.id} · {item.error || "未知原因"}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-    </Dialog>
-  );
-}
-
 /* -------------------------------------------------------------------------- */
 /* 列表页                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export function Registrations({ tournamentId }: { tournamentId: string }) {
+export function Registrations({ tournamentId, manual = false }: { tournamentId: string; manual?: boolean }) {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -684,7 +591,6 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
   // 多选集合只存 id：行的数据会随刷新变化，id 才是稳定标识。
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
-  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const headerCheckboxRef = useRef<HTMLInputElement>(null);
   // 波 P18：分页——旧版整张表一屏全摆，赛事报名一多就滚不到底。
   const [page, setPage] = useState(1);
@@ -714,9 +620,11 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
       ),
     onSuccess: (_res, published) => {
       toast.success(published ? "名单已公布，对外可见名单与候补" : "已撤回公布，公开侧回到只露摘要");
+      void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "team-roster", tournamentId] });
       void queryClient.invalidateQueries({ queryKey: qk.admin("registrations", tournamentId || "none") });
       void queryClient.invalidateQueries({ queryKey: qk.tournament(tournamentId) });
-      void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+      void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -803,13 +711,13 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
 
   const clearSelection = () => setSelectedIds(new Set());
 
-  const openAction = (row: AdminRegistrationRow, action: RegistrationActionKey) => {
+  const openAction = (row: AdminRegistrationRow, action: RegistrationActionKey | null) => {
     setPendingRow(row);
     setPendingBatch([]);
     setPendingAction(action);
   };
 
-  const openBatchAction = (action: RegistrationActionKey) => {
+  const openBatchAction = (action: RegistrationActionKey | null) => {
     setPendingRow(null);
     setPendingBatch(selectedRows);
     setPendingAction(action);
@@ -822,13 +730,14 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
   };
 
   const refreshing = registrationsQuery.isFetching;
+  const processing = manual && !data?.published;
 
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="admin / registrations"
-        title="报名管理"
-        description="按赛事查看报名名单，处理违规与退赛，名额自动递补。"
+        title={processing ? "退赛与资格处理" : "参赛名单"}
+        description={processing ? "这里的操作会立即生效。选择正选请前往参赛名单。" : "按赛事查看报名名单，处理违规与退赛，名额自动递补。"}
         actions={
           <>
             {tournamentId !== "" ? (
@@ -846,7 +755,13 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                 候补 <span className="text-ink">{rows.filter((row) => row.status === "waitlist").length}</span>
               </Meta>
             )}
-            {tournamentId !== "" ? (
+            {tournamentId && !processing && (
+              <CopyRosterButton
+                teams={rows.filter((row) => row.status === "confirmed" && row.slot !== "substitute").map((row) => row.team)}
+                disabled={refreshing || registrationsQuery.isPlaceholderData || registrationsQuery.isError || batchBusy || publishMutation.isPending}
+              />
+            )}
+            {tournamentId !== "" && (!manual || data?.published) ? (
               <Button
                 variant={data?.published ? "outline" : "primary"}
                 size="sm"
@@ -959,7 +874,7 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                   checked={allSelected}
                   disabled={batchBusy || filtered.length === 0}
                   onChange={toggleAll}
-                  aria-label="全选当前列表"
+                  aria-label="全选全部筛选结果"
                   className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
                 />
               </TH>
@@ -1064,7 +979,7 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                         title={
                           ACTION_ENABLED.restore(row.status)
                             ? `把 ${row.team?.name ?? "该队"} 恢复到名单`
-                            : "只有已退赛或已取消资格的报名可以恢复"
+                            : "只有已移出或已取消资格的报名可以恢复"
                         }
                         disabled={batchBusy || !ACTION_ENABLED.restore(row.status)}
                         onClick={() => openAction(row, "restore")}
@@ -1072,35 +987,49 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
                         <RotateCcw className="h-3.5 w-3.5" />
                         恢复
                       </Button>
+                      {!processing && <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
+                          title={
+                            ACTION_ENABLED.select(row.status)
+                              ? `把 ${row.team?.name ?? "该队"} 圈进参赛名单`
+                              : "只有池子里或候补中的报名可以入选名单"
+                          }
+                          disabled={batchBusy || !ACTION_ENABLED.select(row.status)}
+                          onClick={() => openAction(row, "select")}
+                        >
+                          <TrendingUp className="h-3.5 w-3.5" />
+                          入选
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
+                          title={
+                            ACTION_ENABLED.bench(row.status)
+                              ? `把 ${row.team?.name ?? "该队"} 移回报名池`
+                              : "只有已确认或候补中的报名可以移回池子"
+                          }
+                          disabled={batchBusy || !ACTION_ENABLED.bench(row.status)}
+                          onClick={() => openAction(row, "bench")}
+                        >
+                          <Undo2 className="h-3.5 w-3.5" />
+                          移回池子
+                        </Button>
+                      </>}
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-emerald-400 hover:bg-emerald-400/10"
-                        title={
-                          ACTION_ENABLED.select(row.status)
-                            ? `把 ${row.team?.name ?? "该队"} 圈进参赛名单`
-                            : "只有池子里或候补中的报名可以入选名单"
-                        }
-                        disabled={batchBusy || !ACTION_ENABLED.select(row.status)}
-                        onClick={() => openAction(row, "select")}
+                        className="h-8 gap-1 px-2 text-[12px] tracking-[0.06em] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ion"
+                        onClick={() => openAction(row, null)}
+                        disabled={batchBusy || row.status === "disqualified"}
+                        aria-haspopup="dialog"
+                        aria-label={`更多操作，${row.team?.name ?? "该报名"}`}
                       >
-                        <TrendingUp className="h-3.5 w-3.5" />
-                        入选
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 gap-1 px-2 text-[12px] tracking-[0.06em] text-flare hover:bg-flare/10"
-                        title={
-                          ACTION_ENABLED.bench(row.status)
-                            ? `把 ${row.team?.name ?? "该队"} 移回报名池`
-                            : "只有已确认或候补中的报名可以移回池子"
-                        }
-                        disabled={batchBusy || !ACTION_ENABLED.bench(row.status)}
-                        onClick={() => openAction(row, "bench")}
-                      >
-                        <Undo2 className="h-3.5 w-3.5" />
-                        移回池子
+                        <Ellipsis className="h-4 w-4" aria-hidden="true" />
+                        更多操作
                       </Button>
                     </div>
                   </TD>
@@ -1112,7 +1041,8 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>
-            POST /api/admin/registrations/:id/actions · 批量 POST /api/admin/registrations/actions
+            {processing ? "勾选仅用于批量处理退赛与资格" : "报名记录"}
+            <span className="text-muted/60">· POST /api/admin/registrations/:id/actions</span>
           </Meta>
           <div className="flex items-center gap-3">
             <Meta className="tabular-nums">
@@ -1153,6 +1083,7 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
         row={pendingRow}
         batch={pendingBatch}
         action={pendingAction}
+        onChoose={setPendingAction}
         onClose={closeAction}
         onBatchComplete={clearSelection}
         onBusyChange={setBatchBusy}
@@ -1162,25 +1093,13 @@ export function Registrations({ tournamentId }: { tournamentId: string }) {
         <BulkSelectionBar
           count={selectedRows.length}
           busy={batchBusy}
-          onDisqualify={() => openBatchAction("disqualify")}
-          onWithdraw={() => openBatchAction("withdraw")}
+          onMore={() => openBatchAction(null)}
           onRestore={() => openBatchAction("restore")}
-          onEnterRoster={() => openBatchAction("select")}
-          onBench={() => openBatchAction("bench")}
-          onDelete={() => setBulkDeleteOpen(true)}
+          onEnterRoster={processing ? undefined : () => openBatchAction("select")}
+          onBench={processing ? undefined : () => openBatchAction("bench")}
           onCancel={clearSelection}
         />
       ) : null}
-
-      <BulkDeleteDialog
-        rows={selectedRows}
-        open={bulkDeleteOpen}
-        onOpenChange={setBulkDeleteOpen}
-        onResult={(result) => {
-          // 只把失败的留在选中集合：成功的已经删掉，再勾着只会报「不存在」。
-          setSelectedIds(new Set(result.results.filter((item) => !item.ok).map((item) => item.id)));
-        }}
-      />
     </div>
   );
 }

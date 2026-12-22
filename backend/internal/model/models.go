@@ -591,7 +591,8 @@ type Tournament struct {
 	// ReviewRequired 报名审核闸（波 L）：低段位赛要人工过队长材料。
 	// 开了之后队长侧新报名先落「待审核」且不占名额，后台 review-approve
 	// 之后才向分配器要位置；驳回 / 要求补充可由队长原地重新提交。
-	ReviewRequired bool `gorm:"not null;default:false" json:"reviewRequired"`
+	ReviewRequired        bool `gorm:"not null;default:false" json:"reviewRequired"`
+	MetalExemptionEnabled bool `gorm:"not null;default:false" json:"metalExemptionEnabled"`
 	// RegistrationMode 报名关闭方式（波 P16）：fill = 报满自动截止（波 P11 老行为，
 	// 单向门）；deadline = 只在截止时间关——报满转候补，审核剔除释放席位后
 	// 后面的人还能继续报、候补还能继续补，不会一刀切到「报名截止」。
@@ -604,6 +605,8 @@ type Tournament struct {
 	// 报满 1/20 的压迫感会劝退队伍，池子先收人，管理员事后圈定名单再公布。
 	// 管理员圈完名单按「公布名单」后写时间戳，名单 + 候补对外可见。
 	RosterPublishedAt *time.Time `json:"rosterPublishedAt"`
+	// 不随报名、邀请等关联赛事序列化，群号只能由授权视图单独返回。
+	CaptainQQGroup string `gorm:"column:captain_qq_group;size:12;not null;default:''" json:"-"`
 	// PublicTeamSlots 公开报名名额（波 P24）：0 = 不限（跟 MaxTeams 一样）。
 	// 例：MaxTeams=20、PublicTeamSlots=15 → 公开池子圈正选最多 15 支，
 	// 剩下 5 格留给后台直接添加的自己人（adminRegisterTeam 仍按 MaxTeams 判位）。
@@ -624,8 +627,8 @@ type Tournament struct {
 	// （卡片/详情的分子、剩余、候补数）；之前公开侧只露总名额。0 = 全程公开。
 	// 建赛 / 编辑对话框可配；缺省 24 由建赛逻辑给（列默认 0——GORM 对带默认值的
 	// 列会省略零值 INSERT，列默认 24 会把显式的 0 吃成 24）。已结束 / 已取消照旧全显。
-	RevealLeadHours int `gorm:"not null;default:0" json:"revealLeadHours"`
-	Format               Format     `gorm:"size:16;not null;default:points" json:"format"`
+	RevealLeadHours int    `gorm:"not null;default:0" json:"revealLeadHours"`
+	Format          Format `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。
 	ScoringMode ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`
@@ -688,12 +691,12 @@ type Registration struct {
 	Status       RegistrationStatus `gorm:"size:16;not null;default:pending;index:idx_registrations_tournament_status,priority:2" json:"status"`
 	// Slot 是赛位类型：main 占正赛名额（分配器判位），substitute 是替补——
 	// 不占名额、不进候补队列，正队没来时由后台「替补顶上」晋升回 main。
-	Slot        string `gorm:"size:16;not null;default:main" json:"slot"`
+	Slot string `gorm:"size:16;not null;default:main" json:"slot"`
 	// Solo 单人报名（波 P24）：true 时 TeamID 指向报名玩家专属的单人队
 	// （Team.SoloOwnerID = 该玩家），名额按「人」数走 SoloCap 而不进分配器——
 	// select 数单人正选数判位，bench / 退赛释放后由单人候补队首递补。
-	Solo bool `gorm:"not null;default:false" json:"solo"`
-	WaitlistPos int    `gorm:"not null;default:0" json:"waitlistPos"`
+	Solo        bool `gorm:"not null;default:false" json:"solo"`
+	WaitlistPos int  `gorm:"not null;default:0" json:"waitlistPos"`
 	// IsCheckedIn / CheckedInAt：2026-12-15 取消签到后不再写、也不再读，列留着保存以前的记录。
 	IsCheckedIn bool       `gorm:"not null;default:false" json:"isCheckedIn"`
 	CheckedInAt *time.Time `json:"checkedInAt"`
@@ -705,14 +708,17 @@ type Registration struct {
 	Roster                []RosterEntry `gorm:"serializer:json;type:jsonb" json:"roster"`
 	// 审核维度（波 L）：与 Status 分开记——Status 是名额口径（占不占位），
 	// ReviewStatus 是人工审核口径。空串 = 本场没开审核闸，历史报名一律这个值。
-	ReviewStatus string      `gorm:"size:16;not null;default:'';index" json:"reviewStatus"`
-	ReviewNote   string      `gorm:"size:200" json:"reviewNote"`
-	ReviewedBy   string      `gorm:"size:36" json:"reviewedBy"`
-	ReviewedAt   *time.Time  `json:"reviewedAt"`
-	CreatedAt    time.Time   `json:"createdAt"`
-	UpdatedAt    time.Time   `json:"updatedAt"`
-	Team         *Team       `gorm:"foreignKey:TeamID" json:"team,omitempty"`
-	Tournament   *Tournament `gorm:"foreignKey:TournamentID" json:"tournament,omitempty"`
+	ReviewStatus string `gorm:"size:16;not null;default:'';index" json:"reviewStatus"`
+	// 区分自动免审、人工通过。赛管退回后再次提交也不能绕过复核。
+	MetalAutoApproved    bool        `gorm:"not null;default:false" json:"metalAutoApproved"`
+	ManualReviewRequired bool        `gorm:"not null;default:false" json:"manualReviewRequired"`
+	ReviewNote           string      `gorm:"size:200" json:"reviewNote"`
+	ReviewedBy           string      `gorm:"size:36" json:"reviewedBy"`
+	ReviewedAt           *time.Time  `json:"reviewedAt"`
+	CreatedAt            time.Time   `json:"createdAt"`
+	UpdatedAt            time.Time   `json:"updatedAt"`
+	Team                 *Team       `gorm:"foreignKey:TeamID" json:"team,omitempty"`
+	Tournament           *Tournament `gorm:"foreignKey:TournamentID" json:"tournament,omitempty"`
 }
 
 // 报名审核状态：Registration.ReviewStatus 的取值（波 L）。

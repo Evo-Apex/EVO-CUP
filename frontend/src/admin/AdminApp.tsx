@@ -50,7 +50,7 @@ import Penalties from "./pages/Penalties";
 import SettingsPage from "./pages/Settings";
 import DesignPage from "./pages/Design";
 import Teams from "./pages/Teams";
-import Tournaments from "./pages/Tournaments";
+import Tournaments, { TeamManagementAccess } from "./pages/Tournaments";
 import TournamentTeams from "./pages/TournamentTeams";
 import PlayerStats from "./pages/PlayerStats";
 import { Seo } from "@/components/Seo";
@@ -105,7 +105,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "运营",
     items: [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
-      { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage"] },
+      { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage", "tournaments.manage"] },
       // 波 P7：报名页并入「赛事战队管理」（同页两个标签：报名与审核 / 战队名单），
       // 独立入口删除，避免两页各管一半报名。
       { to: "/admin/tournament-teams", label: "赛事战队管理", hint: "teams", icon: UserRound, perms: ["registrations.manage", "tournaments.manage"] },
@@ -461,6 +461,7 @@ export function AdminApp() {
   }
 
   // 兜底：如果外层门禁没拦住，这里把能力不足的角色按路径送回可见页面
+  const canManageTeams = Boolean(permissions?.has("registrations.manage") || permissions?.has("tournaments.manage"));
   const allowedItems = visibleItems(role, permissions);
   const lastAllowed = allowedItems[allowedItems.length - 1] ?? allowedItems[0];
 
@@ -557,13 +558,20 @@ export function AdminApp() {
         </div>
 
         <main className="mx-auto w-full max-w-[1680px] px-4 py-5 sm:px-5 lg:px-7 lg:py-7">
-          <Routes>
+          <TeamManagementAccess.Provider value={canManageTeams}>
+            <Routes>
             <Route index element={gate("/admin", <Dashboard />)} />
             <Route path="news" element={gate("/admin/news", <News />)} />
             <Route path="announcements" element={gate("/admin/announcements", <Announcements />)} />
-            <Route path="reviews" element={gate("/admin/reviews", <Reviews />)} />
+            <Route
+              path="reviews"
+              element={gate("/admin/reviews", <Reviews canManageUsers={permissions?.has("users.manage") === true} />)}
+            />
             <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
-            <Route path="tournament-teams" element={gate("/admin/tournament-teams", <TournamentTeams />)} />
+            <Route path="tournaments/teams" element={gate("/admin/tournaments",
+              permissions === null || canManageTeams ? <TournamentTeams canEditGroup={permissions?.has("tournaments.update") === true} /> : <Navigate to="/admin/tournaments" replace />
+            )} />
+            <Route path="tournament-teams" element={<Navigate to={`/admin/tournaments/teams${location.search}`} replace />} />
             <Route path="player-stats" element={gate("/admin/player-stats", <PlayerStats />)} />
             <Route path="applications" element={gate("/admin/applications", <Applications />)} />
             <Route path="elo" element={gate("/admin/elo", <EloPage />)} />
@@ -584,7 +592,8 @@ export function AdminApp() {
             <Route path="design" element={gate("/admin/design", <DesignPage />)} />
             <Route path="settings" element={gate("/admin/settings", <SettingsPage />)} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
-          </Routes>
+            </Routes>
+          </TeamManagementAccess.Provider>
         </main>
       </div>
     </div>

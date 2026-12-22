@@ -8,43 +8,19 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/service"
 )
 
-// roleHandler 是「自定义角色」的后台入口：列表、新建、改名、删除。
+// roleHandler 是「角色定义」的只读入口：列表。
 //
-// 为什么单独一个 handler 类型：它管理的是「角色本身」而不是某一格权限，
-// 与 permissionHandler（矩阵）边界不同：这里要 roles.manage，矩阵要
-// permissions.manage。两组接口都挂在 /api/admin 下，由 lead 在 router.go 接线：
-//
-//	GET    /api/admin/roles        → {items:[{key,label,base,builtin,description}]}
-//	POST   /api/admin/roles        {key,label,base,description}
-//	PATCH  /api/admin/roles/:key   {label,base,description}
-//	DELETE /api/admin/roles/:key
-//
-// 鉴权是两层：路由组已有 authRequired + adminOnly（adminAccess 的中间件
-// 由 lead 换成 service.AdminAccess 后自建 staff 角色也能进），
-// handler 里再兜一道不重复判 —— 参数与权限校验统一在服务层。
-//
-// 另外一条只读预设挂在同一组下（由 lead 接线）：
-//
-//	GET /api/admin/role-templates → {items:[{key,label,description,permissions}]}
+// EVO 剥除记录：原文件还挂着自建角色的写面（POST/PATCH/DELETE /roles、
+// 角色详情、role-templates 预设、整矩阵保存/重置），连同「权限矩阵」页
+// 一起剥除。只剩 GET /api/admin/roles 这条读面：用户页的角色下拉
+// 靠它带出运营自建角色（主播 / 合作方等），不能跟着写面一起删。
 type roleHandler struct {
 	svc *service.Service
 }
 
-// templates 返回三套「新建角色」的只读预设：GET /api/admin/role-templates
-//
-// 只要 staff（与角色列表同口径）：它只把三组固定的权限键读出来，
-// 不含任何用户 / 站点数据；真正「能建角色」仍由 POST /api/admin/roles
-// 的 roles.manage 把关。这也让「看得见预设、却建不了角色」的角色
-// 不会被预设接口拦住 —— 那是两个不同的能力。
-//
-// 不写库、不分页：预设是代码里的一份常量，三个对象一次全回。
-func (h *roleHandler) templates(c *gin.Context) {
-	respondOK(c, http.StatusOK, gin.H{"items": service.RoleTemplates()})
-}
-
 // list 返回全部角色：GET /api/admin/roles → {items}
 //
-// 内置角色也返回：后台角色页是一张完整的表，前端不该再维护一份
+// 内置角色也返回：用户页的角色下拉是一张完整的表，前端不该再维护一份
 // 「内置五角色」的本地字典 —— 两边各存一份中文名，迟早会漂移。
 func (h *roleHandler) list(c *gin.Context) {
 	items, err := h.svc.ListRoles()

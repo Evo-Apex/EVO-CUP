@@ -119,10 +119,12 @@ export function useTournamentStream(id: string | undefined): TournamentStreamSta
       const data = parseJson<unknown>(message.data);
       stamp();
       mergeTournamentPayload(queryClient, streamId, data);
+      void queryClient.invalidateQueries({ queryKey: ["tournaments", "captain-qq-groups"] });
     };
 
     const handleRegistration = (event: Event) => {
       stamp();
+      void queryClient.invalidateQueries({ queryKey: ["tournaments", "captain-qq-groups"] });
       void queryClient.invalidateQueries({ queryKey: qk.tournament(streamId) });
     };
 

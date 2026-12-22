@@ -402,10 +402,10 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/me/permissions` | 登录 | 当前角色生效权限键（player 返回空数组） |
-| GET | `/api/admin/permissions` | staff | `{roles, permissions:[{key,label,group}], matrix}` |
-| PATCH | `/api/admin/permissions` | permissions.manage | `{role, permission, allowed}`，改一格立即生效（30s 内缓存失效） |
 | GET | `/api/admin/settings` | settings.manage | `{backupDaily, backupKeep}` |
 | PATCH | `/api/admin/settings` | settings.manage | `{backupDaily?:bool, backupKeep?:int}`；`backupKeep` 1-30 |
+
+> **EVO 剥除**：矩阵管理面 `GET/PATCH /api/admin/permissions` 随「权限矩阵」页（`/admin/permissions`）与「管理员」页（`/admin/admins`）下线；`/api/me/permissions` 读面保留，后台导航显隐与按钮闸门不变。按人覆盖（`GET/PUT/DELETE /api/admin/users/:id/permissions`）一并移除，库里遗留的覆盖行仍参与 `/me/permissions` 解析。
 
 - 默认矩阵：admin 全开；maintainer 无 backup.* / audit.export / settings / permissions；organizer 仅赛事+分析；captain/player 无。
 - 权限键：backup.read/restore、audit.read/export、feedback.manage、appeals.manage、users/teams/tournaments/news/chat.manage、analytics.read、settings.manage、permissions.manage。
@@ -427,9 +427,9 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | --- | --- | --- | --- |
 | PATCH | `/api/me/password` | 登录 | `{currentPassword,newPassword}`；校验当前密码、≥8 位、不能与旧密码相同 |
 | PATCH | `/api/admin/users/:id/password` | users.password | 后台重置任意用户密码，写审计与通知 |
-| GET/POST | `/api/admin/roles` | staff / roles.manage | 角色列表（内置 + 自建）/ 新建 `{key,label,base,description}` |
-| PATCH/DELETE | `/api/admin/roles/:key` | roles.manage | 改/删自建角色（内置不可删；仍有用户 409） |
-| GET | `/api/admin/roles` | staff | 权限页角色列为动态角色对象 |
+| GET | `/api/admin/roles` | staff | 角色列表（内置 + 自建）：用户页角色下拉的数据源 |
+
+> **EVO 剥除**：自建角色写面（`POST /api/admin/roles`、`PATCH/DELETE /api/admin/roles/:key`、角色详情、`GET /api/admin/role-templates` 预设、`PUT/DELETE /api/admin/roles/:key/permissions` 整矩阵保存/重置）随「权限矩阵」页下线，只留 `GET /api/admin/roles` 列表读面。库里已有的自建角色照常参与 AdminAccess 判定与用户页角色下拉。
 
 - 权限细分：applications.review、registrations.manage、users.password、tournaments.create/update/delete、teams.members、news.publish、chat.delete、feedback.read、appeals.read/review、roles.manage 等；旧键作别名整族展开（旧覆盖不失效）。
 - 全站备份：14 张表、users 含 passwordHash（version 2）；恢复原样写回密码，恢复后可直接登录；旧 v1 备份回落随机密码。

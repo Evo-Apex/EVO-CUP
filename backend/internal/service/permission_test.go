@@ -367,68 +367,6 @@ func TestApplyRoleOverrides(t *testing.T) {
 	}
 }
 
-// TestSetRolePermissionValidation 钉住「权限闸门 → 参数校验 → 数据库」的顺序。
-func TestSetRolePermissionValidation(t *testing.T) {
-	svc := permissionTestService()
-
-	// 普通玩家没有 permissions.manage：先回 403，连参数都不必看。
-	err := svc.SetRolePermission(
-		&model.User{ID: "u1", Role: model.RolePlayer}, "player", PermUsersManage, true)
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
-		t.Fatalf("player 改权限应回 403，got %d：%s", appErr.Status, appErr.Message)
-	}
-
-	admin := &model.User{ID: "u2", Role: model.RoleAdmin}
-
-	// 角色不合法：400，而不是写进一行永远不生效的 role=root。
-	if err := svc.SetRolePermission(admin, "root", PermUsersManage, true); err != nil {
-		if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
-			t.Fatalf("非法角色应回 400，got %d：%s", appErr.Status, appErr.Message)
-		}
-	} else {
-		t.Fatal("非法角色不该通过")
-	}
-
-	// 键不在目录：400（写进库只会是一条永远不生效的脏行）。
-	if err := svc.SetRolePermission(admin, "maintainer", "backup.readd", true); err != nil {
-		if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
-			t.Fatalf("非法权限键应回 400，got %d：%s", appErr.Status, appErr.Message)
-		}
-	} else {
-		t.Fatal("非法权限键不该通过")
-	}
-
-	// 空键：400。
-	if err := svc.SetRolePermission(admin, "maintainer", "  ", true); err != nil {
-		if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
-			t.Fatalf("空权限键应回 400，got %d：%s", appErr.Status, appErr.Message)
-		}
-	} else {
-		t.Fatal("空权限键不该通过")
-	}
-
-	// 合法参数 + 没接数据库：503（而不是 nil pointer panic）。
-	err = svc.SetRolePermission(admin, " MAINTAINER ", PermBackupRead, true)
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
-		t.Fatalf("没接数据库应回 503，got %d：%s", appErr.Status, appErr.Message)
-	}
-
-	// 旧键（别名）也是合法 key：它仍然可以被写入，展开在读取时做。
-	err = svc.SetRolePermission(admin, "maintainer", PermTournamentsManage, true)
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
-		t.Fatalf("旧键应通过校验后回 503，got %d：%s", appErr.Status, appErr.Message)
-	}
-
-	// 未登录：401。
-	if err := svc.SetRolePermission(nil, "maintainer", PermBackupRead, true); err != nil {
-		if appErr := mustAppError(t, err); appErr.Status != http.StatusUnauthorized {
-			t.Fatalf("未登录应回 401，got %d：%s", appErr.Status, appErr.Message)
-		}
-	} else {
-		t.Fatal("未登录不该通过")
-	}
-}
-
 // TestRequirePermission 钉住闸门的对外口径：403「没有该操作权限」。
 func TestRequirePermission(t *testing.T) {
 	svc := permissionTestService()
@@ -512,44 +450,6 @@ func TestPermissionKeysForRole(t *testing.T) {
 	}
 	if set[PermBackupRead] || set[PermRolesManage] {
 		t.Fatal("maintainer 不该有备份 / 主题 / 角色管理")
-	}
-}
-
-// TestPermissionMatrixShape 验证矩阵页的完整形状与一致性。
-func TestPermissionMatrixShape(t *testing.T) {
-	svc := permissionTestService()
-	matrix := svc.PermissionMatrix()
-
-	// 没有 roles 表时退回内置五角色：权限页宁可少几列，也不该 500。
-	if len(matrix) != len(model.Roles()) {
-		t.Fatalf("矩阵应覆盖 %d 个角色，got %d", len(model.Roles()), len(matrix))
-	}
-	for _, role := range model.Roles() {
-		cells, ok := matrix[string(role)]
-		if !ok {
-			t.Fatalf("矩阵缺少角色 %s", role)
-		}
-		if len(cells) != len(permissionCatalog)+len(pageAccessDefs) {
-			t.Fatalf("角色 %s 应有 %d 格（目录 %d + 页面 %d），got %d",
-				role, len(permissionCatalog)+len(pageAccessDefs), len(permissionCatalog), len(pageAccessDefs), len(cells))
-		}
-	}
-
-	// 矩阵与单角色读取必须一致：一边 true、一边 false 就是两条路径各读一套默认值。
-	if !matrix["admin"][PermSettingsManage] {
-		t.Fatal("admin 在矩阵里应有站点设置与域名主题")
-	}
-	if !matrix["admin"][PermRolesManage] {
-		t.Fatal("admin 在矩阵里应有角色管理")
-	}
-	if matrix["maintainer"][PermSettingsManage] {
-		t.Fatal("maintainer 在矩阵里不该有站点设置 / 域名主题")
-	}
-	if matrix["maintainer"][PermRolesManage] || matrix["maintainer"][PermPermissionsManage] {
-		t.Fatal("maintainer 在矩阵里不该有角色 / 权限管理")
-	}
-	if matrix["player"][PermUsersManage] {
-		t.Fatal("player 在矩阵里不该有用户管理")
 	}
 }
 

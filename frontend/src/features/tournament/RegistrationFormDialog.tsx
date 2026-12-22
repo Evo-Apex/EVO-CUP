@@ -48,6 +48,9 @@ export function RegistrationFormDialog({
   open,
   onOpenChange,
   tournamentId,
+  metalReview,
+  previousRoster,
+  requireChange = false,
   mercenaryEnabled = false,
   minAverageElo = 0,
   team,
@@ -56,6 +59,9 @@ export function RegistrationFormDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tournamentId: string;
+  metalReview?: "auto" | "manual";
+  previousRoster?: RegistrationView["roster"];
+  requireChange?: boolean;
   /** 赛事允许雇佣兵时，本队的雇佣兵也能勾上场。 */
   mercenaryEnabled?: boolean;
   /** 参赛门槛：上场名单的平均 ELO 至少多少，0 = 无限制。 */
@@ -76,6 +82,10 @@ export function RegistrationFormDialog({
   const mercenaryIds = new Set(mercenaries.map((item) => item.userId));
 
   const [picked, setPicked] = useState<string[]>([]);
+  const previousIds = previousRoster?.flatMap((entry) => entry.userId ? [entry.userId] : []) ?? [];
+  const loadingRoster = Boolean(mercenaryEnabled && mercenaryQuery.isPending && previousRoster?.some((p) => p.mercenary));
+  const unchanged = requireChange && previousIds.length > 0 &&
+    previousIds.length === picked.length && previousIds.every((id) => picked.includes(id));
   const pickedCount = picked.length;
   const pickedMercenaries = picked.filter((id) => mercenaryIds.has(id)).length;
   const countOk =
@@ -88,7 +98,7 @@ export function RegistrationFormDialog({
     ? Math.round((pickedElo.reduce((sum, value) => sum + value, 0) / pickedElo.length) * 100) / 100
     : 0;
   const eloOk = minAverageElo <= 0 || averageElo >= minAverageElo;
-  const pickOk = countOk && eloOk;
+  const pickOk = !loadingRoster && !unchanged && countOk && eloOk;
 
   const togglePick = (userId: string) => {
     setPicked((current) => {
@@ -106,10 +116,12 @@ export function RegistrationFormDialog({
    * 若把 team 对象塞进依赖，正在勾的名单会被反复清空。
    */
   useEffect(() => {
-    if (!open) return;
-    setPicked(defaultPicks(membersOf(team)));
+    if (!open || loadingRoster) return;
+    // 按原报名回填选手，等雇佣兵名单到齐后再剔除已离队或已解约的人。
+    const available = new Set([...members.map((member) => member.userId), ...mercenaryIds]);
+    setPicked(previousIds.length ? previousIds.filter((id) => available.has(id)) : defaultPicks(members));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, teamId]);
+  }, [open, teamId, loadingRoster]);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -121,8 +133,8 @@ export function RegistrationFormDialog({
           ...mercenaries.map((item) => item.userId),
         ].filter((id) => picked.includes(id)),
       }),
-    onSuccess: () => {
-      toast.success("报名已提交");
+    onSuccess: (saved) => {
+      toast.success(saved.metalAutoApproved && saved.status === "pending" ? "金属杯免审 · 待选" : "报名已提交");
       onRegistered();
       onOpenChange(false);
     },
@@ -147,8 +159,8 @@ export function RegistrationFormDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="确认报名"
-      description={`${team.name} · ${team.tag} —— 提交后进报名池，名单确定后公布。`}
+      title={requireChange ? "换人重交" : "确认报名"}
+      description={metalReview ? `${team.name} · ${team.tag}` : `${team.name} · ${team.tag} —— 提交后进报名池，名单确定后公布。`}
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
@@ -160,12 +172,19 @@ export function RegistrationFormDialog({
             ) : (
               <Ticket className="h-4 w-4" />
             )}
-            提交报名
+            {requireChange ? "确认换人重交" : "提交报名"}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
+        {metalReview && (
+          <p className="border-l-2 border-ion/60 bg-ion/[0.06] px-3 py-2 text-xs leading-relaxed text-ink">
+            {metalReview === "manual"
+              ? "这次报名曾被退回修改。即使新阵容全员有免审资格，重交后仍需人工复核。"
+              : `金属杯免审按本场勾选的阵容判断（含替补${mercenaryEnabled ? "和雇佣兵" : ""}）。全员有资格时自动通过审核，否则只复核未获免审的选手。正选仍由赛管确定。`}
+          </p>
+        )}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
@@ -193,7 +212,7 @@ export function RegistrationFormDialog({
                     <input
                       type="checkbox"
                       checked={checked}
-                      disabled={full || mutation.isPending}
+                      disabled={full || mutation.isPending || loadingRoster}
                       onChange={() => togglePick(member.userId)}
                       className="h-4 w-4 shrink-0 accent-[color:var(--accent)]"
                     />
@@ -256,7 +275,9 @@ export function RegistrationFormDialog({
             </p>
           ) : null}
           <p className={"text-xs leading-relaxed " + (countOk ? "text-muted" : "text-ember")}>
-            {countOk
+            {loadingRoster ? "正在读取原报名阵容…"
+              : unchanged ? "请先更换报名选手，再重新提交。"
+              : countOk
               ? "多带 1 人可以轮换，每局上场以裁判录分为准。资料有误让队员去「个人档案」改。"
               : `请选 ${MIN_PLAYERS}～${MAX_PLAYERS} 名队员上场（当前选了 ${pickedCount} 人）。`}
             {mercenaries.length > 0 ? ` 雇佣兵最多带 ${MAX_MERCENARIES} 名。` : null}

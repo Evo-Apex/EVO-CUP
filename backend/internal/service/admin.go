@@ -44,13 +44,13 @@ type AdminStatusCount struct {
 
 // AdminStats 是管理后台首页的数据看板。
 type AdminStats struct {
-	Users               int64                     `json:"users"`
-	Teams               int64                     `json:"teams"`
-	Tournaments         int64                     `json:"tournaments"`
-	Registrations       int64                     `json:"registrations"`
-	News                int64                     `json:"news"`
-	Ongoing             int64                     `json:"ongoing"`
-	Waitlist            int64                     `json:"waitlist"`
+	Users         int64 `json:"users"`
+	Teams         int64 `json:"teams"`
+	Tournaments   int64 `json:"tournaments"`
+	Registrations int64 `json:"registrations"`
+	News          int64 `json:"news"`
+	Ongoing       int64 `json:"ongoing"`
+	Waitlist      int64 `json:"waitlist"`
 	// MercenaryOpen 佣兵市场开放人数（波 P19）：赛事/战队域数据栏用——
 	// 那几页不该看用户域的超管/维护者计数，看的是「有多少自由雇佣兵可挖」。
 	MercenaryOpen       int64                     `json:"mercenaryOpen"`
@@ -61,6 +61,7 @@ type AdminStats struct {
 // AdminRegistrationView 在 RegistrationView 之上补上赛事归属，方便后台跨赛事查看。
 // 嵌入结构体在 JSON 里会被摊平，因此字段与 RegistrationView 完全兼容。
 type AdminRegistrationView struct {
+	MetalExemptionEnabled bool `json:"metalExemptionEnabled,omitempty"`
 	RegistrationView
 	TournamentID    string `json:"tournamentId"`
 	TournamentTitle string `json:"tournamentTitle"`
@@ -76,6 +77,7 @@ type AdminRegistrationView struct {
 // RosterVerifyBrief 是审核材料源的单人快照：资料面字段 + 两张截图 + 缺项。
 // 没有 userId 的条目（旧报名 / 手填阵容）截图与缺项留空，昵称 EA ID 用阵容快照兜底。
 type RosterVerifyBrief struct {
+	MetalExempt              bool     `json:"metalExempt,omitempty"`
 	UserID                   string   `json:"userId"`
 	Username                 string   `json:"username"`
 	Nickname                 string   `json:"nickname"`
@@ -808,15 +810,16 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 		}
 		for _, item := range items {
 			view := &AdminRegistrationView{
-				RegistrationView: *item,
-				TournamentID:     t.ID,
-				TournamentTitle:  t.Title,
+				MetalExemptionEnabled: t.MetalExemptionEnabled,
+				RegistrationView:      *item,
+				TournamentID:          t.ID,
+				TournamentTitle:       t.Title,
 			}
 			view.RosterVerifications = s.rosterVerifyBriefs(item.Roster)
 			out = append(out, view)
 		}
 		s.attachTeamAvgElo(out)
-		return out, nil
+		return out, s.attachMetalExemptions(out)
 	}
 
 	var tournaments []model.Tournament
@@ -832,16 +835,17 @@ func (s *Service) AdminRegistrations(tournamentID string) ([]*AdminRegistrationV
 		}
 		for _, item := range items {
 			view := &AdminRegistrationView{
-				RegistrationView: *item,
-				TournamentID:     t.ID,
-				TournamentTitle:  t.Title,
+				MetalExemptionEnabled: t.MetalExemptionEnabled,
+				RegistrationView:      *item,
+				TournamentID:          t.ID,
+				TournamentTitle:       t.Title,
 			}
 			view.RosterVerifications = s.rosterVerifyBriefs(item.Roster)
 			out = append(out, view)
 		}
 	}
 	s.attachTeamAvgElo(out)
-	return out, nil
+	return out, s.attachMetalExemptions(out)
 }
 
 // attachTeamAvgElo 给后台报名行补队均 ELO（波 P23）：把所有行的阵容 userId
@@ -1039,31 +1043,35 @@ func buildAdminTournamentViews(tournaments []model.Tournament, counts map[string
 			RegistrationDeadline: t.RegistrationDeadline,
 			MaxTeams:             t.MaxTeams,
 			// 来源与模式：后台列表要能筛选/展示「官方 vs 社区」「大逃杀/娱乐/竞技场」。
-			Kind:                string(t.Kind),
-			Mode:                string(t.Mode),
-			TeamSize:            t.TeamSize,
-			MercenaryEnabled:    t.MercenaryEnabled,
-			Format:              string(t.Format),
-			MinAverageElo:       t.MinAverageElo,
-			EloEnabled:          t.EloEnabled,
-			EloWeight:           eloWeightOrDefault(t.EloWeight),
-			MatchPointThreshold: t.MatchPointThreshold,
-			KillsCapPerMatch:    t.KillsCapPerMatch,
-			TotalMatches:        t.TotalMatches,
-			RewardType:          string(rewardTypeOrDefault(t.RewardType)),
-			Rewards:             rewardsOrEmpty(t.Rewards),
-			LandingMode:         landingOf(t).Mode,
-			LandingMaps:         landingOf(t).Maps,
-			LandingOrder:        landingOf(t).Order,
-			LandingLead:         landingOf(t).Lead,
-			LandingSeconds:      landingOf(t).Seconds,
-			Status:              string(t.Status),
-			ConfirmedCount:      c[0],
-			WaitlistCount:       c[1],
-			RegisteredCount:     c[0] + c[1],
+			Kind:                  string(t.Kind),
+			Mode:                  string(t.Mode),
+			TeamSize:              t.TeamSize,
+			MercenaryEnabled:      t.MercenaryEnabled,
+			Format:                string(t.Format),
+			MinAverageElo:         t.MinAverageElo,
+			EloEnabled:            t.EloEnabled,
+			EloWeight:             eloWeightOrDefault(t.EloWeight),
+			MatchPointThreshold:   t.MatchPointThreshold,
+			KillsCapPerMatch:      t.KillsCapPerMatch,
+			TotalMatches:          t.TotalMatches,
+			RewardType:            string(rewardTypeOrDefault(t.RewardType)),
+			Rewards:               rewardsOrEmpty(t.Rewards),
+			LandingMode:           landingOf(t).Mode,
+			LandingMaps:           landingOf(t).Maps,
+			LandingOrder:          landingOf(t).Order,
+			LandingLead:           landingOf(t).Lead,
+			LandingSeconds:        landingOf(t).Seconds,
+			Status:                string(t.Status),
+			ConfirmedCount:        c[0],
+			WaitlistCount:         c[1],
+			RegisteredCount:       c[0] + c[1],
+			PoolCount:             c[0] + c[1] + c[2],
+			ReviewRequired:        t.ReviewRequired,
+			MetalExemptionEnabled: t.MetalExemptionEnabled,
 			// 波 P23/P24：后台列表也带名额设置（公开名额/单人开关/单人名额/公布态）。
 			// 波 P25：形态 + 总人数 + 按形态单位的占用。
 			RosterPublished: t.RosterPublishedAt != nil,
+			CaptainQQGroup:  t.CaptainQQGroup,
 			PublicTeamSlots: t.PublicTeamSlots,
 			SoloEnabled:     t.SoloEnabled,
 			SoloCap:         soloCapOrDefault(t.SoloCap),

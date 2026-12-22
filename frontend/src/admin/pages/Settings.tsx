@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
@@ -177,10 +176,6 @@ interface MyPermissionsPayload {
   permissions?: unknown;
 }
 
-interface PermissionCatalogPayload {
-  matrix?: Record<string, Record<string, boolean>>;
-}
-
 interface PermissionGate {
   /** 权限结论还没拿到：按钮先禁用一帧，避免有权限的人先看到灰按钮。 */
   loading: boolean;
@@ -191,17 +186,15 @@ interface PermissionGate {
 }
 
 /**
- * 当前账号的能力键：GET /api/me/permissions 为准，读不到时才退到权限矩阵。
+ * 当前账号的能力键：GET /api/me/permissions。
  *
  * 为什么以「我的权限」为准：它回的是这个账号实际拥有的键（数据库里的
- * 角色覆盖也算进去了）；矩阵只是「我这个角色的默认列」，拿它当日常口径
- * 会在「同一角色、只给个别人开 settings.manage」的配置下判错。
- * 矩阵只在 /me/permissions 没挂载 / 被网关拦掉时兜底，避免整页永远只读。
+ * 角色覆盖也算进去了）。
+ *
+ * EVO 剥除：原来读不到时还退到 GET /admin/permissions 的矩阵回退，
+ * 矩阵管理面下线后回退源没了——读不到就是一律 false，闸门语义不变。
  */
 function usePermissionGate(): PermissionGate {
-  const user = useAuthStore((s) => s.user);
-  const role = String(user?.role ?? "").trim().toLowerCase();
-
   const meQuery = useQuery({
     queryKey: qk.admin("me-permissions"),
     queryFn: async () => {
@@ -216,25 +209,14 @@ function usePermissionGate(): PermissionGate {
 
   const me = meQuery.data ?? null;
 
-  const catalogQuery = useQuery({
-    // 与「权限」页的矩阵分开缓存：这一把只用来兜「我的权限」读不到的场。
-    queryKey: qk.admin("permissions", "gate"),
-    queryFn: () => api.get<PermissionCatalogPayload>("/admin/permissions"),
-    enabled: meQuery.isError,
-    retry: false,
-    staleTime: 60_000,
-  });
-
-  const column = catalogQuery.data?.matrix?.[role] ?? {};
-
   const has = (key: string): boolean => {
     if (me !== null) return me.includes(key);
-    return column[key] === true;
+    return false;
   };
 
   return {
-    loading: meQuery.isLoading || (meQuery.isError && catalogQuery.isLoading),
-    failed: meQuery.isError && catalogQuery.isError,
+    loading: meQuery.isLoading,
+    failed: meQuery.isError,
     has,
   };
 }
@@ -645,13 +627,6 @@ export default function Settings() {
           </TableWrap>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
             <Meta>玩家只做前台动作；管理员额外拿到比分、资讯与用户管理权限。</Meta>
-            {/* 这张表只是概览，真正按角色细调的矩阵在「权限」页 */}
-            <Link
-              to="/admin/permissions"
-              className="font-mono text-[11px] uppercase tracking-[0.14em] text-ember/80 transition-colors hover:text-ember"
-            >
-              按角色细调 →
-            </Link>
           </div>
         </Panel>
 

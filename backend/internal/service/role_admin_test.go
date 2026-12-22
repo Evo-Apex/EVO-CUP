@@ -2,7 +2,6 @@ package service
 
 import (
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -20,68 +19,6 @@ import (
 // roleTestAdmin 造一个拥有全部能力的超管。
 func roleTestAdmin() *model.User {
 	return &model.User{ID: "admin-1", Username: "root", Role: model.RoleAdmin}
-}
-
-func TestRoleKeyFormat(t *testing.T) {
-	valid := []string{
-		"ab",
-		"partner",
-		"co_host_2",
-		strings.Repeat("a", 32),
-	}
-	for _, key := range valid {
-		if err := validateRoleKeyFormat(key); err != nil {
-			t.Fatalf("%q 应是合法 key：%v", key, err)
-		}
-	}
-	invalid := []string{
-		"",
-		"a",
-		strings.Repeat("a", 33),
-		"Partner",
-		"co-host",
-		"co host",
-		"合作方",
-		"partner!",
-	}
-	for _, key := range invalid {
-		if err := validateRoleKeyFormat(key); err == nil {
-			t.Fatalf("%q 不该通过 key 校验", key)
-		}
-	}
-}
-
-func TestRoleBaseAndLabelValidation(t *testing.T) {
-	// base 空值默认 player：漏传 base 最多是「没给够」，落到维护员就是提权。
-	if base, err := normalizeRoleBase(""); err != nil || base != string(model.RolePlayer) {
-		t.Fatalf("空 base 应回落 player，got %q %v", base, err)
-	}
-	if base, err := normalizeRoleBase(" MAINTAINER "); err != nil || base != string(model.RoleMaintainer) {
-		t.Fatalf("base 应去空白并小写，got %q %v", base, err)
-	}
-	if _, err := normalizeRoleBase("root"); err == nil {
-		t.Fatal("非法 base 应回 400")
-	}
-
-	if label, err := normalizeRoleLabel("合作方"); err != nil || label != "合作方" {
-		t.Fatalf("中文名称应通过，got %q %v", label, err)
-	}
-	if _, err := normalizeRoleLabel(" a "); err == nil {
-		t.Fatal("1 个字符的名称应被拒绝")
-	}
-	if _, err := normalizeRoleLabel(strings.Repeat("角", 33)); err == nil {
-		t.Fatal("33 个字符的名称应被拒绝")
-	}
-	if label, err := normalizeRoleLabel(strings.Repeat("角", 32)); err != nil || len([]rune(label)) != 32 {
-		t.Fatalf("32 个字符的名称应通过：%v", err)
-	}
-
-	if _, err := normalizeRoleDescription(strings.Repeat("说", 161)); err == nil {
-		t.Fatal("161 个字符的说明应被拒绝")
-	}
-	if description, err := normalizeRoleDescription(strings.Repeat("说", 160)); err != nil || len([]rune(description)) != 160 {
-		t.Fatalf("160 个字符的说明应通过：%v", err)
-	}
 }
 
 func TestBuiltinRoleDefinitions(t *testing.T) {
@@ -184,114 +121,6 @@ func TestRoleAccessRules(t *testing.T) {
 	}
 }
 
-func TestCreateRoleValidationOrder(t *testing.T) {
-	svc := permissionTestService()
-	admin := roleTestAdmin()
-
-	// 普通玩家没有 roles.manage：先回 403，连参数都不必看。
-	_, err := svc.CreateRole(&model.User{ID: "u1", Role: model.RolePlayer}, "partner", "合作方", "player", "")
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
-		t.Fatalf("player 建角色应回 403，got %d：%s", appErr.Status, appErr.Message)
-	}
-
-	// key 不合法：400，且不读库（大写会被归一成小写，不算非法）。
-	_, err = svc.CreateRole(admin, "co-host", "合作方", "player", "")
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
-		t.Fatalf("非法 key 应回 400，got %d：%s", appErr.Status, appErr.Message)
-	}
-
-	// 内置 key：409（两个 admin 会让后台身份指向两份能力）。
-	_, err = svc.CreateRole(admin, "admin", "合作方", "player", "")
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusConflict {
-		t.Fatalf("内置 key 应回 409，got %d：%s", appErr.Status, appErr.Message)
-	}
-
-	// base 不在五级内置：400。
-	_, err = svc.CreateRole(admin, "partner", "合作方", "root", "")
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
-		t.Fatalf("非法 base 应回 400，got %d：%s", appErr.Status, appErr.Message)
-	}
-
-	// 名称太短：400。
-	_, err = svc.CreateRole(admin, "partner", "a", "player", "")
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
-		t.Fatalf("过短名称应回 400，got %d：%s", appErr.Status, appErr.Message)
-	}
-
-	// 说明超长：400。
-	_, err = svc.CreateRole(admin, "partner", "合作方", "player", strings.Repeat("说", 161))
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusBadRequest {
-		t.Fatalf("过长说明应回 400，got %d：%s", appErr.Status, appErr.Message)
-	}
-
-	// 全部合法 + 没接数据库：503（而不是 nil pointer panic）。
-	_, err = svc.CreateRole(admin, " partner ", " 合作方 ", " ORGANIZER ", " 办赛合作方 ")
-	if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
-		t.Fatalf("没接数据库应回 503，got %d：%s", appErr.Status, appErr.Message)
-	}
-}
-
-func TestUpdateAndDeleteRoleGuards(t *testing.T) {
-	svc := permissionTestService()
-	admin := roleTestAdmin()
-
-	label := "新名字"
-	base := "maintainer"
-	description := "新说明"
-
-	// 未登录：401。
-	if _, err := svc.UpdateRole(nil, "player", &label, nil, nil); err != nil {
-		if appErr := mustAppError(t, err); appErr.Status != http.StatusUnauthorized {
-			t.Fatalf("未登录应回 401，got %d", appErr.Status)
-		}
-	} else {
-		t.Fatal("未登录不该通过")
-	}
-
-	// 不存在的角色：404。
-	if _, err := svc.UpdateRole(admin, "partner", &label, nil, nil); err != nil {
-		if appErr := mustAppError(t, err); appErr.Status != http.StatusNotFound {
-			t.Fatalf("不存在的角色应回 404，got %d", appErr.Status)
-		}
-	} else {
-		t.Fatal("不存在的角色不该通过")
-	}
-
-	// v33 · C6：内置角色也能改 / 删了（定义行落库，删内置写墓碑）。
-	// 没接数据库时它们不再走「内置 400」分支，而是撞到 databaseUnavailable ——
-	// 这里钉的是新契约：五个内置 key 都不再被代码层拒绝，
-	// 拒绝只剩「没库」这一种（接了库就是正常更新 / 墓碑化）。
-	for _, key := range []string{"admin", "maintainer", "organizer", "captain", "player"} {
-		if _, err := svc.UpdateRole(admin, key, &label, nil, nil); err != nil {
-			if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
-				t.Fatalf("内置角色 %s 无库更新应回 503，got %d", key, appErr.Status)
-			}
-		} else {
-			t.Fatalf("内置角色 %s 无库更新不该成功", key)
-		}
-		if err := svc.DeleteRole(admin, key); err != nil {
-			if appErr := mustAppError(t, err); appErr.Status != http.StatusServiceUnavailable {
-				t.Fatalf("内置角色 %s 无库删除应回 503，got %d", key, appErr.Status)
-			}
-		} else {
-			t.Fatalf("内置角色 %s 无库删除不该成功", key)
-		}
-	}
-
-	// 非 staff 不能改 / 删：403。
-	player := &model.User{ID: "u1", Role: model.RolePlayer}
-	if _, err := svc.UpdateRole(player, "partner", &label, &base, &description); err == nil {
-		t.Fatal("player 不该能改角色")
-	} else if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
-		t.Fatalf("player 改角色应回 403，got %d", appErr.Status)
-	}
-	if err := svc.DeleteRole(player, "partner"); err == nil {
-		t.Fatal("player 不该能删角色")
-	} else if appErr := mustAppError(t, err); appErr.Status != http.StatusForbidden {
-		t.Fatalf("player 删角色应回 403，got %d", appErr.Status)
-	}
-}
-
 func TestListRolesWithoutDB(t *testing.T) {
 	svc := permissionTestService()
 	roles, err := svc.ListRoles()
@@ -317,19 +146,6 @@ func TestListRolesWithoutDB(t *testing.T) {
 		}
 	}
 
-	// 角色列表与矩阵必须来自同一批角色：表头有列、矩阵没有列会渲染出空格子。
-	views, matrix, err := svc.RoleMatrix()
-	if err != nil {
-		t.Fatalf("RoleMatrix 应退回内置角色：%v", err)
-	}
-	if len(views) != len(matrix) {
-		t.Fatalf("角色表与矩阵角色数不一致：%d vs %d", len(views), len(matrix))
-	}
-	for _, view := range views {
-		if _, ok := matrix[view.Key]; !ok {
-			t.Fatalf("矩阵缺少角色列 %s", view.Key)
-		}
-	}
 }
 
 func TestRoleViewJSONContract(t *testing.T) {

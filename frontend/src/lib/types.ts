@@ -162,6 +162,7 @@ export interface RegistrationRosterEntry {
 
 /** 审核材料源（波 L2）的单人快照：上场队员的验证资料 + 两张截图 + 缺项。 */
 export interface RosterVerifyBrief {
+  metalExempt?: boolean;
   userId: string;
   username: string;
   nickname: string;
@@ -205,6 +206,8 @@ export interface RegistrationView {
    * rejected 驳回 / info_requested 要求补充。只有后台名单与本人可见。
    */
   reviewStatus?: string;
+  metalAutoApproved?: boolean;
+  manualReviewRequired?: boolean;
   reviewNote?: string;
   reviewedBy?: string;
   reviewedAt?: string | null;
@@ -255,6 +258,7 @@ export interface TournamentView {
   mercenaryEnabled?: boolean;
   /** 报名审核闸（波 L）：开了之后新报名先审后占位。 */
   reviewRequired?: boolean;
+  metalExemptionEnabled?: boolean;
   /** 计分模式：algs / elo（EVO Evaluator）。 */
   scoringMode?: "algs" | "elo";
   scoringModeLabel?: string;
@@ -286,6 +290,8 @@ export interface TournamentView {
   poolCount?: number;
   /** 波 P23：名单是否已公布——false 时公开侧只露摘要（队数 + 平均 ELO）。 */
   rosterPublished?: boolean;
+  /** 仅后台编辑列表返回。选手端通过登录用户的队长权限单独读取。 */
+  captainQqGroup?: string;
   /** 波 P23：报名平均 ELO（取整），公开侧摘要卡显示。 */
   registrationAvgElo?: number;
   /** 波 P24：公开报名名额——0 = 不限（跟 maxTeams 一样）。波 P25：solo/mixed 形态下单位是「人」。 */
@@ -445,6 +451,8 @@ export interface CalendarView {
 
 /** 波 P29：参与的赛事——我的报名 + 赛事卡片快照（GET /me/registrations）。 */
 export interface MyRegistrationRow {
+  metalAutoApproved?: boolean;
+  manualReviewRequired?: boolean;
   id: string;
   status: "pending" | "confirmed" | "waitlist" | "disqualified" | string;
   reviewStatus: string;

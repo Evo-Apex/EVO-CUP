@@ -1,0 +1,118 @@
+.showcase {
+  position: relative;
+  isolation: isolate;
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: clamp(5.25rem, 26vw, 8rem);
+  height: 5.5rem;
+  padding-bottom: 0.35rem;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(118deg, #ffffff0d 14%, transparent 14.5% 78%, #ffffff09 78.5% 81%, transparent 81.5%) padding-box,
+    radial-gradient(ellipse at 50% 0%, #efd29640, transparent 64%) padding-box,
+    radial-gradient(ellipse at 50% 102%, #225797 0%, #101e32 48%, #080f19 82%) padding-box,
+    linear-gradient(135deg, #b0bac8, #394354 30%, #354863 64%, #7b95b4) border-box;
+  box-shadow: inset 0 0 0 4px #050b1499, inset 0 0 16px 4px #030914, 0 6px 18px #02060940;
+}
+
+.showcase::before,
+.showcase::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+}
+
+.showcase::before {
+  top: 4px;
+  width: 58%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffe6a6 24%, #fff9ed 50%, #ffe6a6 76%, transparent);
+  box-shadow: 0 3px 9px #ffcd7580;
+}
+
+.showcase::after {
+  bottom: 8%;
+  width: 78%;
+  height: 9%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #020911 22%, #37537a 56%, #92c7f6 68%, #2b4c70 72%);
+  box-shadow: 0 2px #203653, 0 4px #0b1527, 0 5px 8px #050c18;
+}
+
+.showcase img {
+  width: 4.25rem;
+  filter: drop-shadow(0 4px 4px #010509cc);
+}
+
+.winCount {
+  position: absolute;
+  right: -0.125rem;
+  bottom: 0;
+  min-width: 2em;
+  padding: 0.1em 0.34em;
+  border: 1px solid #d7ad5c;
+  border-radius: 0.35em;
+  background: linear-gradient(155deg, #45351e, #17130f 68%);
+  box-shadow: 0 1px 4px #000a, inset 0 1px #fff2b52b;
+  color: #ffe0a0;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.showcase .winCount {
+  bottom: -0.2rem;
+  font-size: 0.75rem;
+}
+
+.showcase:has(button + button) {
+  width: 7.5rem;
+}
+.showcase:has(button + button) img {
+  width: 3rem;
+}
+.showcase button:focus-visible {
+  outline: 2px solid #79c8ff;
+  outline-offset: 4px;
+}
+
+.showcase button:is(:hover, :focus-visible) img {
+  filter: drop-shadow(0 0 9px #ffd78255) brightness(1.12);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .showcase img {
+    transition: transform 200ms ease, filter 200ms ease;
+  }
+  .showcase button:is(:hover, :focus-visible) img {
+    transform: translateY(-2px) scale(1.035);
+  }
+}
+
+@media (min-width: 40rem) {
+  .showcase .winCount {
+    bottom: 0.125rem;
+    font-size: 1rem;
+  }
+  .showcase {
+    grid-row: 1 / 3;
+    width: clamp(10rem, 18vw, 14rem);
+    height: 8.5rem;
+    padding-bottom: 0.5rem;
+  }
+  .showcase:has(button + button) {
+    width: 17rem;
+    gap: 1rem;
+  }
+  .showcase:has(button + button) img,
+  .showcase img {
+    width: 6.75rem;
+  }
+}

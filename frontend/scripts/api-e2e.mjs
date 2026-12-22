@@ -567,44 +567,15 @@ async function main() {
   const myPerms = await call("GET", "/me/permissions", undefined, tokenB);
   check("我的权限", myPerms.status, 200);
   check("选手权限为空", (myPerms.data?.data?.permissions ?? []).length, 0);
-  const permMatrix = await call("GET", "/admin/permissions", undefined, adminToken);
-  check("权限矩阵", permMatrix.status, 200);
-  check("矩阵含角色", Array.isArray(permMatrix.data?.data?.roles), true);
-  const grant = await call("PATCH", "/admin/permissions", {
-    role: "organizer",
-    permission: "backup.read",
-    allowed: true,
-  }, adminToken);
-  check("授予权限", grant.status, 200);
-  const casterToken = await login("caster");
-  const casterPerms = await call("GET", "/me/permissions", undefined, casterToken);
-  check("权限即时生效", (casterPerms.data?.data?.permissions ?? []).includes("backup.read"), true);
-  const revoke = await call("PATCH", "/admin/permissions", {
-    role: "organizer",
-    permission: "backup.read",
-    allowed: false,
-  }, adminToken);
-  check("撤销权限", revoke.status, 200);
+  // EVO 剥除：矩阵管理面（GET/PATCH /admin/permissions）下线，
+  // 授予/撤销矩阵格的来回检查随之移除；/me/permissions 读面检查保留。
   check("维护员备份下载被拒", (await call("GET", "/admin/backup", undefined, maintToken)).status, 403);
 
   const myPenalties = await call("GET", "/me/penalties", undefined, tokenB);
   check("我的判罚", myPenalties.status, 200);
   check("判罚是数组", Array.isArray(myPenalties.data?.data?.items), true);
 
-  const themeGrant = await call("PATCH", "/admin/permissions", {
-    role: "maintainer",
-    permission: "theme.manage",
-    allowed: true,
-  }, adminToken);
-  check("授予主题权限", themeGrant.status, 200);
-  const opsToken = await login("ops");
-  const opsPerms = await call("GET", "/me/permissions", undefined, opsToken);
-  check("维护员拿到主题权限", (opsPerms.data?.data?.permissions ?? []).includes("theme.manage"), true);
-  await call("PATCH", "/admin/permissions", {
-    role: "maintainer",
-    permission: "theme.manage",
-    allowed: false,
-  }, adminToken);
+  // EVO 剥除：theme.manage 经矩阵页授予/回收的往返检查随管理面下线。
 
   const saveSettings = await call("PATCH", "/admin/settings", {
     evoDomains: ["*.evo-e2e.test"],
@@ -714,19 +685,10 @@ async function main() {
   const reloginAdmin = await login(playerB, "ApexNexus2026!");
   check("后台改密后可登录", reloginAdmin.length > 0, true);
 
-  const roleCreate = await call("POST", "/admin/roles", {
-    key: "partner_e2e",
-    label: "合作方 E2E",
-    base: "maintainer",
-    description: "E2E 自建角色",
-  }, adminToken);
-  check("新建自定义角色", roleCreate.status, 201);
+  // EVO 剥除：自建角色写面（POST/PATCH/DELETE /admin/roles）随「权限矩阵」页下线，
+  // 这一段只剩角色列表读面检查。
   const roleList = await call("GET", "/admin/roles", undefined, adminToken);
-  check("角色列表含自建角色", (roleList.data?.data?.items ?? []).some((row) => row.key === "partner_e2e"), true);
-  const roleUpdate = await call("PATCH", "/admin/roles/partner_e2e", { label: "合作方 E2E 改" }, adminToken);
-  check("编辑自定义角色", roleUpdate.status, 200);
-  const roleDelete = await call("DELETE", "/admin/roles/partner_e2e", undefined, adminToken);
-  check("删除自定义角色", roleDelete.status, 204);
+  check("角色列表可读", Array.isArray(roleList.data?.data?.items), true);
 
   const backupAll = await call("GET", "/admin/backup", undefined, adminToken);
   check("全站备份", backupAll.status, 200);
@@ -736,41 +698,10 @@ async function main() {
   const pointsPlayers = await call("GET", "/points/players?limit=5");
   check("选手榜", Array.isArray(pointsPlayers.data?.data?.rows) && Array.isArray(pointsPlayers.data?.data?.leaders), true);
 
-  section("9.80 v30 合作方角色演练 / ELO 走势");
+  section("9.80 v30 ELO 走势");
 
-  const partnerRole = await call("POST", "/admin/roles", {
-    key: "partner_e2e2",
-    label: "合作方演练",
-    base: "maintainer",
-    description: "E2E 合作方角色",
-  }, adminToken);
-  check("建合作方角色", partnerRole.status, 201);
-  const partnerUser = await call("POST", "/admin/users", {
-    username: `partner_e2e_${stamp}`,
-    email: `partner_e2e_${stamp}@apexnexus.gg`,
-    password: "ApexNexus2026!",
-    role: "partner_e2e2",
-  }, adminToken);
-  check("建合作方账号", partnerUser.status, 201);
-  const partnerId = partnerUser.data?.data?.id ?? "";
-  const partnerToken = await login(`partner_e2e_${stamp}`, "ApexNexus2026!");
-  check("合作方登录", partnerToken.length > 0, true);
-  check("合作方无备份权限", (await call("GET", "/admin/backup", undefined, partnerToken)).status, 403);
-  check("合作方可读角色列表", (await call("GET", "/admin/roles", undefined, partnerToken)).status, 200);
-  check("合作方不能建角色", (await call("POST", "/admin/roles", {
-    key: "partner_denied",
-    label: "不允许",
-    base: "player",
-  }, partnerToken)).status, 403);
-  const grantTheme = await call("PATCH", "/admin/permissions", {
-    role: "partner_e2e2",
-    permission: "theme.manage",
-    allowed: true,
-  }, adminToken);
-  check("给合作方授主题权限", grantTheme.status, 200);
-  check("合作方可改站点设置", (await call("GET", "/site/settings", undefined, partnerToken)).status, 200);
-  await call("DELETE", `/admin/users/${partnerId}`, undefined, adminToken);
-  await call("DELETE", "/admin/roles/partner_e2e2", undefined, adminToken);
+  // EVO 剥除：合作方角色演练依赖自建角色写面与矩阵授权
+  // （POST /admin/roles、PATCH /admin/permissions），整段随管理面下线。
 
   const eloHistory = await call("GET", `/players/${userBId}/elo-history?limit=10`);
   check("ELO 走势接口", eloHistory.status, 200);

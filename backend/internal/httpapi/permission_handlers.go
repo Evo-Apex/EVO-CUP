@@ -8,13 +8,14 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/service"
 )
 
-// permissionHandler 是「角色权限矩阵」的三个入口：我的能力、后台矩阵、改一格。
+// permissionHandler 是「我的能力」的唯一入口。
 //
-// 为什么单独一个 handler 类型：三条路径的鉴权级别彼此不同 ——
-// /api/me/permissions 只要登录（普通玩家也要能知道自己能做什么），
-// /api/admin/permissions 要后台准入（自定义 base=admin/maintainer 的角色也算 staff），
-// PATCH 还要 permissions.manage；塞进 adminHandler 会让「我的权限」这种
-// 登录即读的接口混进后台类型里。
+// EVO 剥除记录：原文件还挂着后台矩阵三件套（GET/PATCH /api/admin/permissions）
+// 与按人覆盖三件套（GET/PUT/DELETE /api/admin/users/:id/permissions），
+// 连同「权限矩阵」页与「管理员」页一起剥除——矩阵的管理面没了，
+// 但 /api/me/permissions 这条读面留着：后台导航显隐、用户页密码闸门、
+// 队长权限（captain.*）都靠它，服务层 RequirePermissionForUser 族
+// 与它共用同一套判定，不会出现「按钮亮着、接口 403」的半残。
 type permissionHandler struct {
 	svc *service.Service
 }
@@ -36,13 +37,9 @@ func currentRole(c *gin.Context) string {
 //   - 只回「有」的键，不回全矩阵 —— 前端按钮显隐只看 has(key)，不需要知道别人；
 //   - 普通玩家回空数组（不是 null）：前端对 permissions 直接 forEach / includes。
 //
-// 为什么不回中文名与分组：那是后台权限页才要的元数据，
-// 登录即读的接口越窄越好，能力清单里多带几十个中文名只是白给流量。
-//
 // user 感知（PermissionKeysForUser 而不是 ForRole）：个人覆盖在这里落地 ——
-// 管理员被单独开的格会直接出现在这串键里，前端的后台导航与按钮跟着走；
-// 服务端粗闸（RequirePermissionForUser 族）也是同一套判定，
-// 不会出现「按钮亮着、接口 403」的半残。
+// 库里遗留的覆盖行会直接出现在这串键里，前端的后台导航与按钮跟着走；
+// 服务端粗闸（RequirePermissionForUser 族）也是同一套判定。
 func (h *permissionHandler) me(c *gin.Context) {
 	user := currentUser(c)
 	if user == nil {
