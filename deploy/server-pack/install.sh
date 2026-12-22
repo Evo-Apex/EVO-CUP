@@ -154,9 +154,18 @@ fi
 # config.env 已存在走跳过分支，那份定义不会执行——set -u 下这里就是 unbound
 # （v34.0.0 铺设实锤：重跑死在这，后面装 unit + login 两节全没跑）。
 COMPOSE_ENV="${COMPOSE_DIR}/.env"
-if [ -f "$COMPOSE_ENV" ] && ! grep -qE '^UPDATER_GID=' "$COMPOSE_ENV"; then
-  echo "UPDATER_GID=${UPDATER_GID}" >> "$COMPOSE_ENV"
-  echo "+ compose .env 追加 UPDATER_GID=${UPDATER_GID}"
+# 键存在但值不同也要纠偏：useradd -r 从 998 往上挑 gid，不同机器不一样
+# （v34.0.0 铺设日实锤：env-append 预填 999、服务器真实 1003，「已存在跳过」
+# 让 api 容器揣着错钥匙开了半天门——dial permission denied）。
+if [ -f "$COMPOSE_ENV" ]; then
+  CUR_GID="$(grep -E '^UPDATER_GID=' "$COMPOSE_ENV" | tail -1 | cut -d= -f2- || true)"
+  if [ -z "$CUR_GID" ]; then
+    echo "UPDATER_GID=${UPDATER_GID}" >> "$COMPOSE_ENV"
+    echo "+ compose .env 追加 UPDATER_GID=${UPDATER_GID}"
+  elif [ "$CUR_GID" != "$UPDATER_GID" ]; then
+    sed -i "s|^UPDATER_GID=.*|UPDATER_GID=${UPDATER_GID}|" "$COMPOSE_ENV"
+    echo "+ compose .env UPDATER_GID 纠偏 ${CUR_GID} → ${UPDATER_GID}（改了要 force-recreate api）"
+  fi
 fi
 
 # ── 5. systemd unit ──
