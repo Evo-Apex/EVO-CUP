@@ -59,6 +59,14 @@ Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=full
 ReadWritePaths=/var/lib/apexnexus-updater /run/apexnexus-updater
+# RuntimeDirectory：systemd 每次启动【删旧建新 + chown 给 User】。
+# 没有这行时 /run/apexnexus-updater 的归属全看谁先创建——v34.0.0 铺设日
+# api 容器先于 Updater 出生，docker 对缺失的挂载源路径自动 mkdir 了一棵
+# root:root 0755 的目录占位，updater 用户随后挤进这棵目录建 socket：
+# 权限 denied / unix-bind 撞目录，34ms 暴毙。RuntimeDirectory 让
+# systemd 在每次 start 前强制重建这棵目录，占位符从此无意义。
+RuntimeDirectory=apexnexus-updater
+RuntimeDirectoryMode=0775
 
 [Install]
 WantedBy=multi-user.target

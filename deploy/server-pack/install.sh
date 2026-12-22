@@ -188,9 +188,34 @@ if [ "$DO_LOGIN" -eq 1 ]; then
 fi
 
 # ── 7. 启动 ──
+# 7a. 先扫 docker 占位符：compose 在 socket 还不存在时 up 过容器，docker 会
+#     对缺失的挂载源自动 mkdir 一棵 root:root 目录顶在 sock 路径上——updater
+#     用户随后建 socket 直接权限 denied 暴毙（v34.0.0 铺设日实锤）。
+#     只在「它是目录」时删，真 socket 文件绝不碰（RuntimeDirectory 反正每次
+#     启动也会重建，这里删是为了不依赖 unit 里那两行的部署顺序）。
+SOCK_PATH_FULL="${RUN_DIR}/updater.sock"
+if [ -d "$SOCK_PATH_FULL" ]; then
+  echo "! 清除 docker 占位目录 $SOCK_PATH_FULL（compose 曾在 socket 缺失时创建过容器）"
+  rm -rf "$SOCK_PATH_FULL"
+  install -d -m 0775 -o root -g "$UPDATER_GROUP" "$RUN_DIR"
+fi
 systemctl daemon-reload
 systemctl enable --now "$SERVICE_NAME"
+
+# 7b. 起来后硬验证：服务 active + socket 文件真实存在，缺一打印修法不静默。
 sleep 1
+if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+  echo "!! 服务没有起来。修法："
+  echo "!!   journalctl -u ${SERVICE_NAME} -n 30 --no-pager"
+else
+  echo "+ 服务 ${SERVICE_NAME} 运行中"
+fi
+if [ -S "$SOCK_PATH_FULL" ]; then
+  echo "+ socket 就绪：$SOCK_PATH_FULL"
+else
+  echo "!! socket 文件不存在：$SOCK_PATH_FULL"
+  echo "!!   看死因：journalctl -u ${SERVICE_NAME} -n 30 --no-pager"
+fi
 
 # ── 8. 验证命令（打印给人照着跑） ──
 cat <<EOF
