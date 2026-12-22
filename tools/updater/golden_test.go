@@ -39,9 +39,10 @@ func TestGoldenVector(t *testing.T) {
 	// （钉死「HMAC 层比对的是 hex 编码后的摘要」——铺设日真凶就死在这：
 	//  少了 hex.EncodeToString 时 hex 串 64B 比裸摘要 32B 恒不等，逢签必拒。）
 	ts := time.Now().UnixMilli()
+	liveNonce := goldNonce + "-live" // 签名 canonical 与请求体必须同一枚 nonce
 	mac := hmac.New(sha256.New, []byte(goldSecret))
-	mac.Write([]byte(CanonicalString("check", "", ts, goldNonce)))
-	live := &Request{Op: "check", TS: ts, Nonce: goldNonce + "-live", Sig: hex.EncodeToString(mac.Sum(nil))}
+	mac.Write([]byte(CanonicalString("check", "", ts, liveNonce)))
+	live := &Request{Op: "check", TS: ts, Nonce: liveNonce, Sig: hex.EncodeToString(mac.Sum(nil))}
 	if err := VerifyRequest(live, goldSecret); err != nil {
 		t.Fatalf("全链路（外部同构签名）FAIL: %v", err)
 	}
