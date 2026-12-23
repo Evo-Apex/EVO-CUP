@@ -1,18 +1,29 @@
 <div align="center">
 
 ```
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  E V O C U P  —  APEX COMMUNITY OPS CONSOLE
-  社区赛运营指挥系统 · 报名 / 战队 / 赛制 / 落点 / 计分 / 结算 / 复盘
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ █████╗ ██████╗ ███████╗██╗  ██╗██╗      ██╗ ██╗  ██╗██╗   ██╗███████╗███████╗
+ ██╔══██╗██╔══██╗██╔════╝████╗ ██║      ███║ ╚██╗██╔╝██║   ██║██╔════╝██╔════╝
+ ███████║██████╔╝█████╗  ██╔██╗██║ ████╗ ╚██║  ╚███╔╝ ██║   ██║███████╗███████╗
+ ██╔══██║██╔═══╝ ██╔══╝  ██║╚████║ ████║  ██║  ██╔██╗ ██║   ██║╚════██║╚════██║
+ ██║  ██║██║     ███████╗██║ ╚████║      ██║ ██╔╝ ██║╚██████╔╝███████║███████║
+ ╚═╝  ╚═╝╚═╝     ╚══════╝╚═╝  ╚═══╝      ╚═╝ ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚══════╝
+          E V O C U P  ·  COMMUNITY OPS CONSOLE  ·  YEAR 6
 ```
 
-![Version](https://img.shields.io/badge/VERSION-v34.0.13-ff4d2e?style=flat-square&labelColor=11141c)
-![Go](https://img.shields.io/badge/Go_1.25-backend-00ADD8?style=flat-square&labelColor=11141c)
-![React](https://img.shields.io/badge/React_19-frontend-61DAFB?style=flat-square&labelColor=11141c)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-JSONB-4169E1?style=flat-square&labelColor=11141c)
-![CI](https://img.shields.io/github/actions/workflow/status/YtMour/ApexNexus/ci.yml?style=flat-square&labelColor=11141c)
-![License](https://img.shields.io/badge/License-AGPL--3.0-8b93a7?style=flat-square&labelColor=11141c)
+![Version](https://img.shields.io/badge/VERSION-v34.0.13-ff4d2e?style=flat-square)
+![Go](https://img.shields.io/badge/Go_1.25-backend-00ADD8?style=flat-square)
+![React](https://img.shields.io/badge/React_19-frontend-61DAFB?style=flat-square)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-JSONB-4169E1?style=flat-square)
+![License](https://img.shields.io/badge/License-AGPL--3.0-8b93a7?style=flat-square)
+
+![Routes](https://img.shields.io/badge/routes-247-161b22?style=flat-square)
+![Models](https://img.shields.io/badge/models-39-161b22?style=flat-square)
+![Tests](https://img.shields.io/badge/test_files-88-2ea44f?style=flat-square)
+![Permissions](https://img.shields.io/badge/permission_keys-34-161b22?style=flat-square)
+![Admin](https://img.shields.io/badge/admin_pages-24-161b22?style=flat-square)
+![Pages](https://img.shields.io/badge/public_pages-18-161b22?style=flat-square)
+![I18N](https://img.shields.io/badge/i18n-8_languages-61DAFB?style=flat-square)
+![Deploy](https://img.shields.io/badge/deploy-Updater-ff4d2e?style=flat-square)
 
 **EVO CUP** 是面向《Apex 英雄》玩家社区的赛事运营平台：从社区办赛申请、报名审核、
 20 队原子名额分配，到 ALGS 计分、SSE 实时跳分、三态落点板、EP 结算与商城履约，
@@ -20,7 +31,18 @@
 
 </div>
 
-![首页](docs/screenshots/home.png)
+<p align="center"><img src="docs/screenshots/home.png" alt="指挥中心首页" width="920"></p>
+
+---
+
+## ▍ 00 — INDEX 目录
+
+| | | |
+| --- | --- | --- |
+| [01 · OVERVIEW](#01--overview-概览) 概览与生命线 | [02 · CAPABILITIES](#02--capabilities-能力矩阵) 能力矩阵 | [03 · ARCHITECTURE](#03--architecture-架构) 架构 |
+| [04 · QUICK START](#04--quick-start-快速开始) 快速开始 | [05 · DEPLOYMENT](#05--deployment-部署与自更新) 部署与自更新 | [06 · REPOSITORY](#06--repository-仓库结构) 仓库结构 |
+| [07 · QUALITY](#07--quality-质量保障) 质量保障 | [08 · DESIGN](#08--design-evo-设计语言) EVO 设计语言 | [09 · LEGACY](#09--legacy-归档资产) 归档资产 |
+| [10 · DOCUMENTATION](#10--documentation-文档索引) 文档索引 | [11 · LICENSE](#11--license-许可) 许可 | |
 
 ---
 
@@ -41,7 +63,7 @@
        │
        ▼
   报名截止（自动）──▶ 落点板启动 ──▶ T-0 锁定名单开赛 ─▶ 逐局录分
-  （跳伞/抽签/随机）  （三态：ship/random/draft）          │
+  （三态落点）        （ship/random/draft）               │
        │                                                ▼
        ▼                                     ALGS 计分引擎 + SSE 实时跳分
   房间码保险箱（CONFIRMED 解锁）                    │
@@ -57,7 +79,7 @@
 
 ## ▍ 02 — CAPABILITIES 能力矩阵
 
-### 赛事运营
+### 2.1 赛事运营
 
 | 能力 | 说明 |
 | --- | --- |
@@ -72,7 +94,7 @@
 | 观战分流 | 观战申请自动通过，开赛解锁后同步房间号 |
 | 归档缓冲 | 已结束赛事 24h 缓冲沉底（编辑自动续期），「已结束 / 待结算」视图豁免归档 |
 
-### 落点系统（三态）
+### 2.2 落点系统（三态）
 
 | 模式 | 行为 |
 | --- | --- |
@@ -83,7 +105,7 @@
 落点板由 advisory lock 保护，状态机 ticker + 页面访问双驱动；
 选点写 `landing_picks`，删报名连带清占位，补位队伍看到的是干净板面。
 
-### 赛制与成绩
+### 2.3 赛制与成绩
 
 | 能力 | 说明 |
 | --- | --- |
@@ -96,7 +118,7 @@
 | 战绩海报 | 一键生成 1080×1350 竖版海报：排名、总分、击杀与二维码 |
 | 选手认证 | 段位截图人工审核（通过 / 退回补充），认证态贯通报名资料 |
 
-### 积分与经济
+### 2.4 积分与经济
 
 | 能力 | 说明 |
 | --- | --- |
@@ -107,7 +129,7 @@
 | 赛事积分中心 | 赛季积分、战队排名与选手数据汇总，支持 URL 深链 |
 | 战队与转会 | 队长邀请入队、转会市场、自由人挂牌（LFT）独立成页、雇佣兵临时补位 |
 
-### 社区与内容
+### 2.5 社区与内容
 
 | 能力 | 说明 |
 | --- | --- |
@@ -117,7 +139,7 @@
 | 站点分析 | PV/UV、会话、Top 页面与来源，独立看板 |
 | 通知中心 | 报名 / 递补 / 判负 / 结算 / 到账站内通知，跨设备余额联动刷新 |
 
-### 平台工程
+### 2.6 平台工程
 
 | 能力 | 说明 |
 | --- | --- |
@@ -156,9 +178,6 @@
 | React 19 · TypeScript · Vite 6 | Go 1.25 · Gin · GORM | PostgreSQL 16（JSONB · 39 模型） |
 | TanStack Query · Zustand · RHF + Zod | JWT · bcrypt · SSE Hub | Redis 7（Lua 原子名额） |
 | Tailwind CSS 4 · i18next · motion | 状态机 ticker · 计分纯函数 · 落点 advisory lock | Docker Compose · GHCR |
-
-**规模**：247 条路由 · 34 权限键 × 5 分组 · 24 个后台页 · 18 个公开页
-· 88 个后端测试文件。
 
 ---
 
@@ -314,17 +333,28 @@ EVO 三平面：**深海军石墨**（暗）/ **冷纸**（亮）双底 + 结构
 三套主题（evo / apex / ember）× 明暗双模式，右上角「外观与语言」切换，偏好本地持久化。
 皮肤规范固化于 `design/EVO_DESIGN/`（README + `tokens.css` + `components.html`）。
 
-| 主题 · 暗 | 主题 · 亮 | 赛事详情 | 管理后台 |
-| --- | --- | --- | --- |
-| ![evo-dark](docs/screenshots/theme-evo.png) | ![evo-light](docs/screenshots/theme-evo-light.png) | ![detail](docs/screenshots/detail.png) | ![admin](docs/screenshots/admin.png) |
+<p>
+  <img src="docs/screenshots/theme-evo.png" alt="EVO 暗色" width="320">
+  <img src="docs/screenshots/theme-evo-light.png" alt="EVO 亮色" width="320">
+</p>
+<p>
+  <img src="docs/screenshots/detail.png" alt="赛事详情" width="450">
+  <img src="docs/screenshots/admin.png" alt="管理后台" width="450">
+</p>
 
-![赛事矩阵](docs/screenshots/tournaments.png)
+<details>
+<summary><b>更多界面</b></summary>
 
-![作战日历](docs/screenshots/calendar.png)
+<p>
+  <img src="docs/screenshots/tournaments.png" alt="赛事矩阵" width="450">
+  <img src="docs/screenshots/calendar.png" alt="作战日历" width="450">
+</p>
+<p>
+  <img src="docs/screenshots/points.png" alt="积分中心" width="450">
+  <img src="docs/screenshots/analytics.png" alt="站点分析" width="450">
+</p>
 
-![积分中心](docs/screenshots/points.png)
-
-![站点分析](docs/screenshots/analytics.png)
+</details>
 
 ---
 
