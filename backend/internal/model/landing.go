@@ -5,7 +5,7 @@ import "time"
 // 比赛的落点方式（2026-12-16 维护者定的）：建赛时选好，报名截止后不能再改。
 const (
 	LandingShip   = "ship"   // 跳伞：各队比赛时自己跳
-	LandingRandom = "random" // 随机跳点：报名截止后网站抽签
+	LandingRandom = "random" // 随机跳点：落点由游戏内随机，网站不抽签（波 P32 改义）
 	LandingDraft  = "draft"  // 选点：开赛前各队在赛事页轮流选
 )
 

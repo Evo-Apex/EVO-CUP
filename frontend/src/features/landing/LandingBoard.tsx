@@ -102,6 +102,7 @@ export function LandingBoard({ tournamentId }: { tournamentId: string }) {
 
   if (!view || view.mode === "ship") return null;
   const active = view.maps.find((map) => map.id === (mapId || firstMap)) ?? view.maps[0];
+  if (!active) return null; // 波 P32：还没配落点图的赛事（随机跳点常见）不出空板。
   const now = tick + offset;
   const left = view.turnEnds ? Date.parse(view.turnEnds) - now : 0;
   const mine = view.teams.find((team) => team.teamId === view.myTeamId);
@@ -118,13 +119,19 @@ export function LandingBoard({ tournamentId }: { tournamentId: string }) {
           <h2 className="font-display text-2xl font-bold tracking-[0.04em] text-ink">{landingModeLabel(view.mode)}</h2>
           <p className="mt-1 text-[13px] text-muted">{phaseText(view, now)}</p>
         </div>
-        {view.canManage && view.teams.length > 0 ? (
+        {view.canManage && view.mode !== "random" && view.teams.length > 0 ? (
           <Button size="sm" variant="ghost" onClick={() => setResetting(true)}>
             <RotateCcw className="h-3.5 w-3.5" />
             重新抽签
           </Button>
         ) : null}
       </div>
+
+      {view.mode === "random" ? (
+        <div className="mb-3 border border-line bg-panel px-4 py-3 text-[13px] leading-relaxed text-muted">
+          随机跳点：每场的落点由游戏内随机，网站不抽签、不分点——各队从运输船跳下后落点自然随机。
+        </div>
+      ) : null}
 
       {view.canReturn ? (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border border-warning/50 bg-warning/10 px-4 py-3">
@@ -461,6 +468,11 @@ function TeamList({ view, mapId, className }: { view: LandingView; mapId: string
 
 function phaseText(view: LandingView, now: number): string {
   const draft = view.mode === "draft";
+  if (view.mode === "random") {
+    return view.phase === "open"
+      ? `${formatDateTime(view.drawAt)} 报名截止，落点由游戏内随机`
+      : "落点由游戏内随机，网站不分点";
+  }
   if (view.phase === "open") {
     return draft
       ? `${formatDateTime(view.drawAt)} 报名截止后抽顺序，${formatDateTime(view.startAt)} 开始选`

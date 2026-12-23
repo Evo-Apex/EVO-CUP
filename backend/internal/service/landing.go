@@ -347,12 +347,16 @@ func (s *Service) advanceLandingBoard(tx *gorm.DB, b *landingBoard, now time.Tim
 		b.draft = &model.LandingProgress{TournamentID: t.ID, CreatedAt: now,
 			State: newLandingState(order, len(b.setting.Maps), b.setting.Order == model.LandingOrderSnake)}
 		if b.setting.Mode == model.LandingRandom {
+			// 波 P32：随机跳点 = 游戏自己随机。网站不再抽签分点、不发
+			// 「落点抽好」通知——报名截止只落一行进度记录。
 			b.draft.FinishedAt = &now
 		}
 		if err := tx.Create(b.draft).Error; err != nil {
 			return err
 		}
-		s.notifyLandingDrawn(b)
+		if b.setting.Mode != model.LandingRandom {
+			s.notifyLandingDrawn(b)
+		}
 	}
 	st := b.draft.State
 	dirty := syncLandingTeams(st, b.confirmed, len(b.setting.Maps), now)
@@ -363,7 +367,7 @@ func (s *Service) advanceLandingBoard(tx *gorm.DB, b *landingBoard, now time.Tim
 		}
 		b.picks = slices.DeleteFunc(b.picks, func(p model.LandingPick) bool { return !slices.Contains(b.confirmed, p.TeamID) })
 	}
-	if b.draft.FinishedAt == nil {
+	if b.draft.FinishedAt == nil && b.setting.Mode == model.LandingDraft {
 		if start := b.startAt(); b.draft.StartedAt == nil && !now.Before(start) {
 			b.draft.StartedAt, dirty = &start, true
 			nextLandingTurn(st, start)
@@ -382,7 +386,7 @@ func (s *Service) advanceLandingBoard(tx *gorm.DB, b *landingBoard, now time.Tim
 			}
 		}
 	}
-	if b.draft.FinishedAt != nil {
+	if b.draft.FinishedAt != nil && b.setting.Mode == model.LandingDraft {
 		if err := b.fillRandom(tx, now); err != nil { // 没来的、后来补进来的
 			return err
 		}

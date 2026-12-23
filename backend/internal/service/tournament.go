@@ -277,6 +277,9 @@ type TournamentView struct {
 	// 锦标赛页面不再需要按它决定展示什么（个人 Elo 在选手数据里）。
 	// MinAverageElo 参赛门槛：上场名单的平均 ELO，0 = 无限制。
 	MinAverageElo int `json:"minAverageElo"`
+	// UpdatedAt 最后一次改动时间（波 P32 归档缓冲的基准：结束且 24h 无改动
+	// 才沉入「已结束」视图；缓冲期内改过资料就自动续期）。
+	UpdatedAt time.Time `json:"updatedAt"`
 	// ReviewRequired 本场开了报名审核闸（波 L）：新报名先审后占位。
 	ReviewRequired        bool `json:"reviewRequired"`
 	MetalExemptionEnabled bool `json:"metalExemptionEnabled"`
@@ -1511,6 +1514,7 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			Map:                   t.Map,
 
 			Status:          string(t.Status),
+			UpdatedAt:       t.UpdatedAt,
 			ConfirmedCount:  c[0],
 			WaitlistCount:   c[1],
 			RegisteredCount: c[0] + c[1],
@@ -1735,6 +1739,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		Map:                   t.Map,
 
 		Status:             string(t.Status),
+		UpdatedAt:          t.UpdatedAt,
 		ConfirmedCount:     c[0],
 		WaitlistCount:      c[1],
 		RegisteredCount:    c[0] + c[1],

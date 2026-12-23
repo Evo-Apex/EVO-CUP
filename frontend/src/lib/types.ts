@@ -235,6 +235,7 @@ export interface RewardItem {
 }
 
 export interface TournamentView {
+  updatedAt: string;
   postReviewSettled?: boolean;
   id: string;
   slug: string;

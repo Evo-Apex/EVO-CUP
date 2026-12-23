@@ -171,6 +171,9 @@ const PATCHABLE_STATUSES: { value: TournamentStatus; label: string }[] = [
   { value: "cancelled", label: "已取消" },
 ];
 
+/** 波 P32：已结束赛事的归档缓冲期（毫秒）。 */
+const ARCHIVE_BUFFER_MS = 24 * 3600_000;
+
 function isPatchableStatus(status: TournamentStatus): boolean {
   return PATCHABLE_STATUSES.some((item) => item.value === status);
 }
@@ -2561,12 +2564,18 @@ export default function Tournaments({ canPostReview }: { canPostReview: boolean 
   // 状态筛选给全量枚举，避免「当前没有这个状态就选不到」的坑
   const statusOptions = useMemo(() => ["draft", "registering", "checkin", "ongoing", "finished", "cancelled"], []);
 
+  // 波 P32：已结束赛事归档缓冲——结束满 24 小时且此后没改过的赛事沉入
+  // 「已结束」视图（状态筛选选「已结束」才展开）；缓冲期正是留给核对成绩、
+  // 改资料的窗口，期间任何编辑都会把 updatedAt 顶新、自动续期。
   const filtered = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
+    const showFinished = statusFilter === "finished";
     return tournaments.filter((item) => {
       if (statusFilter === "post-review") {
         if (!supportsPostReview(item) || item.postReviewSettled) return false;
       } else if (statusFilter !== "all" && item.status !== statusFilter) return false;
+      if (!showFinished && item.status === "finished" && item.updatedAt
+          && Date.now() - Date.parse(item.updatedAt) > ARCHIVE_BUFFER_MS) return false;
       if (kindFilter !== "all" && item.kind !== kindFilter) return false;
       if (!needle) return true;
       return (

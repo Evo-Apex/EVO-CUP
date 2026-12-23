@@ -3,7 +3,7 @@ import type { LandingMode } from "@/lib/types";
 /** 三种落点方式（2026-12-16 维护者定的）。 */
 export const LANDING_MODES: { value: LandingMode; label: string; hint: string }[] = [
   { value: "ship", label: "跳伞", hint: "比赛时各队自己跳" },
-  { value: "random", label: "随机跳点", hint: "报名截止后网站抽签" },
+  { value: "random", label: "随机跳点", hint: "落点由游戏内随机，网站不抽签" },
   { value: "draft", label: "选点", hint: "开赛前各队轮流选" },
 ];
 
