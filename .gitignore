@@ -43,3 +43,6 @@ backups/
 # Python 参考实现跑起来会造 __pycache__（make_evaluator_cases.py 的 sys.path 指着 design/）
 __pycache__/
 *.pyc
+
+# 品牌拍摄产物（brand-capture.mjs 输出，docs/screenshots 为定稿拷贝）
+frontend/shots/out/
