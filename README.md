@@ -6,6 +6,8 @@ ALGS 计分、SSE 实时跳分、三态落点板、EP 结算与商城履约—�
 
 ![Version](https://img.shields.io/badge/VERSION-v34.0.13-ff4d2e?style=flat-square) ![Go](https://img.shields.io/badge/Go_1.25-00ADD8?style=flat-square) ![React](https://img.shields.io/badge/React_19-61DAFB?style=flat-square) ![License](https://img.shields.io/badge/License-AGPL--3.0-8b93a7?style=flat-square)
 
+**Canonical 仓库**：[YtMour/ApexNexus](https://github.com/YtMour/ApexNexus) · 版本与发布以本仓库 tag 为准
+
 <p align="center"><img src="docs/screenshots/cover.png" alt="EVO CUP 首页" width="900"></p>
 
 ---
@@ -30,7 +32,7 @@ ALGS 计分、SSE 实时跳分、三态落点板、EP 结算与商城履约—�
 - **SSE 实时跳分** —— 裁判录分，全场观众的积分榜免刷新同步跳动
 - **三态落点板** —— 自由跳伞 / 游戏内随机 / ALGS 蛇形轮抽，赛前落点一个入口
 - **EP 经济闭环** —— 赛事通行证结算、商城兑换、订单履约与永久流水
-- **权限矩阵** —— 34 把权限键 × 5 分组，角色默认矩阵 + 按人覆盖
+- **权限矩阵** —— 33 把权限键 × 5 分组，角色默认矩阵 + 按人覆盖
 - **自更新发布线** —— tag 推 GHCR 双镜像，后台点一次按钮完成 canary 两段式更新与自动回滚
 
 ---
@@ -80,7 +82,7 @@ ALGS 计分、SSE 实时跳分、三态落点板、EP 结算与商城履约—�
                                           │           │    │
                            ┌──────────────▼─┐  ┌─────▼────┐│
                            │ PostgreSQL 16  │  │ Redis 7  ││
-                           │ 39 模型 JSONB  │  │ Lua 名额 ││
+                           │ 53 表 JSONB  │  │ Lua 名额 ││
                            └────────────────┘  └──────────┘│
                               ┌────────────────────────────▼──┐
                               │ Updater daemon（UDS · HMAC）  │
@@ -89,11 +91,11 @@ ALGS 计分、SSE 实时跳分、三态落点板、EP 结算与商城履约—�
 
 | 前端 | 后端 | 基础设施 |
 | --- | --- | --- |
-| React 19 · TypeScript · Vite | Go 1.25 · Gin · GORM | PostgreSQL 16（JSONB） |
+| React 19 · TypeScript · Vite | Go 1.25 · Gin · GORM | PostgreSQL 16（JSONB · 53 表） |
 | TanStack Query · Zustand · Tailwind CSS 4 | JWT · SSE Hub · 状态机 ticker | Redis 7（Lua 原子名额） |
 | i18next · 8 种语言 | 计分纯函数 · 落点 advisory lock | Docker Compose · GHCR |
 
-247 条路由 · 39 个数据模型 · 34 把权限键 · 24 个后台页 · 88 个后端测试文件。
+247 条路由 · 53 张数据表 · 33 把权限键 · 24 个后台页 · 88 个后端测试文件。
 EVO 设计语言：深海军石墨 / 冷纸双底、0 圆角、0.571 斜切、等宽遥测标签，
 暗亮双模式 × 三套主题。
 

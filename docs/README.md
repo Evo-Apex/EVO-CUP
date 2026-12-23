@@ -1,0 +1,37 @@
+# docs/ 文档索引
+
+> 波 P33 文档审计（2026-12-23）后整理。现行文档随代码同步；带「归档」横幅的是
+> 历史工作快照，按原样保留，计数以现行文档为准。
+
+## 现行（随代码同步）
+
+| 文档 | 内容 | 更新节奏 |
+| --- | --- | --- |
+| [PROJECT_SPEC.md](PROJECT_SPEC.md) | 立项与技术规格书（总纲） | 每个大波次 |
+| [API.md](API.md) | API 契约（主体 + 版本增量日志） | 每个新接口 |
+| [EP-API.md](EP-API.md) · [SHOP-API.md](SHOP-API.md) · [EP商城.md](EP商城.md) | EP 结算 / 商城接口 / 商城产品口径 | 契约变更时 |
+| [PERMISSIONS.md](PERMISSIONS.md) | 权限矩阵审计（v12 快照 + 波 P33 补记） | 权限键变化时 |
+| [SECURITY.md](SECURITY.md) | 威胁模型 / 限流 / 部署安全（v10 快照 + 补记） | 安全机制变化时 |
+| [AUTO_UPDATE.md](AUTO_UPDATE.md) | 自更新运维手册（配 plans/AUTO_UPDATE_CONTRACT.md 冻结契约） | 协议变更时 |
+| [DEPLOY.md](DEPLOY.md) | 部署指南（源码构建 / 镜像拉取双模式） | 部署形态变化时 |
+| [CAPACITY.md](CAPACITY.md) | 容量规划与压测报告（2026-12-22 实测） | 压测时 |
+| [APEX_FORMATS.md](APEX_FORMATS.md) | Apex 赛制与段位参考（设计依据） | 规则参数变化时 |
+| [FONTS.md](FONTS.md) | 字体说明（阿里巴巴普惠体 3.0） | 字体变化时 |
+| [PERFORMANCE.md](PERFORMANCE.md) | 性能基线与优化记录（2026-12-11 采集） | 基线重采时 |
+
+## 归档（历史工作快照，头部带归档横幅）
+
+| 文档 | 时点 | 内容 |
+| --- | --- | --- |
+| [ROADMAP.md](ROADMAP.md) | v3 | 产品路线图（五角色任务拆解） |
+| [NEXT_ROUND.md](NEXT_ROUND.md) | v33 | 下一轮建议 14 项 |
+| [ADMIN_ROADMAP.md](ADMIN_ROADMAP.md) | v12 | 后台管理评审与演进 |
+| [PRODUCT_REVIEW.md](PRODUCT_REVIEW.md) | v10 | 产品体验双视角评审 |
+| [PERF_V12.md](PERF_V12.md) | v12 | 性能与模块化评审 |
+| [plans/](plans/) | 各波次 | 工作档：EVO 合并 / 主题恢复 / 体验路线 / 成绩布局（AUTO_UPDATE_CONTRACT.md 除外——它是活契约） |
+
+## 站内内容
+
+| 文档 | 内容 |
+| --- | --- |
+| [announcement-newcomer-guide.md](announcement-newcomer-guide.md) | 新手指南公告原文（已发布到站内） |

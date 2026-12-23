@@ -1,8 +1,9 @@
-# ApexNexus API 契约（v1）
+# ApexNexus API 契约（v34）
 
-后端地址：`http://localhost:48880`（冷门高位端口，避免冲突）
+后端地址：`http://localhost:48880`（生产 `evo.apexcup.xyz/api`，冷门高位端口）
 统一响应：成功 `{ "data": ... }`；失败 `{ "error": { "code": "...", "message": "..." } }`
 鉴权：`Authorization: Bearer <jwt>`
+结构：§0–§7 是稳定契约主体；「v22 新增」起是版本增量日志，最新增量在文末。
 
 ## 0. 健康检查
 
@@ -144,7 +145,12 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 
 `HallPostView`：`{id, type(recruit|lfg|clip), title, body, authorId, authorName, authorAvatar, teamId, teamName, teamTag, rankTier, positions[], region, contact, mediaUrl, coverUrl, slots, status, likes, commentCount, liked, createdAt}`
 
-## 4.9 跳点作战板
+## 4.9 落点系统（三态）
+
+> 波 P30 起落点板并入赛事页；波 P32 起 `random` 改为游戏内随机（网站不抽签）；
+> 波 P33 拔除旧独立跳点板整链（`/api/tournaments/:id/drop-board*` 路由删除，
+> `drop_picks` 表与 `tournaments.drop_map/drop_mode` 列保留），本节的 `/landing*`
+> 路由是唯一在役入口。
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
@@ -153,11 +159,21 @@ Row：`{rank, teamId, name, tag, logoUrl, totalPoints, totalKills, rounds, bestM
 | POST | `/api/tournaments/:id/landing/return` | 被标成离开的队的队长 | 回来，等正在选的队选完就补选 |
 | POST | `/api/tournaments/:id/landing/reset` | 主办人 / staff | 清空并重新抽签，比赛开始后不能用 |
 
-赛事上的设置：`landingMode` = `ship(跳伞，默认) | random(随机跳点) | draft(选点)`；`landingMaps` 按打的先后，可选 `worlds-edge | olympus | edistrict | storm-point`；`landingOrder` = `snake(抽签，下一轮倒过来) | elo(上场名单平均 ELO 高的先选，每轮一样)`；`landingLead` 开赛前几分钟开始选（30/60/90/120）；`landingSeconds` 每队几秒（30/60/90）。报名截止后不能再改（409）。
+赛事上的设置：`landingMode` = `ship(跳伞，默认) | random(游戏内随机) | draft(选点轮抽)`；
+`landingMaps` 按打的先后，可选 `worlds-edge | olympus | edistrict | storm-point`；
+`landingOrder` = `snake(抽签，下一轮倒过来) | elo(上场名单平均 ELO 高的先选，每轮一样)`；
+`landingLead` 开赛前几分钟开始选（30/60/90/120）；`landingSeconds` 每队几秒（30/60/90）。
+报名截止后不能再改（409）。
+
+**三态语义（波 P32 起）**：
+
+- `ship`：自由跳伞——不出落点板，各队自己找点；tickLanding 不推进。
+- `random`：落点由**游戏内随机**决定——网站不抽签、不分点；前端横幅提示「落点由游戏内随机，网站不抽签、不分点」，无重新抽签按钮，`fillRandom` 仅 draft 草稿态可用；抽签通知与轮次推进跳过。
+- `draft`：ALGS 蛇形 / ELO 顺位逐队选点，超时补选、开赛收尾补分。
 
 `LandingView`：`{mode, phase, maps:[{id, name, spots:[{id, name, x, y}]}], order, seconds, drawAt, startAt, now, teams:[{teamId, name, tag, logoUrl, away, picks:{地图: 落点}, random:[地图]}], current, makeup, turnEnds, upcoming, myTeamId, canPick, canReturn, canManage}`。`phase` = `ship | open(还在报名) | scheduled(顺序已抽) | picking | done`。
 
-选点规则照 ALGS 第 6 年规则附录 F（`service/landing_draft.go`）：打几张图选几轮，每轮每队选一个点，先选哪张图自己定；超时标成离开并跳过，回来以后等当前的队选完补选；在场的队都选完、或者离开赛只剩 10 分钟，没选的从剩下的点里随机分。
+选点规则照 ALGS 第 6 年规则附录 F（`service/landing_draft.go`）：打几张图选几轮，每轮每队选一个点，先选哪张图自己定；超时标成离开并跳过，回来以后等当前的队选完补选；在场的队都选完、或者离开赛只剩 10 分钟，没选的从剩下的点里随机分。落点板由 advisory lock 保护，状态机 ticker（30s）与页面访问双驱动。
 
 ## 4.10 选手卡片
 
@@ -410,7 +426,7 @@ EP 根据最终赛果和个人出场比例计算，由授权管理员确认发�
 > **EVO 剥除**：矩阵管理面 `GET/PATCH /api/admin/permissions` 随「权限矩阵」页（`/admin/permissions`）与「管理员」页（`/admin/admins`）下线；`/api/me/permissions` 读面保留，后台导航显隐与按钮闸门不变。按人覆盖（`GET/PUT/DELETE /api/admin/users/:id/permissions`）一并移除，库里遗留的覆盖行仍参与 `/me/permissions` 解析。
 
 - 默认矩阵：admin 全开；maintainer 无 backup.* / audit.export / settings / permissions；organizer 仅赛事+分析；captain/player 无。
-- 权限键：backup.read/restore、audit.read/export、feedback.manage、appeals.manage、users/teams/tournaments/news.manage、analytics.read、settings.manage、permissions.manage。
+- 权限键（v27 时点 13 键；波 P33 审计现值 **33 键 × 5 分组**，全清单见 [PERMISSIONS.md](PERMISSIONS.md)）：backup.read/restore、audit.read/export、feedback.manage、appeals.manage、users/teams/tournaments/news.manage、analytics.read、settings.manage、permissions.manage，及 v29 细分键。
 - 后端闸门：备份导出/恢复、审计查看/导出、反馈详情、批量操作按权限 403「没有该操作权限」。
 
 ## v28 新增（玩家判罚 / 自动备份）
@@ -491,3 +507,40 @@ EP 根据最终赛果和个人出场比例计算，由授权管理员确认发�
 - **算法**：Evo Evaluator v6.0，整场结算一次，和赛果图（`graphics/`）同一套，代码在 `internal/scoring/evaluator.go`，测试拿 Python 参考实现逐人比对。
 - **重算**：选手分数永远是把全部导入和手动改分按时间从头算一遍的结果（`internal/service/elo_replay.go`），所以补导、重导、撤销前面的比赛都不会弄丢后面的。`users.elo_*`、`elo_histories` 不要手改。
 - **认人**：按 Overstat 的选手编号记，第一次按名字对账号（EA ID 优先），管理员确认后记住。没注册的人分数先存着，以后绑定就归到账号上。
+
+---
+
+## v32–v34 新增（落点三态 / 归档 / 勋章复核 / 跳点板拔除）
+
+> 波 P32–P33 无新增路由面，是**语义与生命周期**变更 + 旧链拔除；勋章/复核接口
+> 在早期已挂线，这里补记在役状态。
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/players/:id/metal-medal` | 公开 | 选手金属杯 |
+| GET | `/api/players/:id/community-medals` | 公开 | 选手社区勋章展柜 |
+| GET | `/api/admin/metal-medals` | staff | 金属杯总表 |
+| PATCH | `/api/admin/metal-medals/:id` | staff | 手动调整金属杯 |
+| GET | `/api/admin/community-medals/:kind` | staff | 社区勋章列表 |
+| PATCH | `/api/admin/community-medals/:kind/:id` | staff | 调整社区勋章 |
+| GET | `/api/admin/post-review/:id` | staff | 赛后复核详情（结算前草稿，结算后冻结出场名单与发放结果） |
+| PATCH | `/api/admin/post-review/:id` | staff | 复核更新（出场名单、发放） |
+
+变更清单：
+
+- **落点 random 语义（波 P32）**：网站抽签 → 游戏内随机；tickLanding 跳过 ship、
+  notifyLandingDrawn 与轮次推进只在 draft 生效；前端横幅「网站不抽签、不分点」。
+- **归档缓冲（波 P32）**：`finished` 赛事 `updatedAt` 距今 > 24h 从列表沉底，
+  编辑自动续期；纯前端过滤（`ARCHIVE_BUFFER_MS`），无新接口——`TournamentView`
+  补 `updatedAt` 字段。
+- **赛事战队管理（波 P33）**：`/admin/tournament-teams` 独立页并入
+  `/admin/tournaments` 双 tab（报名审核/参赛名单）；纯前端路由重组，复用
+  `/api/admin/tournaments` + `/api/admin/registrations`。
+- **旧跳点板拔除（波 P33）**：`GET/POST /api/tournaments/:id/drop-board*`、
+  `POST /api/admin/tournaments/:id/drop-board/reset`、`AuthorizeDropPick`、
+  `service/drop.go`、`httpapi/drop_handlers.go` 整链删除；前端 `DropMap.tsx` +
+  `features/drop/` 删除；`/tournaments/:id/drop` 前端重定向 `#landing`。
+  **表与列保留**：`drop_picks`、`tournaments.drop_map / drop_mode`——历史选点
+  数据零迁移可回查。
+- **post-review 豁免归档（波 P33 补）**：列表过滤 `showFinished = finished ||
+  post-review` 视图——未结算复核对象全是 finished，不豁免会被归档藏掉。

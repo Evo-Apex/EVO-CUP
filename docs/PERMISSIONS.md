@@ -6,6 +6,14 @@
 > **2026-12-15 起取消签到**（维护者定的）：`POST /api/tournaments/:id/checkin` 已删除，报名在开赛前 3 小时截止，房间码只看「已确认 + 开赛前 5 分钟」。下文和签到有关的条目是当时的记录，不再适用。
 >
 > 证据脚本与原始结果：`.tmp/perm42/`（`api-matrix.mjs` / `api-matrix2.mjs` / `browser*.mjs` / `results*.json` / `shots/*.png`，均为 `.gitignore` 内的临时产物）
+>
+> **波 P33 审计补记（2026-12-23）**：本报告是 v12 时点的只读快照，正文不改。现行差异——
+> ① 权限键现值 **33 个 × 5 分组**（备份 / 审计 / 社区治理 / 运营 / 站点），v29 起细分键
+> （applications.review、registrations.manage、users.password、tournaments.create/update/delete、
+> teams.members、news.publish、feedback.read、appeals.read/review、roles.manage 等）已全量入册；
+> ② 正文 `drop.reset` 审计动作与 drop-board 越权条目所指的旧跳点板，代码链已在波 P33 整链拔除
+> （表保留），`landing` 三态是唯一在役落点入口；
+> ③ 签到取消后的房间码校验 = 成员身份 + CONFIRMED + 时间窗三重。
 
 ---
 

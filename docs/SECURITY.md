@@ -4,6 +4,12 @@
 > 代码位置：`backend/internal/httpapi/security.go`、`backend/internal/httpapi/ratelimit.go`、
 > `backend/internal/service/authz.go`、`frontend/nginx.conf`
 > 行为验证：`cd backend && go test ./...`（安全头 / 限流 / 权限三类断言都在里面）
+>
+> **波 P33 审计补记（2026-12-23）**：v10 时点快照，正文不改。现行差异——
+> ① 权限键 33 × 5 分组（见 [PERMISSIONS.md](PERMISSIONS.md) 补记）；
+> ② 旧跳点板 drop-board 路由与 `AuthorizeDropPick` 已整链拔除（波 P33），落点走 `landing` 三态 +
+> advisory lock；③ 注册防刷双闸（验证码 + IP 日配额）与越权测试矩阵仍在役，
+> 后端测试文件现值 88 个。
 
 > **2026-12-15 起取消签到**（维护者定的）：`POST /api/tournaments/:id/checkin` 已删除，报名在开赛前 3 小时截止，房间码只看「已确认 + 开赛前 5 分钟」。下文和签到有关的条目是当时的记录，不再适用。
 

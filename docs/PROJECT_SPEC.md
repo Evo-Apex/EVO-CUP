@@ -1,12 +1,12 @@
-﻿# ApexNexus 项目立项与技术规格书
+# ApexNexus 项目立项与技术规格书
 
 | 项 | 内容 |
 | --- | --- |
-| 项目名称 | ApexNexus（Apex 枢纽） |
-| 文档版本 | v1.0 / 随代码同步 |
-| 状态 | MVP 已落地（前后端可运行，含演示数据） |
+| 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
+| 文档版本 | v34.0.13 / 随代码同步（波 P33 文档审计） |
+| 状态 | 生产运行（evo.apexcup.xyz，v34.0.13）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
-| 部署形态 | Docker Compose（web + api + postgres + redis），全部使用冷门高位端口 |
+| 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
 
 ---
 
@@ -85,13 +85,23 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 34. SEO 审计、robots/sitemap/JSON-LD；自动化 QA 与压测基线。
 35. 参赛/观战分流：观战申请、开赛房间号同步与撤回。
 36. 开源式后台仪表盘与六套有色明暗主题。
+37. 落点系统三态（波 P30 并入赛事页）：ship 自由 / random 游戏内随机 / draft 轮抽；旧独立跳点板整链拔除（波 P33），表保留。
+38. 池化报名与三态审核：报名先进池，赛管圈定正选/候补；通过/退回补充/驳回。
+39. EP 经济闭环：赛事结算、商城兑换、订单履约、永久流水（EP-API / SHOP-API）。
+40. 社区办赛申请与审核（organizer 角色 + 自动建 draft 赛事）。
+41. ELO 双轨 + Overstat 赛果导入（Evo Evaluator v6.0，整场结算一次）。
+42. 判罚/申诉/撤销统一时间线 + 赛后复核（post-review）与社区勋章。
+43. 权限矩阵 33 键 × 5 分组：角色默认 + 按人覆盖，admin 默认全持。
+44. 自更新 Updater（UDS + HMAC，canary 两段式，pg_dump 回滚点）+ GHCR 发布线。
+45. 已结束赛事 24h 归档缓冲（编辑自动续期）+「已结束/待结算」视图豁免。
+46. 赛事战队管理单页双 tab（波 P33）：报名审核/参赛名单，选择框跨页共享。
 
 ### 2.2 后续版本（不在 MVP）
 
-- 赛事审核流（pending → confirmed 人工审核）
-- 战队 Logo/段位截图直传对象存储（OSS / R2）预签名
-- 多裁判协作与操作审计日志
-- 战队 Elo / 赛季积分榜、跨赛事数据看板
+> 波 P33 审计修订：原清单六项里，审核流、审计日志、通知中心、战队 ELO/赛季积分
+> 已全部落地（移入 §2.1 第 37–46 项），只剩下面三项真正未做。
+
+- 战队 Logo / 段位截图直传对象存储（OSS / R2）预签名
 - 微信 / Discord 机器人通知、邮件提醒
 - 移动端 PWA 与推流嵌入
 
@@ -237,6 +247,19 @@ GET /api/tournaments/:id/room-code
 ## 6. 数据模型
 
 > PostgreSQL 16；主键统一 UUID（`text` 兼容），金额/计数使用整型，扩展字段使用 JSONB。
+> 波 P33 审计：`AutoMigrate` 现挂 **53 张表**——本节详述六张核心表，其余按域归类如下：
+>
+> | 域 | 表 |
+> | --- | --- |
+> | 账号与权限 | users · role_definitions · role_permissions · user_permissions · elo_adjustments · elo_histories |
+> | 战队与转会 | teams · team_members · team_invites · team_roster_drafts · transfers · transfer_offers · mercenary_contracts · mercenary_loans · lft_posts |
+> | 赛事与报名 | tournaments · tournament_applications · tournament_team_invites · registrations · matches · match_results · match_legend_picks |
+> | 落点 | landing_picks · landing_progresses · drop_picks（旧跳点板遗存，波 P33 起只留表） |
+> | EP 与商城 | ep_accounts · ep_ledger · shop_* 域 |
+> | 成绩与治理 | overstat_imports · overstat_players · overstat_claims · penalties · appeals · post_reviews · community_medals · metal_medals |
+> | 社区 | news_posts · announcements · hall_posts · hall_comments · hall_likes · casual_votes · feedbacks · feedback_replies · notifications |
+> | 观战与分析 | spectator_applications · analytics_events · settings · audit_logs |
+> | 聊天遗存（波 P33 拔码留表） | chat_messages · chat_mutes · chat_blocklists · chat_moderation_events |
 
 ### 6.1 users
 
@@ -369,7 +392,7 @@ users 1─1 lft_posts ; teams 1─n team_invites n─1 users
 ## 10. 安全设计
 
 - 密码 bcrypt（cost 10），JWT HS256，默认 72h 过期，密钥走环境变量。
-- 房间码：后端四重校验（成员身份 / CONFIRMED / 已签到 / 时间窗），管理员直读。
+- 房间码：后端多重校验（成员身份 / CONFIRMED / 时间窗；签到制 2026-12-15 取消），管理员直读。
 - 邀请码：6 位、字符集去除易混字符（I/O/0/1），唯一索引 + 生成重试。
 - CORS 白名单来自 `CORS_ORIGINS`；所有写操作需 JWT；管理员路由双重中间件。
 - 录分接口仅 admin；提交前校验队伍确属本赛事确认名单，防止跨赛事注入。
@@ -381,36 +404,49 @@ users 1─1 lft_posts ; teams 1─n team_invites n─1 users
 
 ### 11.1 页面
 
+> 波 P33 审计修订：公开 18 页 + 后台 24 页；`/calendar` 独立页并入 `/tournaments`
+> 底部月格（波 P29c，路由保留重定向）；`/lft` 统一重定向 `/hall?type=lfg`。
+
 | 路由 | 页面 | 关键能力 |
 | --- | --- | --- |
 | `/` | 指挥中心 | Hero、LIVE OPS 实时榜、即将开赛、模块介绍、流程 |
-| `/tournaments` | 赛事矩阵 | 状态筛选、名额进度、赛制说明 |
-| `/tournaments/:id` | 赛事详情 | 实时积分榜(SSE)、对局战绩、报名队伍、规则、报名/签到/房间码/海报 |
-| `/calendar` | 作战日历 | 月视图、类型筛选、日程时间线、ICS 导出、我的签到提醒 |
+| `/tournaments` | 赛事矩阵 | 状态筛选、已结束/待结算视图、24h 归档缓冲、底部作战日历月格 |
+| `/tournaments/:id` | 赛事详情 | 实时积分榜(SSE)、对局战绩、报名队伍、落点板（#landing）、房间码、海报 |
+| `/my-tournaments` | 我的赛事 | 登录者的报名/参赛/观战汇总 |
+| `/casual-votes` | 娱乐赛投票 | 场次日程投票 |
 | `/news` `/news/:slug` | 作战资讯 | 置顶、标签筛选、正文、分享、相关阅读 |
-| `/points` | 积分中心 | 总览、排名榜、选手数据 |
-| `/store` `/store/ep` | [EP 商城](EP商城.md) | 赞助品牌、商品、心愿单、兑换、预约、订单与个人 EP 流水 |
-| `/admin/ep` `/admin/shop` | EP 与商城管理 | 独立授权的赛事结算、调账、运营概览、库存与履约 |
-| `/admin` | 管理后台（React 路由） | 看板、资讯、赛事、战队、用户、审计、设置 |
-| `/teams` | 我的战队 | 建队、邀请码入队、阵容卡片 |
-| `/teams/:id` | 战队详情 | 3+1 席位、角色调整、队长转让、移除/退出 |
-| `/lft` | 自由人市场 | 筛选、挂牌、邀请、接受/拒绝 |
-| `/profile` | 个人档案 | EA/Steam/段位/定位/截图/简介 |
-| `/admin` | 裁判台 | 赛程控制、建局、录分、建赛 |
-| `/login` `/register` | 认证 | 双栏品牌页、演示账号填充 |
+| `/points` | 积分中心 | 战队/选手双榜、数据之最、URL 深链 |
+| `/store` `/store/ep` | [EP 商城](EP商城.md) | 商品、心愿单、兑换、预约、订单与个人 EP 流水 |
+| `/teams` `/teams/:id` | 战队 | 建队、邀请码入队、3+1 席位、角色调整、队长转让、赛事战队管理（双 tab） |
+| `/transfers` | 转会大厅 | 最近成功转会、选手池 |
+| `/hall` | 组队大厅 | 招募/求组/素材帖（含原 LFT 挂牌）、点赞与评论 |
+| `/feedback` | 反馈中心 | Bug/功能/作弊提交与状态跟踪 |
+| `/tools` | Apex 工具箱 | 画质/启动项/武器/封禁/服务器 |
+| `/players/:id` | 选手卡片 | 资料、本命传奇、队伍历史、ELO 走势 |
+| `/login` `/register` | 认证 | 双栏品牌页、验证码、演示账号填充 |
+| `/evo/*` `/ember/*` `/apex/*` | 皮肤分发 | 主题落地入口 |
+| `/admin` | 运营总览 | 待办、注册曲线、流量、探针健康（后台 24 页懒加载壳） |
+| `/admin/tournaments` | 赛事管理 | 矩阵 + 战队管理双 tab + 落点 + 复核 |
+| `/admin/ep` `/admin/shop` | EP 与商城管理 | 结算、调账、库存与履约 |
+| `/admin/users` `/admin/teams` | 用户与战队 | 角色/资料/密码重置、代建、批量 |
+| `/admin/elo` | ELO 与赛果 | Overstat 导入、绑定、改分 |
+| `/admin/medals` | 勋章管理 | 金属杯/社区勋章、赛后复核 |
+| `/admin/feedback` `/admin/analytics` | 治理 | 反馈分诊、站点分析看板 |
+| `/admin/settings` `/admin/audit` `/admin/backup` | 站点 | 设置、审计、备份恢复 |
+| `/admin/permissions` `/admin/roles` | 权限 | 33 键矩阵、角色管理 |
+| `/admin/update` | 版本更新 | Updater canary 两段式 |
 
 ### 11.2 设计语言
 
-- 暗黑机甲 / 战术 HUD：`#06070a` 底色、`#0b0d13` 面板、霓虹红 `#ff2e43`、橙 `#ff7a18`、青 `#3ee7e0`。
-- 宽屏密度：主容器 1680px，桌面 12 栏栅格 / 4 列卡片，重要区块全宽出血（bleed），避免左右大片留白。
-- 动效层（ReactBits 风格自研组件）：Aurora 极光背景、Particles 粒子、SpotlightCard 跟随高光、TiltCard 3D 倾斜、CountUp 数字滚动、GradientText 渐变标题（基于 motion）。
-- 多皮肤：`data-skin = apex | ember | evo` 与 `data-mode = dark | light` 组合；所有颜色为 CSS 变量，组件只消费语义 token。
-  - apex：深空黑 + 霓虹红橙，切角 HUD。
-  - ember：暖黑 + 鎏金主色 + 紫红缎带，大圆角与柔和暖光。
-  - evo：纯黑/纯白/Evo 蓝，0 圆角、0 投影、0.571 斜切。
+> 波 P33 审计修订：默认皮肤 EVO（爸爸定的），三皮肤均可切换；字体已换代。
+
+- **EVO（默认）**：深海军石墨（暗）/ 冷纸（亮）双底 + 结构蓝强调；0 圆角、0 投影、0.571 斜切；1680px 容器 + 12 栏栅格。
+- **apex**：深空黑 + 霓虹红橙（`#ff2e43` / `#ff7a18`），切角 HUD、扫描线、辉光。
+- **ember**：暖黑 + 鎏金主色 + 紫红缎带，大圆角与柔和暖光。
+- 三皮肤均支持 `data-mode = dark | light`，全色值 CSS 变量，组件只消费语义 token；偏好本地持久化，后台可锁。
+- 字体：阿里巴巴普惠体 3.0（标题/正文，本地 WOFF2 子集）+ 等宽遥测标签；详见 [FONTS.md](FONTS.md)。
+- 组件语汇：`fx` 动效层（Aurora / Particles / Spotlight / Tilt / CountUp）、名额进度条、赛点脉冲徽章、日历事件色标。
 - 多语言：i18next + 8 套 JSON 资源，`html[lang]` 与本地偏好同步。
-- 字体：Rajdhani（标题/数字）+ JetBrains Mono（编号/遥测）+ Noto Sans SC（正文）。
-- 组件语汇：切角 `clip-notch`、HUD 角标 `hud-frame`、扫描线 `scanline`、网格漂移 `hud-grid`、辉光 `text-glow`。
 - 数据可视化：名额进度条、赛点脉冲徽章、冠军置顶高亮、单局排名/击杀矩阵、日历事件色标。
 
 ---
@@ -453,17 +489,18 @@ docker compose up -d --build
 ### 13.1 自动化测试
 
 ```bash
-cd backend && go test ./...     # scoring 规则 + lobby 名额/递补
+cd backend && go test ./...     # scoring / lobby / EP / 越权矩阵（88 个测试文件）
 cd frontend && npm run build    # tsc --noEmit + vite build
 ```
 
 已覆盖：
 
-- 默认分表 12/9/7/5/4/3/3/2/2/2/1…/0 边界
-- 击杀上限、负击杀/非法名次 clamp、自定义分表补零
-- 同分四级顺位（最高分 → 最高击杀 → 最近一局）
-- 赛点夺冠、吃鸡同时到线不夺冠、夺冠后冻结、局数上限
+- 默认分表 12/9/7/5/4/3/3/2/2/2/1…/0 边界、击杀上限、自定义分表补零
+- 同分四级顺位、赛点夺冠、夺冠冻结、局数上限
 - 内存分配器：容量、幂等、退赛递补、候补移除、Hydrate
+- 越权矩阵（authz 角色 × 端点）、EP 结算集成、evaluator Python 参考比对
+- 前端场景断言：`frontend/shots/verify31/32.mjs`（落点落位、侧栏高亮、归档缓冲、
+  已结束跳转回活）——vite preview + 路由 mock，Playwright msedge
 
 ### 13.2 手工验收（已执行）
 
@@ -486,7 +523,9 @@ cd frontend && npm run build    # tsc --noEmit + vite build
 | M2 | 赛事 / Redis 名额 / 候补 / 签到 / 房间码 | ✅ |
 | M3 | ALGS 计分 / 赛点 / 录分台 / SSE | ✅ |
 | M4 | 战绩海报 / 视觉系统 / 部署 | ✅ |
-| M5 | 对象存储直传、审核流、审计日志、通知 | ⏳ |
+| M5 | 审核流、审计日志、通知中心、ELO 双轨、EP 经济、权限矩阵 | ✅ |
+| M6 | EVO 品牌合并 / 落点三态 / Updater 自更新 / GHCR 发布线 | ✅ |
+| M7 | 对象存储直传、PWA、Discord 机器人通知 | ⏳ |
 
 ---
 
@@ -505,13 +544,16 @@ cd frontend && npm run build    # tsc --noEmit + vite build
 ## 16. 附录：赛事状态机
 
 ```text
-draft ──► registering ──► checkin ──► ongoing ──► finished
-              │              │            │
-              └──────────────┴────────────┴──────► cancelled
+draft ──► registering ──► checkin ──► ongoing ──► finished ──(24h 归档缓冲)──► 沉底
+              │              │            │            │
+              └──────────────┴────────────┴────────────┴──► cancelled
 ```
 
 - `registering → checkin`：到达开赛前 3 小时（报名截止；`checkin` 是旧名，2026-12-15 起取消签到）。
 - `checkin → ongoing`：到达 `starts_at`（T-0），锁定名单。
 - `ongoing → finished`：赛点冠军产生，或积分制打满 `total_matches`；管理员也可手动结束。
 - 任意阶段可 `cancelled`（管理员二次确认）。
+- **归档缓冲（波 P32）**：`finished` 且 `updatedAt` 距今超 24h 从列表沉底；期内任何编辑
+  （updatedAt 续期）重新浮起；「已结束 / 待结算」视图豁免归档（`postReviewSettled`
+  未结算的复核对象全是 finished，不豁免会被藏掉）。
 
