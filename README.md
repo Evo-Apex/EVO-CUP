@@ -33,6 +33,9 @@
 
 <p align="center"><img src="docs/screenshots/home.png" alt="指挥中心首页" width="920"></p>
 
+> 素材拍摄：本地 docker 栈（web :48773 · api :48880）实拍，`frontend/shots/brand-capture.mjs`
+> 一键重拍八镜——admin 镜用 `JWT_SECRET` 自签 owner token 注入 `apexnexus.auth`。
+
 ---
 
 ## ▍ 00 — INDEX 目录
@@ -133,7 +136,7 @@
 
 | 能力 | 说明 |
 | --- | --- |
-| 作战日历 | 月视图展示截止 / 开赛 / 每局时间，登录可只看「我的赛事」，导出 `.ics` |
+| 作战日历 | 赛事页月格日历：截止 / 开赛 / 每局时间一屏排布，右侧近期赛速览，登录可只看「我的赛事」，导出 `.ics` |
 | 作战资讯 | 赛事预告、版本说明与社区规则，置顶与标签筛选 |
 | 反馈中心 | Bug / 功能建议 / 体验问题，后台分诊与状态流转 |
 | 站点分析 | PV/UV、会话、Top 页面与来源，独立看板 |
