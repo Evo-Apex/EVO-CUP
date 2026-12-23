@@ -60,22 +60,7 @@ ALGS 计分、SSE 实时跳分、三态落点板、EP 结算与商城履约—�
 - ELO 双轨：个人 Evaluator 评分 + 赛事准入门槛，圈名单防炸鱼
 - 判罚与申诉统一时间线：取消资格、移出报名、单局置零，可撤销
 
-<p align="center"><img src="docs/screenshots/detail.png" alt="赛事详情：实时积分榜与报名通道" width="900"></p>
-
----
-
-## 运营后台
-
-24 个管理页收进一条左侧导航，从总览待办一路管到权限发放。
-
-- 运营总览：待办赛事、注册曲线、流量与探针健康一屏尽收
-- 赛事战队管理：报名审核与参赛名单同页双 tab，选择框跨页共享
-- EP 结算：按名次与出场比例发放，账户与调整可查可溯
-- 商城管理：目录、订单、履约与兑换码，与 EP 结算分钥授权
-- 权限矩阵页：34 把钥匙逐角色逐人发放，admin 默认全持
-- 版本更新：检查更新 → 开始更新，canary 两段式 + pg_dump 回滚点
-
-<p align="center"><img src="docs/screenshots/admin.png" alt="运营后台总览" width="900"></p>
+<p align="center"><img src="docs/screenshots/points.png" alt="赛事积分中心：战队排名与数据之最" width="900"></p>
 
 ---
 
