@@ -24,7 +24,6 @@ type Service struct {
 	Captcha CaptchaStore
 	// SignupGuard 是「同一 IP 每天最多注册几个账号」的软闸门。
 	SignupGuard              SignupLimiter
-	epManagers, shopManagers map[string]bool
 }
 
 // CaptchaStore 是验证码存储的抽象：内存实现与 Redis 实现都满足它。

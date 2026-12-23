@@ -47,13 +47,6 @@ func (h *permissionHandler) me(c *gin.Context) {
 		return
 	}
 	keys := h.svc.PermissionKeysForUser(user)
-	// 商城权限不加入通用权限目录，避免 admin 自动继承资金与发货权限。
-	if h.svc.CanManageEP(user) {
-		keys = append(keys, "ep.manage")
-	}
-	if h.svc.CanManageShop(user) {
-		keys = append(keys, "shop.manage")
-	}
 	respondOK(c, http.StatusOK, gin.H{
 		"permissions": keys,
 		// rank 与 AuthorizeTargetRank 同一张表：用户页改密码闸门据此

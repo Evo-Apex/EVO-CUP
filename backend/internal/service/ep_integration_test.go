@@ -79,7 +79,6 @@ func TestEPPostgres(t *testing.T) {
 		return u
 	}
 	admin, player := user(t, model.RoleAdmin), user(t, model.RolePlayer)
-	s.SetStoreManagers([]string{admin.ID}, nil)
 	check := func(t *testing.T, err error) {
 		t.Helper()
 		if err != nil {

@@ -78,9 +78,9 @@ func TestShopHTTPPostgres(t *testing.T) {
 		return id, token
 	}
 	managerID, manager := makeUser(model.RoleAdmin)
-	otherID, other := makeUser(model.RoleAdmin)
+	otherID, other := makeUser(model.RoleMaintainer)
 	userID, buyer := makeUser(model.RolePlayer)
-	svc.SetStoreManagers([]string{otherID}, []string{managerID})
+	// other 先以无商城权身份验负例（波 P31 矩阵语义），196 行处经覆盖行发放后成为第二发货人。
 	must(svc.ChangeEPTx(tx, service.EPChange{UserID: userID, Kind: "test", Key: "shop-http", AvailableDelta: 150, Reason: "测试余额"}))
 	send := func(token, method, path, data string, status int) string {
 		t.Helper()
@@ -193,7 +193,7 @@ func TestShopHTTPPostgres(t *testing.T) {
 		t.Fatal("实物订单应返回原赞助商快照，并隐藏收货信息")
 	}
 	must(json.Unmarshal([]byte(res), &out))
-	svc.SetStoreManagers(nil, []string{managerID, otherID})
+	must(tx.Create(&model.UserPermission{UserID: otherID, Permission: "shop.manage", Allowed: true}).Error)
 	path := "/admin/shop/orders/" + out.Data.ID
 	send(manager, "GET", path+"/shipping", "", 409)
 	send(manager, "POST", path+"/ship", `{"carrier":"演示","tracking":"DEMO"}`, 409)

@@ -74,8 +74,9 @@ func TestEPHTTPPostgres(t *testing.T) {
 	}
 	admin, adminToken := create(model.RoleAdmin)
 	player, playerToken := create(model.RolePlayer)
-	other, otherToken := create(model.RoleAdmin)
-	s.SetStoreManagers([]string{admin}, []string{other})
+	other, otherToken := create(model.RoleMaintainer)
+	// other：持有 shop.manage 而无 ep.manage 的分权样本（波 P31 覆盖行口径）——EP 面 403 负例主角。
+	check(tx.Create(&model.UserPermission{UserID: other, Permission: "shop.manage", Allowed: true}).Error)
 	event, err := service.SeedEPDemoTournament(s, player)
 	check(err)
 	const events = "/api/admin/ep/tournaments"

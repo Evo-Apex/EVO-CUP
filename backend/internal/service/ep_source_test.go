@@ -38,7 +38,6 @@ func TestEPSettledSource(t *testing.T) {
 	player := &model.User{ID: uuid.NewString(), Role: model.RolePlayer, Username: "player", Email: "player@example.invalid", PasswordHash: "disabled"}
 	check(db.Create(admin).Error)
 	check(db.Create(player).Error)
-	s.SetStoreManagers([]string{admin.ID}, nil)
 	id, err := SeedEPDemoTournament(s, player.ID)
 	check(err)
 	var imp model.OverstatImport

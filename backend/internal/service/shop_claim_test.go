@@ -10,16 +10,24 @@ import (
 	"github.com/google/uuid"
 )
 
+// secondShipper / thirdShipper：两名非 admin 发货员，商城权经个人覆盖行发放
+// （波 P31——env 名单退役后，「谁在管发货」就是 user_permissions 表里的行）。
 func (f *shopFixture) secondShipper() *model.User {
 	manager := f.user(0)
-	f.must(f.DB.Model(manager).Update("role", model.RoleAdmin).Error)
-	f.SetStoreManagers(nil, []string{f.admin.ID, manager.ID})
+	f.grantShop(manager)
 	return manager
+}
+
+func (f *shopFixture) thirdShipper() *model.User {
+	shipper := f.user(1)
+	f.grantShop(shipper)
+	return shipper
 }
 
 func TestShopPostgresShippingClaim(t *testing.T) {
 	f := shopFixtureFor(t, true)
 	admin, other := f.admin, f.secondShipper()
+	third := f.thirdShipper()
 	user := f.user(100)
 	in := shopPurchase(f.product("claim", model.ShopPhysical, 1))
 	order, err := f.CreateShopOrder(user, in)
@@ -44,7 +52,7 @@ func TestShopPostgresShippingClaim(t *testing.T) {
 	start := make(chan struct{})
 	results := make(chan attempt, 12)
 	for i := 0; i < cap(results); i++ {
-		actor := []*model.User{admin, other}[i%2]
+		actor := []*model.User{other, third}[i%2]
 		go func() {
 			<-start
 			claim, err := f.ClaimShopOrder(actor, id, nil)
@@ -131,7 +139,7 @@ func TestShopPostgresShippingClaim(t *testing.T) {
 	_, err = f.ShipShopOrder(winner, id, ShopDispatch{ClaimID: next, Carrier: "测试快递", Tracking: "DEMO"})
 	f.expect(err, 403)
 	f.must(f.DB.Model(&model.User{}).Where("id=?", winner.ID).Update("status", "active").Error)
-	f.SetStoreManagers(nil, []string{loser.ID})
+	f.revokeShop(winner)
 	_, err = f.ShopShipping(winner, id)
 	f.expect(err, 403)
 	_, err = f.ClaimShopOrder(loser, id, nil)
@@ -148,7 +156,7 @@ func TestShopPostgresShippingClaim(t *testing.T) {
 	if transfer == next || transfer == "" {
 		t.Fatal("未重置领取编号")
 	}
-	f.SetStoreManagers(nil, []string{winner.ID, loser.ID})
+	f.grantShop(winner)
 	dispatch.ClaimID = next
 	_, err = f.ShipShopOrder(winner, id, dispatch)
 	f.expect(err, 409)

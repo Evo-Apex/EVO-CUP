@@ -66,7 +66,7 @@ func TestPermissionCatalogShape(t *testing.T) {
 		}
 	}
 
-	// 34 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
+	// 36 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
 	keys := []string{
 		PermRegistrationsManage, PermUsersPassword,
 		PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete,
@@ -76,6 +76,7 @@ func TestPermissionCatalogShape(t *testing.T) {
 		PermUpdateManage,
 		PermSettingsManage, PermPermissionsManage, PermThemeManage,
 		PermAnalyticsRead, PermUsersManage, PermTeamsManage, PermTournamentsManage, PermEloManage,
+		PermEPManage, PermShopManage,
 		PermNewsManage, PermFeedbackManage, PermAppealsManage,
 		PermApplicationsReview, PermAnnouncementsManage,
 		PermCaptainTournamentsCreate, PermCaptainTournamentsManage, PermCasualVotesManage,

@@ -11,7 +11,6 @@ import (
 type Config struct {
 	Port                         string
 	BindHost                     string
-	EPManagerIDs, ShopManagerIDs []string
 	DatabaseURL                  string
 	RedisURL                     string
 	JWTSecret                    string
@@ -88,8 +87,6 @@ func Load() Config {
 	return Config{
 		Port:           env("PORT", "48880"),
 		BindHost:       env("BIND_HOST", ""),
-		EPManagerIDs:   splitCSV(os.Getenv("EP_MANAGER_IDS")),
-		ShopManagerIDs: splitCSV(os.Getenv("SHOP_MANAGER_IDS")),
 		DatabaseURL:    env("DATABASE_URL", "postgres://apex:apex@localhost:48532/apexnexus?sslmode=disable"),
 		RedisURL:       redisURL,
 		JWTSecret:      env("JWT_SECRET", "apexnexus-dev-secret"),

@@ -103,7 +103,9 @@ func TestEPAdminRights(t *testing.T) {
 	s := &Service{}
 	admin := &model.User{ID: "u", Role: model.RoleAdmin}
 	player := &model.User{ID: "p", Role: model.RolePlayer}
-	for _, u := range []*model.User{nil, admin, player} {
+	// 波 P31：admin 经角色矩阵默认持权、过闸进入查询（nil-DB 下是事务炸点，
+	// 不再是 403 受试者）；未登录与玩家仍在闸门处 403。
+	for _, u := range []*model.User{nil, player} {
 		if _, err := s.AdjustEP(u, EPAdjustment{}); AsAppError(err).Status != 403 {
 			t.Errorf("手动操作越权")
 		}
@@ -114,7 +116,7 @@ func TestEPAdminRights(t *testing.T) {
 			t.Errorf("结算确认越权")
 		}
 	}
-	if _, err := s.EPHistory(admin, player.ID, 1, 0); AsAppError(err).Status != 403 {
-		t.Errorf("查询他人流水越权")
+	if _, err := s.EPHistory(player, admin.ID, 1, 0); AsAppError(err).Status != 403 {
+		t.Errorf("无 ep.manage 的用户查他人流水越权")
 	}
 }

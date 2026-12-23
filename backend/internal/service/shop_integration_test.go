@@ -102,10 +102,19 @@ func shopFixtureFor(t *testing.T, fromSQL bool) *shopFixture {
 	f.admin = f.user(0)
 	f.admin.Role = model.RoleAdmin
 	f.must(f.DB.Model(f.admin).Update("role", model.RoleAdmin).Error)
-	f.SetStoreManagers(nil, []string{f.admin.ID})
 	_, err := f.SaveShopBrand(f.admin, model.ShopBrand{ID: "evo", Name: "模拟品牌", Active: true})
 	f.must(err)
 	return f
+}
+
+// grantShop / revokeShop 是波 P31 的商城授权发收口：个人抽屉同款
+// user_permissions 覆盖行——发货员场景（多客服分单、停用后回收）用它表达。
+func (f *shopFixture) grantShop(u *model.User) {
+	f.must(f.DB.Create(&model.UserPermission{UserID: u.ID, Permission: PermShopManage, Allowed: true}).Error)
+}
+
+func (f *shopFixture) revokeShop(u *model.User) {
+	f.must(f.DB.Where("user_id = ? AND permission = ?", u.ID, PermShopManage).Delete(&model.UserPermission{}).Error)
 }
 
 func (f *shopFixture) must(err error) {

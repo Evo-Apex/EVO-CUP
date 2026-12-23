@@ -16,7 +16,6 @@ func epDeletionFixture(t *testing.T) *shopFixture {
 	f := shopFixtureFor(t, false)
 	f.must(database.Migrate(f.DB))
 	f.Alloc = lobby.NewMemory()
-	f.SetStoreManagers([]string{f.admin.ID}, []string{f.admin.ID})
 	return f
 }
 

@@ -77,6 +77,13 @@ const (
 	PermCaptainTournamentsManage = "captain.tournaments.manage"
 	// PermEloManage 允许导入 Overstat 赛果、绑定选手账号、手动改 ELO。
 	PermEloManage          = "elo.manage"
+	// PermEPManage 是 EP 赛事通行证管理面的闸门：结算 / 统计 / 删除 / 后台页。
+	// EP 与商城分两把钥匙：结算管账本，履约管发货与兑换码，爆炸半径不同。
+	// 波 P31 起走权限矩阵（admin 默认全 true、矩阵页可逐角色逐人发放），
+	// EP_MANAGER_IDS env 白名单降级为引导兜底（见 store_access.go）。
+	PermEPManage = "ep.manage"
+	// PermShopManage 是商城管理面（目录 / 订单 / 履约）的闸门，与 EP 分开授权。
+	PermShopManage = "shop.manage"
 	PermApplicationsReview = "applications.review"
 	// PermNewsPublish 允许发布 / 下架资讯（含草稿流转）。
 	PermNewsPublish = "news.publish"
@@ -167,6 +174,8 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermRegistrationsManage, Label: "报名管理", Group: permissionGroupOps},
 	{Key: PermApplicationsReview, Label: "办赛申请审核", Group: permissionGroupCommunity},
 	{Key: PermEloManage, Label: "ELO 和赛果导入", Group: permissionGroupOps},
+	{Key: PermEPManage, Label: "EP 结算管理", Group: permissionGroupOps},
+	{Key: PermShopManage, Label: "商城管理", Group: permissionGroupOps},
 	{Key: PermNewsPublish, Label: "发布资讯", Group: permissionGroupOps},
 	{Key: PermNewsManage, Label: "资讯管理（旧版）", Group: permissionGroupOps},
 	{Key: PermAnnouncementsManage, Label: "公告管理", Group: permissionGroupOps},

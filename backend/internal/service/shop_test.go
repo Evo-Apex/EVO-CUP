@@ -99,16 +99,22 @@ func TestShopShippingValidation(t *testing.T) {
 
 func TestShopManagerGrantsAreSeparate(t *testing.T) {
 	svc := &Service{}
-	actor := &model.User{ID: "admin", Role: model.RoleAdmin}
-	svc.SetStoreManagers([]string{"admin"}, nil)
-	if _, err := svc.ShopAdmin(actor); AsAppError(err).Status != 403 {
-		t.Fatal("EP 管理权限不应自动取得商城权限")
+	// 波 P31：两键进权限矩阵——admin 默认全 true 即持有两把钥匙；
+	// 「EP 有、商城没有」的分权由矩阵页 / 个人抽屉的覆盖行表达
+	// （见 httpapi/shop_handlers_test 的 user_permissions 发放）。
+	admin := &model.User{ID: "admin", Role: model.RoleAdmin}
+	if !svc.CanManageEP(admin) || !svc.CanManageShop(admin) {
+		t.Fatal("admin 应经角色默认矩阵持有两把钥匙")
 	}
-	if _, err := svc.SaveShopBrand(actor, model.ShopBrand{}); AsAppError(err).Status != 403 {
-		t.Fatal("普通管理员不可改商品")
+	player := &model.User{ID: "player", Role: model.RolePlayer}
+	if _, err := svc.ShopAdmin(player); AsAppError(err).Status != 403 {
+		t.Fatal("普通玩家不应进入商城管理")
 	}
-	if _, err := svc.ShopShipping(actor, "x"); AsAppError(err).Status != 403 {
-		t.Fatal("普通管理员不可看收货地址")
+	if _, err := svc.SaveShopBrand(player, model.ShopBrand{}); AsAppError(err).Status != 403 {
+		t.Fatal("普通玩家不可改商品")
+	}
+	if _, err := svc.ShopShipping(player, "x"); AsAppError(err).Status != 403 {
+		t.Fatal("普通玩家不可看收货地址")
 	}
 }
 

@@ -71,7 +71,6 @@ func main() {
 	alloc := buildAllocator(cfg)
 	hub := events.NewHub()
 	svc := service.New(db, alloc, hub, cfg.JWTSecret)
-	svc.SetStoreManagers(cfg.EPManagerIDs, cfg.ShopManagerIDs)
 
 	// v33 · C6：内置角色定义行补种。只补「查无此 key」的行（活行与墓碑都算有），
 	// 不覆盖后台的编辑；失败只日志，roleDefinition 会落回代码合成定义。

@@ -10,10 +10,14 @@ import (
 
 func TestEPStatsAccess(t *testing.T) {
 	s := &Service{}
-	s.SetStoreManagers([]string{"player"}, []string{"shop"})
-	for _, actor := range []*model.User{nil, {ID: "player", Role: model.RolePlayer}, {ID: "shop", Role: model.RoleAdmin}} {
+	// 波 P31：admin 经角色默认矩阵持有 ep.manage（短路直出，不查库）；
+	// 未登录与普通玩家在闸门处 403，走不到查询。
+	if !s.CanManageEP(&model.User{ID: "shop", Role: model.RoleAdmin}) {
+		t.Fatal("admin 应经角色矩阵持有 EP 管理权")
+	}
+	for _, actor := range []*model.User{nil, {ID: "player", Role: model.RolePlayer}} {
 		if stats, err := s.EPStats(actor); stats != nil || err == nil || AsAppError(err).Status != 403 {
-			t.Fatal("仅在 EP 名单内的管理员能查概览")
+			t.Fatal("仅持有 ep.manage 的角色能查概览")
 		}
 	}
 }
@@ -34,7 +38,6 @@ func TestEPStatsPostgres(t *testing.T) {
 		return u
 	}
 	admin, player := user(model.RoleAdmin), user(model.RolePlayer)
-	s.SetStoreManagers([]string{admin.ID}, nil)
 	check := func(want EPStats) {
 		t.Helper()
 		got, err := s.EPStats(admin)

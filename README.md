@@ -223,7 +223,7 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 | --- | --- | --- |
 | 核心 | `DATABASE_URL` · `REDIS_URL` · `JWT_SECRET` · `CORS_ORIGINS` | 连接与鉴权 |
 | 安全 | `RATE_LIMIT_ENABLED` · `SIGNUP_DAILY_LIMIT` · `CAPTCHA_DEV_CODE` | 限流 / 注册防刷（dev 验证码答案，生产留空） |
-| 经济 | `EP_MANAGER_IDS` · `SHOP_MANAGER_IDS` | EP / 商城管理功能的管理员 UUID（留空关闭） |
+| 经济 | — | EP / 商城管理权走权限矩阵（`ep.manage` / `shop.manage`，后台「权限」页发放，admin 默认持有） |
 | 发布 | `API_IMAGE` · `WEB_IMAGE` · `PREV_API_IMAGE` · `PREV_WEB_IMAGE` · `GHCR_OWNER` | 镜像指针与回滚锚点 |
 | Updater | `UPDATER_SOCKET` · `UPDATE_HMAC_SECRET` · `APP_VERSION` · `GIT_SHA` | socket 路径与签名密钥 |
 

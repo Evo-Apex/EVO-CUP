@@ -6,21 +6,26 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 )
 
-func TestStoreManagersFailClosed(t *testing.T) {
+// TestStoreAccessMatrixGates 是波 P31 的授权口径单测：EP / 商城两键走权限
+// 矩阵，不再有 env 白名单。纯逻辑路径（&Service{} 不接库）——
+// PermissionsForUser 对 admin 短路直出角色默认矩阵，对非 admin 走
+// nil-DB 分支只回角色列，两边都不碰数据库。
+func TestStoreAccessMatrixGates(t *testing.T) {
 	s := new(Service)
-	ep := &model.User{ID: "a", Role: model.RoleAdmin}
-	shop := &model.User{ID: "b", Role: model.RoleAdmin}
-	if s.CanManageEP(ep) || s.CanManageShop(shop) {
-		t.Fatal("空配置不能给普通管理员授予商城或 EP 权限")
+
+	// admin 默认矩阵全 true：部署即得两把钥匙，零配置。
+	admin := &model.User{ID: "a", Role: model.RoleAdmin}
+	if !s.CanManageEP(admin) || !s.CanManageShop(admin) {
+		t.Fatal("admin 应经角色默认矩阵持有 ep.manage 与 shop.manage")
 	}
-	s.SetStoreManagers([]string{" a ", ""}, []string{"b"})
-	if !s.CanManageEP(ep) || s.CanManageShop(ep) || !s.CanManageShop(shop) || s.CanManageEP(shop) {
-		t.Fatal("EP 和商城权限须独立")
-	}
-	ep.Role, shop.Role = model.RolePlayer, model.RoleMaintainer
-	for _, u := range []*model.User{nil, ep, shop, {Role: model.RoleAdmin}} {
+
+	// 其余内置角色：两键要经矩阵页逐角色勾选或个人抽屉逐人发放才生效。
+	player := &model.User{ID: "p", Role: model.RolePlayer}
+	maintainer := &model.User{ID: "m", Role: model.RoleMaintainer}
+	organizer := &model.User{ID: "o", Role: model.RoleOrganizer}
+	for _, u := range []*model.User{nil, player, maintainer, organizer} {
 		if s.CanManageEP(u) || s.CanManageShop(u) {
-			t.Fatal("未登录、空 ID 和降级用户均不可操作")
+			t.Fatal("未登录与未发放的非 admin 角色不得管理 EP / 商城")
 		}
 	}
 }
