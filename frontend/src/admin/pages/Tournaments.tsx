@@ -24,7 +24,7 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -37,6 +37,7 @@ import { TeamLogo, TournamentStatusBadge } from "@/components/hud";
 import { ScoreEntryPanel } from "@/features/admin/ScoreEntryPanel";
 import { AdminStatsStrip } from "@/admin/components/AdminStats";
 import { TeamManageDialog } from "@/admin/components/TeamManageDialog";
+import { postReviewUrl, supportsPostReview } from "../components/tournamentSelection";
 import {
   TOURNAMENT_KINDS,
   TOURNAMENT_MODES,
@@ -54,7 +55,7 @@ import {
   landingSettingOf,
   type LandingSetting,
 } from "@/features/landing/LandingSettingField";
-import { rewardsLocked } from "@/features/tournament/rewards";
+import { EP_MODE_HINT, rewardsLocked, supportsEP } from "@/features/tournament/rewards";
 import { api, qk } from "@/lib/api";
 import { formatDateTime, statusLabel } from "@/lib/format";
 import { mapOptionsForMode } from "@/lib/maps";
@@ -275,6 +276,7 @@ const createSchema = z
     mercenaryEnabled: z.boolean(),
     reviewRequired: z.boolean(),
     metalExemptionEnabled: z.boolean(),
+    greenExemptionEnabled: z.boolean(),
     /** 报名关闭方式（波 P16）：fill 报满即停 / deadline 截止时间。 */
     registrationMode: z.enum(["fill", "deadline"]),
     /** 显式报名截止时间（波 P16）：空串 = 开赛前 3 小时。 */
@@ -372,6 +374,7 @@ const editSchema = z
     mercenaryEnabled: z.boolean(),
     reviewRequired: z.boolean(),
     metalExemptionEnabled: z.boolean(),
+    greenExemptionEnabled: z.boolean(),
     registrationMode: z.enum(["fill", "deadline"]),
     registrationDeadline: z.string(),
     kind: z.enum(["official", "community"]),
@@ -495,6 +498,7 @@ interface EditSnapshot {
   mercenaryEnabled: boolean;
   reviewRequired: boolean;
   metalExemptionEnabled: boolean;
+  greenExemptionEnabled: boolean;
   registrationMode: "fill" | "deadline";
   registrationDeadline: string;
   startsAtLocal: string;
@@ -517,6 +521,7 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
     mercenaryEnabled: tournament?.mercenaryEnabled ?? false,
     reviewRequired: tournament?.reviewRequired ?? false,
     metalExemptionEnabled: tournament?.metalExemptionEnabled ?? false,
+    greenExemptionEnabled: tournament?.greenExemptionEnabled ?? false,
     registrationMode: tournament?.registrationMode ?? "fill",
     registrationDeadline: tournament?.registrationDeadline
       ? toLocalInput(new Date(tournament.registrationDeadline))
@@ -545,6 +550,7 @@ function buildCreateDefaults(): CreateValues {
     mercenaryEnabled: false,
     reviewRequired: false,
     metalExemptionEnabled: false,
+    greenExemptionEnabled: false,
     registrationMode: "fill",
     registrationDeadline: "",
     matchPointThreshold: DEFAULT_MATCH_POINT_THRESHOLD,
@@ -579,6 +585,7 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
     mercenaryEnabled: snapshot.mercenaryEnabled,
     reviewRequired: snapshot.reviewRequired,
     metalExemptionEnabled: snapshot.metalExemptionEnabled,
+    greenExemptionEnabled: snapshot.greenExemptionEnabled,
     registrationMode: snapshot.registrationMode,
     registrationDeadline: snapshot.registrationDeadline,
     kind: snapshot.kind === "official" ? "official" : "community",
@@ -616,24 +623,33 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
   };
 }
 
-type ReviewFields = Pick<CreateValues, "reviewRequired" | "metalExemptionEnabled">;
+type ReviewFields = Pick<CreateValues, "reviewRequired" | "metalExemptionEnabled" | "greenExemptionEnabled">;
 
 function RegistrationReviewFields({
   officialTeams,
   reviewRequired,
   metalExemptionEnabled,
+  greenExemptionEnabled,
+  evoCup,
+  unrestricted,
   setValue,
 }: ReviewFields & {
   officialTeams: boolean;
+  evoCup: boolean;
+  unrestricted: boolean;
   setValue: (name: keyof ReviewFields, value: boolean, options: SetValueConfig) => void;
 }) {
   const available = officialTeams && reviewRequired;
+  const greenAvailable = available && evoCup && unrestricted && !metalExemptionEnabled;
   // 切回官方战队赛或重新开启审核后，需由赛管再次明确开启免审。
   useEffect(() => {
     if (!available && metalExemptionEnabled) {
       setValue("metalExemptionEnabled", false, { shouldDirty: true });
     }
-  }, [available, metalExemptionEnabled, setValue]);
+    if (!greenAvailable && greenExemptionEnabled) {
+      setValue("greenExemptionEnabled", false, { shouldDirty: true });
+    }
+  }, [available, greenAvailable, metalExemptionEnabled, greenExemptionEnabled, setValue]);
 
   return (
     <div className="border border-line/70 bg-panel-2/40">
@@ -657,24 +673,51 @@ function RegistrationReviewFields({
       {officialTeams && (
         <label className={cn(
           "ml-4 flex items-start gap-2.5 border-t border-line/70 px-4 py-2.5",
-          available ? "cursor-pointer" : "cursor-not-allowed",
+          greenAvailable ? "cursor-pointer" : "cursor-not-allowed",
+        )}>
+          <input
+            type="checkbox"
+            name="greenExemptionEnabled"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
+            checked={greenAvailable && greenExemptionEnabled}
+            disabled={!greenAvailable}
+            onChange={(event) => setValue("greenExemptionEnabled", event.target.checked, { shouldDirty: true })}
+          />
+          <span className="min-w-0">
+            <span className={cn("block text-[13px] font-medium", greenAvailable ? "text-ink" : "text-muted")}>
+              绿玩免审
+            </span>
+            <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+              {!available ? "请先启用报名审核。"
+                : !evoCup ? "仅限 EVO CUP 常规系列赛，请先选择 EVO CUP 品牌。"
+                : !unrestricted ? "本场设有参赛门槛，不能启用绿玩免审。"
+                : metalExemptionEnabled ? "请先关闭金属杯免审。"
+                : "勾选即确认本场为无段位限制的 EVO 常规系列赛。报名阵容（含替补和雇佣兵）全员持有绿玩勋章才会自动过审，正选由赛管确定。"}
+            </span>
+          </span>
+        </label>
+      )}
+      {officialTeams && (
+        <label className={cn(
+          "ml-4 flex items-start gap-2.5 border-t border-line/70 px-4 py-2.5",
+          available && !greenExemptionEnabled ? "cursor-pointer" : "cursor-not-allowed",
         )}>
           <input
             type="checkbox"
             name="metalExemptionEnabled"
             className="mt-0.5 h-4 w-4 shrink-0 accent-[color:var(--accent)]"
             checked={available && metalExemptionEnabled}
-            disabled={!available}
+            disabled={!available || greenExemptionEnabled}
             onChange={(event) => setValue("metalExemptionEnabled", event.target.checked, { shouldDirty: true })}
           />
           <span className="min-w-0">
-            <span className={cn("block text-[13px] font-medium", available ? "text-ink" : "text-muted")}>
+            <span className={cn("block text-[13px] font-medium", available && !greenExemptionEnabled ? "text-ink" : "text-muted")}>
               金属杯免审
             </span>
             <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
-              {available ? (
+              {greenExemptionEnabled ? "请先关闭绿玩免审。" : available ? (
                 <>
-                  本场报名阵容全员有免审资格时自动通过审核，仍需赛管勾选正选。
+                  本场报名阵容全员有金属杯免审资格时自动通过审核，仍需赛管勾选正选。
                   <span className="block">只复核未获免审的选手。计入本场替补和雇佣兵，未报名本场的队员不计入。</span>
                 </>
               ) : "请先启用报名审核。"}
@@ -768,6 +811,7 @@ function NewTournamentDialog({
       mercenaryEnabled: boolean;
       reviewRequired: boolean;
       metalExemptionEnabled: boolean;
+      greenExemptionEnabled: boolean;
       registrationMode: "fill" | "deadline";
       registrationDeadline?: string;
       matchPointThreshold?: number;
@@ -801,6 +845,11 @@ function NewTournamentDialog({
 
   const submitForm = handleSubmit((values) => {
     if (!rewardsForm.validate()) return;
+    if (rewardsForm.type === "evo_points" && !supportsEP(values.mode)) {
+      toast.error(EP_MODE_HINT);
+      document.getElementById("nt-reward")?.focus();
+      return;
+    }
     const description = values.description.trim();
     const roomCode = values.roomCode.trim();
     mutation.mutate({
@@ -818,6 +867,7 @@ function NewTournamentDialog({
       mercenaryEnabled: values.mercenaryEnabled,
       reviewRequired: values.reviewRequired,
       metalExemptionEnabled: values.metalExemptionEnabled,
+      greenExemptionEnabled: values.greenExemptionEnabled,
       registrationMode: values.registrationMode,
       ...(values.registrationDeadline
         ? { registrationDeadline: new Date(values.registrationDeadline).toISOString() }
@@ -1238,7 +1288,7 @@ function NewTournamentDialog({
           error={errors.captainQqGroup?.message}
         />
 
-        <RewardsEditor id="nt-reward" form={rewardsForm} />
+        <RewardsEditor id="nt-reward" form={rewardsForm} mode={mode} />
 
         {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
         {mode === "battle_royale" ? (
@@ -1279,6 +1329,9 @@ function NewTournamentDialog({
           officialTeams={watch("kind") === "official" && watch("entryMode") === "teams"}
           reviewRequired={watch("reviewRequired")}
           metalExemptionEnabled={watch("metalExemptionEnabled")}
+          greenExemptionEnabled={watch("greenExemptionEnabled")}
+          evoCup={watch("brand") === "evo-cup"}
+          unrestricted={!watch("entryElo").limited}
           setValue={setValue}
         />
 
@@ -1350,6 +1403,11 @@ function EditTournamentDialog({
       api.patch<TournamentView>(`/admin/tournaments/${vars.id}`, vars.payload),
     onSuccess: (saved) => {
       toast.success(`《${saved.title}》已更新`);
+      if (Boolean(tournament?.greenExemptionEnabled) !== Boolean(saved.greenExemptionEnabled)) {
+        void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
+        void queryClient.invalidateQueries({ queryKey: ["admin", "admin-registrations"] });
+        void queryClient.invalidateQueries({ queryKey: ["admin", "team-roster", saved.id] });
+      }
       void queryClient.invalidateQueries({ queryKey: ["admin", "tournaments"] });
       // 公共赛事列表的缓存键是 ["tournaments", 「status/kind 组合」]，
       // 用前缀 ["tournaments"] 失效才能一次刷掉所有筛选组合（含 ?kind=）。
@@ -1367,6 +1425,15 @@ function EditTournamentDialog({
     if (!rewardLocked && !rewardsForm.validate()) return;
     // 全字段可选：只提交真正改过的，避免回写把进行中赛事的时间/状态撞到校验上
     const original = snapshotOf(tournament);
+    const publishing = tournament.status === "draft" && values.status && values.status !== "cancelled";
+    if (
+      rewardsForm.type === "evo_points" && !supportsEP(values.mode) &&
+      (publishing || values.mode !== original.mode || tournament.rewardType !== rewardsForm.type)
+    ) {
+      toast.error(EP_MODE_HINT);
+      document.getElementById(rewardLocked ? "et-mode" : "et-reward")?.focus();
+      return;
+    }
     const payload: Record<string, unknown> = {};
     if (values.title.trim() !== original.title) payload.title = values.title.trim();
     if (values.brand !== original.brand) payload.brand = values.brand;
@@ -1385,6 +1452,9 @@ function EditTournamentDialog({
     }
     if (values.reviewRequired !== original.reviewRequired) {
       payload.reviewRequired = values.reviewRequired;
+    }
+    if (values.greenExemptionEnabled !== original.greenExemptionEnabled) {
+      payload.greenExemptionEnabled = values.greenExemptionEnabled;
     }
     if (values.metalExemptionEnabled !== original.metalExemptionEnabled) {
       payload.metalExemptionEnabled = values.metalExemptionEnabled;
@@ -1892,7 +1962,7 @@ function EditTournamentDialog({
           error={errors.captainQqGroup?.message}
         />
 
-        <RewardsEditor id="et-reward" form={rewardsForm} locked={rewardLocked} />
+        <RewardsEditor id="et-reward" form={rewardsForm} mode={mode} locked={rewardLocked} />
 
         <EloSettingField
           id="et-elo-weight"
@@ -1923,8 +1993,18 @@ function EditTournamentDialog({
           officialTeams={watch("kind") === "official" && watch("entryMode") === "teams"}
           reviewRequired={watch("reviewRequired")}
           metalExemptionEnabled={watch("metalExemptionEnabled")}
+          greenExemptionEnabled={watch("greenExemptionEnabled")}
+          evoCup={watch("brand") === "evo-cup"}
+          unrestricted={!watch("entryElo").limited}
           setValue={setValue}
         />
+
+        {tournament?.greenExemptionEnabled && !watch("greenExemptionEnabled") &&
+          !tournament.rosterPublished && (tournament.status === "registering" || tournament.status === "checkin") && (
+            <p role="status" className="border border-line bg-panel-2 px-4 py-2 text-xs leading-relaxed text-ink">
+              保存后将关闭绿玩免审。本场依靠绿玩自动过审的战队将退回待审，人工审核结果保留。
+            </p>
+          )}
 
         {/* 波 P11：落点是大逃杀概念——娱乐 / 竞技场不显示落点设置。 */}
         {mode === "battle_royale" ? (
@@ -1939,7 +2019,7 @@ function EditTournamentDialog({
         ) : null}
 
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-          只提交改动过的字段 · PATCH /api/admin/tournaments/:id
+          仅保存本次修改的内容
         </p>
       </form>
     </Dialog>
@@ -2075,6 +2155,7 @@ function CloneTournamentDialog({
         <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           复制赛制、模式、参赛门槛、奖励和跳点等设置。报名名单、对局和已录成绩不会复制。队长 QQ 群号请在新赛事中另行填写。
           {tournament?.metalExemptionEnabled && "新赛事默认关闭金属杯免审。"}
+          {tournament?.greenExemptionEnabled && "新赛事默认关闭绿玩免审。"}
         </p>
       </form>
     </Dialog>
@@ -2423,12 +2504,20 @@ function BulkDeleteTournamentsDialog({
 
 export const TeamManagementAccess = createContext(false);
 
-export default function Tournaments() {
+export default function Tournaments({ canPostReview }: { canPostReview: boolean }) {
   const canManageTeams = useContext(TeamManagementAccess);
   const queryClient = useQueryClient();
 
   const [keyword, setKeyword] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("status");
+  const statusFilter = requested && (requested !== "post-review" || canPostReview) ? requested : "all";
+  function setStatusFilter(value: string) {
+    const next = new URLSearchParams(params);
+    if (value === "all") next.delete("status");
+    else next.set("status", value);
+    setParams(next, { replace: true });
+  }
   // 波 P11：默认只看官方赛事，社区 / 全部手动切。
   const [kindFilter, setKindFilter] = useState<string>("official");
   const [createOpen, setCreateOpen] = useState(false);
@@ -2475,7 +2564,9 @@ export default function Tournaments() {
   const filtered = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
     return tournaments.filter((item) => {
-      if (statusFilter !== "all" && item.status !== statusFilter) return false;
+      if (statusFilter === "post-review") {
+        if (!supportsPostReview(item) || item.postReviewSettled) return false;
+      } else if (statusFilter !== "all" && item.status !== statusFilter) return false;
       if (kindFilter !== "all" && item.kind !== kindFilter) return false;
       if (!needle) return true;
       return (
@@ -2555,7 +2646,7 @@ export default function Tournaments() {
       <PageHeader
         eyebrow="admin / event ops"
         title="赛事管理"
-        description="建赛、下发房间码与逐局录分，操作写入审计流水。"
+        description="选择赛事查看报名和参赛名单，完赛后核对出场记录并结算。"
         actions={
           <>
             <Badge tone="ion" className="gap-1.5">
@@ -2628,6 +2719,7 @@ export default function Tournaments() {
               className="h-9 text-[13px]"
             >
               <option value="all">全部</option>
+              {canPostReview && <option value="post-review">待结算</option>}
               {statusOptions.map((status) => (
                 <option key={status} value={status}>
                   {statusLabel(status)}
@@ -2731,6 +2823,14 @@ export default function Tournaments() {
                       {/* 每队人数已固定 3 人：这里只做静态展示，不再可编辑 */}
                       <span>{LOCKED_TEAM_SIZE} 人/队</span>
                     </div>
+                    {canPostReview && supportsPostReview(tournament) && (
+                      <Link to={postReviewUrl(tournament.id)}
+                        aria-label={`赛后复核《${tournament.title}》`}
+                        className="mt-1 inline-flex min-h-8 items-center gap-1.5 text-sm font-semibold text-ion hover:underline focus-visible:outline-2 focus-visible:outline-ember">
+                        <ListChecks className="size-4" /> 赛后复核
+                        <span className="text-xs font-normal text-muted">{tournament.postReviewSettled ? "已结算" : "待结算"}</span>
+                      </Link>
+                    )}
                   </TD>
                   <TD>
                     <span className="whitespace-nowrap font-mono text-[12px] tabular-nums text-ink">
@@ -2900,8 +3000,7 @@ export default function Tournaments() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>
-            显示 {filtered.length} 条 · 共 {tournaments.length} 条（含草稿与已取消）· 删除仅
-            draft / registering · 批量走 /admin/bulk-delete
+            显示 {filtered.length} 条 · 共 {tournaments.length} 条（含草稿与已取消）· 仅筹备中或报名中的赛事可删除
           </Meta>
           <Meta className="tabular-nums">
             进行中 {counts.ongoing} · 筹备 {counts.draft} · 已结束 {counts.finished}

@@ -1,5 +1,6 @@
 {
     "nav":  {
+                "store": "Store",
     "transfers": "Transfers",
                 "home":  "Command",
                 "tournaments":  "Tournaments",

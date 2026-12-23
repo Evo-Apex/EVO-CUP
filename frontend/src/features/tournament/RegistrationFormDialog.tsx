@@ -48,7 +48,7 @@ export function RegistrationFormDialog({
   open,
   onOpenChange,
   tournamentId,
-  metalReview,
+  medalReview,
   previousRoster,
   requireChange = false,
   mercenaryEnabled = false,
@@ -59,7 +59,7 @@ export function RegistrationFormDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tournamentId: string;
-  metalReview?: "auto" | "manual";
+  medalReview?: "metal" | "green" | "manual";
   previousRoster?: RegistrationView["roster"];
   requireChange?: boolean;
   /** 赛事允许雇佣兵时，本队的雇佣兵也能勾上场。 */
@@ -134,7 +134,8 @@ export function RegistrationFormDialog({
         ].filter((id) => picked.includes(id)),
       }),
     onSuccess: (saved) => {
-      toast.success(saved.metalAutoApproved && saved.status === "pending" ? "金属杯免审 · 待选" : "报名已提交");
+      const exemption = saved.greenAutoApproved ? "绿玩" : saved.metalAutoApproved ? "金属杯" : null;
+      toast.success(exemption && saved.status === "pending" ? exemption + "免审 · 待选" : "报名已提交");
       onRegistered();
       onOpenChange(false);
     },
@@ -160,7 +161,7 @@ export function RegistrationFormDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={requireChange ? "换人重交" : "确认报名"}
-      description={metalReview ? `${team.name} · ${team.tag}` : `${team.name} · ${team.tag} —— 提交后进报名池，名单确定后公布。`}
+      description={medalReview ? `${team.name} · ${team.tag}` : `${team.name} · ${team.tag} —— 提交后进报名池，名单确定后公布。`}
       footer={
         <>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
@@ -178,11 +179,11 @@ export function RegistrationFormDialog({
       }
     >
       <div className="space-y-4">
-        {metalReview && (
+        {medalReview && (
           <p className="border-l-2 border-ion/60 bg-ion/[0.06] px-3 py-2 text-xs leading-relaxed text-ink">
-            {metalReview === "manual"
+            {medalReview === "manual"
               ? "这次报名曾被退回修改。即使新阵容全员有免审资格，重交后仍需人工复核。"
-              : `金属杯免审按本场勾选的阵容判断（含替补${mercenaryEnabled ? "和雇佣兵" : ""}）。全员有资格时自动通过审核，否则只复核未获免审的选手。正选仍由赛管确定。`}
+              : `${medalReview === "green" ? "绿玩" : "金属杯"}免审按本场勾选的阵容判断（含替补${mercenaryEnabled ? "和雇佣兵" : ""}）。全员有资格时自动通过审核，否则只复核未获免审的选手。正选仍由赛管确定。`}
           </p>
         )}
         <div className="space-y-2">

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="328" height="88" viewBox="0 0 164 44" role="img" aria-label="biubiu">
+  <g fill="none" stroke="#00dcf7" stroke-width="6.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 4v24a12 12 0 1 0 8.6-11.5M41 16v24M54 16v12a11.5 11.5 0 0 0 23 0V16"/>
+    <path d="M87 4v24a12 12 0 1 0 8.6-11.5M124 16v24M137 16v12a11.5 11.5 0 0 0 23 0V16"/>
+    <g fill="#00dcf7" stroke="none"><circle cx="41" cy="4" r="4"/><circle cx="124" cy="4" r="4"/></g>
+  </g>
+</svg>

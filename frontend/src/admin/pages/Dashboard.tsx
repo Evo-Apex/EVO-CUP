@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { supportsPostReview } from "../components/tournamentSelection";
 import {
   Activity,
   ArrowDownRight,
@@ -90,6 +91,8 @@ interface AdminTodoTournament {
  * 状态用 string 而不是 TournamentStatus：后端多给一个未知状态时也照常展示徽章。
  */
 interface AdminTodosPayload {
+  pendingPlayers?: number;
+  pendingTeams?: number;
   todayTournaments: number;
   matchesWithoutResults: number;
   tournaments: AdminTodoTournament[];
@@ -251,7 +254,7 @@ function SplitBar({ segments }: { segments: { value: number; tone: string }[] })
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard({ canPostReview }: { canPostReview: boolean }) {
   const [range, setRange] = useState<RangeDays>(14);
   const [statsLatency, setStatsLatency] = useState<number | null>(null);
 
@@ -426,7 +429,7 @@ export default function Dashboard() {
       label: "反馈分诊",
       count: feedback.length,
       hint: feedback[0]?.title || "收件箱已清空",
-      to: "/admin/analytics",
+      to: "/admin/feedback",
     },
     {
       key: "pending",
@@ -452,8 +455,21 @@ export default function Dashboard() {
   ];
   const todoMax = Math.max(1, ...todoItems.map((item) => item.count));
 
-  /* 顶部「今日待办」两格：每个数字都直接对应一个点进去就能处理的入口。 */
+  /* 仅展示当前账号可以处理的审核队列。 */
   const dutyCells: { key: string; label: string; value: number; hint: string; to: string }[] = [
+    ...(todos?.pendingPlayers == null ? [] : [{
+      key: "players", label: "选手待审", value: todos.pendingPlayers,
+      hint: "核对选手资料", to: "/admin/users?tab=players",
+    }]),
+    ...(todos?.pendingTeams == null ? [] : [{
+      key: "teams", label: "战队待审", value: todos.pendingTeams,
+      hint: "核对战队资料", to: "/admin/teams?tab=review",
+    }]),
+    ...(canPostReview && tournamentsQuery.isSuccess ? [{
+      key: "post-review", label: "赛事待结算",
+      value: tournaments.filter(t => supportsPostReview(t) && !t.postReviewSettled).length,
+      hint: "赛后复核与绿玩发放", to: "/admin/tournaments?status=post-review",
+    }] : []),
     {
       key: "today",
       label: "今日赛事",
@@ -469,16 +485,7 @@ export default function Dashboard() {
       to: "/admin/tournaments?status=ongoing",
     },
   ];
-  const dutyTotal = dutyCells.reduce((sum, cell) => sum + cell.value, 0);
-
-  /** 两列 → 四列的栅格边框：手机上第二列加左边线，第二行起加上边线，宽屏收成一行。 */
-  const dutyCellClass = (index: number) =>
-    cn(
-      "group block min-w-0 px-4 py-3.5 transition-colors hover:bg-panel-2/40",
-      index % 2 === 1 && "border-l border-line",
-      index >= 2 && "border-t border-line xl:border-t-0",
-      index > 0 && "xl:border-l xl:border-line",
-    );
+  const dutyTotal = dutyCells.reduce((sum, cell) => sum + (cell.key === "today" ? 0 : cell.value), 0);
 
   const topTournaments = useMemo(
     () =>
@@ -594,7 +601,7 @@ export default function Dashboard() {
       <PageHeader
         eyebrow="admin / control room"
         title="运营总览"
-        description="账号、赛事、报名与反馈的实时视图。"
+        description="查看待审资料、赛后结算和今日赛程。"
         actions={
           <>
             <div className="flex items-center border border-line bg-panel" role="group" aria-label="统计时间范围">
@@ -649,10 +656,6 @@ export default function Dashboard() {
             <Meta>
               窗口 <span className="text-ink">{RANGE_LABEL[range]}</span>
             </Meta>
-            <Meta>
-              探针 <span className="text-ink">{probeOk}/5</span>
-            </Meta>
-            <Meta className="hidden sm:inline">只读接口 · 无新增依赖</Meta>
           </>
         }
       />
@@ -666,16 +669,15 @@ export default function Dashboard() {
       ) : null}
 
       {/* 顶部：今日待办（独立 /admin/todos；失败只降级这一张卡，不牵连其它面板） */}
-      <section aria-label="今日待办" className="border border-line bg-panel">
+      <section aria-label="运营待办" className="border border-line bg-panel">
         <PanelHead
-          title="今日待办"
-          hint="admin/todos"
+          title="运营待办"
           icon={ClipboardCheck}
           actions={
             <Meta>
               {todos ? (
                 <>
-                  合计 <span className="text-ink">{dutyTotal}</span> 项
+                  待处理 <span className="text-ink">{dutyTotal}</span> 项
                 </>
               ) : (
                 "—"
@@ -691,9 +693,9 @@ export default function Dashboard() {
           </p>
         ) : (
           <>
-            <div className="grid grid-cols-2">
-              {dutyCells.map((cell, index) => (
-                <Link key={cell.key} to={cell.to} className={dutyCellClass(index)}>
+            <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-[repeat(auto-fit,minmax(140px,1fr))]">
+              {dutyCells.map((cell) => (
+                <Link key={cell.key} to={cell.to} className="group block min-w-0 bg-panel px-4 py-3.5 transition-colors hover:bg-panel-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
                       {cell.label}
@@ -701,11 +703,11 @@ export default function Dashboard() {
                     <ArrowUpRight className="h-3 w-3 shrink-0 text-muted/50 transition-colors group-hover:text-ember" />
                   </div>
                   <div className="mt-2 flex items-end gap-1.5">
-                    <span className="font-display text-[26px] font-bold leading-none text-ink tabular-nums">
+                    <span className={cn("font-display text-[26px] font-bold leading-none tabular-nums", cell.value > 0 && cell.key !== "today" ? "text-ion" : "text-ink")}>
                       {cell.value}
                     </span>
                     <span className="pb-0.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
-                      项
+                      {cell.key === "players" ? "人" : cell.key === "teams" ? "队" : cell.key === "results" ? "局" : "场"}
                     </span>
                   </div>
                   <div className="mt-1 truncate font-mono text-[11px] tracking-[0.04em] text-muted">
@@ -763,11 +765,6 @@ export default function Dashboard() {
             </div>
           </>
         )}
-        <div className="border-t border-line px-4 py-1.5">
-          <Meta>
-            {todosQuery.isError ? "GET /api/admin/todos · 未就绪，本卡已跳过" : "GET /api/admin/todos"}
-          </Meta>
-        </div>
       </section>
 
       {/* KPI：一条连排导轨，四个量级共享边框 */}
@@ -1011,9 +1008,6 @@ export default function Dashboard() {
                 ))}
               </ul>
             )}
-            <div className="border-t border-line/60 px-4 py-1.5">
-              <Meta>GET /api/admin/audit?limit=4</Meta>
-            </div>
           </div>
         </Panel>
       </div>
@@ -1153,7 +1147,6 @@ export default function Dashboard() {
               报名 = 已确认 <span className="text-ink">{confirmedRegs}</span> + 候补{" "}
               <span className="text-ink">{stats?.waitlist ?? 0}</span>
             </Meta>
-            <Meta>GET /api/admin/stats</Meta>
           </div>
         </Panel>
       </div>
@@ -1235,7 +1228,6 @@ export default function Dashboard() {
           )}
           <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
             <Meta>席位 = 已确认 / 上限 · 右侧为报名总数</Meta>
-            <Meta>GET /api/admin/tournaments</Meta>
           </div>
         </Panel>
 
@@ -1295,7 +1287,6 @@ export default function Dashboard() {
             </ul>
           )}
           <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2.5">
-            <Meta>GET /api/admin/feedback?status=new</Meta>
             <Meta>共 {feedback.length} 条</Meta>
           </div>
         </Panel>
@@ -1336,13 +1327,6 @@ export default function Dashboard() {
         </Panel>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
-        <span>
-          GET /api/admin/stats · /analytics?days={range} · /feedback?status=new · /audit?limit=4 ·
-          /tournaments
-        </span>
-        <span className="tabular-nums">后台控制台 · 单皮肤深色 · 只读聚合</span>
-      </div>
     </div>
   );
 }

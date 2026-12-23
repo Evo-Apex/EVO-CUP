@@ -23,7 +23,8 @@ type Service struct {
 	// Captcha 是注册验证码存储。默认进程内，main 在 Redis 可用时换成 Redis 实现。
 	Captcha CaptchaStore
 	// SignupGuard 是「同一 IP 每天最多注册几个账号」的软闸门。
-	SignupGuard SignupLimiter
+	SignupGuard              SignupLimiter
+	epManagers, shopManagers map[string]bool
 }
 
 // CaptchaStore 是验证码存储的抽象：内存实现与 Redis 实现都满足它。

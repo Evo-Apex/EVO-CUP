@@ -338,7 +338,7 @@ function DecideDialog({
           <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
             <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              通过会同时撤销这条判罚：资格 / 报名 / 禁言立即解除，撤销时间与操作人单独留痕。
+              通过申诉会同时撤销这条判罚，并记录撤销时间和操作人。
               已经结算过的单局成绩不会回滚（置零 / 判负属于另一项补救动作）。
             </span>
           </p>

@@ -85,6 +85,8 @@ func Migrate(db *gorm.DB) error {
 		&model.MatchLegendPick{},
 		&model.LaurelOverride{},
 		&model.MetalMedal{},
+		&model.CommunityMedal{},
+		&model.PostReview{},
 		// 跳点板选点（drop_picks）：0023 留下的表，老库才有；下面那条裸 DDL
 		// idx_drop_picks_tournament 无条件往上建索引，新库 relation 不存在会让
 		// Migrate 直接崩（api 容器起不来，CI 新卷每次必踩）——模型归队 AutoMigrate，
@@ -93,8 +95,7 @@ func Migrate(db *gorm.DB) error {
 		// 赛事报名申请（赛事页队长提交入口）：表名 tournament_applications，
 		// 跟 team_applications（入队 / 转会申请）一字之差，之前只靠老库里的表活着。
 		&model.TournamentApplication{},
-		// 聊天六件套：消息 / 禁言 / 审核事件 / 屏蔽词库 / 举报。同样只靠老库，
-		// 新库上整族 chat 接口 500（CI 干净卷每次必踩）。
+		// 保留历史聊天数据的表结构，删除用户时仍需清理相关外键。
 		&model.ChatMessage{},
 		&model.ChatMute{},
 		&model.ChatModerationEvent{},
@@ -130,6 +131,15 @@ func Migrate(db *gorm.DB) error {
 		// 两张表是同一套「只存覆盖格」的形状，放一起读起来才是「角色一层、个人一层」。
 		&model.UserPermission{},
 	); err != nil {
+		return err
+	}
+	if err := db.AutoMigrate(model.EPModels()...); err != nil {
+		return err
+	}
+	if err := model.ProtectEPLedger(db); err != nil {
+		return err
+	}
+	if err := db.AutoMigrate(model.ShopModels()...); err != nil {
 		return err
 	}
 	// 手动改分、网站上没有的比赛没有赛事。旧库的这一列是 NOT NULL，AutoMigrate 不会去掉，

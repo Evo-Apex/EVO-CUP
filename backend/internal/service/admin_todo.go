@@ -11,7 +11,7 @@ import (
 // （2026-12-15 取消签到后，「未签到队伍」这一项和每场的「已签到数」一起去掉了。）
 //
 // 设计上有两条硬约束，都是同一个原因（这个接口会被挂在后台首页，每次打开都打一次）：
-//  1. 固定查询条数（3 条），绝不按赛事 N+1 —— 赛事列表页那种「一场一次查询」的写法
+//  1. 固定数量的聚合查询，绝不按赛事 N+1 —— 赛事列表页那种「一场一次查询」的写法
 //     在这里会随当天赛事数量线性放大；
 //  2. 计数全部在聚合行上算，不在 Go 里对每场赛事单独查报名/比赛。
 //
@@ -20,6 +20,9 @@ import (
 
 // AdminTodo 是后台今日待办看板。
 type AdminTodo struct {
+	PendingPlayers *int64 `json:"pendingPlayers,omitempty"`
+	PendingTeams   *int64 `json:"pendingTeams,omitempty"`
+
 	// TodayTournaments 是今天（UTC 当天）开赛的赛事数，与 Tournaments 的长度一致。
 	TodayTournaments int64 `json:"todayTournaments"`
 	// MatchesWithoutResults 是仍是 scheduled 的单局数（见 summarizeTodo 里的口径说明）。
@@ -144,7 +147,7 @@ func summarizeTodo(
 
 // AdminTodos 汇总今日待办：今天开赛的赛事（每场的已确认队伍数、打了几局）、未录成绩的单局。
 //
-// 查询条数固定为 3（不随赛事数量增长）：
+// 除各板块有权查看的待审总数外，赛事统计固定为三条查询：
 //  1. 今天的赛事列表（顺带得到 todayTournaments 计数）；
 //  2. 今天开赛的赛事的报名聚合（按 赛事 × 状态）；
 //  3. 单局聚合（按 赛事 × 状态），同时供「今日赛事打了几局」和「还有多少局没录」使用。
@@ -184,5 +187,20 @@ func (s *Service) AdminTodos(actor *model.User) (*AdminTodo, error) {
 	}
 
 	todo := summarizeTodo(tours, regs, matches, dayStart, dayEnd)
+	perms := s.PermissionsForUser(actor)
+	if perms[PermUsersManage] {
+		var count int64
+		if err := s.DB.Model(&model.User{}).Where("verify_status = ?", model.VerifyPending).Count(&count).Error; err != nil {
+			return nil, ErrFromDB(err, "统计待审核选手失败")
+		}
+		todo.PendingPlayers = &count
+	}
+	if perms[PermTeamsManage] {
+		var count int64
+		if err := s.DB.Model(&model.Team{}).Where("verify_status = ?", model.VerifyPending).Count(&count).Error; err != nil {
+			return nil, ErrFromDB(err, "统计待审核战队失败")
+		}
+		todo.PendingTeams = &count
+	}
 	return &todo, nil
 }

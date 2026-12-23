@@ -123,8 +123,8 @@ func (s *Service) OrganizerTournaments(userID string) ([]*TournamentView, error)
 // 明确拒绝（403）而不是静默丢弃 —— 静默丢弃会让前端提示「已保存」，实际却没改，
 // 是比报错更难排查的坑。staff 走同一入口时行为与后台 PATCH 完全一致。
 func (s *Service) UpdateOrganizerTournament(actor *model.User, id string, patch TournamentPatch) (*TournamentView, error) {
-	if patch.MetalExemptionEnabled != nil {
-		return nil, Forbidden("金属杯免审仅可由赛事后台配置")
+	if patch.MetalExemptionEnabled != nil || patch.GreenExemptionEnabled != nil {
+		return nil, Forbidden("勋章免审仅可由赛事后台配置")
 	}
 	if patch.CaptainQQGroup != nil {
 		return nil, Forbidden("请在赛事管理后台设置队长 QQ 群号")
@@ -185,8 +185,8 @@ func (s *Service) loadOrgTournament(actor *model.User, id string) (*model.Tourna
 // 建完直接开报名：队长申办跳过办赛申请审核流，draft 状态前台看不见、
 // 也邀不了队，所以当场翻 registering。
 func (s *Service) CreateOrganizerTournament(user *model.User, in CreateTournamentInput) (*TournamentView, error) {
-	if in.MetalExemptionEnabled {
-		return nil, Forbidden("金属杯免审仅可由赛事后台配置")
+	if in.MetalExemptionEnabled || in.GreenExemptionEnabled {
+		return nil, Forbidden("勋章免审仅可由赛事后台配置")
 	}
 	if in.CaptainQQGroup != "" {
 		return nil, Forbidden("请在赛事管理后台设置队长 QQ 群号")

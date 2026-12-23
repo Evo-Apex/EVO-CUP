@@ -13,7 +13,6 @@ import {
   Vote,
   LayoutDashboard,
   Menu,
-  MessagesSquare,
   Megaphone,
   Medal,
   Palette,
@@ -22,6 +21,8 @@ import {
   Settings,
   ShieldCheck,
   ShieldHalf,
+  ShoppingBag,
+  Coins,
   Trophy,
   UserCog,
   UserCheck,
@@ -39,10 +40,11 @@ import "./admin.css";
 import Dashboard from "./pages/Dashboard";
 import News from "./pages/News";
 import Announcements from "./pages/Announcements";
-import Reviews from "./pages/Reviews";
 import Analytics from "./pages/Analytics";
 import Audit from "./pages/Audit";
 import EloPage from "./pages/Elo";
+import ShopAdmin from "./shop/ShopAdmin";
+import EpAdmin from "./pages/EpAdmin";
 import FeedbackQueue from "./pages/Feedback";
 import Appeals from "./pages/Appeals";
 import CasualVotesAdmin from "./pages/CasualVotes";
@@ -54,10 +56,10 @@ import DesignPage from "./pages/Design";
 import Teams from "./pages/Teams";
 import Tournaments, { TeamManagementAccess } from "./pages/Tournaments";
 import TournamentTeams from "./pages/TournamentTeams";
+import { postReviewUrl } from "./components/tournamentSelection";
 import PlayerStats from "./pages/PlayerStats";
 import { Seo } from "@/components/Seo";
 import Applications from "./pages/Applications";
-import Chat from "./pages/Chat";
 import PermissionsPage from "./pages/Permissions";
 import Admins from "./pages/Admins";
 import UsersPage from "./pages/Users";
@@ -104,20 +106,27 @@ interface NavGroup {
  */
 const NAV_GROUPS: NavGroup[] = [
   {
-    label: "运营",
+    label: "赛事运营",
     items: [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
+      { to: "/admin/users", label: "选手", hint: "players", icon: Users, allow: STAFF_ROLES, perms: ["users.manage", "users.password"] },
+      { to: "/admin/teams", label: "战队", hint: "teams", icon: UsersRound, perms: ["teams.members", "teams.manage"] },
       { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage", "tournaments.manage"] },
       // 波 P7：报名页并入「赛事战队管理」（同页两个标签：报名与审核 / 战队名单），
       // 独立入口删除，避免两页各管一半报名。
       { to: "/admin/tournament-teams", label: "赛事战队管理", hint: "teams", icon: UserRound, perms: ["registrations.manage", "tournaments.manage"] },
-      // 波 P20：用户成绩管理紧跟赛事战队管理——队级 MatchResult 聚合到人，
-      // 赛事选择器与赛事战队管理共享全局选中（P19 锚点的第一个受益页）。
-      { to: "/admin/player-stats", label: "用户成绩管理", hint: "stats", icon: Medal, perms: ["registrations.manage", "tournaments.manage"] },
+    ],
+  },
+  {
+    label: "运营工具",
+    items: [
+      { to: "/admin/player-stats", label: "选手成绩", hint: "stats", icon: Medal, perms: ["registrations.manage", "tournaments.manage"] },
       { to: "/admin/applications", label: "办赛申请", hint: "apply", icon: ClipboardList, perms: ["applications.review"] },
       // 波 P9：娱乐赛投票反馈页紧跟办赛申请——投票收集档期、申请与申办落赛事，同一条主办动线。
       { to: "/admin/casual-votes", label: "娱乐赛投票", hint: "casual", icon: Vote, perms: ["casualvotes.manage"] },
       { to: "/admin/elo", label: "ELO 和赛果", hint: "elo", icon: Gauge, perm: "elo.manage" },
+      { to: "/admin/ep", label: "EP 结算", hint: "ep", icon: Coins, perm: "ep.manage" },
+      { to: "/admin/shop", label: "商城管理", hint: "shop", icon: ShoppingBag, perm: "shop.manage" },
       { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read" },
     ],
   },
@@ -131,10 +140,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "社区",
     items: [
-      { to: "/admin/reviews", label: "审核管理", hint: "team", icon: UserCheck, perms: ["users.manage", "teams.manage"] },
-      { to: "/admin/teams", label: "战队", hint: "team", icon: UsersRound, perms: ["teams.members", "teams.manage"] },
-      { to: "/admin/chat", label: "聊天治理", hint: "chat", icon: MessagesSquare, perms: ["chat.delete", "chat.manage"] },
-      { to: "/admin/users", label: "用户", hint: "user", icon: Users, allow: STAFF_ROLES, perms: ["users.manage", "users.password"] },
       { to: "/admin/feedback", label: "反馈队列", hint: "inbox", icon: Inbox, perms: ["feedback.read", "feedback.manage"] },
       { to: "/admin/appeals", label: "申诉队列", hint: "appeal", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage"] },
     ],
@@ -144,8 +149,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/admin/audit", label: "审计日志", hint: "audit", icon: ScrollText, perm: "audit.read" },
       // 判罚记录是「谁被怎么处理过」的时间线，跟审计同属系统组：都是留痕类页面。
-      // 判罚列表接口只挂 adminOnly，页面入口对齐「能读申诉 / 能禁言」这两类实际闸门。
-      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage", "chat.delete"] },
+      { to: "/admin/penalties", label: "判罚记录", hint: "penalty", icon: Gavel, perms: ["appeals.read", "appeals.review", "appeals.manage"] },
       { to: "/admin/backup", label: "数据备份", hint: "backup", icon: DatabaseBackup, allow: ["admin"], perm: "backup.read" },
       // 版本更新：入口与数据备份同组（都是「站点自身怎么动」）。
       // 挂 update.manage（契约 §14.1.3，P30b 起）：P30 波次上它时 nav 刻意不挂 perm——
@@ -473,7 +477,12 @@ export function AdminApp() {
   }
 
   // 兜底：如果外层门禁没拦住，这里把能力不足的角色按路径送回可见页面
+  const legacyParams = new URLSearchParams(location.search);
+  const oldTab = legacyParams.get("tab");
+  const legacyReviews = oldTab === "teams" ? "/admin/teams?tab=review"
+    : oldTab === "medals" ? "/admin/users?" + legacyParams.toString() : "/admin/users?tab=players";
   const canManageTeams = Boolean(permissions?.has("registrations.manage") || permissions?.has("tournaments.manage"));
+  const canPostReview = permissions?.has("registrations.manage") === true && permissions.has("users.manage");
   const allowedItems = visibleItems(role, permissions);
   const lastAllowed = allowedItems[allowedItems.length - 1] ?? allowedItems[0];
 
@@ -572,23 +581,24 @@ export function AdminApp() {
         <main className="mx-auto w-full max-w-[1680px] px-4 py-5 sm:px-5 lg:px-7 lg:py-7">
           <TeamManagementAccess.Provider value={canManageTeams}>
             <Routes>
-            <Route index element={gate("/admin", <Dashboard />)} />
+            <Route index element={gate("/admin", <Dashboard canPostReview={canPostReview} />)} />
             <Route path="news" element={gate("/admin/news", <News />)} />
             <Route path="announcements" element={gate("/admin/announcements", <Announcements />)} />
-            <Route
-              path="reviews"
-              element={gate("/admin/reviews", <Reviews canManageUsers={permissions?.has("users.manage") === true} />)}
-            />
-            <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments />)} />
+            <Route path="reviews" element={<Navigate to={legacyReviews} replace />} />
+            <Route path="tournaments" element={gate("/admin/tournaments", <Tournaments canPostReview={canPostReview} />)} />
             <Route path="tournaments/teams" element={gate("/admin/tournaments",
-              permissions === null || canManageTeams ? <TournamentTeams canEditGroup={permissions?.has("tournaments.update") === true} /> : <Navigate to="/admin/tournaments" replace />
+              permissions === null || canManageTeams ? <TournamentTeams canEditGroup={permissions?.has("tournaments.update") === true} canPostReview={canPostReview} /> : <Navigate to="/admin/tournaments" replace />
             )} />
             <Route path="tournament-teams" element={<Navigate to={`/admin/tournaments/teams${location.search}`} replace />} />
-            <Route path="player-stats" element={gate("/admin/player-stats", <PlayerStats />)} />
+            <Route path="player-stats" element={gate("/admin/player-stats",
+              oldTab === "review"
+                ? <Navigate to={postReviewUrl()} replace /> : <PlayerStats />
+            )} />
             <Route path="applications" element={gate("/admin/applications", <Applications />)} />
             <Route path="elo" element={gate("/admin/elo", <EloPage />)} />
-            <Route path="teams" element={gate("/admin/teams", <Teams />)} />
-            <Route path="chat" element={gate("/admin/chat", <Chat />)} />
+            <Route path="ep" element={gate("/admin/ep", permissions && <EpAdmin />)} />
+            <Route path="shop" element={gate("/admin/shop", permissions && <ShopAdmin />)} />
+            <Route path="teams" element={gate("/admin/teams", <Teams canReview={permissions?.has("teams.manage") === true} />)} />
             {/* 维护员能看用户表，但页面内角色列 / 删除按钮按权限只读 */}
             <Route path="users" element={gate("/admin/users", <UsersPage />)} />
             <Route path="analytics" element={gate("/admin/analytics", <Analytics />)} />
@@ -600,7 +610,7 @@ export function AdminApp() {
             <Route path="update" element={gate("/admin/update", <Update />)} />
             <Route path="permissions" element={gate("/admin/permissions", <PermissionsPage />)} />
             <Route path="admins" element={gate("/admin/admins", <Admins />)} />
-            {/* 判罚记录：取消资格 / 移出报名 / 单局置零 / 禁言的统一时间线，可撤销 */}
+            {/* 判罚记录：取消资格 / 移出报名 / 单局置零的统一时间线，可撤销 */}
             <Route path="penalties" element={gate("/admin/penalties", <Penalties />)} />
             <Route path="design" element={gate("/admin/design", <DesignPage />)} />
             <Route path="settings" element={gate("/admin/settings", <SettingsPage />)} />

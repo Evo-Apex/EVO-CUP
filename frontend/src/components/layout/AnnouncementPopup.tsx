@@ -12,6 +12,7 @@ import { Megaphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
+import { useAuthStore } from "@/store/auth";
 import { formatDateTime } from "@/lib/format";
 import { MarkdownBody } from "@/components/markdown/MarkdownBody";
 
@@ -34,10 +35,12 @@ function readSeen(): string | null {
 }
 
 export function AnnouncementPopup() {
+  const userId = useAuthStore(s => s.user?.id);
   const [seen, setSeen] = useState<string | null>(() => readSeen());
 
   const { data } = useQuery({
-    queryKey: ["public", "announcements", "active"],
+    queryKey: ["me", "announcements", "active", userId],
+    enabled: Boolean(userId),
     queryFn: () => api.get<ActiveAnnouncement | null>("/me/announcements/active"),
     staleTime: 60_000,
   });

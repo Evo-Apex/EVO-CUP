@@ -52,6 +52,10 @@ func (h *adminVerifyHandler) submit(c *gin.Context) {
 // list 返回审核队列：items 为当前页（待审优先），total 为同一过滤条件下的总数。
 // status 省略或 all 表示全部；limit 默认 50、上限 200；offset 负数按 0 处理。
 func (h *adminVerifyHandler) list(c *gin.Context) {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermUsersManage); err != nil {
+		respondError(c, err)
+		return
+	}
 	items, total, err := h.svc.AdminPlayerVerifications(
 		c.Query("status"),
 		c.Query("userId"),
@@ -87,6 +91,10 @@ type reviewPlayerVerifyInput struct {
 // 三个动作写同一个 action（player.verify）：它们在审计里是「对同一条审核做了什么」，
 // 具体是哪一个由 detail 说清（「要求补充：…」/「审核状态改为 …」）。
 func (h *adminVerifyHandler) review(c *gin.Context) {
+	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermUsersManage); err != nil {
+		respondError(c, err)
+		return
+	}
 	id, ok := pathID(c, "id")
 	if !ok {
 		return

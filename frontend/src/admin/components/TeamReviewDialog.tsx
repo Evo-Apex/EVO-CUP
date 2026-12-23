@@ -50,7 +50,9 @@ export interface ReviewRegRow {
   reviewNote?: string;
   reviewedAt?: string | null;
   metalExemptionEnabled?: boolean;
+  greenExemptionEnabled?: boolean;
   metalAutoApproved?: boolean;
+  greenAutoApproved?: boolean;
   manualReviewRequired?: boolean;
   /** 审核材料源（波 L2）：后端随报名行摊平好验证资料快照。 */
   rosterVerifications?: RosterVerifyBrief[];
@@ -58,11 +60,11 @@ export interface ReviewRegRow {
 }
 
 // 是否已通过以报名记录为准。选手今天持有免审资格，不能推断当时报名已通过。
-export function metalReview(row: ReviewRegRow) {
-  if (!row.metalExemptionEnabled || row.slot === "substitute" ||
+export function medalReview(row: ReviewRegRow) {
+  if ((!row.metalExemptionEnabled && !row.greenExemptionEnabled) || row.slot === "substitute" ||
       row.status === "withdrawn" || row.status === "disqualified") return null;
-  if (row.reviewStatus === "approved" && row.metalAutoApproved) {
-    return { text: "报名时全员免审", mixed: false };
+  if (row.reviewStatus === "approved" && (row.metalAutoApproved || row.greenAutoApproved)) {
+    return { text: row.greenAutoApproved ? "全员绿玩免审" : "报名时全员免审", mixed: false };
   }
   if (row.manualReviewRequired && (row.reviewStatus === "info_requested" || row.reviewStatus === "rejected")) {
     return { text: "重交后需赛管复核", mixed: false };
@@ -71,7 +73,7 @@ export function metalReview(row: ReviewRegRow) {
   if (row.manualReviewRequired) return { text: "退回后重交，需赛管复核", mixed: false };
   const members = row.rosterVerifications ?? [];
   const total = Math.max(members.length, row.roster?.length ?? 0);
-  const exempt = members.filter((member) => member.metalExempt && member.userId).length;
+  const exempt = members.filter((member) => (member.metalExempt || member.greenExempt) && member.userId).length;
   if (!total) return { text: "阵容待核实，需赛管确认", mixed: false };
   if (total === exempt) return { text: "全员具备免审资格，仍需赛管确认", mixed: false };
   return {
@@ -238,7 +240,7 @@ export function TeamReviewDialog({
 
   // 材料源（波 L2）：每位上场队员的验证资料快照（两张截图 + 缺项），
   // 与审核管理同一套算法；旧行没有 rosterVerifications 时按阵容快照兜底。
-  const metal = row && metalReview(row);
+  const medal = row && medalReview(row);
   const briefs = row?.rosterVerifications ?? [];
   const roster = row?.roster ?? [];
   const verifications: RosterVerifyBrief[] = briefs.length >= roster.length
@@ -259,9 +261,9 @@ export function TeamReviewDialog({
         missingFields: [],
         mercenary: entry.mercenary,
       });
-  const toReview = metal?.mixed ? verifications.filter((member) => !member.metalExempt || !member.userId) : verifications;
+  const toReview = medal?.mixed ? verifications.filter((member) => (!member.metalExempt && !member.greenExempt) || !member.userId) : verifications;
   const missingAll = [...new Set(toReview.flatMap((member) => member.missingFields ?? []))];
-  const unverified = metal && (!toReview.length || toReview.some((member) => !member.userId || !member.username));
+  const unverified = medal && (!toReview.length || toReview.some((member) => !member.userId || !member.username));
 
   return (
     <Dialog
@@ -283,7 +285,7 @@ export function TeamReviewDialog({
                 ) : null}
                 <Badge tone="muted">{registrationSeatLabel(row)}</Badge>
                 {!inactive && <ReviewBadge status={row.reviewStatus} />}
-                {metal && <span className="text-xs font-medium text-ion">{metal.text}</span>}
+                {medal && <span className="text-xs font-medium text-ion">{medal.text}</span>}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
                 <span>联系 QQ {row.contactQq || "——"}</span>
@@ -291,7 +293,7 @@ export function TeamReviewDialog({
                 {row.reviewedAt ? <span>· 上次审核 {formatDateTime(row.reviewedAt)}</span> : null}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {metal?.mixed && <span className="text-xs text-muted">待审选手材料</span>}
+                {medal?.mixed && <span className="text-xs text-muted">待审选手材料</span>}
                 {unverified && <Badge tone="warning">资料待核实</Badge>}
                 {missingAll.length === 0 && !unverified ? (
                   <Badge tone="success">缺项 齐全</Badge>
@@ -322,7 +324,7 @@ export function TeamReviewDialog({
             <ul className="mt-1.5 divide-y divide-line/60 border border-line/70 bg-void/30">
               {verifications.map((member, index) => {
                 const name = member.nickname || member.username || "——";
-                const collapsed = Boolean(metal?.mixed && member.userId && member.metalExempt);
+                const collapsed = Boolean(medal?.mixed && member.userId && (member.metalExempt || member.greenExempt));
                 return (
                   <li
                     key={member.userId || index}
@@ -350,7 +352,7 @@ export function TeamReviewDialog({
                       {member.eaId || "——"}
                     </span>
                     <span className="w-20 truncate font-mono text-[11px] text-muted">{member.qq || "——"}</span>
-                    {metal?.mixed && !collapsed && <Badge tone="warning">待审</Badge>}
+                    {medal?.mixed && !collapsed && <Badge tone="warning">待审</Badge>}
                     <MemberMaterials name={name} collapsed={collapsed}>
                       <span className="flex items-center gap-1.5">
                         <ScreenshotThumb
@@ -374,7 +376,7 @@ export function TeamReviewDialog({
                           }
                         />
                       </span>
-                      {metal && (!member.userId || !member.username) ? (
+                      {medal && (!member.userId || !member.username) ? (
                         <Badge tone="warning">资料待核实</Badge>
                       ) : (member.missingFields ?? []).length === 0 ? (
                         <Badge tone="success">齐全</Badge>
@@ -388,7 +390,7 @@ export function TeamReviewDialog({
                       )}
                       {member.verifyStatus ? (
                         <span className="inline-flex items-center gap-1 text-xs text-muted">
-                          {metal && "档案"}<VerifyBadge status={member.verifyStatus as VerifyStatus} />
+                          {medal && "档案"}<VerifyBadge status={member.verifyStatus as VerifyStatus} />
                         </span>
                       ) : null}
                     </MemberMaterials>

@@ -74,14 +74,35 @@ func (h *eloHandler) players(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
-func (h *eloHandler) bind(c *gin.Context) {
+func (h *eloHandler) adminAccounts(c *gin.Context) {
+	items, err := h.svc.AdminOverstatAccounts(currentUser(c), c.Param("id"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+func (h *eloHandler) replaceAccount(c *gin.Context) {
 	var in struct {
-		UserID string `json:"userId"`
+		OldID string `json:"oldId"`
+		Link  string `json:"link"`
 	}
 	if !bindJSON(c, &in) {
 		return
 	}
-	h.done(c, h.svc.BindOverstatPlayer(currentUser(c), c.Param("id"), in.UserID))
+	h.done(c, h.svc.ReplaceOverstatAccount(currentUser(c), c.Param("id"), in.OldID, in.Link))
+}
+
+func (h *eloHandler) bind(c *gin.Context) {
+	var in struct {
+		ExpectedUserID *string `json:"expectedUserId"`
+		UserID         string  `json:"userId"`
+	}
+	if !bindJSON(c, &in) {
+		return
+	}
+	h.done(c, h.svc.BindOverstatPlayer(currentUser(c), c.Param("id"), in.UserID, in.ExpectedUserID))
 }
 
 func (h *eloHandler) adjustments(c *gin.Context) {

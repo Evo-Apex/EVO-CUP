@@ -97,6 +97,7 @@ type CreateTournamentInput struct {
 	// ReviewRequired 报名审核闸：开了之后新报名先审后占位（波 L）。
 	ReviewRequired        bool `json:"reviewRequired"`
 	MetalExemptionEnabled bool `json:"metalExemptionEnabled"`
+	GreenExemptionEnabled bool `json:"greenExemptionEnabled"`
 	// RegistrationMode 报名关闭方式（波 P16）：fill 报满截止（缺省）/ deadline 截止时间。
 	RegistrationMode *string `json:"registrationMode"`
 	// RegistrationDeadline 显式报名截止时间（波 P16）：nil = 开赛前 3 小时。
@@ -163,6 +164,7 @@ type TournamentPatch struct {
 	MercenaryEnabled      *bool `json:"mercenaryEnabled"`
 	ReviewRequired        *bool `json:"reviewRequired"`
 	MetalExemptionEnabled *bool `json:"metalExemptionEnabled"`
+	GreenExemptionEnabled *bool `json:"greenExemptionEnabled"`
 	// RegistrationMode / RegistrationDeadline 报名关闭方式（波 P16）：传了才改。
 	RegistrationMode     *string    `json:"registrationMode"`
 	RegistrationDeadline *time.Time `json:"registrationDeadline"`
@@ -226,6 +228,7 @@ type RegistrationView struct {
 	// 审核维度（波 L）：后台与本人可见，公开列表一律空值。
 	ReviewStatus         string     `json:"reviewStatus"`
 	MetalAutoApproved    bool       `json:"metalAutoApproved,omitempty"`
+	GreenAutoApproved    bool       `json:"greenAutoApproved,omitempty"`
 	ManualReviewRequired bool       `json:"manualReviewRequired,omitempty"`
 	ReviewNote           string     `json:"reviewNote"`
 	ReviewedBy           string     `json:"reviewedBy"`
@@ -248,13 +251,14 @@ type RegistrationInput struct {
 }
 
 type TournamentView struct {
-	ID          string    `json:"id"`
-	Slug        string    `json:"slug"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	CoverURL    string    `json:"coverUrl"`
-	Brand       string    `json:"brand"`
-	StartsAt    time.Time `json:"startsAt"`
+	PostReviewSettled bool      `json:"postReviewSettled,omitempty"`
+	ID                string    `json:"id"`
+	Slug              string    `json:"slug"`
+	Title             string    `json:"title"`
+	Description       string    `json:"description"`
+	CoverURL          string    `json:"coverUrl"`
+	Brand             string    `json:"brand"`
+	StartsAt          time.Time `json:"startsAt"`
 	// RegistrationClosesAt 报名截止时间（波 P16：设了显式截止时间读它，否则开赛前 3 小时）。
 	RegistrationClosesAt time.Time `json:"registrationClosesAt"`
 	// RegistrationMode / RegistrationDeadline 报名关闭方式（波 P16）。
@@ -276,6 +280,7 @@ type TournamentView struct {
 	// ReviewRequired 本场开了报名审核闸（波 L）：新报名先审后占位。
 	ReviewRequired        bool `json:"reviewRequired"`
 	MetalExemptionEnabled bool `json:"metalExemptionEnabled"`
+	GreenExemptionEnabled bool `json:"greenExemptionEnabled"`
 	// EloEnabled 计不计入 ELO；EloWeight 是系数。
 	EloEnabled          bool    `json:"eloEnabled"`
 	EloWeight           float64 `json:"eloWeight"`
@@ -433,6 +438,9 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if err != nil {
 		return nil, err
 	}
+	if in.GreenExemptionEnabled && !greenEventAllowed(kind, entryMode, in.ReviewRequired, brand, in.MinAverageElo, in.MetalExemptionEnabled) {
+		return nil, BadRequest(greenEventError)
+	}
 	format := model.Format(in.Format)
 	if in.Format == "" {
 		format = model.FormatPoints
@@ -494,6 +502,9 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if err != nil {
 		return nil, err
 	}
+	if err := validateRewardMode(mode, rewardType); err != nil {
+		return nil, err
+	}
 	// 波 P14：地图恢复多选（大逃杀轮转池最多 3 张、竞技场 1 张），逗号串存库。
 	mapIDs, err := normalizeTournamentMaps(mode, in.Map)
 	if err != nil {
@@ -534,6 +545,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		MercenaryEnabled:      in.MercenaryEnabled,
 		ReviewRequired:        in.ReviewRequired,
 		MetalExemptionEnabled: in.MetalExemptionEnabled,
+		GreenExemptionEnabled: in.GreenExemptionEnabled,
 		RegistrationMode:      regMode,
 		RegistrationDeadline:  in.RegistrationDeadline,
 		Format:                format,
@@ -919,7 +931,7 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		}
 	}
 	if patch.MinAverageElo != nil {
-		// 只影响此后的报名，已经报上名的队伍不动。
+		// 报名资格不追溯重算。新增门槛会关闭绿玩免审，未公布的自动审批需复核。
 		if err := validateMinAverageElo(*patch.MinAverageElo); err != nil {
 			return nil, err
 		}
@@ -1154,13 +1166,21 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	for column, value := range rewardChanges {
 		updates[column] = value
 	}
-	if err := updateMetalEvent(&t, patch, updates); err != nil {
-		return nil, err
+	// 校验修改后的组合，允许同时改模式和奖励。旧赛事仍可编辑其他信息或取消。（PR#13）
+	nextReward, rewardChanged := rewardChanges["reward_type"].(model.RewardType)
+	if !rewardChanged {
+		nextReward = t.RewardType
 	}
-	if len(updates) > 0 {
-		if err := s.DB.Model(&t).Updates(updates).Error; err != nil {
+	publishing := t.Status == model.TStatusDraft && patch.Status != nil && updates["status"] != model.TStatusCancelled
+	if modeChanged || rewardChanged || publishing {
+		if err := validateRewardMode(effectiveMode, nextReward); err != nil {
 			return nil, err
 		}
+	}
+	// 保存走 PR#12 抽出的助手：绿玩/金属免审联动清理 + 勋章事件 hook；
+	// EP guard 与模式/奖励乐观锁已并入助理事务（见 metal_exemption.go）。
+	if err := s.saveTournamentChanges(&t, patch, updates); err != nil {
+		return nil, err
 	}
 	// 赛事进入终点（finished / cancelled）：归还本场全部雇佣兵租借并发通知。
 	//
@@ -1227,6 +1247,16 @@ func (s *Service) DeleteTournament(actor *model.User, tournamentID string) error
 	}
 
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		locked, settled, err := lockEPEvent(tx, t.ID)
+		if err != nil {
+			return err
+		}
+		if settled {
+			return Conflict(epSourceLocked)
+		}
+		if !deletableTournamentStatus(locked.Status) {
+			return Conflict("赛事状态已变更，无法删除，请刷新后核对")
+		}
 		if err := tx.Where("tournament_id = ?", t.ID).Delete(&model.MatchResult{}).Error; err != nil {
 			return err
 		}
@@ -1463,6 +1493,7 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			MercenaryEnabled:      t.MercenaryEnabled,
 			ReviewRequired:        t.ReviewRequired,
 			MetalExemptionEnabled: t.MetalExemptionEnabled,
+			GreenExemptionEnabled: greenReviewEnabled(t),
 			Format:                string(t.Format),
 			MinAverageElo:         t.MinAverageElo,
 			EloEnabled:            t.EloEnabled,
@@ -1669,6 +1700,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 	view := &TournamentView{
 		ID:                    t.ID,
 		Slug:                  t.Slug,
+		Brand:                 t.Brand,
 		Title:                 t.Title,
 		Description:           t.Description,
 		CoverURL:              t.CoverURL,
@@ -1685,6 +1717,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		MercenaryEnabled:      t.MercenaryEnabled,
 		ReviewRequired:        t.ReviewRequired,
 		MetalExemptionEnabled: t.MetalExemptionEnabled,
+		GreenExemptionEnabled: greenReviewEnabled(t),
 		Format:                string(t.Format),
 		MinAverageElo:         t.MinAverageElo,
 		EloEnabled:            t.EloEnabled,
@@ -1994,19 +2027,19 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		previousRoster := existing.Roster
 		existing.ManualReviewRequired = needsManualReview(&existing)
 		// 已自动通过的同一阵容重交仍核对当前资格；已有待审不能靠调换顺序触发免审。
-		if existing.MetalAutoApproved {
+		if existing.MetalAutoApproved || existing.GreenAutoApproved {
 			previousRoster = nil
 		}
-		existing.MetalAutoApproved = false
+		existing.MetalAutoApproved, existing.GreenAutoApproved = false, false
 		existing.Roster = roster
 		// 已退回修改的报名重交后需复审，包括历史 rejected；普通免审报名仍直接待选。
 		if t.ReviewRequired || existing.ManualReviewRequired {
 			existing.ReviewStatus = model.RegReviewPending
 		}
 		existing.ReviewNote, existing.ReviewedBy, existing.ReviewedAt = "", "", nil
-		err = s.saveWithMetalReview(t, &existing, previousRoster, func(tx *gorm.DB) error {
+		err = s.saveWithMedalReview(t, &existing, previousRoster, func(tx *gorm.DB) error {
 			result := tx.Model(&existing).Where("status = ? AND updated_at = ?", existing.Status, existing.UpdatedAt).
-				Select("contact_qq", "last_rank_screenshot_url", "season_badges", "roster", "review_status", "review_note", "reviewed_by", "reviewed_at", "metal_auto_approved", "manual_review_required").
+				Select("contact_qq", "last_rank_screenshot_url", "season_badges", "roster", "review_status", "review_note", "reviewed_by", "reviewed_at", "metal_auto_approved", "green_auto_approved", "manual_review_required").
 				Updates(&existing)
 			if result.Error != nil {
 				return ErrFromDB(result.Error, "重新提交报名失败")
@@ -2052,10 +2085,10 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 		SeasonBadges:          normalizeSeasonBadges(in.SeasonBadges),
 		Roster:                roster,
 	}
-	if hasExisting && t.MetalExemptionEnabled && needsManualReview(&existing) {
+	if hasExisting && (t.MetalExemptionEnabled || t.GreenExemptionEnabled) && needsManualReview(&existing) {
 		reg.ManualReviewRequired = true
 	}
-	err = s.saveWithMetalReview(t, reg, nil, func(tx *gorm.DB) error {
+	err = s.saveWithMedalReview(t, reg, nil, func(tx *gorm.DB) error {
 		if !hasExisting {
 			if err := tx.Create(reg).Error; err != nil {
 				return Conflict("报名失败：该战队可能已报名")
@@ -2092,8 +2125,12 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 
 	// 报名结果通知：池化报名——开了审核闸的告诉队长材料进了审核队列；
 	// 没开闸的告诉他进了报名池，名单由工作人员事后圈定、确定后公布。
-	if reg.MetalAutoApproved {
-		s.notify(user.ID, NotifyRegistration, "金属杯报名免审通过",
+	if reg.MetalAutoApproved || reg.GreenAutoApproved {
+		title := "金属杯报名免审通过"
+		if reg.GreenAutoApproved {
+			title = "绿玩报名免审通过"
+		}
+		s.notify(user.ID, NotifyRegistration, title,
 			fmt.Sprintf("「%s」本次报名的选手均具备免审资格。请等待赛事组公布正选和候补名单。", t.Title), "/tournaments/"+t.ID)
 	} else if reg.ReviewStatus == model.RegReviewPending {
 		s.notify(user.ID, NotifyRegistration, "报名已提交，等待审核",
@@ -2644,6 +2681,7 @@ func (s *Service) registrationView(reg *model.Registration, includePrivate bool)
 	}
 	rv.ReviewStatus = reg.ReviewStatus
 	rv.MetalAutoApproved = reg.MetalAutoApproved
+	rv.GreenAutoApproved = reg.GreenAutoApproved
 	rv.ManualReviewRequired = reg.ManualReviewRequired
 	rv.ReviewNote = reg.ReviewNote
 	rv.ReviewedBy = reg.ReviewedBy
@@ -2681,7 +2719,7 @@ func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) 
 	}
 	q := s.DB.Where("status = ? AND updated_at = ?", reg.Status, reg.UpdatedAt)
 	var deleted *gorm.DB
-	if t.MetalExemptionEnabled && needsManualReview(reg) {
+	if (t.MetalExemptionEnabled || t.GreenExemptionEnabled) && needsManualReview(reg) {
 		// 避免通过退赛再报名绕过人工复核。
 		deleted = q.Model(&model.Registration{}).Where("id = ?", reg.ID).Updates(map[string]any{
 			"status": model.RegWithdrawn, "manual_review_required": true, "review_note": "", "waitlist_pos": 0,
@@ -3126,6 +3164,9 @@ func (s *Service) CloneTournament(actor *model.User, tournamentID string, in Clo
 	}
 
 	clone := newTournamentClone(src, title, startsAt, actor.ID, s.uniqueSlug(title))
+	if err := validateRewardMode(clone.Mode, clone.RewardType); err != nil {
+		return nil, BadRequest("原赛事的 EP 奖励与模式不匹配，无法直接复制。请新建赛事并选择其他奖励")
+	}
 	if err := s.DB.Create(clone).Error; err != nil {
 		return nil, ErrFromDB(err, "复制赛事失败")
 	}

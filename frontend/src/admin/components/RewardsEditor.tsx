@@ -4,13 +4,15 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, Input, Label, Select } from "@/components/ui/form";
 import {
+  EP_MODE_HINT,
   MAX_REWARD_AMOUNT,
   MAX_REWARD_NAME,
   MAX_REWARD_QUANTITY,
   MAX_REWARD_ROWS,
   REWARD_TYPES,
+  supportsEP,
 } from "@/features/tournament/rewards";
-import type { RewardItem, RewardType } from "@/lib/types";
+import type { RewardItem, RewardType, TournamentMode } from "@/lib/types";
 
 /** 表单里的一行：数字先按输入框的原文存，提交时再转，清空重填时不会跳成 0。 */
 interface RewardRow {
@@ -134,25 +136,41 @@ export type RewardsForm = ReturnType<typeof useRewardsForm>;
 export function RewardsEditor({
   id,
   form,
+  mode,
   locked = false,
 }: {
   id: string;
   form: RewardsForm;
+  mode: TournamentMode;
   locked?: boolean;
 }) {
   const full = form.rows.length >= MAX_REWARD_ROWS;
+  const epDisabled = !supportsEP(mode);
+  const mismatch = epDisabled && form.type === "evo_points";
 
   return (
     <fieldset disabled={locked} className="min-w-0 space-y-3 disabled:opacity-70">
       <Field>
         <Label htmlFor={id}>奖励</Label>
-        <Select id={id} value={form.type} onChange={(event) => form.setType(event.target.value as RewardType)}>
+        <Select
+          id={id}
+          value={form.type}
+          aria-invalid={mismatch || undefined}
+          aria-describedby={epDisabled ? `${id}-ep` : undefined}
+          onChange={(event) => form.setType(event.target.value as RewardType)}
+        >
           {REWARD_TYPES.map((item) => (
-            <option key={item.value} value={item.value}>
+            <option key={item.value} value={item.value} disabled={epDisabled && item.value === "evo_points"}>
               {item.label}
             </option>
           ))}
         </Select>
+        {epDisabled && (
+          <p id={`${id}-ep`} role={mismatch ? "alert" : undefined} className={`mt-1.5 text-xs ${mismatch ? "text-warning" : "text-muted"}`}>
+            {EP_MODE_HINT}
+            {mismatch && (locked ? "当前模式无法结算 EP，请联系赛事组核实。" : "请更换比赛模式或选择其他奖励。")}
+          </p>
+        )}
         {locked ? <p className="mt-1.5 text-[12px] text-muted">比赛已经开始，奖励不能再改。</p> : null}
       </Field>
 

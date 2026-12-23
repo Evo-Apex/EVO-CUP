@@ -74,6 +74,7 @@ function fixtureFor(pathname) {
   if (pathname === "/api/me") return USER;
   if (pathname.startsWith("/api/announcements")) return { items: [] };
   if (pathname === "/api/me/captain-qq-groups") return { groups: {} };
+  if (pathname === "/api/notifications") return { items: [], total: 0 };
   if (pathname.startsWith("/api/tournaments")) return TOURNAMENTS;
   return {};
 }

@@ -355,53 +355,16 @@ async function main() {
   });
   check("伪造图片被拒", badUpload.status, 415);
 
-  section("9. 聊天：发送 / 拦截 / 禁言 / 撤回");
-  const send = await call("POST", "/chat/messages", { room: "global", body: `今晚训练赛几点 ${stamp}` }, tokenA);
-  check("发送世界消息", send.status, 201);
-  const msgId = send.data?.data?.message?.id ?? "";
-  const list = await call("GET", "/chat/messages?room=global&limit=20", undefined, tokenA);
-  check("消息列表", list.status, 200);
-  check("列表包含刚发的消息", (list.data?.data?.items ?? []).some((m) => m.id === msgId), true);
-
-  const blocked = await call("POST", "/chat/messages", { room: "global", body: "zzblockedtestzz" }, tokenA);
-  check("屏蔽词被拦截", blocked.status, 400);
-  check("拦截错误码", blocked.data?.error?.code, "chat_blocked");
-
-  const teamMsg = await call("POST", "/chat/messages", { room: "team", roomId: teamId, body: "队内沟通测试" }, tokenB);
-  check("战队频道发言（队员）", teamMsg.status, 201);
-  const tourMsg = await call("POST", "/chat/messages", { room: "tournament", roomId: ladderId, body: "赛事频道测试" }, tokenA);
-  check("未报名赛事频道被拒", tourMsg.status, 403);
-
-  const adminMsgs = await call("GET", "/admin/chat/messages?limit=20", undefined, adminToken);
-  check("后台消息检索", adminMsgs.status, 200);
-  const mute = await call("POST", "/admin/chat/mutes", { userId: userBId, minutes: 5, reason: "E2E 测试禁言" }, adminToken);
-  check("禁言用户", mute.status, 200);
-  const mutedSend = await call("POST", "/chat/messages", { room: "global", body: "禁言期间发言" }, tokenB);
-  check("禁言期间发言被拒", mutedSend.status, 403);
-  const unmute = await call("DELETE", `/admin/chat/mutes/${userBId}`, undefined, adminToken);
-  check("解除禁言", unmute.status, 204);
-  const delMsg = await call("DELETE", `/admin/chat/messages/${msgId}`, undefined, adminToken);
-  check("后台撤回消息", delMsg.status, 204);
-  const modEvents = await call("GET", "/admin/chat/moderation-events?limit=5", undefined, adminToken);
-  check("拦截记录可查", modEvents.status, 200);
-
-  section("9.5 聊天扩展：在线 / 未读 / 动态词库");
-  const presence = await call("GET", "/chat/presence?room=global", undefined, tokenA);
-  check("在线人数接口", presence.status, 200);
-  check("在线数是数字", typeof presence.data?.data?.online, "number");
-  const since = new Date(Date.now() - 3600 * 1000).toISOString();
-  const unread = await call("GET", `/chat/unread?room=global&since=${encodeURIComponent(since)}`, undefined, tokenA);
-  check("未读数接口", unread.status, 200);
-  check("未读数是数字", typeof unread.data?.data?.count, "number");
-
-  const addWord = await call("POST", "/admin/chat/blocklist", { word: "e2ecustomword", category: "spam" }, adminToken);
-  check("加入动态词库", addWord.status, 201);
-  const blockedCustom = await call("POST", "/chat/messages", { room: "global", body: "这句话包含 e2ecustomword" }, tokenA);
-  check("动态词被拦截", blockedCustom.status, 400);
-  const suggestions = await call("GET", "/admin/chat/word-suggestions?limit=10", undefined, adminToken);
-  check("候选词接口", suggestions.status, 200);
-  const delWord = await call("DELETE", `/admin/chat/blocklist/${addWord.data?.data?.item?.id ?? addWord.data?.data?.id}`, undefined, adminToken);
-  check("删除动态词", delWord.status, 204);
+  section("9. 聊天接口已移除");
+  for (const [method, path, token] of [
+    ["GET", "/chat/messages?room=global", tokenA],
+    ["POST", "/chat/messages", tokenA],
+    ["GET", "/admin/chat/messages", adminToken],
+    ["GET", "/admin/chat/reports", adminToken],
+  ]) {
+    const result = await call(method, path, undefined, token);
+    check(method + " " + path + " 不再提供", result.status, 404);
+  }
 
   section("9.6 赛事复制 / CSV 导入导出 / 判负置零");
   // 用一场专门造出来的 ongoing 赛事测：演示库里没有稳定处于 ongoing 的场次
@@ -452,23 +415,7 @@ async function main() {
   await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "registering" }, adminToken);
   await call("DELETE", `/admin/tournaments/${csvTourId}`, undefined, adminToken);
 
-  section("9.65 聊天 @提及");
-  const mention = await call("POST", "/chat/messages", { room: "global", body: `@${playerB} 晚上来训练` }, tokenA);
-  check("发送带提及的消息", mention.status, 201);
-  const notices = await call("GET", "/notifications?limit=10", undefined, tokenB);
-  const mentionHit = (notices.data?.data?.items ?? []).some((item) => item.type === "chat_mention");
-  check("被提及者收到通知", mentionHit, true);
-
-  section("9.7 聊天举报 / 判罚总账");
-  const report = await call("POST", `/chat/messages/${teamMsg.data?.data?.message?.id}/report`, { reason: "abuse", note: "E2E 举报测试" }, tokenA);
-  check("举报聊天消息", report.status, 201);
-  const reports = await call("GET", "/admin/chat/reports?status=open&limit=20", undefined, adminToken);
-  check("后台举报列表", reports.status, 200);
-  const reportId = (reports.data?.data?.items ?? [])[0]?.id ?? "";
-  check("举报列表包含新举报", reportId.length > 0, true);
-  const dismiss = await call("POST", `/admin/chat/reports/${reportId}/actions`, { action: "dismiss" }, adminToken);
-  check("驳回举报", dismiss.status, 200);
-
+  section("9.7 判罚总账");
   const penalties = await call("GET", "/admin/penalties?limit=50", undefined, adminToken);
   check("判罚列表", penalties.status, 200);
   check("判罚总数是数字", typeof penalties.data?.data?.total, "number");
@@ -728,7 +675,7 @@ async function main() {
     const res = await call("GET", path);
     check(`公开 ${path}`, res.status, 200);
   }
-  const authPaths = ["/auth/me", "/me/teams", "/me/invites", "/me/lft", "/me/tournament-applications", "/chat/state?room=global", "/chat/messages?room=global&limit=5"];
+  const authPaths = ["/auth/me", "/me/teams", "/me/invites", "/me/lft", "/me/tournament-applications"];
   for (const path of authPaths) {
     const res = await call("GET", path, undefined, tokenA);
     check(`登录 ${path}`, res.status, 200);
@@ -742,12 +689,6 @@ async function main() {
     "/admin/audit?limit=5",
     "/admin/audit/filtered?limit=5",
     "/admin/todos",
-    "/admin/chat/messages?limit=5",
-    "/admin/chat/mutes",
-    "/admin/chat/moderation-events?limit=5",
-    "/admin/chat/blocklist",
-    "/admin/chat/word-suggestions?limit=5",
-    "/admin/chat/reports?limit=5",
     "/admin/penalties?limit=5",
     "/admin/appeals?limit=5",
     "/admin/player-verifications?limit=5",

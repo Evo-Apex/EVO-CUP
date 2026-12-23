@@ -593,6 +593,7 @@ type Tournament struct {
 	// 之后才向分配器要位置；驳回 / 要求补充可由队长原地重新提交。
 	ReviewRequired        bool `gorm:"not null;default:false" json:"reviewRequired"`
 	MetalExemptionEnabled bool `gorm:"not null;default:false" json:"metalExemptionEnabled"`
+	GreenExemptionEnabled bool `gorm:"not null;default:false" json:"greenExemptionEnabled"`
 	// RegistrationMode 报名关闭方式（波 P16）：fill = 报满自动截止（波 P11 老行为，
 	// 单向门）；deadline = 只在截止时间关——报满转候补，审核剔除释放席位后
 	// 后面的人还能继续报、候补还能继续补，不会一刀切到「报名截止」。
@@ -711,6 +712,7 @@ type Registration struct {
 	ReviewStatus string `gorm:"size:16;not null;default:'';index" json:"reviewStatus"`
 	// 区分自动免审、人工通过。赛管退回后再次提交也不能绕过复核。
 	MetalAutoApproved    bool        `gorm:"not null;default:false" json:"metalAutoApproved"`
+	GreenAutoApproved    bool        `gorm:"not null;default:false" json:"greenAutoApproved"`
 	ManualReviewRequired bool        `gorm:"not null;default:false" json:"manualReviewRequired"`
 	ReviewNote           string      `gorm:"size:200" json:"reviewNote"`
 	ReviewedBy           string      `gorm:"size:36" json:"reviewedBy"`

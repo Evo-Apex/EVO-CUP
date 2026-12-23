@@ -12,7 +12,11 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestMetalExemptionPostgres(t *testing.T) {
+func TestMetalExemptionPostgres(t *testing.T) { testMedalExemption(t, false) }
+func TestGreenExemptionPostgres(t *testing.T) { testMedalExemption(t, true) }
+
+// 两类免审共用同一条报名流程，分别覆盖报名、换人、撤销、公布与人工复核。
+func testMedalExemption(t *testing.T, green bool) {
 	dsn := os.Getenv("ROSTER_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("未指定 ROSTER_TEST_DATABASE_URL")
@@ -48,13 +52,18 @@ func TestMetalExemptionPostgres(t *testing.T) {
 	}
 	check(tx.Create(&model.MercenaryContract{ID: uuid.NewString(), TeamID: team.ID, UserID: c.ID, InvitedBy: captain.ID, Status: MercenaryContractActive}).Error)
 	event := func(enabled bool) string {
-		e := model.Tournament{ID: uuid.NewString(), Slug: uuid.NewString(), Title: "免审流程测试", StartsAt: time.Now().Add(24 * time.Hour), CreatedBy: admin.ID, Kind: model.KindOfficial, Mode: model.ModeBattleRoyale, Format: model.FormatPoints, Status: model.TStatusRegistering, MaxTeams: 20, EntryMode: EntryTeams, ReviewRequired: true, MercenaryEnabled: true, MetalExemptionEnabled: enabled}
+		e := model.Tournament{ID: uuid.NewString(), Slug: uuid.NewString(), Title: "免审流程测试", StartsAt: time.Now().Add(24 * time.Hour), CreatedBy: admin.ID, Kind: model.KindOfficial, Mode: model.ModeBattleRoyale, Format: model.FormatPoints, Status: model.TStatusRegistering, MaxTeams: 20, EntryMode: EntryTeams, ReviewRequired: true, MercenaryEnabled: true, Brand: model.TBrandEvoCup, MetalExemptionEnabled: enabled && !green, GreenExemptionEnabled: enabled && green}
 		check(tx.Create(&e).Error)
 		return e.ID
 	}
 	adjust := func(u *model.User, action string) {
 		t.Helper()
-		check(svc.AdjustMetalMedal(admin, u.ID, MetalMedalAdjustment{Action: action, Note: "内部备注"}))
+		in := MetalMedalAdjustment{Action: action, Note: "内部备注"}
+		if green {
+			check(svc.AdjustCommunityMedal(admin, greenMedal, u.ID, in))
+		} else {
+			check(svc.AdjustMetalMedal(admin, u.ID, in))
+		}
 	}
 	register := func(tid string, players ...*model.User) string {
 		t.Helper()
@@ -73,9 +82,17 @@ func TestMetalExemptionPostgres(t *testing.T) {
 		t.Helper()
 		var row model.Registration
 		check(tx.First(&row, "id = ?", id).Error)
-		if row.ReviewStatus != status || row.MetalAutoApproved != auto {
-			t.Fatalf("期望 %s auto=%t，实际 %s auto=%t", status, auto, row.ReviewStatus, row.MetalAutoApproved)
+		if row.ReviewStatus != status || row.MetalAutoApproved != (auto && !green) || row.GreenAutoApproved != (auto && green) {
+			t.Fatalf("期望 %s auto=%t，实际 %s metal=%t green=%t", status, auto, row.ReviewStatus, row.MetalAutoApproved, row.GreenAutoApproved)
 		}
+	}
+	if green {
+		// 预置曾经结算又撤销过的勋章。MVP 和金属杯不影响绿玩免审。
+		for _, u := range []*model.User{a, b, c, d} {
+			check(tx.Create(&model.CommunityMedal{UserID: u.ID, Kind: greenMedal, Active: false, AwardedAt: time.Now(), ReviewerID: admin.ID}).Error)
+		}
+		check(svc.AdjustCommunityMedal(admin, mvpMedal, d.ID, MetalMedalAdjustment{Action: "grant"}))
+		check(svc.AdjustMetalMedal(admin, d.ID, MetalMedalAdjustment{Action: "grant"}))
 	}
 	for _, u := range []*model.User{a, b, c} {
 		adjust(u, "grant")
@@ -85,11 +102,11 @@ func TestMetalExemptionPostgres(t *testing.T) {
 	verify(mixed, model.RegReviewPending, false)
 	rows, err := svc.AdminRegistrations(four)
 	check(err)
-	if len(rows) != 1 || !rows[0].MetalExemptionEnabled || len(rows[0].RosterVerifications) != 4 {
+	if len(rows) != 1 || rows[0].MetalExemptionEnabled == green || rows[0].GreenExemptionEnabled != green || len(rows[0].RosterVerifications) != 4 {
 		t.Fatal("免审阵容缺失")
 	}
 	for _, m := range rows[0].RosterVerifications {
-		if m.MetalExempt != (m.UserID != d.ID) {
+		if m.MetalExempt != (!green && m.UserID != d.ID) || m.GreenExempt != (green && m.UserID != d.ID) {
 			t.Fatalf("资格与本次名单不符 %+v", m)
 		}
 	}
@@ -97,7 +114,31 @@ func TestMetalExemptionPostgres(t *testing.T) {
 	ordinary := register(off, a, b, c)
 	verify(ordinary, model.RegReviewPending, false)
 	enabled := true
-	_, err = svc.UpdateTournament(admin.ID, off, TournamentPatch{MetalExemptionEnabled: &enabled})
+	patch := TournamentPatch{MetalExemptionEnabled: &enabled}
+	if green {
+		patch = TournamentPatch{GreenExemptionEnabled: &enabled}
+		// 加门槛后必须撤回尚未公布的自动结果，再取消门槛也不会自动重新启用。
+		open := event(true)
+		accepted := register(open, a, b, c)
+		verify(accepted, model.RegReviewApproved, true)
+		minElo := 1000
+		updated, err := svc.UpdateTournament(admin.ID, open, TournamentPatch{MinAverageElo: &minElo})
+		check(err)
+		if updated.GreenExemptionEnabled {
+			t.Fatal("加门槛后仍开启免审")
+		}
+		verify(accepted, model.RegReviewPending, false)
+		if _, err = svc.UpdateTournament(admin.ID, open, patch); err == nil {
+			t.Fatal("有门槛的赛事不能开启绿玩免审")
+		}
+		minElo = 0
+		updated, err = svc.UpdateTournament(admin.ID, open, TournamentPatch{MinAverageElo: &minElo})
+		check(err)
+		if updated.GreenExemptionEnabled {
+			t.Fatal("取消门槛后不能自动重开免审")
+		}
+	}
+	_, err = svc.UpdateTournament(admin.ID, off, patch)
 	check(err)
 	verify(ordinary, model.RegReviewPending, false)
 	autoEvent := event(true)
@@ -166,6 +207,25 @@ func TestMetalExemptionLimits(t *testing.T) {
 		}
 		if metalRosterIDs(roster) != nil {
 			t.Fatalf("不应以不完整或重复的阵容免审 %v", ids)
+		}
+	}
+}
+
+func TestGreenExemptionLimits(t *testing.T) {
+	tour := model.Tournament{Kind: model.KindOfficial, Brand: model.TBrandEvoCup, EntryMode: EntryTeams, ReviewRequired: true, GreenExemptionEnabled: true}
+	if !greenReviewEnabled(&tour) {
+		t.Fatal("符合条件的常规赛应允许开启免审")
+	}
+	for _, changes := range []map[string]any{
+		{"brand": "apexnexus"}, {"kind": model.KindCommunity}, {"review_required": false},
+		{"entry_mode": EntryMixed}, {"entry_mode": EntrySolo}, {"min_average_elo": 1}, {"metal_exemption_enabled": true},
+	} {
+		on := true
+		if updateMedalEvent(&tour, TournamentPatch{GreenExemptionEnabled: &on}, changes) == nil {
+			t.Fatalf("不得显式启用绿玩免审 %v", changes)
+		}
+		if err := updateMedalEvent(&tour, TournamentPatch{}, changes); err != nil || changes["green_exemption_enabled"] != false {
+			t.Fatalf("条件失效时应自动关闭 %v %v", changes, err)
 		}
 	}
 }

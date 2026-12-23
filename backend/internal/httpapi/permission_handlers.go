@@ -46,8 +46,16 @@ func (h *permissionHandler) me(c *gin.Context) {
 		respondError(c, service.Unauthorized("请先登录"))
 		return
 	}
+	keys := h.svc.PermissionKeysForUser(user)
+	// 商城权限不加入通用权限目录，避免 admin 自动继承资金与发货权限。
+	if h.svc.CanManageEP(user) {
+		keys = append(keys, "ep.manage")
+	}
+	if h.svc.CanManageShop(user) {
+		keys = append(keys, "shop.manage")
+	}
 	respondOK(c, http.StatusOK, gin.H{
-		"permissions": h.svc.PermissionKeysForUser(user),
+		"permissions": keys,
 		// rank 与 AuthorizeTargetRank 同一张表：用户页改密码闸门据此
 		// 灰掉「目标等级高于本账号」的行，不让人对着 403 猜原因。
 		"rank": h.svc.RoleRankForUser(user),

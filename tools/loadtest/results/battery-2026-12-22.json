@@ -1,0 +1,213 @@
+[
+  {
+    "name": "api-health",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1797947355,
+    "t1": 1797947386,
+    "rps": 14316.3,
+    "total": 429453,
+    "latencyMean": 13.52,
+    "p50": 13,
+    "p90": 17,
+    "p99": 31,
+    "max": 102,
+    "throughputKBs": 9153.8,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 429453
+      }
+    }
+  },
+  {
+    "name": "api-tournaments-list",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1797947391,
+    "t1": 1797947421,
+    "rps": 3376,
+    "total": 101265,
+    "latencyMean": 58.71,
+    "p50": 54,
+    "p90": 84,
+    "p99": 134,
+    "max": 303,
+    "throughputKBs": 181654.4,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 101265
+      }
+    }
+  },
+  {
+    "name": "api-tournament-detail",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1797947426,
+    "t1": 1797947457,
+    "rps": 13294.3,
+    "total": 398814,
+    "latencyMean": 14.62,
+    "p50": 13,
+    "p90": 18,
+    "p99": 50,
+    "max": 155,
+    "throughputKBs": 23590,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 398814
+      }
+    }
+  },
+  {
+    "name": "api-points-standings",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1797947462,
+    "t1": 1797947492,
+    "rps": 12128.1,
+    "total": 363823,
+    "latencyMean": 16.07,
+    "p50": 12,
+    "p90": 14,
+    "p99": 18,
+    "max": 824,
+    "throughputKBs": 10481.3,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 363823
+      }
+    }
+  },
+  {
+    "name": "api-auth-me",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1797947498,
+    "t1": 1797947528,
+    "rps": 13381.9,
+    "total": 401454,
+    "latencyMean": 14.46,
+    "p50": 13,
+    "p90": 25,
+    "p99": 39,
+    "max": 75,
+    "throughputKBs": 15330.1,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 401454
+      }
+    }
+  },
+  {
+    "name": "api-login-bcrypt",
+    "conns": 50,
+    "method": "POST",
+    "t0": 1797947825,
+    "t1": 1797947856,
+    "rps": 403.8,
+    "total": 12115,
+    "latencyMean": 123.16,
+    "p50": 105,
+    "p90": 206,
+    "p97_5": null,
+    "p99": 361,
+    "max": 778,
+    "throughputKBs": 578.9,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 12115
+      }
+    }
+  },
+  {
+    "name": "api-feedback-write",
+    "conns": 50,
+    "method": "POST",
+    "t0": 1797947861,
+    "t1": 1797947891,
+    "rps": 4205.1,
+    "total": 126141,
+    "latencyMean": 11.4,
+    "p50": 9,
+    "p90": 18,
+    "p97_5": null,
+    "p99": 51,
+    "max": 290,
+    "throughputKBs": 3850.7,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "201": {
+        "count": 126141
+      }
+    }
+  },
+  {
+    "name": "web-index-html",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1797947897,
+    "t1": 1797947927,
+    "rps": 11589.1,
+    "total": 347660,
+    "latencyMean": 24.32,
+    "p50": 19,
+    "p90": 37,
+    "p97_5": null,
+    "p99": 42,
+    "max": 97,
+    "throughputKBs": 97211.7,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 347660
+      }
+    }
+  },
+  {
+    "name": "web-static-js",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1797948005,
+    "t1": 1797948035,
+    "rps": 282.6,
+    "total": 8477,
+    "latencyMean": 695.61,
+    "p50": 611,
+    "p90": 1058,
+    "p97_5": null,
+    "p99": 1258,
+    "max": 1405,
+    "throughputKBs": 181922.1,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 8477
+      }
+    }
+  }
+]

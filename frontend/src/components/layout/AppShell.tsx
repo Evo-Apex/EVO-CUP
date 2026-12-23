@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
@@ -14,6 +14,7 @@ import {
   Vote,
   Radio,
   ShieldHalf,
+  ShoppingBag,
   Trophy,
   UserRound,
   Users,
@@ -38,6 +39,7 @@ import { PreferencesMenu } from "@/components/preferences/PreferencesMenu";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { GlobalRefresh } from "@/components/notifications/GlobalRefresh";
 import { useFreshMe } from "@/features/profile/useFreshMe";
+import { StoreBalance } from "@/features/shop/Balance";
 
 /* --------------------------------------------------------------------------
  * 品牌资源：EVO 三平面图标来自 skinIcon，apex / ember 用品牌 app 图标
@@ -73,6 +75,7 @@ const NAV: NavEntry[] = [
   // 可见的「参与的赛事」（审核中 / 待开始 / 已结束三段归档）。
   { to: "/casual-votes", labelKey: "nav.casualVotes", icon: Vote },
   { to: "/points", labelKey: "nav.points", icon: BarChart3 },
+  { to: "/store", labelKey: "nav.store", icon: ShoppingBag },
   { to: "/teams", labelKey: "nav.teams", icon: Users },
   { to: "/transfers", labelKey: "nav.transfers", icon: ArrowLeftRight },
   { to: "/hall", labelKey: "nav.hall", icon: UsersRound },
@@ -380,6 +383,7 @@ export function AppShell() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
+  const inStore = !!useMatch("/store/*");
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   // 主题×角色矩阵闸：登录态变化时把角色喂进偏好模块，重算 SKINS 并弹走越权皮肤。
@@ -426,7 +430,7 @@ export function AppShell() {
 
   // 导航溢出横滚（波 J3）：滚动条藏起来后大众鼠标没有 shift+滚轮可用，
   // 溢出时两端出 Chevron 箭头，点一下平滑滚约七成屏宽。
-  const navRef = useRef<HTMLDivElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
   const [navScroll, setNavScroll] = useState({ left: false, right: false });
   useEffect(() => {
     const el = navRef.current;
@@ -438,17 +442,31 @@ export function AppShell() {
         right: overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
       });
     };
-    update();
+    // 切换页面或可用宽度变化时，给当前入口留出两侧的滚动按钮区域。
+    // 普通手动横滚只刷新按钮，避免把用户强行送回当前入口。
+    const showCurrent = () => {
+      const active = el.querySelector<HTMLElement>('[aria-current="page"]');
+      if (active && el.clientWidth && el.scrollWidth > el.clientWidth + 2) {
+        const rect = el.getBoundingClientRect();
+        const item = active.getBoundingClientRect();
+        if (item.left < rect.left + 36 || item.right > rect.right - 36) {
+          el.scrollLeft += (item.left + item.right - rect.left - rect.right) / 2;
+        }
+      }
+      update();
+    };
+    showCurrent();
     el.addEventListener("scroll", update, { passive: true });
-    const ro = new ResizeObserver(update);
+    const ro = new ResizeObserver(showCurrent);
     ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
     window.addEventListener("resize", update);
     return () => {
       el.removeEventListener("scroll", update);
       ro.disconnect();
       window.removeEventListener("resize", update);
     };
-  }, []);
+  }, [location.pathname]);
   const scrollByNav = (dir: number) => {
     const el = navRef.current;
     if (!el) return;
@@ -475,7 +493,7 @@ export function AppShell() {
             <div className="mx-auto flex h-16 w-full max-w-[1680px] items-center gap-3 px-4 sm:px-6 lg:px-10">
               <Link
                 to="/"
-                className="group flex shrink-0 items-center gap-3"
+                className="group flex shrink-0 items-center gap-1.5 min-[430px]:gap-3"
                 aria-label={isEvo ? "EVO CUP 玩家社区首页" : "ApexNexus 首页"}
               >
                 <span className="relative flex h-10 w-10 items-center justify-center">
@@ -490,7 +508,7 @@ export function AppShell() {
                   />
                 </span>
                 <span className="leading-none">
-                  <span className="block font-display text-lg font-bold uppercase tracking-[0.18em] text-white">
+                  <span className="block font-display text-[15px] font-bold uppercase tracking-[0.1em] text-white min-[430px]:text-lg min-[430px]:tracking-[0.18em]">
                     {isEvo ? (
                       "EVO CUP"
                     ) : (
@@ -499,14 +517,14 @@ export function AppShell() {
                       </>
                     )}
                   </span>
-                  <span className="mt-1 hidden font-mono text-[11px] uppercase tracking-[0.32em] text-muted sm:block">
+                  <span className="mt-1 hidden font-mono text-[11px] uppercase tracking-[0.32em] text-muted 2xl:block">
                     {isEvo ? "玩家社区 · player community" : "指挥中枢 · community ops"}
                   </span>
                 </span>
               </Link>
 
-              <div ref={navRef} className="relative hidden min-w-0 flex-1 lg:block">
-                <nav className="flex h-16 w-full items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="relative hidden min-w-0 flex-1 lg:block">
+                <nav ref={navRef} className="flex h-16 w-full items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {/* mx-auto 内衬：内容窄时居中；超宽时 auto 边距归零，
                       左端也能滚到（justify-center + overflow 左端不可达的老坑）。 */}
                   <div className="mx-auto flex items-center">
@@ -554,19 +572,24 @@ export function AppShell() {
               </div>
 
                 <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
-                  <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[12px] uppercase tracking-[0.2em] text-muted 2xl:flex">
-                    <LiveDot label="SSE LIVE" />
-                  </div>
+                  {user && inStore ? (
+                    <StoreBalance />
+                  ) : (
+                    <div className="mr-2 hidden items-center gap-3 border-l border-line/70 pl-4 font-mono text-[12px] uppercase tracking-[0.2em] text-muted 2xl:flex">
+                      <LiveDot label="SSE LIVE" />
+                    </div>
+                  )}
 
                   <NotificationBell />
                   {/* 波 P28：顶栏全局刷新（手动一键 + 1/5/15 分钟自动档）。 */}
                   <GlobalRefresh />
-                  <PreferencesMenu />
+                  <div className="hidden min-[430px]:contents"><PreferencesMenu /></div>
 
                   {user ? (
                     <div className="hidden items-center gap-2 sm:flex">
                       <Link
                         to="/profile"
+                        aria-label={"个人资料 · " + user.username}
                         className="clip-notch-sm flex items-center gap-2 border border-line/80 bg-white/[0.03] py-1.5 pl-1.5 pr-3 transition-colors hover:border-ember/40"
                       >
                         {user.avatarUrl ? (
@@ -576,7 +599,7 @@ export function AppShell() {
                             <UserRound className="h-3.5 w-3.5" />
                           </span>
                         )}
-                        <span className="max-w-28 truncate font-mono text-[12px] text-ink">
+                        <span className="hidden max-w-28 truncate font-mono text-[12px] text-ink xl:inline">
                           {user.username}
                         </span>
                         {admin ? <ShieldHalf className="h-3.5 w-3.5 text-ember" /> : null}
@@ -620,7 +643,7 @@ export function AppShell() {
                   transition={{ duration: 0.22, ease: [0.2, 0.7, 0.2, 1] }}
                   className="overflow-hidden border-t border-line/70 bg-void/95 lg:hidden"
                 >
-                    <nav className="space-y-1 px-4 py-4">
+                    <nav className="max-h-[calc(100dvh-68px)] space-y-1 overflow-y-auto px-4 py-4">
                       {nav.map((item) => {
                         const Icon = item.icon;
                         return (
@@ -688,7 +711,7 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="relative mx-auto min-h-[calc(100vh-18rem)] w-full max-w-[1680px] px-4 py-8 sm:px-6 sm:py-10 lg:px-10">
+        <main className={cn("relative mx-auto min-h-[calc(100vh-18rem)] w-full max-w-[1680px] px-4 sm:px-6 lg:px-10", inStore ? "pb-10" : "py-8 sm:py-10")}>
           <Outlet />
         </main>
 

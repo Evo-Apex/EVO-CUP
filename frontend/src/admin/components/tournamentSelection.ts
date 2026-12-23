@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 export interface TourOption {
   id: string;
   title: string;
+  brand?: string;
   status: string;
   startsAt: string;
   /** 官方自办 / 社区申请。 */
@@ -28,6 +29,10 @@ export interface TourOption {
 /** 进行中的状态集合：其余（finished/cancelled）算已结束。 */
 const ACTIVE_STATUSES = new Set(["draft", "registering", "checkin", "ongoing"]);
 export const isFinished = (status: string) => !ACTIVE_STATUSES.has(status);
+export const supportsPostReview = (event: Pick<TourOption, "status" | "kind" | "brand">) =>
+  event.status === "finished" && event.kind === "official" && event.brand === "evo-cup";
+export const postReviewUrl = (event?: string) =>
+  `/admin/tournaments/teams?tab=post-review${event ? "&event=" + encodeURIComponent(event) : ""}`;
 
 const STORAGE_KEY = "apexnexus:admin-tournament-selection";
 
@@ -80,6 +85,7 @@ export function useTournamentOptions() {
   const items: TourOption[] = raw.map((item) => ({
     id: item.id,
     title: item.title,
+    brand: item.brand,
     status: item.status,
     startsAt: item.startsAt ?? "",
     kind: item.kind ?? "official",

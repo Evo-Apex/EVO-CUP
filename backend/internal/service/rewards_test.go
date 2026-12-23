@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/YtMour/ApexNexus/backend/internal/lobby"
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/google/uuid"
 )
 
 func rankCash(from, to, amount int) model.RewardItem {
@@ -14,6 +16,68 @@ func rankCash(from, to, amount int) model.RewardItem {
 
 func mvpItem(name string, quantity int) model.RewardItem {
 	return model.RewardItem{Target: model.RewardTargetMVP, Kind: model.RewardKindItem, Name: name, Quantity: quantity}
+}
+
+func TestEPRewardMode(t *testing.T) {
+	for _, mode := range []model.TournamentMode{model.ModeBattleRoyale, model.ModeCasual, model.ModeArena} {
+		for _, reward := range []model.RewardType{model.RewardTypeNone, model.RewardTypeCustom, model.RewardTypeEvoPoints} {
+			blocked := mode != model.ModeBattleRoyale && reward == model.RewardTypeEvoPoints
+			if err := validateRewardMode(mode, reward); (err != nil) != blocked {
+				t.Fatalf("模式 %s 奖励 %s 校验错误 %v", mode, reward, err)
+			}
+		}
+	}
+}
+
+func TestEPRewardModePostgres(t *testing.T) {
+	db := epTestDB(t)
+	s := &Service{DB: db, Alloc: lobby.NewMemory()}
+	admin := &model.User{ID: uuid.NewString(), Username: "reward-admin", Email: "reward@example.invalid", Role: model.RoleAdmin, PasswordHash: "disabled"}
+	if err := db.Create(admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	blocked := func(err error) {
+		t.Helper()
+		if err == nil || AsAppError(err).Status != 400 || !strings.Contains(err.Error(), "EP") {
+			t.Fatalf("应明确提示 EP 模式冲突，实际 %v", err)
+		}
+	}
+	in := CreateTournamentInput{Title: "EP 模式测试", Kind: "official", StartsAt: time.Now().UTC().Add(48 * time.Hour), RewardType: "evo_points"}
+	for _, mode := range []string{"casual", "arena"} {
+		in.Mode = mode
+		_, err := s.CreateTournament(admin.ID, in)
+		blocked(err)
+	}
+	in.Mode = "battle_royale"
+	event, err := s.CreateTournament(admin.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	casual, br, ep, none := "casual", "battle_royale", "evo_points", "none"
+	_, err = s.UpdateTournament(admin.ID, event.ID, TournamentPatch{Mode: &casual})
+	blocked(err)
+	if _, err = s.UpdateTournament(admin.ID, event.ID, TournamentPatch{Mode: &casual, RewardType: &none}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.UpdateTournament(admin.ID, event.ID, TournamentPatch{RewardType: &ep})
+	blocked(err)
+
+	// 旧数据可以改介绍、修正组合，但不能原样发布或再复制一场。
+	if err = db.Model(&model.Tournament{}).Where("id = ?", event.ID).Update("reward_type", ep).Error; err != nil {
+		t.Fatal(err)
+	}
+	description, status := "核对奖励", "registering"
+	if _, err = s.UpdateTournament(admin.ID, event.ID, TournamentPatch{Description: &description}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.UpdateTournament(admin.ID, event.ID, TournamentPatch{Status: &status})
+	blocked(err)
+	_, err = s.CloneTournament(admin, event.ID, CloneTournamentInput{})
+	blocked(err)
+	saved, err := s.UpdateTournament(admin.ID, event.ID, TournamentPatch{Mode: &br, Status: &status})
+	if err != nil || saved.Mode != br || saved.RewardType != ep || saved.Status != status {
+		t.Fatalf("修正后应能开放报名 %v %+v", err, saved)
+	}
 }
 
 // TestNormalizeRewards：混着写、排序、清掉用不到的字段。

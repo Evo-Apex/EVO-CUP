@@ -159,8 +159,22 @@ func (s *Service) DeleteOverstatImport(actor *model.User, id string) error {
 		}
 	}
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Delete(&model.OverstatImport{}, "id = ?", item.ID).Error; err != nil {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", eloRebuildLock).Error; err != nil {
 			return err
+		}
+		if item.TournamentID != "" {
+			if _, settled, err := lockEPEvent(tx, item.TournamentID); err != nil {
+				return err
+			} else if settled {
+				return Conflict(epSourceLocked)
+			}
+		}
+		result := tx.Delete(&model.OverstatImport{}, "id = ? AND updated_at = ?", item.ID, item.UpdatedAt)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return Conflict("导入记录已变更，请刷新后重试")
 		}
 		if standings {
 			if err := clearTournamentMatches(tx, t.ID); err != nil {
@@ -340,7 +354,7 @@ func (s *Service) EloPlayers(actor *model.User, q string, unbound bool) ([]EloPl
 }
 
 // BindOverstatPlayer 给一个 Overstat 编号绑账号（userID 为空是解绑），然后重算。
-func (s *Service) BindOverstatPlayer(actor *model.User, overstatID, userID string) error {
+func (s *Service) BindOverstatPlayer(actor *model.User, overstatID, userID string, expectedUserID *string) error {
 	if err := s.RequirePermissionForUser(actor, PermEloManage); err != nil {
 		return err
 	}
@@ -360,11 +374,21 @@ func (s *Service) BindOverstatPlayer(actor *model.User, overstatID, userID strin
 		userID, detail = user.ID, fmt.Sprintf("%s（%s）绑定到 %s", player.Name, overstatID, user.Username)
 	}
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockOverstatBindings(tx); err != nil {
+			return err
+		}
+		var current model.OverstatPlayer
+		if err := tx.First(&current, "overstat_id = ?", overstatID).Error; err != nil {
+			return err
+		}
+		if current.UserID != player.UserID || (expectedUserID != nil && *expectedUserID != current.UserID) {
+			return Conflict("绑定已经变化，请刷新后重试")
+		}
 		if userID != "" {
-			return bindOverstatAccount(tx, overstatID, player.Name, userID, actor.ID)
+			return bindOverstatAccount(tx, overstatID, current.Name, userID, actor.ID)
 		}
 		if err := tx.Model(&model.OverstatPlayer{}).Where("overstat_id = ?", overstatID).
-			Updates(map[string]any{"user_id": nil, "bound_by": actor.ID}).Error; err != nil {
+			Updates(map[string]any{"user_id": nil, "bound_by": actor.ID, "binding_source": "unbound"}).Error; err != nil {
 			return err
 		}
 		return rebuildElo(tx)

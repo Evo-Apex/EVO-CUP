@@ -10,6 +10,7 @@
         "perf:load": "node scripts/load-test.mjs",
         "perf:vitals": "node scripts/web-vitals.mjs",
         "test:e2e": "node scripts/e2e-smoke.mjs",
+        "test:shop": "node scripts/shop-e2e.mjs",
         "typecheck": "tsc -p tsconfig.json --noEmit",
         "test:api": "node scripts/api-e2e.mjs",
         "test:smoke": "node scripts/api-smoke.mjs"

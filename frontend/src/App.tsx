@@ -36,7 +36,6 @@ function lazyPage(loader: () => Promise<{ default: ComponentType<any> }>) {
 const AdminApp = lazyPage(() => import("@/admin/AdminApp"));
 const AuthPage = lazyPage(() => import("@/pages/Auth"));
 const CasualVotes = lazyPage(() => import("@/pages/CasualVotes"));
-const ChatPage = lazyPage(() => import("@/pages/Chat"));
 const Feedback = lazyPage(() => import("@/pages/Feedback"));
 const Hall = lazyPage(() => import("@/pages/Hall"));
 const Home = lazyPage(() => import("@/pages/Home"));
@@ -45,6 +44,7 @@ const NewsDetail = lazyPage(() => import("@/pages/NewsDetail"));
 const MyTournaments = lazyPage(() => import("@/pages/MyTournaments"));
 const Organizer = lazyPage(() => import("@/pages/Organizer"));
 const Points = lazyPage(() => import("@/pages/Points"));
+const Store = lazyPage(() => import("@/features/shop/Store"));
 const NotFound = lazyPage(() => import("@/pages/NotFound"));
 const Profile = lazyPage(() => import("@/pages/Profile"));
 const TeamDetail = lazyPage(() => import("@/pages/TeamDetail"));
@@ -103,13 +103,13 @@ export default function App() {
             <Route path="news" element={<News />} />
             <Route path="news/:slug" element={<NewsDetail />} />
             <Route path="points" element={<Points />} />
+            <Route path="store/*" element={<Store />} />
             <Route path="teams" element={<Teams />} />
             <Route path="teams/:id" element={<TeamDetail />} />
             <Route path="transfers" element={<Transfers />} />
             <Route path="lft" element={<Navigate to="/hall?type=lfg" replace />} />
             <Route path="hall" element={<Hall />} />
             <Route path="feedback" element={<Feedback />} />
-            <Route path="chat" element={<ChatPage />} />
             <Route path="tools" element={<Tools />} />
             <Route
               path="profile"

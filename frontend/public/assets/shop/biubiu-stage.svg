@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 540" width="1800" height="540">
+  <defs>
+    <linearGradient id="ink" x2="1" y2=".15"><stop stop-color="#030b19"/><stop offset=".62" stop-color="#071c35"/><stop offset="1" stop-color="#013048"/></linearGradient>
+    <pattern id="lines" patternUnits="userSpaceOnUse" width="14" height="540" patternTransform="skewX(-31)">
+      <path d="M1 0v540" stroke="#00d6f1" stroke-width="1" opacity=".55"/>
+    </pattern>
+  </defs>
+  <rect width="1800" height="540" fill="url(#ink)"/>
+  <path fill="#06c6ee" fill-opacity=".055" d="M880 0h306L862 540H556Z"/>
+  <path fill="#06c6ee" fill-opacity=".03" d="M1245 0h362l-324 540H921Z"/>
+  <path fill="url(#lines)" d="M1430 0h370v540h-695Z"/>
+</svg>

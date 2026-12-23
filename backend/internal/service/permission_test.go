@@ -76,7 +76,7 @@ func TestPermissionCatalogShape(t *testing.T) {
 		PermUpdateManage,
 		PermSettingsManage, PermPermissionsManage, PermThemeManage,
 		PermAnalyticsRead, PermUsersManage, PermTeamsManage, PermTournamentsManage, PermEloManage,
-		PermNewsManage, PermChatDelete, PermChatManage, PermFeedbackManage, PermAppealsManage,
+		PermNewsManage, PermFeedbackManage, PermAppealsManage,
 		PermApplicationsReview, PermAnnouncementsManage,
 		PermCaptainTournamentsCreate, PermCaptainTournamentsManage, PermCasualVotesManage,
 	}
@@ -150,7 +150,7 @@ func TestDefaultRolePermissions(t *testing.T) {
 			PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete, PermTournamentsManage,
 			PermRegistrationsManage, PermEloManage, PermNewsPublish, PermNewsManage,
 			PermAnnouncementsManage,
-			PermChatDelete, PermChatManage, PermApplicationsReview,
+			PermApplicationsReview,
 			PermCasualVotesManage,
 		}},
 		{role: string(model.RoleOrganizer), trueK: []string{

@@ -749,6 +749,7 @@ func (s *Service) applyRegistrationReview(
 		"review_note":            note,
 		"review_status":          reviewStatus,
 		"metal_auto_approved":    false,
+		"green_auto_approved":    false,
 		"manual_review_required": action == ActionReviewRequestInfo,
 	}
 	// 社区赛、单人和混合报名沿用原审核通过后分配席位的规则。
@@ -783,7 +784,7 @@ func (s *Service) applyRegistrationReview(
 	}
 
 	reg.ReviewStatus, reg.ReviewNote = reviewStatus, note
-	reg.MetalAutoApproved, reg.ManualReviewRequired = false, action == ActionReviewRequestInfo
+	reg.MetalAutoApproved, reg.GreenAutoApproved, reg.ManualReviewRequired = false, false, action == ActionReviewRequestInfo
 	reg.ReviewedBy, reg.ReviewedAt = actor.ID, &now
 	if reserve {
 		reg.Status, reg.WaitlistPos = next, position
@@ -1013,11 +1014,11 @@ func (s *Service) adminRegisterTeam(actor *model.User, tournamentID, teamID, slo
 		reg.LastRankScreenshotURL = screenshotURL
 		reg.WaitlistPos = waitlistPos
 		reg.ReviewStatus = adminReviewStatus
-		reg.MetalAutoApproved, reg.ManualReviewRequired = false, false
+		reg.MetalAutoApproved, reg.GreenAutoApproved, reg.ManualReviewRequired = false, false, false
 		reg.ReviewNote, reg.ReviewedBy, reg.ReviewedAt = "", "", nil
 		reg.CreatedAt = time.Now().UTC()
 		result := s.DB.Model(&reg).Where("status = ? AND updated_at = ?", model.RegWithdrawn, reg.UpdatedAt).
-			Select("status", "slot", "roster", "contact_qq", "last_rank_screenshot_url", "waitlist_pos", "review_status", "review_note", "reviewed_by", "reviewed_at", "created_at", "metal_auto_approved", "manual_review_required").
+			Select("status", "slot", "roster", "contact_qq", "last_rank_screenshot_url", "waitlist_pos", "review_status", "review_note", "reviewed_by", "reviewed_at", "created_at", "metal_auto_approved", "green_auto_approved", "manual_review_required").
 			Updates(&reg)
 		if result.Error != nil || result.RowsAffected == 0 {
 			if status != model.RegPending && slotName == model.RegSlotMain && entryModeOf(t) == EntryTeams {
@@ -1171,6 +1172,7 @@ func (s *Service) avgEloByTournament(ids []string) (map[string]int, error) {
 // MyRegistrationRow 是「参与的赛事」里的一条：我的报名 + 赛事卡片快照。
 type MyRegistrationRow struct {
 	MetalAutoApproved    bool            `json:"metalAutoApproved,omitempty"`
+	GreenAutoApproved    bool            `json:"greenAutoApproved,omitempty"`
 	ManualReviewRequired bool            `json:"manualReviewRequired,omitempty"`
 	ID                   string          `json:"id"`
 	Status               string          `json:"status"`
@@ -1233,6 +1235,7 @@ func (s *Service) MyRegistrations(userID string) ([]MyRegistrationRow, error) {
 		}
 		row := MyRegistrationRow{
 			MetalAutoApproved:    reg.MetalAutoApproved,
+			GreenAutoApproved:    reg.GreenAutoApproved,
 			ManualReviewRequired: reg.ManualReviewRequired,
 			ID:                   reg.ID,
 			Status:               string(reg.Status),
@@ -1314,7 +1317,7 @@ func (s *Service) ResubmitRegistration(actor *model.User, registrationID string)
 		reg.ReviewStatus = ""
 	}
 	reg.ReviewNote, reg.ReviewedBy, reg.ReviewedAt = "", "", nil
-	err = s.saveWithMetalReview(t, &reg, previousRoster, func(tx *gorm.DB) error {
+	err = s.saveWithMedalReview(t, &reg, previousRoster, func(tx *gorm.DB) error {
 		result := tx.Model(&reg).
 			Where("status = ? AND updated_at = ?", reg.Status, reg.UpdatedAt).
 			Select("roster", "review_status", "review_note", "reviewed_by", "reviewed_at", "metal_auto_approved", "manual_review_required").

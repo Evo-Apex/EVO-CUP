@@ -91,8 +91,8 @@ export default function PlayerStats() {
     <div className="space-y-4">
       <PageHeader
         eyebrow="运营 / 成绩"
-        title="用户成绩管理"
-        description="队级成绩聚合：玩家 / 战队 / 对局三视图。对局里改分（名次+击杀，积分按赛事规则重算），玩家里改 ELO（单个或批量勾选），赛事选择器与赛事战队管理共享选中。"
+        title="选手成绩"
+        description="按赛事查看选手、战队和对局成绩。在选手页调整 ELO，在对局页修正名次和击杀。"
         actions={
           <>
             {selected ? (
