@@ -32,15 +32,27 @@ func (s *Service) FindEPUsers(actor *model.User, keyword string) ([]EPUserMatch,
 		return nil, Forbidden("无权管理 EP")
 	}
 	q := strings.ToLower(strings.TrimSpace(keyword))
-	if q == "" || utf8.RuneCountInString(q) > 64 {
+	if utf8.RuneCountInString(q) > 64 {
 		return nil, BadRequest("请填写账号、昵称或用户 ID")
 	}
 	items := make([]EPUserMatch, 0)
-	err := s.DB.Raw(`SELECT id, username, nickname FROM users
-		WHERE id::text = ? OR strpos(lower(username), ?) > 0 OR strpos(lower(nickname), ?) > 0
-		ORDER BY CASE WHEN id::text = ? THEN 0 WHEN lower(username) = ? THEN 1 WHEN lower(nickname) = ? THEN 2 ELSE 3 END,
-			username, id
-		LIMIT 20`, q, q, q, q, q, q).Scan(&items).Error
+	var tx *gorm.DB
+	if q == "" {
+		// 波 P31：空关键词不再回 400——「账户与调整」进页即列最近有 EP 流水的
+		// 20 个账号（运营打开就能看到真实数据），输入关键词才收窄。
+		tx = s.DB.Raw(`SELECT u.id, u.username, u.nickname FROM users u
+			JOIN (SELECT user_id, MAX(created_at) AS last_at FROM ep_entries GROUP BY user_id) a
+				ON a.user_id = u.id
+			ORDER BY a.last_at DESC
+			LIMIT 20`)
+	} else {
+		tx = s.DB.Raw(`SELECT id, username, nickname FROM users
+			WHERE id::text = ? OR strpos(lower(username), ?) > 0 OR strpos(lower(nickname), ?) > 0
+			ORDER BY CASE WHEN id::text = ? THEN 0 WHEN lower(username) = ? THEN 1 WHEN lower(nickname) = ? THEN 2 ELSE 3 END,
+				username, id
+			LIMIT 20`, q, q, q, q, q, q)
+	}
+	err := tx.Scan(&items).Error
 	return items, err
 }
 

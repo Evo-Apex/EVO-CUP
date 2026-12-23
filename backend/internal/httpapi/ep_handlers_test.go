@@ -115,7 +115,7 @@ func TestEPHTTPPostgres(t *testing.T) {
 	check(tx.Model(&model.User{}).Where("id = ?", player).Update("nickname", "星_火").Error)
 	check(tx.Model(&model.User{}).Where("id = ?", other).Update("nickname", "星球火").Error)
 	const find = "/api/admin/ep/users?q="
-	send(adminToken, "GET", find, "", 400)
+	send(adminToken, "GET", find, "", 200) // 波 P31：空关键词回最近流水账号
 	for _, q := range []string{player, "星_火", "EP" + player[:8]} {
 		items := send(adminToken, "GET", find+q, "", 200)["items"].([]any)
 		if len(items) != 1 {

@@ -36,10 +36,16 @@ export default function TournamentTeams({ canEditGroup, canPostReview }: { canEd
     ? items.filter(supportsPostReview).sort((a, b) => b.startsAt.localeCompare(a.startsAt))
     : items;
   // 显式指定的赛事失效时不能静默跳到另一场。
-  // 默认落点（波 P30）：从侧栏点进来时优先落在「进行中的赛事」——旧口径先吃
+  // 默认落点（波 P30 / P31 补）：从侧栏点进来时优先落在「进行中的赛事」——旧口径先吃
   // 模块级 selected，队长上次留在哪场就钉在哪场，哪怕是三个月前结束的那场；
   // 「选择框应该在我正在办的赛事里」才是进这页的预期。链路：
-  // URL 显式 event → selected 且仍在进行 → 任意进行中 → selected（全结束）→ 第一场。
+  // URL 显式 event → selected 且仍在进行 → 任意进行中 → 最近开赛的（全结束期）
+  // → selected → 第一场。P31：全站没有进行中赛事时不再钉死上次选择，
+  // 落在最近开赛的一场（确定性落点，列表顺序怎么排都一样）。
+  const activeTournament = items.find((item) => !isFinished(item.status));
+  const latestTournament = items.length > 0
+    ? items.reduce((a, b) => (b.startsAt > a.startsAt ? b : a))
+    : undefined;
   const current = requested
     ? items.find((item) => item.id === requested)
     : (wantsPostReview
@@ -47,13 +53,13 @@ export default function TournamentTeams({ canEditGroup, canPostReview }: { canEd
           candidates.find((item) => !isFinished(item.status)) ??
           candidates[0]
         : items.find((item) => item.id === selected && !isFinished(item.status)) ??
-          items.find((item) => !isFinished(item.status)) ??
+          activeTournament ??
+          latestTournament ??
           items.find((item) => item.id === selected) ??
           items[0]);
   // 「切回进行中」直达（波 P30 补）：从赛事列表卡片带 ?event 点进来时显式指定优先——
   // 那是有意的；但落在一场已结束的赛事上、场上又有进行中的赛事时，页头给一个
   // 一键跳回，省得再开选择框翻。
-  const activeTournament = items.find((item) => !isFinished(item.status));
   const canJumpToActive = Boolean(
     current && activeTournament && !isFinished(activeTournament.status) && current.id !== activeTournament.id,
   );

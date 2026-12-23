@@ -256,7 +256,9 @@ function Adjustments() {
   const users = useQuery({
     queryKey: ["admin", "ep", "users", manager, keyword],
     queryFn: () => api.get<{ items: Player[] }>("/admin/ep/users?q=" + encodeURIComponent(keyword)),
-    enabled: !!keyword,
+    // 波 P31：空关键词后端回「最近 20 个有 EP 流水的账号」——进页即有数据，
+    // 不再是一只等输入的哑盒子。
+    enabled: true,
   });
   const history = useQuery({
     queryKey: ["admin", "ep", "wallet", manager, target?.id, offset],
@@ -324,7 +326,7 @@ function Adjustments() {
           value={term}
           onChange={(e) => setTerm(e.target.value)}
         />
-        <button className={btn + " inline-flex items-center gap-2"} disabled={!term.trim()}>
+        <button className={btn + " inline-flex items-center gap-2"} type="submit">
           <Search size={15} />
           查找
         </button>
