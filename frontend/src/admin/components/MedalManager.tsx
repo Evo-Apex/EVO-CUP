@@ -5,7 +5,10 @@ import { Check, ChevronDown, Search } from "lucide-react";
 
 import laurel from "@/features/medals/laurel.webp";
 import astra from "@/features/medals/astra.webp";
+import green from "@/features/medals/A3.webp";
+import mvp from "@/features/medals/B1.webp";
 import { Panel } from "./AdminKit";
+import { CommunityMedalPanel, GreenRule } from "./CommunityMedalPanel";
 import { LaurelPanel } from "./LaurelPanel";
 import { MetalMedalPanel } from "./MetalMedalPanel";
 
@@ -19,6 +22,16 @@ const medals = [
     id: "astra", name: "铸星 · 碎晶", category: "金属杯", image: astra,
     rule: "审核员手动颁发勋章，持章选手享有金属杯报名免审资格。撤销勋章时同步取消免审。",
     component: MetalMedalPanel,
+  },
+  {
+    id: "green", name: "绿玩", category: "EVO 常规系列赛免审", image: green,
+    rule: <GreenRule />,
+    component: () => <CommunityMedalPanel kind="green" />,
+  },
+  {
+    id: "mvp", name: "曜金星芒", category: "EVO 系列赛 MVP", image: mvp,
+    rule: "管理员核对 EVO 系列赛 MVP 获奖记录后，可手动颁发或撤销勋章。该勋章不提供报名免审资格。",
+    component: () => <CommunityMedalPanel kind="mvp" />,
   },
 ];
 

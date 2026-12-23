@@ -1,0 +1,250 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Boxes, Plus } from "lucide-react";
+
+import { EmptyBlock, ErrorBlock, Panel, SkeletonRows, Toolbar } from "@/admin/components/AdminKit";
+import { Pager } from "@/admin/components/Pager";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/form";
+import type { Catalog } from "@/features/shop/types";
+import { useShopMutation } from "@/features/shop/write";
+import { api } from "@/lib/api";
+import { formatDateTime, formatFullDateTime } from "@/lib/format";
+import type { CatalogAction } from "./CatalogEditor";
+import {
+  canShip, Cell, delivery, kinds, ListRow, ListTable, OrderSponsor, statuses, Thumbnail, tiers,
+  type AdminOrder, type OrderAction, type ProductAction,
+} from "./shared";
+
+type Edit = (action: CatalogAction | ProductAction | OrderAction) => void;
+
+export function Products({ catalog, edit }: { catalog: Catalog; edit: Edit }) {
+  const [search, setSearch] = useState("");
+  const [scope, setScope] = useState("all");
+  const brands = new Map(catalog.brands.map(b => [b.id, b]));
+  const needle = search.trim().toLowerCase();
+  const rows = catalog.products.filter(p => {
+    const brand = brands.get(p.brandId);
+    if (scope === "active" && !(p.active && brand?.active)) return false;
+    if (scope === "hidden" && p.active && brand?.active) return false;
+    if (scope === "empty" && p.stock !== 0) return false;
+    if (scope === "planned" && !p.planned) return false;
+    return [p.name, p.id, p.category, brand?.name].some(s => s?.toLowerCase().includes(needle));
+  });
+  return (
+    <Panel>
+      <Toolbar className="items-center">
+        <Input aria-label="搜索商品" className="w-full sm:w-72" placeholder="商品、品牌、分类或代号"
+          value={search} onChange={e => setSearch(e.currentTarget.value)} />
+        <Select aria-label="筛选商品" className="w-auto" value={scope} onChange={e => setScope(e.currentTarget.value)}>
+          <option value="all">全部商品</option>
+          <option value="active">展示中</option>
+          <option value="hidden">未展示</option>
+          <option value="empty">无现货</option>
+          <option value="planned">有补货计划</option>
+        </Select>
+        {catalog.brands.length ? (
+          <Button className="ml-auto" onClick={() => edit({ kind: "product" })}><Plus size={16} />新增商品</Button>
+        ) : (
+          <Button className="ml-auto" onClick={() => edit({ kind: "brand" })}><Plus size={16} />新增品牌</Button>
+        )}
+      </Toolbar>
+      {!rows.length ?
+        <EmptyBlock icon={Boxes} title={!brands.size ? "先创建合作品牌" : catalog.products.length ? "没有符合条件的商品" : "暂无商品"} /> :
+        <ListTable columns={["商品", "状态", "价格", "库存", "选手动态", "操作"]}>
+          {rows.map(item => {
+            const brand = brands.get(item.brandId);
+            return (
+              <ListRow key={item.id}>
+                <Cell wide>
+                  <div className="flex items-center gap-3">
+                    <Thumbnail url={item.imageUrl} />
+                    <div className="min-w-0 [overflow-wrap:anywhere] xl:max-w-[17rem]">
+                      <p className="font-medium">{item.name}</p>
+                      <p className="mt-1 text-pretty text-xs text-muted">
+                        {brand?.name} · {kinds[item.kind]} · {delivery[item.fulfillment]}
+                        {item.displayTier && item.displayTier !== "standard" && " · " + tiers[item.displayTier]}
+                      </p>
+                    </div>
+                  </div>
+                </Cell>
+                <Cell label="展示状态">
+                  <div className="flex flex-wrap gap-1">
+                    {item.active ? brand?.active ? <Badge tone="success">已上架</Badge> : <Badge tone="warning">品牌已隐藏</Badge> :
+                      <Badge tone="muted">已下架</Badge>}
+                    {item.featured && <Badge tone="ion">推荐</Badge>}
+                  </div>
+                </Cell>
+                <Cell label="价格"><span className="tabular-nums xl:whitespace-nowrap">{item.price.toLocaleString()} EP</span></Cell>
+                <Cell label="库存">
+                  <p className={item.stock ? "" : "text-warning"}>现货 {item.stock} · 计划 {item.planned}</p>
+                  {item.planned > 0 && <p className="mt-1 text-xs text-muted">
+                    {item.nextReleaseAt ? formatDateTime(item.nextReleaseAt) : "手动补货"}
+                  </p>}
+                </Cell>
+                <Cell label="选手动态">
+                  <p>排队 {item.queueSize}</p>
+                  <p className="mt-1 text-xs text-muted xl:min-w-24">
+                    <span className="inline-block">兑换 {item.redeemed}</span> · <span className="inline-block">收藏 {item.wishCount}</span>
+                  </p>
+                </Cell>
+                <Cell wide>
+                  <div className="flex flex-wrap gap-2 xl:max-w-[17rem]">
+                    <Button variant="outline" size="sm" onClick={() => edit({ kind: "product", item })}>编辑</Button>
+                    <Button variant="outline" size="sm" onClick={() => edit({ kind: "toggle", item })}>
+                      {item.active ? "下架" : "上架"}
+                    </Button>
+                    {item.planned > 0 && <Button variant="ion" size="sm" onClick={() => edit({ kind: "release", item })}>提前补货</Button>}
+                    {item.kind === "code" && <Button variant="ion" size="sm" onClick={() => edit({ kind: "codes", item })}>导入兑换码</Button>}
+                  </div>
+                </Cell>
+              </ListRow>
+            );
+          })}
+        </ListTable>
+      }
+    </Panel>
+  );
+}
+
+export function Brands({ catalog, edit }: { catalog: Catalog; edit: Edit }) {
+  return (
+    <Panel>
+      <Toolbar className="items-center justify-between">
+        <p className="text-sm text-muted">隐藏品牌会同时隐藏旗下商品和宣传位。</p>
+        <Button onClick={() => edit({ kind: "brand" })}><Plus size={16} />新增品牌</Button>
+      </Toolbar>
+      {!catalog.brands.length ? <EmptyBlock title="暂无合作品牌" /> :
+        <ListTable columns={["合作品牌", "展示状态", "商品数量", "累计兑换", "操作"]}>
+          {catalog.brands.map(item => {
+            const products = catalog.products.filter(p => p.brandId === item.id);
+            return (
+              <ListRow key={item.id}>
+                <Cell wide>
+                  <div className="flex items-center gap-3">
+                    <Thumbnail url={item.logoUrl} />
+                    <div className="min-w-0 [overflow-wrap:anywhere] xl:max-w-[21rem]">
+                      <p className="font-medium">{item.name}</p>
+                      <p className="mt-1 text-xs text-muted">{item.id} · 关联 {item.eventIds?.length ?? 0} 场赛事</p>
+                    </div>
+                  </div>
+                </Cell>
+                <Cell label="展示状态">
+                  <Badge tone={item.active ? "success" : "muted"}>{item.active ? "展示中" : "已隐藏"}</Badge>
+                </Cell>
+                <Cell label="商品数量">{products.length} 件</Cell>
+                <Cell label="累计兑换">{products.reduce((sum, p) => sum + p.redeemed, 0)} 件</Cell>
+                <Cell wide>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" onClick={() => edit({ kind: "brand", item })}>编辑</Button>
+                    <Button variant="outline" size="sm" onClick={() => edit({ kind: "toggle", item })}>
+                      {item.active ? "隐藏" : "展示"}
+                    </Button>
+                  </div>
+                </Cell>
+              </ListRow>
+            );
+          })}
+        </ListTable>
+      }
+    </Panel>
+  );
+}
+
+export function Orders({ userId, status, changeStatus, edit }: {
+  userId: string;
+  status: string;
+  changeStatus: (status: string) => void;
+  edit: Edit;
+}) {
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
+  const queries = useQueryClient();
+  const list = useQuery({
+    queryKey: ["admin", "shop", userId, "orders", status, page, size],
+    queryFn: () => api.get<{ orders: AdminOrder[]; total: number }>(
+      `/admin/shop/orders?status=${status}&limit=${size}&offset=${(page - 1) * size}`,
+    ),
+    retry: false,
+    gcTime: 0,
+  });
+  // 领取只能由明确的点击触发。刷新列表或重挂组件都不会被动领取订单。
+  const claim = useShopMutation({
+    mutationFn: (item: AdminOrder) => api.post<{ claimId: string }>(`/admin/shop/orders/${item.id}/claim`, {}),
+    onError: err => toast.error(err.message),
+    onSettled: () => { void queries.invalidateQueries({ queryKey: ["admin", "shop", userId, "orders"] }); },
+  });
+  const total = list.data?.total;
+  useEffect(() => {
+    if (total !== undefined && page > 1 && (page - 1) * size >= total) setPage(Math.max(1, Math.ceil(total / size)));
+  }, [total, page, size]);
+  return (
+    <Panel>
+      <Toolbar className="items-center">
+        <Select aria-label="筛选订单状态" className="w-auto" value={status} onChange={e => changeStatus(e.currentTarget.value)}>
+          <option value="all">全部订单</option>
+          {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </Select>
+        <span className="text-xs text-muted">办理发货会领取该单。只有领取人可查看地址，关窗后仍由本人处理。</span>
+      </Toolbar>
+      {list.isError ? <ErrorBlock message={list.error.message} title="订单加载失败" onRetry={() => void list.refetch()} />
+        : !list.data ? <SkeletonRows /> : !list.data.orders.length ? <EmptyBlock title="当前状态下没有订单" /> : (
+          <>
+            <ListTable columns={["订单", "选手编号", "价格", "状态", "处理"]}>
+              {list.data.orders.map(item => (
+                <ListRow key={item.id}>
+                  <Cell wide>
+                    <p className="font-medium [overflow-wrap:anywhere] xl:max-w-72">{item.name}</p>
+                    <p className="mt-1 text-xs text-muted">{formatFullDateTime(item.createdAt)} · {delivery[item.fulfillment]}</p>
+                    <OrderSponsor order={item} />
+                    <p className="mt-1 break-all font-mono text-xs text-muted">{item.id}</p>
+                  </Cell>
+                  <Cell label="选手编号" wide>
+                    <p className="break-all font-mono text-xs text-muted xl:max-w-44">{item.userId}</p>
+                  </Cell>
+                  <Cell label="价格">{item.price.toLocaleString()} EP</Cell>
+                  <Cell label="状态">
+                    <Badge tone={item.status === "pending" ? "warning" : item.status === "completed" ? "success" : "muted"}>
+                      {statuses[item.status]}
+                    </Badge>
+                  </Cell>
+                  <Cell wide>
+                    {item.status === "pending" ? item.shippingClaim && !item.shippingClaim.mine ? (
+                      <div className="space-y-2 text-xs text-muted xl:max-w-52">
+                        <p className="break-all">{item.shippingClaim.username ? "@" + item.shippingClaim.username : "原处理人"}
+                          {item.shippingClaim.canTakeOver ? " 已失去权限" : " 正在办理，请勿重复寄送"}</p>
+                        {item.shippingClaim.canTakeOver &&
+                          <Button variant="outline" size="sm" onClick={() => edit({ kind: "takeover", item })}>核实接管</Button>}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2 xl:max-w-72">
+                        {canShip(item) && <Button size="sm" disabled={claim.isPending}
+                          onClick={() => claim.mutate(item, {
+                            onSuccess: ({ claimId }) => edit({ kind: "ship", item, claimId }),
+                          })}>
+                          {claim.isPending && claim.variables.id === item.id ? "领取中…" : item.shippingClaim ? "继续发货" : "办理发货"}
+                        </Button>}
+                        {item.shippingClaim && <Button variant="outline" size="sm" disabled={claim.isPending}
+                          onClick={() => edit({ kind: "returnClaim", item })}>放回订单</Button>}
+                        <Button variant="danger" size="sm" disabled={claim.isPending}
+                          onClick={() => edit({ kind: "cancel", item })}>取消订单</Button>
+                      </div>
+                    ) : item.tracking ? <p className="max-w-56 break-all">{item.carrier} · {item.tracking}</p> :
+                      item.status === "queued" ? `第 ${item.position} 位` :
+                      item.status === "ready" ? `${formatDateTime(item.expiresAt)} 前确认` :
+                      item.status === "cancelled" && item.paidAt ? "已退回 EP" :
+                      <span className="text-muted">无需处理</span>}
+                  </Cell>
+                </ListRow>
+              ))}
+            </ListTable>
+            <div className="max-sm:[&>div>div]:flex-wrap max-sm:[&>div>div]:justify-between max-sm:[&_button]:size-11 max-sm:[&_select]:min-h-11">
+              <Pager total={list.data.total} page={page} pageSize={size} onPage={setPage} onPageSize={setSize} sizes={[10, 25, 50, 100]} />
+            </div>
+          </>
+        )}
+    </Panel>
+  );
+}

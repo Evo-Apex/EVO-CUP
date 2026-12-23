@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1150" viewBox="0 0 640 460" role="img" aria-labelledby="title">
+  <title id="title">biubiu 加速器 · 周卡 7 天 · EVO CUP</title>
+  <defs>
+    <linearGradient id="ink" x2=".95" y2=".8"><stop stop-color="#06193a"/><stop offset="1" stop-color="#000b26"/></linearGradient>
+    <linearGradient id="band" x2=".3" y2="1"><stop stop-color="#1cabf2" stop-opacity=".14"/><stop offset="1" stop-color="#1cabf2" stop-opacity=".03"/></linearGradient>
+    <clipPath id="face"><rect width="532" height="306" rx="19"/></clipPath>
+    <pattern id="lines" patternUnits="userSpaceOnUse" width="8" height="308" patternTransform="skewX(-29)">
+      <path d="M1 0v308" stroke="#1cabf2" stroke-width="1.1"/>
+    </pattern>
+  </defs>
+  <g transform="translate(26 134) rotate(-12)">
+    <rect width="533" height="310" rx="20" fill="#8595a9"/>
+    <rect width="532" height="306" rx="19" fill="url(#ink)" stroke="#8699b7" stroke-width="1"/>
+    <g clip-path="url(#face)">
+      <path d="M297 0h169L296 306H127Z" fill="url(#band)"/>
+      <path d="M504 0h30v307H334Z" fill="url(#lines)"/>
+      <g transform="translate(369 216) scale(.95)">
+        <path fill="#00d8f4" d="M0 96C2 68 8 31 17 10 22-3 28-3 39 6 49 15 56 16 72 13 124 4 166 36 174 96Z"/>
+        <g fill="#070d15"><ellipse cx="66" cy="65" rx="8.8" ry="12.8"/><ellipse cx="115" cy="65" rx="8.8" ry="12.8"/></g>
+      </g>
+    </g>
+    <g transform="translate(38 32) scale(.81)">
+      <g fill="none" stroke="#00dcf7" stroke-width="6.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 4v24a12 12 0 1 0 8.6-11.5M41 16v24M54 16v12a11.5 11.5 0 0 0 23 0V16"/>
+    <path d="M87 4v24a12 12 0 1 0 8.6-11.5M124 16v24M137 16v12a11.5 11.5 0 0 0 23 0V16"/>
+    <g fill="#00dcf7" stroke="none"><circle cx="41" cy="4" r="4"/><circle cx="124" cy="4" r="4"/></g>
+  </g>
+    </g>
+    <g font-family="Arial, Helvetica, sans-serif" fill="#fff" font-weight="700">
+      <text x="38" y="127" font-size="16" letter-spacing="3.4">GAME PASS</text>
+      <g transform="translate(36 147)"><path fill-rule="evenodd" d="M34 0C9 0 0 20 0 50s9 50 34 50 34-20 34-50S59 0 34 0Zm0 19c10 0 12 12 12 31s-2 31-12 31-12-12-12-31S24 19 34 19Z"/><path d="M74 2h64v17c-17 23-28 51-30 79H84c3-30 14-55 30-76H74Z"/></g>
+      <text x="192" y="243" font-size="20" letter-spacing=".2">DAYS</text>
+      <text x="364" y="57" font-size="15" letter-spacing="1.6">EVO CUP</text>
+    </g>
+  </g>
+</svg>

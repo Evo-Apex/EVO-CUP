@@ -37,7 +37,7 @@ import { StatCard } from "./AdminStats";
 import { TeamDossierDialog } from "./TeamDossierDialog";
 import { ImageLightbox } from "./ImageLightbox";
 import {
-  metalReview, registrationSeatLabel, ReviewActions, ReviewBadge, reviewResult, TeamReviewDialog,
+  medalReview, registrationSeatLabel, ReviewActions, ReviewBadge, reviewResult, TeamReviewDialog,
   type ReviewAction, type ReviewRegRow,
 } from "./TeamReviewDialog";
 
@@ -54,7 +54,7 @@ interface ManageRegRow extends ReviewRegRow {
 function rowShots(row: ManageRegRow, pendingOnly: boolean): { url: string; label: string }[] {
   const shots: { url: string; label: string }[] = [];
   for (const member of row.rosterVerifications ?? []) {
-    if (pendingOnly && member.userId && member.metalExempt) continue;
+    if (pendingOnly && member.userId && (member.metalExempt || member.greenExempt)) continue;
     const name = member.nickname || member.username || "队员";
     const suffix = member.mercenary ? " · 雇佣兵" : "";
     if (member.rankScreenshotUrl) {
@@ -205,8 +205,8 @@ export function TeamManagePanel({
       const tag = (row.team?.tag ?? "").toLowerCase();
       return name.includes(needle) || tag.includes(needle);
     }).map((row) => {
-      const metal = metalReview(row);
-      return { row, metal, shots: rowShots(row, !!metal?.mixed) };
+      const medal = medalReview(row);
+      return { row, medal, shots: rowShots(row, !!medal?.mixed) };
     });
   }, [rows, teamFilter, reviewFilter]);
 
@@ -613,7 +613,7 @@ export function TeamManagePanel({
                   </TD>
                 </TR>
               ) : (
-                filteredRows.map(({ row, metal, shots }) => (
+                filteredRows.map(({ row, medal, shots }) => (
                   <TR key={row.id}>
                     <TD>
                       <input
@@ -659,7 +659,7 @@ export function TeamManagePanel({
                     <TD>
                       <div className="flex flex-col items-start gap-0.5">
                         {reviewGroup(row) !== "inactive" && <ReviewBadge status={row.reviewStatus} />}
-                        {metal && <span className="text-xs leading-5 text-ion">{metal.text}</span>}
+                        {medal && <span className="text-xs leading-5 text-ion">{medal.text}</span>}
                         {row.reviewNote ? (
                           <span
                             className="max-w-full truncate font-mono text-[10px] text-muted"

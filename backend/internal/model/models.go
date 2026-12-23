@@ -593,6 +593,7 @@ type Tournament struct {
 	// 之后才向分配器要位置；驳回 / 要求补充可由队长原地重新提交。
 	ReviewRequired        bool `gorm:"not null;default:false" json:"reviewRequired"`
 	MetalExemptionEnabled bool `gorm:"not null;default:false" json:"metalExemptionEnabled"`
+	GreenExemptionEnabled bool `gorm:"not null;default:false" json:"greenExemptionEnabled"`
 	// RegistrationMode 报名关闭方式（波 P16）：fill = 报满自动截止（波 P11 老行为，
 	// 单向门）；deadline = 只在截止时间关——报满转候补，审核剔除释放席位后
 	// 后面的人还能继续报、候补还能继续补，不会一刀切到「报名截止」。
@@ -627,8 +628,8 @@ type Tournament struct {
 	// （卡片/详情的分子、剩余、候补数）；之前公开侧只露总名额。0 = 全程公开。
 	// 建赛 / 编辑对话框可配；缺省 24 由建赛逻辑给（列默认 0——GORM 对带默认值的
 	// 列会省略零值 INSERT，列默认 24 会把显式的 0 吃成 24）。已结束 / 已取消照旧全显。
-	RevealLeadHours int `gorm:"not null;default:0" json:"revealLeadHours"`
-	Format               Format     `gorm:"size:16;not null;default:points" json:"format"`
+	RevealLeadHours int    `gorm:"not null;default:0" json:"revealLeadHours"`
+	Format          Format `gorm:"size:16;not null;default:points" json:"format"`
 	// ScoringMode 决定本场的榜单口径：algs = 名次分 + 击杀分；elo = 零和 Elo。
 	// 缺省 algs：历史赛事全部按 ALGS 记分，切到 elo 是运营的显式动作。
 	ScoringMode ScoringMode `gorm:"size:16;not null;default:algs;index" json:"scoringMode"`
@@ -691,12 +692,12 @@ type Registration struct {
 	Status       RegistrationStatus `gorm:"size:16;not null;default:pending;index:idx_registrations_tournament_status,priority:2" json:"status"`
 	// Slot 是赛位类型：main 占正赛名额（分配器判位），substitute 是替补——
 	// 不占名额、不进候补队列，正队没来时由后台「替补顶上」晋升回 main。
-	Slot        string `gorm:"size:16;not null;default:main" json:"slot"`
+	Slot string `gorm:"size:16;not null;default:main" json:"slot"`
 	// Solo 单人报名（波 P24）：true 时 TeamID 指向报名玩家专属的单人队
 	// （Team.SoloOwnerID = 该玩家），名额按「人」数走 SoloCap 而不进分配器——
 	// select 数单人正选数判位，bench / 退赛释放后由单人候补队首递补。
-	Solo bool `gorm:"not null;default:false" json:"solo"`
-	WaitlistPos int    `gorm:"not null;default:0" json:"waitlistPos"`
+	Solo        bool `gorm:"not null;default:false" json:"solo"`
+	WaitlistPos int  `gorm:"not null;default:0" json:"waitlistPos"`
 	// IsCheckedIn / CheckedInAt：2026-12-15 取消签到后不再写、也不再读，列留着保存以前的记录。
 	IsCheckedIn bool       `gorm:"not null;default:false" json:"isCheckedIn"`
 	CheckedInAt *time.Time `json:"checkedInAt"`
@@ -711,6 +712,7 @@ type Registration struct {
 	ReviewStatus string `gorm:"size:16;not null;default:'';index" json:"reviewStatus"`
 	// 区分自动免审、人工通过。赛管退回后再次提交也不能绕过复核。
 	MetalAutoApproved    bool        `gorm:"not null;default:false" json:"metalAutoApproved"`
+	GreenAutoApproved    bool        `gorm:"not null;default:false" json:"greenAutoApproved"`
 	ManualReviewRequired bool        `gorm:"not null;default:false" json:"manualReviewRequired"`
 	ReviewNote           string      `gorm:"size:200" json:"reviewNote"`
 	ReviewedBy           string      `gorm:"size:36" json:"reviewedBy"`

@@ -163,6 +163,7 @@ export interface RegistrationRosterEntry {
 /** 审核材料源（波 L2）的单人快照：上场队员的验证资料 + 两张截图 + 缺项。 */
 export interface RosterVerifyBrief {
   metalExempt?: boolean;
+  greenExempt?: boolean;
   userId: string;
   username: string;
   nickname: string;
@@ -207,6 +208,7 @@ export interface RegistrationView {
    */
   reviewStatus?: string;
   metalAutoApproved?: boolean;
+  greenAutoApproved?: boolean;
   manualReviewRequired?: boolean;
   reviewNote?: string;
   reviewedBy?: string;
@@ -233,6 +235,7 @@ export interface RewardItem {
 }
 
 export interface TournamentView {
+  postReviewSettled?: boolean;
   id: string;
   slug: string;
   title: string;
@@ -259,6 +262,7 @@ export interface TournamentView {
   /** 报名审核闸（波 L）：开了之后新报名先审后占位。 */
   reviewRequired?: boolean;
   metalExemptionEnabled?: boolean;
+  greenExemptionEnabled?: boolean;
   /** 计分模式：algs / elo（EVO Evaluator）。 */
   scoringMode?: "algs" | "elo";
   scoringModeLabel?: string;
@@ -452,6 +456,7 @@ export interface CalendarView {
 /** 波 P29：参与的赛事——我的报名 + 赛事卡片快照（GET /me/registrations）。 */
 export interface MyRegistrationRow {
   metalAutoApproved?: boolean;
+  greenAutoApproved?: boolean;
   manualReviewRequired?: boolean;
   id: string;
   status: "pending" | "confirmed" | "waitlist" | "disqualified" | string;

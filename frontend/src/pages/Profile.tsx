@@ -772,6 +772,38 @@ function ProfileForm({ user }: { user: User }) {
   );
 }
 
+// 只在身份档案加载佩戴状态，队伍、报名等列表共用的 MemberAvatar 不发请求。
+function ProfileAvatar({ user }: { user: User }) {
+  const { data: frame } = useQuery({
+    queryKey: ["shop", "frame", user.id],
+    queryFn: () => api.get<{ equippedFrameId: string; imageUrl: string }>(`/shop/frame/${user.id}`),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  return (
+    <span className="relative flex shrink-0">
+      <MemberAvatar
+        name={user.username}
+        avatarUrl={user.avatarUrl}
+        className="h-20 w-20 border-2 border-panel text-xl shadow-[0_10px_30px_-10px_rgba(0,0,0,1)]"
+      />
+      {frame?.equippedFrameId && frame.imageUrl && (
+        <img
+          key={frame.imageUrl}
+          src={frame.imageUrl}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          referrerPolicy="no-referrer"
+          className="pointer-events-none absolute inset-0 size-full scale-[1.125] select-none object-contain"
+          onError={(e) => { e.currentTarget.hidden = true; }}
+        />
+      )}
+    </span>
+  );
+}
+
 export default function Profile() {
   const user = useAuthStore((state) => state.user);
   // 「我的选手卡片」：和自己看别人的卡片走同一个弹窗，只是数据源 = 自己的 userId。
@@ -863,11 +895,7 @@ export default function Profile() {
 
             <div className="relative p-5">
               <div className="-mt-14 flex items-end gap-4">
-                <MemberAvatar
-                  name={user.username}
-                  avatarUrl={user.avatarUrl}
-                  className="h-20 w-20 border-2 border-panel text-xl shadow-[0_10px_30px_-10px_rgba(0,0,0,1)]"
-                />
+                <ProfileAvatar user={user} />
                 <div className="min-w-0 pb-1">
                   <h2 className="truncate font-display text-2xl font-bold uppercase tracking-[0.06em] text-ink">
                     {user.username}

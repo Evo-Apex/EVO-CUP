@@ -69,10 +69,6 @@ const (
 	PermNewsManage = "news.manage"
 	// PermAnnouncementsManage 允许后台公告的创建 / 编辑 / 发布 / 下架 / 删除。
 	PermAnnouncementsManage = "announcements.manage"
-	// PermChatDelete 允许撤回任意聊天消息。
-	PermChatDelete = "chat.delete"
-	// PermChatManage 是旧版粗粒度聊天治理键，保留为别名。
-	PermChatManage = "chat.manage"
 	// PermCasualVotesManage 是「娱乐赛投票管理」（波 P8）：后台反馈页看票 / 删票的闸，
 	// 与前台投票页的登录闸分开——投不投票跟登录走，管不管票跟这把键走。
 	// 键名全小写（权限键契约）；波 P8 刚上时写的是 casualVotes.manage，旧覆盖走别名展开。
@@ -155,8 +151,6 @@ var permissionCatalog = []PermissionInfo{
 	{Key: PermNewsPublish, Label: "发布资讯", Group: permissionGroupOps},
 	{Key: PermNewsManage, Label: "资讯管理（旧版）", Group: permissionGroupOps},
 	{Key: PermAnnouncementsManage, Label: "公告管理", Group: permissionGroupOps},
-	{Key: PermChatDelete, Label: "撤回消息", Group: permissionGroupCommunity},
-	{Key: PermChatManage, Label: "聊天治理（旧版）", Group: permissionGroupCommunity},
 	{Key: PermCasualVotesManage, Label: "娱乐赛投票管理", Group: permissionGroupCommunity},
 	// 站点级元权限：谁能改「谁有什么能力」、谁能改站点行为、谁能换皮。
 	// 放最后：这些是低频的「配置权限」，日常运营不该先看到它们。
@@ -201,7 +195,6 @@ var permissionAliases = []permissionAlias{
 	{PermUsersManage, []string{PermUsersPassword}},
 	{PermTeamsManage, []string{PermTeamsMembers}},
 	{PermNewsManage, []string{PermNewsPublish}},
-	{PermChatManage, []string{PermChatDelete}},
 	// 处置类能力天然包含「看」：给 manage 就等于给 read，但反过来不成立。
 	{PermFeedbackManage, []string{PermFeedbackRead}},
 	{PermAppealsManage, []string{PermAppealsRead, PermAppealsReview}},
@@ -254,8 +247,6 @@ var maintainerPermissions = []string{
 	PermNewsPublish,
 	PermNewsManage,
 	PermAnnouncementsManage,
-	PermChatDelete,
-	PermChatManage,
 	PermFeedbackRead,
 	PermFeedbackManage,
 	PermAppealsRead,

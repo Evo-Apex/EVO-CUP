@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Flame, Timer, Trophy, Users } from "lucide-react";
+import { ArrowUpRight, Coins, Flame, Timer, Trophy, Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/misc";
@@ -15,6 +15,7 @@ import {
 } from "@/features/applications/meta";
 import { useSecondTick } from "@/features/tournament/useTournamentStream";
 import { CaptainQqGroup } from "@/features/tournament/CaptainQqGroup";
+import { defaultEPLabel, supportsEP } from "@/features/tournament/rewards";
 import { api, qk } from "@/lib/api";
 import { entrySlots } from "@/lib/entry_slots";
 import { countdown, formatDateTime, formatLabel, hasStarted } from "@/lib/format";
@@ -194,6 +195,12 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
             </div>
           </dl>
 
+          {tournament.rewardType === "evo_points" && tournament.status !== "cancelled" && (
+            <div className="flex items-center gap-1.5 text-xs font-semibold tabular-nums text-flare">
+              <Coins className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{supportsEP(tournament.mode) ? defaultEPLabel(tournament.format) : "EP 奖励待核实"}</span>
+            </div>
+          )}
           <CaptainQqGroup tournamentId={tournament.id} />
           {tournament.champion ? (
             <div className="flex items-center gap-1.5 border border-ember/30 bg-ember/[0.07] px-2 py-1.5">

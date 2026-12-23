@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import { useSearchParams } from "react-router-dom";
 import {
   ChevronLeft,
   ChevronRight,
@@ -36,7 +37,6 @@ import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { AdminStatsStrip } from "@/admin/components/AdminStats";
 import { Pager } from "@/admin/components/Pager";
 import type {
   BulkDeleteResult,
@@ -70,9 +70,9 @@ import {
   normalizeRole,
   type AdminRole,
 } from "../components/roles";
-import { VERIFY_FILTERS, VerifyBadge, verifyStatusOf } from "../components/verifyStatus";
-import { AdminOverstatForm, OverstatClaimInfo, OverstatClaimsPanel, useOverstatClaims } from "@/admin/components/OverstatClaims";
-import { refreshElo } from "@/admin/components/elo/shared";
+import { MedalManager } from "@/admin/components/MedalManager";
+import { OverstatClaimsPanel, useOverstatClaims } from "@/admin/components/OverstatClaims";
+import { PlayerVerificationPanel, UserQuickDialog, type PlayerVerificationRow } from "@/admin/components/PlayerVerificationPanel";
 
 
 /**
@@ -1164,7 +1164,7 @@ function BulkDeleteUsersDialog({
         <ul className="space-y-1 border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <li>· 战队成员关系；他作为队长且队内只有自己时，战队与赛事报名一并删除</li>
           <li>· 转会邀请与记录、求组队（LFT）与观战申请</li>
-          <li>· 站内通知、聊天消息 / 禁言 / 拦截记录、大厅帖子与点赞评论</li>
+          <li>· 站内通知、历史聊天记录及相关处置记录、大厅帖子与点赞评论</li>
           <li>· 反馈与埋点保留内容，但会把账号脱敏成匿名</li>
         </ul>
         <p className="flex items-start gap-2 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
@@ -1196,12 +1196,6 @@ function BulkDeleteUsersDialog({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* 选手资料审核（面板抽到 PlayerVerificationPanel，Users 页只挂）              */
-/* -------------------------------------------------------------------------- */
-import { PlayerVerificationPanel, UserQuickDialog, type PlayerVerificationRow } from "@/admin/components/PlayerVerificationPanel";
-
-/** 顶部数据栏一格：全量口径计数，窄屏两列、中屏三列、宽屏六列。 */
 function AdminTab({
   active,
   onClick,
@@ -1217,7 +1211,7 @@ function AdminTab({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "-mb-px flex items-center gap-2 border-b-2 px-3.5 py-2.5 font-display text-[13px] font-semibold uppercase tracking-[0.12em] transition-colors",
+        "-mb-px flex min-h-11 items-center gap-1.5 border-b-2 px-2 py-2.5 font-display text-[13px] font-semibold transition-colors sm:gap-2 sm:px-3.5 sm:tracking-[0.12em]",
         active
           ? "border-ember text-ink"
           : "border-transparent text-muted hover:border-line hover:text-ink",
@@ -1243,7 +1237,18 @@ export default function Users() {
   // 行内按钮直接灰掉并写明原因，不让人对着服务端 403 猜。
   const rankBlocked = (row: AdminUserRow) => !superAdmin && (row.rank ?? 0) > myRank;
 
-  const [tab, setTab] = useState<"users" | "verify">("users");
+  const canManageUsers = permissions.has("users.manage");
+  const canManageElo = canManageUsers && permissions.has("elo.manage");
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("tab");
+  const tab = canManageUsers && (requested === "players" || requested === "medals") ? requested : "users";
+  function setTab(nextTab: "users" | "players" | "medals") {
+    const next = new URLSearchParams(params);
+    if (nextTab === "users") next.delete("tab");
+    else next.set("tab", nextTab);
+    if (nextTab !== "medals") next.delete("medal");
+    setParams(next, { replace: true });
+  }
   const [search, setSearch] = useState("");
   const [keyword, setKeyword] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
@@ -1277,6 +1282,7 @@ export default function Users() {
   }, [keyword, roleFilter, pageSize]);
 
   const usersQuery = useQuery({
+    enabled: tab === "users" && !permissions.loading,
     queryKey: qk.admin("users", `${keyword}|${roleFilter}|${page}|${pageSize}`),
     queryFn: () =>
       api.get<{
@@ -1294,6 +1300,7 @@ export default function Users() {
 
   // 战队归属：老接口不带 teamName，这里用战队名册现算一张 userId → 战队 的表兜底
   const teamsQuery = useQuery({
+    enabled: tab === "users" && !permissions.loading,
     queryKey: qk.admin("teams", "user-map"),
     queryFn: () => api.get<{ items: TeamView[] }>("/admin/teams?limit=200"),
     staleTime: 60_000,
@@ -1301,6 +1308,7 @@ export default function Users() {
 
   // 待审计数：页签上的红点数字。limit=1 只为了拿 total，列表内容一律不看。
   const pendingVerifyQuery = useQuery({
+    enabled: canManageUsers,
     queryKey: qk.admin("player-verifications", "pending-count"),
     queryFn: () =>
       api.get<{ items: PlayerVerificationRow[]; total: number }>(
@@ -1311,7 +1319,7 @@ export default function Users() {
   });
   const pendingVerify = pendingVerifyQuery.data?.total ?? 0;
   // 页签上的数字把待确认的 Overstat 账号也算进去：它们在同一页处理
-  const pendingReview = pendingVerify + useOverstatClaims().length;
+  const pendingReview = pendingVerify + useOverstatClaims(canManageElo).length;
 
   const teamByUser = useMemo(() => {
     const map = new Map<string, { name: string; tag: string }>();
@@ -1461,16 +1469,22 @@ export default function Users() {
     setPasswordOpen(true);
   };
 
+  if (permissions.loading) return <SkeletonRows />;
+
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="admin / users"
-        title="用户管理"
-        description="用户表检索、角色维护与重置密码；「选手审核」页签处理资料队列（待审核优先）。"
-        actions={
+        title="选手管理"
+        description={tab === "players"
+          ? "核对选手提交的资料，支持批量通过、驳回或要求补充。"
+          : tab === "medals"
+            ? "选择勋章，查看持有情况和发放规则。"
+            : "点击用户名查看选手档案，核对资料和 Overstat 账号。"}
+        actions={tab === "users" && (
           <>
             <Meta>
-              共 <span className="text-ink">{users.length}</span> 人 · 超管{" "}
+              共 <span className="text-ink">{usersTotal}</span> 人 · 超管{" "}
               <span className="text-ink">{admins}</span> · 维护{" "}
               <span className="text-ink">{staff}</span>
             </Meta>
@@ -1483,7 +1497,7 @@ export default function Users() {
               size="sm"
               onClick={() => {
                 void usersQuery.refetch();
-                void pendingVerifyQuery.refetch();
+                if (canManageUsers) void pendingVerifyQuery.refetch();
               }}
               disabled={usersQuery.isFetching}
             >
@@ -1491,51 +1505,52 @@ export default function Users() {
               刷新
             </Button>
           </>
-        }
+        )}
       />
 
-      {/* 顶部数据栏（波 J 立，波 P19 抽共享 AdminStatsStrip）：全量口径，不是当前页计数 */}
-      <AdminStatsStrip />
-
-      {/* 两个页签共用一个页面：用户表与审核队列各有独立筛选，别把状态糊在一起 */}
-      <div className="flex flex-wrap items-center border-b border-line">
-        <AdminTab active={tab === "users"} onClick={() => setTab("users")}>
-          用户列表
-          <span className="font-mono text-[11px] tracking-[0.14em] text-muted">{usersTotal}</span>
-        </AdminTab>
-        <AdminTab active={tab === "verify"} onClick={() => setTab("verify")}>
-          选手审核
-          <span
-            className={cn(
-              "border px-1.5 font-mono text-[11px] tabular-nums tracking-[0.14em]",
-              pendingReview > 0
-                ? "border-warning/40 bg-warning/10 text-warning"
-                : "border-line bg-void/40 text-muted",
-            )}
-          >
-            {pendingReview}
-          </span>
-        </AdminTab>
-      </div>
+      {canManageUsers && (
+        <div className="flex flex-wrap items-center border-b border-line">
+          <AdminTab active={tab === "users"} onClick={() => setTab("users")}>
+            选手列表
+          </AdminTab>
+          <AdminTab active={tab === "players"} onClick={() => setTab("players")}>
+            选手审核
+            <span
+              className={cn(
+                "border px-1.5 font-mono text-[11px] tabular-nums tracking-[0.14em]",
+                pendingReview > 0
+                  ? "border-warning/40 bg-warning/10 text-warning"
+                  : "border-line bg-void/40 text-muted",
+              )}
+            >
+              {pendingReview}
+            </span>
+          </AdminTab>
+          <AdminTab active={tab === "medals"} onClick={() => setTab("medals")}>
+            勋章管理
+          </AdminTab>
+        </div>
+      )}
 
       {/* 待审提醒只挂在用户列表页签上：审核队列自己就在处理这件事，再提示一遍是噪音 */}
-      {tab === "users" && pendingVerify > 0 ? (
+      {tab === "users" && canManageUsers && pendingVerify > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border border-warning/40 bg-warning/10 px-3 py-2.5">
           <span className="flex items-start gap-2 text-[13px] leading-relaxed text-warning">
             <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             有 {pendingVerify} 份选手资料在等审核。没通过审核的玩家建不了队，也报不了名。
           </span>
-          <Button size="sm" variant="outline" onClick={() => setTab("verify")}>
+          <Button size="sm" variant="outline" onClick={() => setTab("players")}>
             去审核
           </Button>
         </div>
       ) : null}
 
-      {tab === "verify" ? (
+      {tab === "medals" ? (
+        <MedalManager />
+      ) : tab === "players" ? (
         <>
-          <AdminOverstatForm />
-          <OverstatClaimsPanel />
-          <PlayerVerificationPanel pendingCount={pendingVerify} />
+          {canManageElo && <OverstatClaimsPanel />}
+          <PlayerVerificationPanel pendingCount={pendingVerify} canManageElo={canManageElo} bulk />
         </>
       ) : (
         <>
@@ -1674,7 +1689,7 @@ export default function Users() {
                             <button
                               type="button"
                               onClick={() => setQuickUser(user)}
-                              title="点开用户档案"
+                              title="打开选手档案"
                               className="truncate font-medium text-ink underline-offset-4 transition-colors hover:text-ember hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/40"
                             >
                               {user.username}
@@ -1838,10 +1853,7 @@ export default function Users() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
               <Meta>
-                PATCH /api/admin/users/:id · 改密码 /:id/password · 停用/恢复走
-                users/:id/suspend|resume · 超级管理员 {admins} 人
-                {superAdmin ? " · 删除与批量走 /admin/bulk-delete" : " · 维护员只读角色"}
-                {" "}· 最后一名启用中的超管不可停用（409）· 不能停用自己
+                不能停用自己的账号或最后一名在用的超级管理员。
               </Meta>
               <Meta className="tabular-nums">
                 显示 {filtered.length} / {users.length} 人
@@ -1865,6 +1877,8 @@ export default function Users() {
 
           <UserQuickDialog
             user={quickUser}
+            canManageUsers={canManageUsers}
+            canManageElo={canManageElo}
             open={Boolean(quickUser)}
             onOpenChange={(open) => {
               if (!open) setQuickUser(null);

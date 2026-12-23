@@ -12,7 +12,7 @@ type RewardType string
 const (
 	// RewardTypeNone 没有奖励。
 	RewardTypeNone RewardType = "none"
-	// RewardTypeEvoPoints 奖励 EVO 积分：只标明有，不写明细，网站也不自动发放。
+	// RewardTypeEvoPoints 赛后根据最终名次和个人出场比例结算 EP，由授权管理员确认。
 	RewardTypeEvoPoints RewardType = "evo_points"
 	// RewardTypeCustom 奖品或现金：要写清楚第几名、MVP 各得多少，见 Tournament.Rewards。
 	RewardTypeCustom RewardType = "custom"

@@ -302,13 +302,21 @@ func (s *Service) SubmitResults(adminID, matchID string, inputs []ResultInput) (
 	return standings, nil
 }
 
-// DeleteMatch 删除尚未录分的单局（管理员纠错）。
+// DeleteMatch 允许管理员删局纠错。已发放 EP 的赛事只能重导完整赛果。
 func (s *Service) DeleteMatch(adminID, matchID string) error {
 	var match model.Match
 	if err := s.DB.First(&match, "id = ?", matchID).Error; err != nil {
 		return NotFound("单局不存在")
 	}
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		// 与结算使用同一行锁，等待中的删除也必须看到刚刚提交的结算记录。
+		_, settled, err := lockEPEvent(tx, match.TournamentID)
+		if err != nil {
+			return err
+		}
+		if settled {
+			return Conflict(epSourceLocked)
+		}
 		if err := tx.Where("match_id = ?", match.ID).Delete(&model.MatchResult{}).Error; err != nil {
 			return err
 		}

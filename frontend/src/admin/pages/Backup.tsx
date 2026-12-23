@@ -710,7 +710,7 @@ export default function Backup() {
     try {
       await downloadBackup(tables);
       toast.success(
-        tables ? `已按 ${tables.length} 张表导出部分备份` : "全站备份 JSON 已开始下载",
+        tables ? `已按 ${tables.length} 张表导出部分备份` : "业务表备份 JSON 已开始下载",
       );
     } catch (error) {
       toast.error((error as Error)?.message || "备份下载失败");
@@ -790,7 +790,7 @@ export default function Backup() {
       <PageHeader
         eyebrow="admin / backup"
         title="数据备份"
-        description="默认下载全站备份（十四张表，含用户与密码哈希，恢复后可直接登录）；需要时展开「部分备份」按表勾选。恢复不分全站 / 部分：一律 merge，只补缺失、已存在跳过、不删除，执行前必须输入 RESTORE。"
+        description="这里导出业务表 JSON，含用户和密码哈希。恢复只补缺失记录，执行前须输入 RESTORE。EP 账户、流水、商城库存与订单均不在导出范围内，恢复商城需要同一时刻的 PostgreSQL 整库备份。"
         actions={
           <>
             {/* 权限结论放在抬头：运营一眼就能看出「这个账号点不点得动恢复」 */}
@@ -821,12 +821,12 @@ export default function Backup() {
 
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Panel>
-          <PanelHead title="全站备份" hint="十四张表 · 含密码哈希" icon={Database} />
+          <PanelHead title="业务表备份" hint={`${BACKUP_TABLES.length} 张可选表 · 含密码哈希`} icon={Database} />
 
           <div className="space-y-3 px-4 py-3">
             <p className="text-[13px] leading-relaxed text-muted">
-              整站备份是一个 JSON 文件：<span className="font-mono text-ink">tables</span>{" "}
-              里按表名分数组、共十四张表；用户带密码哈希，恢复后可以直接用原密码登录。
+              下载的 JSON 中，<span className="font-mono text-ink">tables</span>{" "}
+              按表名保存记录。导出范围限于下方可选表。
               恢复按 <span className="font-mono text-ink">id</span> 判重 —— 已存在的记录跳过，
               不覆盖、不删除；未知表名会被后端直接拒绝。导出需要{" "}
               <span className="font-mono text-ink">backup.read</span>，恢复仅{" "}
@@ -836,7 +836,7 @@ export default function Backup() {
             <p className="flex items-start gap-2 border border-line bg-void/40 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ion" />
               <span>
-                全站备份包含用户与<span className="text-ink">密码哈希</span>：恢复后用户可直接用原密码登录，
+                默认导出包含用户与<span className="text-ink">密码哈希</span>，恢复后用户可直接用原密码登录，
                 这份 JSON 等同于一份登录凭据，请只放在内部可信位置、按敏感文件保管。
                 它不含登录令牌与上传文件本体。
               </span>
@@ -861,10 +861,10 @@ export default function Backup() {
                 ) : (
                   <Download className="h-3.5 w-3.5" />
                 )}
-                {downloading ? "打包中" : "下载全站备份 JSON"}
+                {downloading ? "打包中" : "下载业务表备份 JSON"}
               </Button>
               <Meta>
-                十四张表全量 · 下载需 <span className="text-ink">backup.read</span>
+                下载需 <span className="text-ink">backup.read</span>
               </Meta>
             </div>
 
@@ -883,8 +883,8 @@ export default function Backup() {
               <div className="space-y-2.5 border-t border-line px-3 py-3">
                 <p className="text-[12px] leading-relaxed text-muted">
                   只导出勾选的表：导出 URL 会带上{" "}
-                  <span className="font-mono text-ink">tables=</span>；十四张全勾就等于全站备份。
-                  恢复时全站 / 部分文件都能用，只补缺失。
+                  <span className="font-mono text-ink">tables=</span>。勾选全部只导出列表中的表。
+                  恢复只补缺失记录。
                 </p>
 
                 <div className="grid gap-1.5 sm:grid-cols-2">
@@ -1057,7 +1057,7 @@ export default function Backup() {
           <PanelHead title="恢复数据" hint="上传 → 预演 → 确认" icon={ArchiveRestore} />
           <div className="space-y-3 px-4 py-3">
             <p className="border-l border-line pl-2.5 text-[12px] leading-relaxed text-muted">
-              全站 / 部分备份都能恢复：merge 只补缺失，线上已有同 ID 的记录跳过，
+              导入业务表只补缺失记录，线上已有同 ID 的记录跳过，
               不覆盖、不删除；文件里只有几张表就只补那几张，其余表不动。
             </p>
             <input
@@ -1235,7 +1235,7 @@ export default function Backup() {
                       {preview
                         ? `；预演会新增 ${preview.missing} 条、跳过 ${preview.existing} 条。`
                         : "。"}
-                      全站 / 部分备份均可恢复：只补缺失，线上已有同 ID 的记录一律跳过，
+                      恢复只补缺失记录，线上已有同 ID 的记录一律跳过，
                       冲突以线上为准，这一步不可撤销；每张表补了几条、跳过几条会在下面给出
                       （inserted / skipped）。确认请在下面输入{" "}
                       <span className="font-mono">{RESTORE_PHRASE}</span>。
@@ -1319,7 +1319,7 @@ export default function Backup() {
               <EmptyBlock
                 icon={FileJson}
                 title="还没有待恢复的文件"
-                hint="选一个后台导出的备份 JSON（全站或部分均可）：先看表与条数，再输入 RESTORE 确认；恢复只补缺失。"
+                hint="选择后台导出的业务表 JSON，核对表与条数后输入 RESTORE。该操作无法恢复 EP 或商城数据。"
               />
             )}
           </div>

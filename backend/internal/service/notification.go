@@ -21,7 +21,6 @@ const (
 	NotifyTeamInvite          = "team_invite"           // 战队邀请（战队页直接邀请）
 	NotifyTeamJoined          = "team_joined"           // 被邀请人接受入队，发给队长（波 P6）
 	NotifyTournamentInvite    = "tournament_invite"     // 赛事邀请：主办人把队放进参赛名单（波 P7）
-	NotifyChatMention         = "chat_mention"          // 聊天里被人 @ 到
 	// 选手资料审核结果：赛事组通过 / 驳回后各发一条，玩家从通知中心点进个人资料页。
 	NotifyPlayerVerified       = "player_verified"        // 选手资料审核通过
 	NotifyPlayerVerifyRejected = "player_verify_rejected" // 选手资料审核未通过

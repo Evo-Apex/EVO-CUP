@@ -191,7 +191,7 @@ function RevokeDialog({
             className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[color:var(--accent)]"
           />
           <span>
-            我已确认这条判罚该撤销：撤销后处罚立即失效（资格 / 报名 / 成绩 / 禁言），操作会写入审计流水。
+            我已确认这条判罚该撤销：撤销后处罚立即失效（资格 / 报名 / 成绩），操作会写入审计流水。
           </span>
         </label>
 
@@ -320,7 +320,7 @@ export default function Penalties() {
         <div className="flex items-start gap-2 border-b border-line bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
           <Gavel className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ember" />
           <span>
-            判罚由报名审核、成绩裁定与聊天治理写入。撤销后处罚立即失效，但记录保留并标记「已撤销」；已撤销的行不能再撤销。
+            判罚由报名审核和成绩裁定写入。撤销后处罚立即失效，但记录保留并标记「已撤销」；已撤销的行不能再撤销。
           </span>
         </div>
 
@@ -343,7 +343,7 @@ export default function Penalties() {
               title={type === "all" ? "还没有判罚记录" : "这个类型下没有判罚记录"}
               hint={
                 type === "all"
-                  ? "等报名审核、成绩裁定或聊天治理产生第一条处罚后，这里会按时间倒序列出。"
+                  ? "等报名审核或成绩裁定产生第一条处罚后，这里会按时间倒序列出。"
                   : "换个类型，或把筛选切回「全部类型」看看。"
               }
               action={

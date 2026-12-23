@@ -12,6 +12,8 @@ import { AUTH_CHANGED_EVENT, useAuthStore } from "@/store/auth";
  */
 const IDENTITY_KEY_ROOTS = new Set([
   "me",
+  "auth-me",
+  "shop",
   "my-teams",
   "my-lft",
   "invites",

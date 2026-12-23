@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import {
-  Check,
   ExternalLink,
   ListChecks,
   Loader2,
@@ -32,11 +31,11 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { AdminStatsStrip } from "@/admin/components/AdminStats";
 import { Pager } from "@/admin/components/Pager";
 import type { BulkDeleteResult, TeamView, VerifyStatus } from "@/lib/types";
 
 import {
+  AdminTabs,
   EmptyBlock,
   ErrorBlock,
   Meta,
@@ -53,8 +52,6 @@ import {
 } from "../components/AdminKit";
 import {
   VERIFY_FILTERS,
-  VERIFY_META,
-  VERIFY_VALUES,
   VerifyBadge,
   verifyLabel,
   verifyStatusOf,
@@ -382,7 +379,7 @@ function CreateTeamDialog({
 }
 
 /* -------------------------------------------------------------------------- */
-/* 编辑战队（资料 + 审核结论）                                                   */
+/* 编辑战队资料                                                   */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -413,8 +410,6 @@ function editTeamSchema(team: TeamView | null) {
         "请输入 http(s) 开头的图片链接或站内路径",
       ),
     description: z.string().trim().max(TEAM_DESC_MAX, `战队简介最多 ${TEAM_DESC_MAX} 字`),
-    verifyStatus: z.enum(VERIFY_VALUES),
-    verifyNote: z.string().trim().max(VERIFY_NOTE_MAX, `审核备注最多 ${VERIFY_NOTE_MAX} 字`),
   });
 }
 
@@ -426,8 +421,6 @@ function buildTeamDefaults(team: TeamView | null): EditTeamValues {
     tag: (team?.tag ?? "").toUpperCase(),
     logoUrl: team?.logoUrl ?? "",
     description: team?.description ?? "",
-    verifyStatus: team ? verifyStatusOf(team) : "none",
-    verifyNote: team?.verifyNote ?? "",
   };
 }
 
@@ -484,30 +477,21 @@ function EditTeamDialog({
     const tag = values.tag.trim().toUpperCase();
     const logoUrl = values.logoUrl.trim();
     const description = values.description.trim();
-    const verifyNote = values.verifyNote.trim();
 
     if (name !== team.name) payload.name = name;
     // 缩写按大写比较：库里可能是老的小写 tag，没动它就不该被「顺手」改掉。
     if (tag !== (team.tag ?? "").toUpperCase()) payload.tag = tag;
     if (logoUrl !== (team.logoUrl ?? "")) payload.logoUrl = logoUrl;
     if (description !== (team.description ?? "")) payload.description = description;
-    if (verifyNote !== (team.verifyNote ?? "")) payload.verifyNote = verifyNote;
-    if (values.verifyStatus !== verifyStatusOf(team)) payload.verifyStatus = values.verifyStatus;
-
     if (Object.keys(payload).length === 0) {
       toast.info("没有需要保存的改动");
       onOpenChange(false);
-      return;
-    }
-    if (payload.verifyStatus === "rejected" && !verifyNote) {
-      toast.error("驳回战队要写清理由，它会原样发给队长");
       return;
     }
     mutation.mutate({ id: team.id, payload });
   });
 
   const pending = mutation.isPending;
-  const statusValue = watch("verifyStatus");
   const logoValue = (watch("logoUrl") ?? "").trim();
   const legacyName = Boolean(team && !TEAM_NAME_RE.test(team.name));
 
@@ -636,166 +620,159 @@ function EditTeamDialog({
           />
           <FieldError>{errors.description?.message}</FieldError>
         </Field>
-
-        <div className="grid gap-4 border-t border-line/70 pt-4 sm:grid-cols-[10rem_minmax(0,1fr)]">
-          <Field>
-            <Label htmlFor="et-verify">审核状态</Label>
-            <Select id="et-verify" className="h-9 text-[13px]" {...register("verifyStatus")}>
-              {VERIFY_VALUES.map((value) => (
-                <option key={value} value={value}>
-                  {VERIFY_META[value].label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-
-          <Field>
-            <Label htmlFor="et-verify-note">审核备注</Label>
-            <Textarea
-              id="et-verify-note"
-              maxLength={VERIFY_NOTE_MAX}
-              placeholder="驳回时必须写清原因，通过时可以留空"
-              className="min-h-16 text-[13px]"
-              {...register("verifyNote")}
-            />
-            <FieldError>{errors.verifyNote?.message}</FieldError>
-          </Field>
-        </div>
-
-        <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
-          {statusValue === "approved"
-            ? "改成「已通过」后这支队伍立刻可以报名；队长会收到一条通过通知。"
-            : statusValue === "rejected"
-              ? "改成「已驳回」后队伍不能报名，驳回理由会原样发给队长。"
-              : statusValue === "pending"
-                ? "改成「待审核」等于把队伍退回队列，队长会收到「资料待审核」通知。"
-                : "「未提交」用于老数据兜底，一般不用手动设置。"}
-        </p>
       </form>
     </Dialog>
   );
 }
 
 /* -------------------------------------------------------------------------- */
-/* 快速审核（通过 / 驳回）                                                       */
+/* 战队资料审核                                                       */
 /* -------------------------------------------------------------------------- */
 
+const REVIEW_OPTIONS = [
+  { value: "approved", label: "通过" },
+  { value: "rejected", label: "驳回" },
+  { value: "none", label: "要求补充" },
+  { value: "pending", label: "退回待审" },
+] as const;
+
+function TeamVerifyBadge({ team }: { team: TeamView }) {
+  const status = verifyStatusOf(team);
+  if (status === "none" && team.verifyNote?.trim()) {
+    return (
+      <div className="space-y-1">
+        <Badge tone="warning">待补充</Badge>
+        <div className="max-w-[12rem] truncate text-[11px] text-muted" title={team.verifyNote}>{team.verifyNote}</div>
+      </div>
+    );
+  }
+  return <VerifyBadge status={status} note={team.verifyNote} />;
+}
+
+// 单队和多队共用一次确认。打开后固定本次审核对象，后台刷新和翻页都不会改变提交名单。
 function ReviewTeamDialog({
-  team,
-  decision,
-  onOpenChange,
+  teams,
+  onClose,
+  onResult,
 }: {
-  team: TeamView | null;
-  decision: "approved" | "rejected" | null;
-  onOpenChange: (open: boolean) => void;
+  teams: TeamView[];
+  onClose: () => void;
+  onResult: (failed: string[]) => void;
 }) {
   const queryClient = useQueryClient();
-  const [note, setNote] = useState("");
-
-  const open = Boolean(team && decision);
-  const approve = decision === "approved";
-
-  useEffect(() => {
-    if (open) setNote("");
-  }, [open, team?.id, decision]);
+  const [decision, setDecision] = useState<VerifyStatus | null>(null);
+  const [done, setDone] = useState(0);
+  const single = teams.length === 1 ? teams[0] : null;
+  const [notes, setNotes] = useState<Partial<Record<VerifyStatus, string>>>(() =>
+    single ? { [verifyStatusOf(single)]: single.verifyNote ?? "" } : {},
+  );
+  const note = decision ? notes[decision] ?? "" : "";
+  const required = decision === "none" || decision === "rejected";
+  const action = REVIEW_OPTIONS.find((item) => item.value === decision)?.label;
 
   const mutation = useMutation({
-    mutationFn: (vars: { id: string; status: "approved" | "rejected"; note: string }) =>
-      api.patch<TeamView>(`/admin/teams/${vars.id}`, {
-        verifyStatus: vars.status,
-        verifyNote: vars.note,
-      }),
-    onSuccess: (saved) => {
-      toast.success(
-        saved.verifyStatus === "approved"
-          ? `「${saved.name}」已通过审核`
-          : `「${saved.name}」已驳回，理由已发给队长`,
-      );
-      void queryClient.invalidateQueries({ queryKey: ["admin", "teams"] });
-      onOpenChange(false);
+    mutationFn: async (status: VerifyStatus) => {
+      const failed: { id: string; message: string }[] = [];
+      for (const team of teams) {
+        try {
+          await api.patch<TeamView>(`/admin/teams/${team.id}`, { verifyStatus: status, verifyNote: note.trim() });
+        } catch (error) {
+          failed.push({ id: team.id, message: `${team.name} · ${error instanceof Error ? error.message : "提交失败"}` });
+        }
+        setDone((count) => count + 1);
+      }
+      return failed;
     },
-    onError: (error) => {
-      toast.error((error as Error).message || "审核失败");
+    onSuccess: (failed) => {
+      const saved = teams.length - failed.length;
+      if (!saved) {
+        setDone(0);
+        toast.error("审核未保存", { description: failed[0].message });
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: ["admin", "teams"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "todos"] });
+      if (failed.length) {
+        toast.warning(`已保存 ${saved} 支，${failed.length} 支失败`, { description: failed[0].message });
+      } else {
+        toast.success(single ? `「${single.name}」审核已保存` : `已审核 ${saved} 支战队`);
+      }
+      onResult(failed.map(({ id }) => id));
     },
   });
-
   const pending = mutation.isPending;
-  // 驳回必须给理由：后端有兜底文案「赛事组未填写理由」，但那是给接口脚本用的，
-  // 运营点下去就应该能说清为什么 —— 队长只会拿到这一句话。
-  const noteOk = approve || note.trim().length > 0;
-
   return (
     <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={approve ? "通过战队审核" : "驳回战队审核"}
-      description={team ? `${team.name} · ${team.tag || "无缩写"}` : undefined}
-      className="max-w-lg"
+      open
+      onOpenChange={(open) => { if (!open && !pending) onClose(); }}
+      title={single ? "战队审核" : `批量审核 · ${teams.length} 支战队`}
+      description={single ? "核对队徽、队名和简介后，选择审核结论。" : "所选战队将使用同一结论和备注，请核对名单。"}
+      className="max-w-xl"
       footer={
         <>
-          <Button variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={pending}>
-            取消
-          </Button>
+          <Button variant="ghost" onClick={onClose} disabled={pending}>取消</Button>
           <Button
-            variant={approve ? "primary" : "danger"}
-            type="button"
-            disabled={pending || !team || !decision || !noteOk}
-            onClick={() => {
-              if (!team || !decision) return;
-              mutation.mutate({ id: team.id, status: decision, note: note.trim() });
-            }}
+            variant={decision === "rejected" ? "danger" : "primary"}
+            disabled={pending || !decision || (required && !note.trim())}
+            onClick={() => { if (decision) mutation.mutate(decision); }}
           >
-            {pending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : approve ? (
-              <Check className="h-4 w-4" />
-            ) : (
-              <ShieldX className="h-4 w-4" />
-            )}
-            {pending ? "提交中" : approve ? "确认通过" : "确认驳回"}
+            {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {pending ? `提交中 ${done}/${teams.length}` : action ? `确认${action}` : "确认审核"}
           </Button>
         </>
       }
     >
-      <div className="space-y-3">
-        <div className="flex items-center gap-3 border border-line bg-void/40 px-3 py-2.5">
-          <TeamLogo src={team?.logoUrl} name={team?.name ?? "?"} size="sm" />
-          <div className="min-w-0">
-            <div className="truncate font-display text-[14px] font-semibold text-ink">
-              {team?.name ?? "——"}
-            </div>
-            <div className="truncate font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-              {team?.tag || "无缩写"} · {verifyLabel(team)}
-            </div>
+      <div className="space-y-4">
+        <ul className="max-h-56 divide-y divide-line overflow-y-auto border border-line bg-void/30">
+          {teams.map((team) => (
+            <li key={team.id} className="flex items-center gap-3 p-3">
+              <TeamLogo src={team.logoUrl} name={team.name} size={single ? "lg" : "sm"} />
+              <div className="min-w-0 break-words text-[13px]">
+                <div className="font-medium text-ink">{team.name} · {team.tag || "无缩写"}</div>
+                <div className="mt-1 text-xs text-muted">{team.description || "暂无简介"}</div>
+                {team.verifyNote && <div className="mt-1 text-xs text-muted">原备注 · {team.verifyNote}</div>}
+              </div>
+              <Badge className="ml-auto shrink-0" tone="muted">
+                {verifyStatusOf(team) === "none" && team.verifyNote ? "待补充" : verifyLabel(team)}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+        <fieldset disabled={pending}>
+          <legend className="mb-2 text-[13px] font-medium text-ink">审核结论</legend>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {REVIEW_OPTIONS.map(({ value, label }) => (
+              <label
+                key={value}
+                className={cn(
+                  "flex min-h-10 cursor-pointer items-center justify-center gap-1.5 border px-2 text-[13px]",
+                  decision === value ? "border-ember bg-ember/10 text-ink" : "border-line text-muted hover:text-ink",
+                )}
+              >
+                <input
+                  type="radio" name="team-review-decision" value={value} checked={decision === value}
+                  className="h-3.5 w-3.5 accent-ember"
+                  onChange={() => setDecision(value)}
+                />
+                {label}
+              </label>
+            ))}
           </div>
-        </div>
-
-        <p className="border border-line/70 bg-panel-2/40 px-4 py-2.5 text-[12px] leading-relaxed text-muted">
-          {approve
-            ? "通过后这支队伍可以报名赛事，队长会收到站内通知。备注会覆盖原有的驳回理由。"
-            : "驳回后队伍不能报名，队长会收到一条带理由的通知，改好资料后可以重新提交。"}
-        </p>
-
+        </fieldset>
         <Field>
-          <Label htmlFor="rv-note">
-            审核备注{approve ? "（可选）" : "（必填）"}
-          </Label>
+          <Label htmlFor="team-review-note">审核备注{required ? "（必填）" : "（可选）"}</Label>
           <Textarea
-            id="rv-note"
+            id="team-review-note"
             value={note}
+            disabled={pending || !decision}
+            onChange={(event) => {
+              if (decision) setNotes({ ...notes, [decision]: event.target.value });
+            }}
             maxLength={VERIFY_NOTE_MAX}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder={
-              approve ? "例如：队名与缩写已核对，可以参赛。" : "例如：队徽与队名不符，请换成官方 Logo 后重新提交。"
-            }
+            placeholder={!decision ? "请先选择审核结论" : decision === "none" ? "请说明需要补充的资料" : decision === "rejected" ? "请填写驳回原因" : "填写审核备注"}
             className="min-h-20 text-[13px]"
           />
-          <div className="mt-1 flex justify-between font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-            <span>会随站内通知一并发给队长</span>
-            <span className="tabular-nums">
-              {note.trim().length}/{VERIFY_NOTE_MAX}
-            </span>
-          </div>
+          <div className="text-right text-xs tabular-nums text-muted">{note.length}/{VERIFY_NOTE_MAX}</div>
         </Field>
       </div>
     </Dialog>
@@ -822,6 +799,7 @@ function DeleteTeamDialog({
     onSuccess: () => {
       toast.success(`「${team?.name ?? "战队"}」已删除，相关报名与成绩一并清除`);
       void queryClient.invalidateQueries({ queryKey: ["admin", "teams"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "todos"] });
       onOpenChange(false);
     },
     onError: (error) => {
@@ -896,10 +874,12 @@ function DeleteTeamDialog({
 function BulkSelectionBar({
   count,
   onDelete,
+  onReview,
   onCancel,
 }: {
   count: number;
   onDelete: () => void;
+  onReview?: () => void;
   onCancel: () => void;
 }) {
   return (
@@ -909,10 +889,17 @@ function BulkSelectionBar({
         已选 <span className="text-ink tabular-nums">{count}</span> 项
       </Meta>
       <div className="ml-auto flex flex-wrap items-center gap-1.5">
-        <Button variant="danger" size="sm" onClick={onDelete}>
-          <Trash2 className="h-3.5 w-3.5" />
-          批量删除
-        </Button>
+        {onReview ? (
+          <Button size="sm" onClick={onReview}>
+            <ListChecks className="h-3.5 w-3.5" />
+            批量审核
+          </Button>
+        ) : (
+          <Button variant="danger" size="sm" onClick={onDelete}>
+            <Trash2 className="h-3.5 w-3.5" />
+            批量删除
+          </Button>
+        )}
         <Button variant="ghost" size="sm" onClick={onCancel}>
           <X className="h-3.5 w-3.5" />
           取消
@@ -949,6 +936,7 @@ function BulkDeleteTeamsDialog({
       onResult(result);
       // 删队会连带成员、报名与用户页的「战队」列，相关列表一起刷新。
       void queryClient.invalidateQueries({ queryKey: ["admin", "teams"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "todos"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "registrations"] });
       if (result.failed === 0) {
@@ -1065,19 +1053,43 @@ function BulkDeleteTeamsDialog({
 /* 列表页                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export default function Teams() {
-  const [searchParams] = useSearchParams();
-  // 档案链接「?q=队名」进来时，搜索框与首轮查询都用它预填——search 是输入框受控值，
-  // keyword 是防抖后的查询键；两者同源 init，否则防抖 effect 会把 keyword 打回空。
-  const [search, setSearch] = useState(searchParams.get("q") ?? "");
-  const [keyword, setKeyword] = useState(searchParams.get("q") ?? "");
-  const [verifyFilter, setVerifyFilter] = useState<string>("all");
+export default function Teams({ canReview }: { canReview: boolean }) {
+  const [params, setParams] = useSearchParams();
+  const review = canReview && params.get("tab") === "review";
+  const q = params.get("q") ?? "";
+  return (
+    <TeamDirectory
+      key={JSON.stringify([review, q])}
+      initialSearch={q}
+      canReview={canReview}
+      review={review}
+      switchTab={(next) => {
+        const updated = new URLSearchParams(params);
+        if (next === "review") updated.set("tab", "review");
+        else updated.delete("tab");
+        updated.delete("q");
+        setParams(updated);
+      }}
+    />
+  );
+}
+
+function TeamDirectory({ initialSearch, canReview, review, switchTab }: {
+  initialSearch: string;
+  canReview: boolean;
+  review: boolean;
+  switchTab: (tab: "list" | "review") => void;
+}) {
+  // 档案链接带队名时，同时预填输入框和第一轮服务器查询。
+  const [search, setSearch] = useState(initialSearch);
+  const [keyword, setKeyword] = useState(initialSearch);
+  const defaultFilter = review ? "pending" : "all";
+  const [verifyFilter, setVerifyFilter] = useState<string>(defaultFilter);
+  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<TeamView | null>(null);
-  const [reviewTarget, setReviewTarget] = useState<{
-    team: TeamView;
-    decision: "approved" | "rejected";
-  } | null>(null);
+  const [reviewTarget, setReviewTarget] = useState<TeamView[] | null>(null);
   const [deleting, setDeleting] = useState<TeamView | null>(null);
   // 停用 / 恢复的两段确认：第一击只记下「哪一行在确认中」，第二击才发请求。
   // 存 id 而不是整行：列表刷新会换掉行对象，id 才是稳定标识（同 selectedIds）。
@@ -1088,23 +1100,36 @@ export default function Teams() {
   const headerCheckboxRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setKeyword(search.trim()), 300);
+    if (search.trim() === keyword) return;
+    const timer = window.setTimeout(() => {
+      setPage(1);
+      setKeyword(search.trim());
+    }, 300);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [search, keyword]);
 
-  const teamsQuery = useQuery({
-    // limit 拉到 200（后端上限）：审核筛选在本地做，取不全的话计数会骗人。
-    // 波 P27：verify 筛选同时下推给后端（?verify=）——本地那层保留做双保险，
-    // 但服务端先过滤后，200 条的取数窗口不再被无关状态的队挤爆。
-    queryKey: qk.admin("teams", `${keyword}|${verifyFilter}|200`),
-    queryFn: () =>
-      api.get<{ items: TeamView[] }>(
-        `/admin/teams?limit=200${keyword ? `&q=${encodeURIComponent(keyword)}` : ""}${verifyFilter !== "all" ? `&verify=${verifyFilter}` : ""}`,
-      ),
-    placeholderData: keepPreviousData,
+  const pendingQuery = useQuery({
+    queryKey: qk.admin("teams", "pending-count"),
+    queryFn: () => api.get<{ total: number }>("/admin/teams?verify=pending&limit=1"),
+    enabled: canReview,
   });
-
-  const teams = teamsQuery.data?.items ?? [];
+  const params = new URLSearchParams({
+    limit: String(pageSize),
+    offset: String((page - 1) * pageSize),
+    verify: verifyFilter,
+  });
+  if (keyword) params.set("q", keyword);
+  const teamsQuery = useQuery({
+    queryKey: qk.admin("teams", params.toString()),
+    queryFn: () => api.get<{ items: TeamView[]; total: number }>(`/admin/teams?${params}`),
+  });
+  const teams = useMemo(() => teamsQuery.data?.items ?? [], [teamsQuery.data]);
+  const total = teamsQuery.data?.total ?? 0;
+  useEffect(() => {
+    if (teamsQuery.data && page > 1 && page > Math.ceil(total / pageSize)) {
+      setPage(Math.max(1, Math.ceil(total / pageSize)));
+    }
+  }, [teamsQuery.data, total, page, pageSize]);
 
   const queryClient = useQueryClient();
 
@@ -1136,45 +1161,24 @@ export default function Teams() {
     },
   });
 
-  const counts = useMemo(() => {
-    const total: Record<VerifyStatus, number> = { none: 0, pending: 0, approved: 0, rejected: 0 };
-    for (const team of teams) total[verifyStatusOf(team)] += 1;
-    return total;
-  }, [teams]);
-
-  const filtered = useMemo(
-    () => (verifyFilter === "all" ? teams : teams.filter((team) => verifyStatusOf(team) === verifyFilter)),
-    [teams, verifyFilter],
-  );
-
-  // 客户端分页：列表一次拉全（后端上限 200），分页只切渲染窗口；
-  // 搜索词 / 审核筛选 / 每页条数任一变化都回到第一页。
-  const [pageSize, setPageSize] = useState(25);
-  const [page, setPage] = useState(1);
-  useEffect(() => {
-    setPage(1);
-  }, [keyword, verifyFilter, pageSize]);
-  const paged = useMemo(
-    () => filtered.slice((page - 1) * pageSize, page * pageSize),
-    [filtered, page, pageSize],
-  );
-
-  const memberTotal = teams.reduce((sum, team) => sum + (team.memberCount ?? 0), 0);
-  const filtersActive = keyword !== "" || verifyFilter !== "all";
+  const filtersActive = keyword !== "" || verifyFilter !== defaultFilter;
 
   const selectedTeams = useMemo(
-    () => filtered.filter((team) => selectedIds.has(team.id)),
-    [filtered, selectedIds],
+    () => teams.filter((team) => selectedIds.has(team.id)),
+    [teams, selectedIds],
   );
-  const allSelected = filtered.length > 0 && selectedTeams.length === filtered.length;
+  const allSelected = teams.length > 0 && selectedTeams.length === teams.length;
   const someSelected = selectedTeams.length > 0 && !allSelected;
 
-  // 选中集合始终收敛到当前可见行：筛选一变就剔掉看不见的队伍，
-  // 免得批量删除作用到运营已经看不到的战队上。
+  useEffect(() => {
+    setConfirmId(null);
+  }, [keyword, verifyFilter, page, pageSize]);
+
+  // 审核或删除只作用于当前页，翻页和筛选时清除看不见的选项。
   useEffect(() => {
     setSelectedIds((prev) => {
       if (prev.size === 0) return prev;
-      const visible = new Set(filtered.map((team) => team.id));
+      const visible = new Set(teams.map((team) => team.id));
       let changed = false;
       const next = new Set<string>();
       prev.forEach((id) => {
@@ -1183,7 +1187,7 @@ export default function Teams() {
       });
       return changed ? next : prev;
     });
-  }, [filtered]);
+  }, [teams]);
 
   // checkbox 的 indeterminate 只能走 DOM 属性，React 没有对应 prop。
   useEffect(() => {
@@ -1202,8 +1206,8 @@ export default function Teams() {
   const toggleAllTeams = () => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (allSelected) filtered.forEach((team) => next.delete(team.id));
-      else filtered.forEach((team) => next.add(team.id));
+      if (allSelected) teams.forEach((team) => next.delete(team.id));
+      else teams.forEach((team) => next.add(team.id));
       return next;
     });
   };
@@ -1212,7 +1216,9 @@ export default function Teams() {
 
   const resetFilters = () => {
     setSearch("");
-    setVerifyFilter("all");
+    setKeyword("");
+    setVerifyFilter(defaultFilter);
+    setPage(1);
   };
 
   return (
@@ -1220,27 +1226,40 @@ export default function Teams() {
       <PageHeader
         eyebrow="admin / teams"
         title="战队管理"
-        description="按队名 / 缩写检索，改资料、审资料、停用 / 恢复、删队都在这一页；队名点开是前台战队主页。停用后这支队不能发邀请、收队员、报名，后台管理不受限。"
+        description={review
+          ? "按队名或缩写查找战队。勾选多支战队后，可统一填写审核结论和备注。"
+          : "点击队名查看战队主页。停用战队后，该队不能发邀请、收队员或报名。"}
         actions={
           <>
-            <Meta>
-              共 <span className="text-ink">{teams.length}</span> 支 · 待审{" "}
-              <span className="text-ink">{counts.pending}</span> · 成员{" "}
-              <span className="text-ink">{memberTotal}</span> 人
-            </Meta>
-            <Button variant="outline" size="sm" onClick={() => void teamsQuery.refetch()} disabled={teamsQuery.isFetching}>
+            <Button variant="outline" size="sm" onClick={() => {
+              void teamsQuery.refetch();
+              if (canReview) void pendingQuery.refetch();
+            }} disabled={teamsQuery.isFetching}>
               <RefreshCw className={cn("h-3.5 w-3.5", teamsQuery.isFetching && "animate-spin")} />
               刷新
             </Button>
-            <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
-              <Plus className="h-3.5 w-3.5" />
-              新建战队
-            </Button>
+            {!review && (
+              <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+                <Plus className="h-3.5 w-3.5" />
+                新建战队
+              </Button>
+            )}
           </>
         }
       />
 
-      <AdminStatsStrip variant="tournaments" />
+      {canReview && (
+        <AdminTabs
+          value={review ? "review" : "list"}
+          tabs={[
+            { key: "list", label: "战队列表" },
+            { key: "review", label: "战队审核", count: pendingQuery.data?.total },
+          ]}
+          onChange={(tab) => {
+            if ((tab === "review") !== review) switchTab(tab);
+          }}
+        />
+      )}
 
       <Panel>
         <Toolbar>
@@ -1258,16 +1277,16 @@ export default function Teams() {
             </div>
           </ToolbarField>
 
-          <ToolbarField label="审核状态" htmlFor="team-verify-filter" className="w-32">
+          <ToolbarField label="审核状态" htmlFor="team-verify-filter" className="w-44">
             <Select
               id="team-verify-filter"
               value={verifyFilter}
-              onChange={(event) => setVerifyFilter(event.target.value)}
+              onChange={(event) => { setVerifyFilter(event.target.value); setPage(1); }}
               className="h-9 text-[13px]"
             >
               {VERIFY_FILTERS.map((item) => (
                 <option key={item.value} value={item.value}>
-                  {item.label}
+                  {item.value === "none" ? "未提交 / 待补充" : item.label}
                 </option>
               ))}
             </Select>
@@ -1280,39 +1299,36 @@ export default function Teams() {
           ) : null}
 
           <Meta className="ml-auto">
-            命中 <span className="text-ink">{filtered.length}</span>
-            {keyword ? ` · q=${keyword}` : ""}
+            {teamsQuery.isLoading ? "加载中…" : teamsQuery.isError ? "加载失败" : `共 ${total} 支`}
           </Meta>
         </Toolbar>
 
         {teamsQuery.isError ? (
           <div className="p-2">
             <ErrorBlock
-              title="战队列表加载失败"
+              title={review ? "战队审核加载失败" : "战队列表加载失败"}
               message={(teamsQuery.error as Error)?.message ?? "未知错误"}
               onRetry={() => void teamsQuery.refetch()}
             />
           </div>
-        ) : null}
-
-        {teamsQuery.isLoading ? (
+        ) : teamsQuery.isLoading ? (
           <SkeletonRows rows={9} />
-        ) : filtered.length === 0 ? (
+        ) : teams.length === 0 ? (
           <div className="p-3">
             <EmptyBlock
               icon={UsersRound}
-              title={filtersActive ? "没有匹配的战队" : "还没有战队"}
+              title={filtersActive ? "没有匹配的战队" : review ? "暂无待审核战队" : "还没有战队"}
               hint={
                 filtersActive
                   ? "换个关键词，或把审核状态筛选清掉。"
-                  : "玩家组队后这里会出现记录；线下报名表收来的队伍可以用「新建战队」代建。"
+                  : review ? "新建战队或队长重新提交资料后，会在这里显示。" : "可为线下报名的队伍代建战队。"
               }
               action={
                 filtersActive ? (
                   <Button size="sm" variant="outline" onClick={resetFilters}>
                     清除筛选
                   </Button>
-                ) : (
+                ) : review ? null : (
                   <Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
                     <Plus className="h-3.5 w-3.5" />
                     新建战队
@@ -1322,16 +1338,16 @@ export default function Teams() {
             />
           </div>
         ) : (
-          <TableWrap minWidth="min-w-[1160px]">
+          <TableWrap minWidth={review ? "min-w-[850px]" : "min-w-[980px]"}>
             <THead>
               <TH className="w-10">
                 <input
                   ref={headerCheckboxRef}
                   type="checkbox"
                   checked={allSelected}
-                  disabled={teamsQuery.isFetching || filtered.length === 0}
+                  disabled={teamsQuery.isFetching || teams.length === 0}
                   onChange={toggleAllTeams}
-                  aria-label="全选当前战队列表"
+                  aria-label="全选本页战队"
                   className="h-3.5 w-3.5 cursor-pointer accent-ember disabled:cursor-not-allowed disabled:opacity-40"
                 />
               </TH>
@@ -1341,12 +1357,11 @@ export default function Teams() {
               <TH className="w-[16%]">队长</TH>
               <TH className="w-[13rem]">审核状态</TH>
               <TH className="w-36 max-[1365px]:hidden">创建时间</TH>
-              <TH className="w-[13.5rem] text-right">操作</TH>
+              <TH className={cn("text-right", review ? "w-28" : "w-[11rem]")}>操作</TH>
             </THead>
             <tbody>
-              {paged.map((team) => {
+              {teams.map((team) => {
                 const captain = captainOf(team);
-                const status = verifyStatusOf(team);
                 // 停用只在 suspended 时画徽章（active 不占列）：绝大多数队都是
                 // 正常的，每行挂一个「正常」徽章只会把真正要看的信号淹掉。
                 const suspended = team.status === "suspended";
@@ -1433,100 +1448,80 @@ export default function Teams() {
                       )}
                     </TD>
                     <TD>
-                      <VerifyBadge status={status} note={team.verifyNote} />
+                      <TeamVerifyBadge team={team} />
                     </TD>
                     <TD className="whitespace-nowrap font-mono text-[12px] tabular-nums text-muted max-[1365px]:hidden">
                       {formatDateTime(team.createdAt)}
                     </TD>
                     <TD>
-                      <div className="flex items-center justify-end gap-0.5">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8"
-                          title="编辑资料 / 审核结论"
-                          aria-label={`编辑 ${team.name}`}
-                          onClick={() => setEditing(team)}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className={cn(
-                            "h-8 w-8",
-                            status === "approved" ? "text-muted/50" : "text-success hover:bg-success/10",
-                          )}
-                          title={status === "approved" ? "已经是已通过状态" : `通过 ${team.name} 的审核`}
-                          aria-label={`通过 ${team.name} 的审核`}
-                          disabled={status === "approved"}
-                          onClick={() => setReviewTarget({ team, decision: "approved" })}
-                        >
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className={cn(
-                            "h-8 w-8",
-                            status === "rejected" ? "text-muted/50" : "text-ember hover:bg-ember/10",
-                          )}
-                          title={status === "rejected" ? "已经是已驳回状态" : `驳回 ${team.name} 的审核`}
-                          aria-label={`驳回 ${team.name} 的审核`}
-                          disabled={status === "rejected"}
-                          onClick={() => setReviewTarget({ team, decision: "rejected" })}
-                        >
-                          <ShieldX className="h-3.5 w-3.5" />
-                        </Button>
-                        {/* 停用 / 恢复：两段确认，第二击才发请求（照 Admins.tsx 的账号停用）。
-                            停用冻结对外动作（发邀请 / 发转会邀请 / 接受入队 / 报名全 409），后台不受限。 */}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className={cn(
-                            "h-8 gap-1 px-2 text-[12px]",
-                            suspended ? "text-ion hover:bg-ion/10" : "text-ember hover:bg-ember/10",
-                          )}
-                          title={
-                            suspended
-                              ? `恢复 ${team.name}：恢复后可以发邀请、收队员、报名`
-                              : `停用 ${team.name}：停用后不能发邀请、收队员、报名，后台照常管理`
-                          }
-                          disabled={statusMutation.isPending}
-                          onClick={() => {
-                            if (confirmId !== team.id) {
-                              setConfirmId(team.id);
-                              return;
+                      {review ? (
+                        <div className="flex justify-end">
+                          <Button size="sm" variant="outline" aria-label={`审核 ${team.name}`} onClick={() => setReviewTarget([team])}>
+                            审核
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-end gap-0.5">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            title="编辑资料"
+                            aria-label={`编辑 ${team.name}`}
+                            onClick={() => setEditing(team)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          {/* 停用 / 恢复：两段确认，第二击才发请求（照 Admins.tsx 的账号停用）。
+                              停用冻结对外动作（发邀请 / 发转会邀请 / 接受入队 / 报名全 409），后台不受限。 */}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className={cn(
+                              "h-8 gap-1 px-2 text-[12px]",
+                              suspended ? "text-ion hover:bg-ion/10" : "text-ember hover:bg-ember/10",
+                            )}
+                            title={
+                              suspended
+                                ? `恢复 ${team.name}：恢复后可以发邀请、收队员、报名`
+                                : `停用 ${team.name}：停用后不能发邀请、收队员、报名，后台照常管理`
                             }
-                            statusMutation.mutate({ id: team.id, suspend: !suspended });
-                          }}
-                        >
-                          {statusMutation.isPending && statusMutation.variables?.id === team.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : suspended ? (
-                            <ShieldCheck className="h-3.5 w-3.5" />
-                          ) : (
-                            <ShieldX className="h-3.5 w-3.5" />
-                          )}
-                          {confirmId === team.id
-                            ? suspended
-                              ? "确认恢复"
-                              : "确认停用"
-                            : suspended
-                              ? "恢复"
-                              : "停用"}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-ember hover:bg-ember/10"
-                          title={`删除 ${team.name}`}
-                          aria-label={`删除 ${team.name}`}
-                          onClick={() => setDeleting(team)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
+                            disabled={statusMutation.isPending}
+                            onClick={() => {
+                              if (confirmId !== team.id) {
+                                setConfirmId(team.id);
+                                return;
+                              }
+                              statusMutation.mutate({ id: team.id, suspend: !suspended });
+                            }}
+                          >
+                            {statusMutation.isPending && statusMutation.variables?.id === team.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : suspended ? (
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                            ) : (
+                              <ShieldX className="h-3.5 w-3.5" />
+                            )}
+                            {confirmId === team.id
+                              ? suspended
+                                ? "确认恢复"
+                                : "确认停用"
+                              : suspended
+                                ? "恢复"
+                                : "停用"}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-ember hover:bg-ember/10"
+                            title={`删除 ${team.name}`}
+                            aria-label={`删除 ${team.name}`}
+                            onClick={() => setDeleting(team)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      )}
                     </TD>
                   </TR>
                 );
@@ -1536,29 +1531,19 @@ export default function Teams() {
         )}
 
         <Pager
-          total={filtered.length}
+          total={total}
           page={page}
           pageSize={pageSize}
           onPage={setPage}
           onPageSize={setPageSize}
         />
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
-          <Meta>
-            GET/POST /api/admin/teams · PATCH/DELETE /api/admin/teams/:id · 停用/恢复走
-            teams/:id/suspend|resume · 批量走 /admin/bulk-delete
-          </Meta>
-          <Meta className="tabular-nums">
-            显示 {filtered.length} 支 · 已通过 {counts.approved} · 待审 {counts.pending} · 驳回{" "}
-            {counts.rejected}
-          </Meta>
-        </div>
       </Panel>
 
       {selectedTeams.length > 0 ? (
         <BulkSelectionBar
           count={selectedTeams.length}
           onDelete={() => setBulkOpen(true)}
+          onReview={review ? () => setReviewTarget(selectedTeams) : undefined}
           onCancel={clearSelection}
         />
       ) : null}
@@ -1583,13 +1568,20 @@ export default function Teams() {
         }}
       />
 
-      <ReviewTeamDialog
-        team={reviewTarget?.team ?? null}
-        decision={reviewTarget?.decision ?? null}
-        onOpenChange={(open) => {
-          if (!open) setReviewTarget(null);
-        }}
-      />
+      {review && reviewTarget && (
+        <ReviewTeamDialog
+          teams={reviewTarget}
+          onClose={() => setReviewTarget(null)}
+          onResult={(failed) => {
+            setSelectedIds((previous) => {
+              const next = new Set(previous);
+              for (const team of reviewTarget) if (!failed.includes(team.id)) next.delete(team.id);
+              return next;
+            });
+            setReviewTarget(null);
+          }}
+        />
+      )}
 
       <DeleteTeamDialog
         open={deleting !== null}

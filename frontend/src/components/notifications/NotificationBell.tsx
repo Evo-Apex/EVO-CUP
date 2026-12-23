@@ -25,6 +25,10 @@ const TYPE_LABELS: Record<string, string> = {
   mercenary_invite: "雇佣兵邀请",
   mercenary_contract: "雇佣兵",
   match_settled: "已结算",
+  ep_settled: "赛事 EP",
+  ep_adjusted: "EP 调整",
+  shop_order: "商城订单",
+  shop_restock: "补货通知",
 };
 
 function typeLabel(type: string): string {
@@ -39,6 +43,10 @@ function typeAccent(type: string): string {
     case "checkin_disqualified":
       return "text-ember";
     case "match_settled":
+    case "ep_settled":
+    case "ep_adjusted":
+    case "shop_order":
+    case "shop_restock":
       return "text-ion";
     default:
       // 新类型故意不单列：默认就是 ember 强调色，和「未读」的红点同一套语义。
@@ -68,6 +76,18 @@ export function NotificationBell() {
     staleTime: 15_000,
     refetchOnWindowFocus: true,
   });
+
+  // 跨设备收到到账、发货或补货通知时，余额和订单随通知一起刷新。
+  const latestShopNotice = listQuery.data?.items.find((n) => n.type.startsWith("ep_") || n.type.startsWith("shop_"));
+  const previousNotice = useRef<{ userId: string; id?: string } | null>(null);
+  useEffect(() => {
+    if (!user || !listQuery.data) return;
+    const prior = previousNotice.current;
+    previousNotice.current = { userId: user.id, id: latestShopNotice?.id };
+    if (prior?.userId === user.id && latestShopNotice && latestShopNotice.id !== prior.id) {
+      void queryClient.invalidateQueries({ queryKey: ["shop"] });
+    }
+  }, [user, listQuery.data, latestShopNotice, queryClient]);
 
   const readMutation = useMutation({
     mutationFn: (id: string) => api.post<void>(`/notifications/${id}/read`),

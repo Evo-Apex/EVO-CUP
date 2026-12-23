@@ -55,6 +55,8 @@ services:
       # 每 IP 每日注册配额；缺省跟 config 默认 10 对齐（波 K 放宽后 compose 这层
       # 兜底原来是 5，会把 config 的 10 盖回去——真实 IP 修好后 NAT 出口仍可能撞 5）。
       SIGNUP_DAILY_LIMIT: ${SIGNUP_DAILY_LIMIT:-10}
+      EP_MANAGER_IDS: ${EP_MANAGER_IDS:-}
+      SHOP_MANAGER_IDS: ${SHOP_MANAGER_IDS:-}
       # 端到端压测时可临时关掉限流（生产必须为 true）
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       # 用户上传（头像 / 队徽 / 资讯封面）的落盘目录与单文件上限。

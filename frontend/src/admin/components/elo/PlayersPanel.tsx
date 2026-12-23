@@ -5,12 +5,13 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, FieldError, Input, Label } from "@/components/ui/form";
+import { Field, FieldError, Input, Label, Select } from "@/components/ui/form";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { EmptyBlock, ErrorBlock, Panel, PanelHead, SkeletonRows, TD, TH, THead, TR, TableWrap, Toolbar } from "../AdminKit";
+import { OverstatLink, refreshBindings } from "../PlayerOverstatAccounts";
 import { deltaTone, eloKeys, formatDelta, formatElo, refreshElo, type EloAdjustmentRow, type EloPlayerRow } from "./shared";
 
 function useDebounced(value: string, ms = 300) {
@@ -111,70 +112,100 @@ export function PlayersPanel() {
         ) : null}
       </Panel>
       <AdjustmentsPanel />
-      <BindDialog row={binding} onClose={() => setBinding(null)} />
+      {binding && <BindDialog row={binding} onClose={() => setBinding(null)} />}
       <AdjustDialog row={adjusting} onClose={() => setAdjusting(null)} />
     </div>
   );
 }
 
-function BindDialog({ row, onClose }: { row: EloPlayerRow | null; onClose: () => void }) {
+function BindDialog({ row, onClose }: { row: EloPlayerRow; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const [keyword, setKeyword] = useState("");
-  useEffect(() => setKeyword(row?.userId ? "" : (row?.name ?? "")), [row]);
+  const [id, setId] = useState(row.overstatIds.length === 1 ? row.overstatIds[0] : "");
+  const [keyword, setKeyword] = useState(row.userId ? "" : row.name);
+  const [target, setTarget] = useState<Pick<EloPlayerRow, "userId" | "userName"> | null>(null);
   const q = useDebounced(keyword.trim());
-  const { data, isFetching } = usePlayers(q, false, Boolean(row) && q.length > 0);
-  const accounts = q ? (data?.items ?? []).filter((item) => item.userId && item.userId !== row?.userId).slice(0, 20) : [];
+  const results = usePlayers(q, false, Boolean(id && q && !target));
+  const searching = results.isFetching || results.isPlaceholderData || q !== keyword.trim();
+  const accounts = q && !searching ? (results.data?.items ?? []).filter((item) => item.userId && item.userId !== row.userId).slice(0, 20) : [];
   const mutation = useMutation({
-    // 同一个账号的几个编号一起换
-    mutationFn: async (userId: string) => {
-      for (const id of row?.overstatIds ?? []) await api.patch(`/admin/elo/players/${encodeURIComponent(id)}`, { userId });
-    },
+    mutationFn: (userId: string) =>
+      api.patch(`/admin/elo/players/${encodeURIComponent(id)}`, { userId, expectedUserId: row.userId || "" }),
     onSuccess: (_, userId) => {
       toast.success(userId ? "已绑定" : "已解除绑定");
-      refreshElo(queryClient);
+      refreshBindings(queryClient);
       onClose();
     },
-    onError: (error) => toast.error((error as Error).message),
+    onError: () => refreshElo(queryClient),
   });
   return (
     <Dialog
-      open={Boolean(row)}
+      open
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next && !mutation.isPending) onClose();
       }}
-      title="绑定网站账号"
-      description={row ? `${row.name}${row.team ? ` · ${row.team}` : ""} · Overstat 编号 ${row.overstatIds.join("、")}` : undefined}
+      title={row.userId ? "更改绑定的网站账号" : "绑定网站账号"}
+      description={`${row.name} · 当前网站账号为${row.userName || row.userId || "未绑定"}`}
       className="max-w-lg"
       footer={
-        row?.userId ? (
-          <Button type="button" variant="danger" disabled={mutation.isPending} onClick={() => mutation.mutate("")}>
-            解除和 {row.userName} 的绑定
+        target ? (
+          <>
+            <Button type="button" variant="ghost" disabled={mutation.isPending} onClick={() => { setTarget(null); mutation.reset(); }}>
+              返回
+            </Button>
+            <Button type="button" variant={target.userId ? "primary" : "danger"} disabled={!id || mutation.isPending} onClick={() => mutation.mutate(target.userId)}>
+              {mutation.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              {target.userId ? "确认绑定" : "确认解绑"}
+            </Button>
+          </>
+        ) : row.userId && id ? (
+          <Button type="button" variant="danger" onClick={() => setTarget({ userId: "", userName: "" })}>
+            解绑 #{id}
           </Button>
         ) : undefined
       }
     >
-      <Field>
-        <Label htmlFor="elo-bind">搜索账号</Label>
-        <Input id="elo-bind" placeholder="用户名、昵称或 EA ID" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-      </Field>
-      <ul className="mt-3 max-h-72 divide-y divide-line/50 overflow-y-auto border border-line">
-        {accounts.map((item) => (
-          <li key={item.userId} className="flex items-center gap-3 px-3 py-2 text-[13px]">
-            <span className="min-w-0 flex-1 truncate text-ink">{item.userName}</span>
-            <span className="font-mono text-[12px] tabular-nums text-muted">
-              {formatElo(item.rating)} · {item.games} 局
-            </span>
-            <Button size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => mutation.mutate(item.userId)}>
-              绑定
-            </Button>
-          </li>
-        ))}
-        {accounts.length === 0 ? (
-          <li className="px-3 py-4 text-center text-[13px] text-muted">
-            {q ? (isFetching ? "正在找…" : "没有找到账号") : "输入名字开始找"}
-          </li>
-        ) : null}
-      </ul>
+      {row.overstatIds.length > 1 && !target && (
+        <Field>
+          <Label htmlFor="elo-overstat-id">选择要操作的 Overstat 编号</Label>
+          <Select id="elo-overstat-id" value={id} onChange={(event) => setId(event.target.value)}>
+            <option value="">请选择一个编号</option>
+            {row.overstatIds.map((value) => <option key={value} value={value}>#{value}</option>)}
+          </Select>
+        </Field>
+      )}
+      {id && (
+        <p className="my-3 flex flex-wrap items-center gap-2 text-sm text-ink">
+          Overstat <OverstatLink overstatId={id} />
+        </p>
+      )}
+      {target ? (
+        <div className="space-y-2 break-all text-sm leading-relaxed">
+          <p className="text-ink">{target.userId ? `将此编号绑定到 ${target.userName || target.userId}` : `解除此编号与 ${row.userName || row.userId} 的绑定`}</p>
+          <p className="text-muted">系统会更新历史成绩归属并重算 ELO，其他编号的绑定保持不变。</p>
+          <div role="alert"><FieldError>{mutation.error?.message}</FieldError></div>
+        </div>
+      ) : id && (
+        <>
+          <Field>
+            <Label htmlFor="elo-bind">搜索目标网站账号</Label>
+            <Input id="elo-bind" placeholder="用户名、昵称或 EA ID" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+          </Field>
+          <ul className="mt-3 max-h-72 divide-y divide-line/50 overflow-y-auto border border-line">
+            {accounts.map((item) => (
+              <li key={item.userId} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+                <span className="min-w-0 flex-1 truncate text-ink">{item.userName}</span>
+                <span className="font-mono text-[12px] tabular-nums text-muted">{formatElo(item.rating)} · {item.games} 局</span>
+                <Button type="button" size="sm" variant="secondary" onClick={() => setTarget(item)}>选择</Button>
+              </li>
+            ))}
+            {accounts.length === 0 && (
+              <li className="px-3 py-4 text-center text-[13px] text-muted" role="status">
+                {!keyword.trim() ? "输入名字开始找" : searching ? "正在找…" : results.error?.message || "没有找到账号"}
+              </li>
+            )}
+          </ul>
+        </>
+      )}
     </Dialog>
   );
 }

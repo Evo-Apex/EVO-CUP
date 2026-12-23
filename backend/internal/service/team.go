@@ -540,6 +540,22 @@ func (s *Service) RemoveTeamMember(actorID, teamID, targetUserID string) error {
 	}
 
 	return s.DB.Transaction(func(tx *gorm.DB) error {
+		if targetUserID == team.CaptainID {
+			locked, err := lockTeamForDeletion(tx, team.ID)
+			if err != nil {
+				return err
+			}
+			var others int64
+			if err := tx.Model(&model.TeamMember{}).Where("team_id=? AND user_id<>?", locked.ID, targetUserID).Count(&others).Error; err != nil {
+				return err
+			}
+			if locked.CaptainID != targetUserID || others > 0 {
+				return Conflict("队长或成员刚刚变动，请刷新后重试")
+			}
+			if err := guardEPTeamDeletion(tx, locked.ID); err != nil {
+				return err
+			}
+		}
 		if err := tx.Where("team_id = ? AND user_id = ?", teamID, targetUserID).
 			Delete(&model.TeamMember{}).Error; err != nil {
 			return err
@@ -593,7 +609,8 @@ func registrationStatusOpen(status model.RegistrationStatus) bool {
 // 波 P26 修：还得看赛事本身有没有结束——已打完 / 已取消的赛事里，
 // 报名永远停在 confirmed 不动，老口径把它也数成「未结束的报名」，
 // 队长打完一场想注销战队就被 409 挡住，退出报名按钮又只挂在报名中的赛事上，
-// 等于永远退不干净。已结束 / 已取消的赛事不再挡注销。
+// 等于永远退不干净。已结束 / 已取消的赛事不再计入未结束报名。
+// 已完赛的 EP 赛事另由 guardEPTeamDeletion 提示保留数据，不能让队长去退一场已结束的比赛。
 func openRegistrationCount(tx *gorm.DB, teamID string) (int64, error) {
 	var count int64
 	err := tx.Model(&model.Registration{}).
@@ -773,10 +790,9 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 	memberIDs := make([]string, 0, len(team.Members))
 
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
-		var locked model.Team
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			First(&locked, "id = ?", team.ID).Error; err != nil {
-			return NotFound("战队不存在")
+		locked, err := lockTeamForDeletion(tx, team.ID)
+		if err != nil {
+			return err
 		}
 		// 锁内重判：进事务前队长可能刚把身份转走，也可能刚报上一场赛事。
 		open, err := openRegistrationCount(tx, locked.ID)
@@ -784,11 +800,14 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 			return err
 		}
 		if err := authorizeTeamDissolve(teamDissolveFacts{
-			Team:              &locked,
+			Team:              locked,
 			ActorID:           actor.ID,
 			ConfirmName:       confirmName,
 			OpenRegistrations: open,
 		}); err != nil {
+			return err
+		}
+		if err := guardEPTeamDeletion(tx, locked.ID); err != nil {
 			return err
 		}
 
@@ -1053,14 +1072,9 @@ func teamUpdateColumns(team *model.Team, in UpdateTeamInput) (map[string]any, er
 			columns["description"] = desc
 		}
 	}
-	// 波 P27 整改重提：被驳回的队，队长只要真改了任何一项资料，就视为
-	// 「照着驳回理由改完了」——状态打回 pending、清掉上一轮 verify_note、
-	// 抹掉审核时间戳，后台队列里这支队才会重新冒头。没有这个分支，驳回
-	// 是这条链路的死胡同：队长改了资料，状态还挂着 rejected，运营永远
-	// 不知道有人整改过。注意只动 rejected——approved 的队改资料不自动
-	// 打回（想重审的运营在后台手动改）；一个字段都没改的空提交不算
-	// 整改（上面 columns 为空时早就直接回视图了）。
-	if len(columns) > 0 && team.VerifyStatus == model.VerifyRejected {
+	// 驳回或要求补充后，队长实际修改资料才重新送审。普通未提交和已通过的战队保持原状态。
+	if len(columns) > 0 && (team.VerifyStatus == model.VerifyRejected ||
+		(team.VerifyStatus == model.VerifyNone && strings.TrimSpace(team.VerifyNote) != "")) {
 		columns["verify_status"] = string(model.VerifyPending)
 		columns["verify_note"] = ""
 		columns["verified_at"] = nil
@@ -1144,8 +1158,6 @@ func (s *Service) UpdateTeam(actor *model.User, teamID string, in UpdateTeamInpu
 		return nil, err
 	} else if len(columns) == 0 {
 		return s.TeamDetail(team.ID, actor.ID)
-	} else {
-		resubmitted = team.VerifyStatus == model.VerifyRejected
 	}
 
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
@@ -1162,6 +1174,7 @@ func (s *Service) UpdateTeam(actor *model.User, teamID string, in UpdateTeamInpu
 		if err != nil {
 			return err
 		}
+		resubmitted = columns["verify_status"] == string(model.VerifyPending)
 		if len(columns) == 0 {
 			return nil
 		}

@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -10,10 +9,6 @@ import (
 )
 
 // penaltyHandler 汇总「判罚总账」后台接口。
-//
-// 为什么把两件事放在一个 handler 里：它们是同一条治理链路的上下游 ——
-// 举报处理会触发禁言，禁言又会在判罚总账里落一行；两组接口合并后，
-// 路由那一段读起来就是「判罚时间线 / 举报队列」，而不是散在两个类型里。
 //
 // 鉴权是两层：路由组已挂 authRequired + adminOnly（由 lead 统一装配），
 // 每个 handler 里 service 层再用 AuthorizeTournamentAdmin 兜一层 ——
@@ -85,55 +80,4 @@ func describePenaltyRevoke(penalty *service.PenaltyView) string {
 		target = "id=" + penalty.ID
 	}
 	return "撤销判罚：" + penalty.TypeLabel + "；对象：" + target
-}
-
-// ---- 回灌(2026-12-17):举报账本与处置(聊天治理页 Chat.tsx 在用) ----
-// status 缺省即「全部」：运营进来通常先看待处理的量，但也要能一键回看已驳回的结论，
-// 默认给全部比默认给 open 少一次点击。
-func (h *penaltyHandler) reports(c *gin.Context) {
-	items, total, err := h.svc.AdminChatReports(
-		c.Query("status"),
-		queryInt(c, "limit", 50),
-		queryInt(c, "offset", 0),
-	)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total})
-}
-
-// chatReportActionInput 是 POST /api/admin/chat/reports/:id/actions 的请求体。
-// minutes 只在 action=mute_user 时有意义，缺省由服务层按 60 分钟兜底。
-type chatReportActionInput struct {
-	Action  string `json:"action"`
-	Minutes int    `json:"minutes"`
-}
-
-// resolveReport 处理举报：POST /api/admin/chat/reports/:id/actions {action, minutes?} → 200 {report}
-//
-// 回 200 而不是 204：处理完列表行要就地更新（状态、处理人、处理时间），
-// 前端拿到最新的 report 直接替换那一行，不必为了一次点击整表刷新。
-func (h *penaltyHandler) resolveReport(c *gin.Context) {
-	id, ok := pathID(c, "id")
-	if !ok {
-		return
-	}
-	var in chatReportActionInput
-	if !bindJSON(c, &in) {
-		return
-	}
-	actor := currentUser(c)
-	report, err := h.svc.AdminResolveChatReport(actor, id, in.Action, in.Minutes)
-	if err != nil {
-
-		respondError(c, err)
-		return
-	}
-	// 审计写「理由 + 动作 + 被举报消息」：举报治理最常被追问的是
-	// 「这条举报当时是怎么处理的」，三样缺一都要回表拼。
-	detail := "处理举报（" + report.ReasonLabel + "），动作：" +
-		strings.ToLower(strings.TrimSpace(in.Action)) + "，消息 id=" + report.MessageID
-	h.svc.RecordAudit(actor, "chat.report.handle", "chat_report", report.ID, detail)
-	respondOK(c, http.StatusOK, gin.H{"report": report})
 }

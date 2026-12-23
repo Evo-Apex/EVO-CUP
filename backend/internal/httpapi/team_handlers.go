@@ -252,7 +252,7 @@ type inviteMemberInput struct {
 	UserID string `json:"userId"`
 }
 
-// invite 是「队长从聊天 / 战队页直接邀请某人」的入口（不要求对方挂 LFT）。
+// invite 是「队长从战队页直接邀请某人」的入口（不要求对方挂 LFT）。
 func (h *teamHandler) invite(c *gin.Context) {
 	teamID, ok := pathID(c, "id")
 	if !ok {

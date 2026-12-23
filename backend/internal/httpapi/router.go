@@ -57,7 +57,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	adminMgr := &adminHandler{svc: svc}
 	applications := &applicationHandler{svc: svc}
 	drops := &dropHandler{svc: svc}
-	chats := &chatHandler{svc: svc}
 	notices := &notificationHandler{svc: svc}
 	hall := &hallHandler{svc: svc}
 	feedback := &feedbackHandler{svc: svc}
@@ -94,6 +93,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	})
 
 	api := router.Group("/api")
+	registerEPRoutes(api, svc)
+	registerShopRoutes(api, svc)
 
 	// 公开：赛事与积分榜（列表类带 ETag，见 respondPublicJSON）
 	api.GET("/tournaments", tournaments.list)
@@ -117,6 +118,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/players/:id", players.profile)
 	api.GET("/players/:id/laurels", players.laurels)
 	api.GET("/players/:id/metal-medal", players.metalMedal)
+	api.GET("/players/:id/community-medals", players.communityMedals)
 	api.GET("/players/:id/elo-history", players.eloHistory)
 
 	// 转会：大厅公开只读，池子与报价需要登录
@@ -253,14 +255,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/tournaments/:id/spectate", authRequired(svc), spectators.apply)
 	api.GET("/tournaments/:id/spectate", authRequired(svc), spectators.status)
 	api.DELETE("/tournaments/:id/spectate", authRequired(svc), spectators.withdraw)
-	api.GET("/chat/messages", authRequired(svc), chats.list)
-	api.POST("/chat/messages", authRequired(svc), chats.send)
-	api.DELETE("/chat/messages/:id", authRequired(svc), chats.remove)
-	api.POST("/chat/messages/:id/report", authRequired(svc), chats.report)
-	api.GET("/chat/state", authRequired(svc), chats.state)
-	api.GET("/chat/stream", authRequired(svc), chats.stream)
-	api.GET("/chat/presence", authRequired(svc), chats.presence)
-	api.GET("/chat/unread", authRequired(svc), chats.unread)
 	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
 	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
 
@@ -325,6 +319,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/elo/claims", elo.claims)
 	admin.PATCH("/elo/claims/:id", elo.reviewClaim)
 	admin.POST("/elo/accounts", elo.adminSetOverstat)
+	admin.GET("/elo/accounts/:id", elo.adminAccounts)
+	admin.PATCH("/elo/accounts/:id", elo.replaceAccount)
 
 	// 管理员：后台联动
 	admin.GET("/tournaments", adminMgr.tournaments)
@@ -353,6 +349,11 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/laurels", players.laurelReview)
 	admin.GET("/metal-medals", players.metalMedals)
 	admin.PATCH("/metal-medals/:id", players.adjustMetalMedal)
+	admin.GET("/community-medals/:kind", players.communityMedalList)
+	admin.PATCH("/community-medals/:kind/:id", players.adjustCommunityMedal)
+	admin.GET("/post-review/:id", players.postReview)
+	admin.PATCH("/post-review/:id", players.updatePostReview)
+	admin.POST("/post-review/:id/settle", players.settlePostReview)
 	admin.PATCH("/laurels/:id", players.adjustLaurel)
 	admin.PATCH("/player-verifications/:id", adminVerify.review)
 	admin.GET("/transfers", transfers.adminList)
@@ -408,9 +409,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 判罚总账
 	admin.GET("/penalties", penalties.list)
 	admin.POST("/penalties/:id/revoke", penalties.revoke)
-	// 回灌(2026-12-17)：举报账本与处置(聊天治理页在用)。
-	admin.GET("/chat/reports", penalties.reports)
-	admin.POST("/chat/reports/:id/actions", penalties.resolveReport)
 
 	// 管理员：资讯增删改（含草稿）
 	admin.GET("/news", news.adminList)
@@ -439,16 +437,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.DELETE("/tournament-applications/:id", applications.adminDelete)
 	admin.POST("/tournament-applications/bulk-review", applications.adminBulkReview)
 	admin.POST("/tournament-applications/bulk-delete", applications.adminBulkDelete)
-	admin.GET("/chat/messages", chats.adminMessages)
-	admin.DELETE("/chat/messages/:id", chats.adminDeleteMessage)
-	admin.GET("/chat/mutes", chats.adminMutes)
-	admin.POST("/chat/mutes", chats.adminMute)
-	admin.DELETE("/chat/mutes/:userId", chats.adminUnmute)
-	admin.GET("/chat/moderation-events", chats.adminModerationEvents)
-	admin.GET("/chat/blocklist", chats.adminBlocklist)
-	admin.POST("/chat/blocklist", chats.adminAddBlock)
-	admin.DELETE("/chat/blocklist/:id", chats.adminRemoveBlock)
-	admin.GET("/chat/word-suggestions", chats.adminWordSuggestions)
 
 	// EVO 剥除记录：权限矩阵管理面（GET/PATCH /admin/permissions）、
 	// 按人覆盖（GET/PUT/DELETE /admin/users/:id/permissions）与角色写面

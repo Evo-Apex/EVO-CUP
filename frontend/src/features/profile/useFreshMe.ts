@@ -18,12 +18,13 @@ import { useAuthStore } from "@/store/auth";
  */
 export function useFreshMe(): void {
   const token = useAuthStore((state) => state.token);
+  const userID = useAuthStore((state) => state.user?.id);
   const setUser = useAuthStore((state) => state.setUser);
 
   const query = useQuery({
-    queryKey: ["auth-me"],
+    queryKey: ["auth-me", userID],
     queryFn: () => api.get<User>("/auth/me"),
-    enabled: Boolean(token),
+    enabled: Boolean(token && userID),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     refetchInterval: 120_000,
@@ -31,6 +32,8 @@ export function useFreshMe(): void {
 
   useEffect(() => {
     const fresh = query.data;
-    if (fresh && typeof fresh === "object" && fresh.id) setUser(fresh);
-  }, [query.data, setUser]);
+    const current = useAuthStore.getState();
+    // 切换账号后，上一会话的资料不得覆盖新令牌对应的用户。
+    if (fresh?.id && fresh.id === current.user?.id && token && token === current.token) setUser(fresh);
+  }, [query.data, setUser, token]);
 }

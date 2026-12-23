@@ -105,12 +105,6 @@ if !actor.Can(PermTournamentWrite) { return Forbidden(...) }
 - **审计检索**：`GET /api/admin/audit/filtered`（actor 模糊、action 多选含 `news.*` 前缀、targetType、from/to、limit/offset + total），后台审计页带筛选与分页，接口缺失时自动降级为最近 50 条；
 - **今日待办**：`GET /api/admin/todos`（待审申请 / 今日赛事 / 未签到队伍 / 缺赛果场次 + 今日赛事明细），总览页顶部新增待办卡，失败只降级该卡。
 
-## 6.2 v15 已落地：聊天治理
-
-- 新页面 `/admin/chat`：消息检索（频道 + 关键词 + 分页）、撤回、禁言/解除、拦截记录；
-- 后端 `/api/admin/chat/*` 六个接口，写操作走 staff 守卫并写审计；
-- 拦截记录只存分类 + 60 字片段，用于人工补词表。
-
 ## 6.3 v17 已落地：赛事运营闭环
 
 - 复制赛事（`POST /admin/tournaments/:id/clone`）：复制模式/组别/局数/跳点等配置，生成 draft，不复制报名与成绩；
@@ -118,11 +112,10 @@ if !actor.Can(PermTournamentWrite) { return Forbidden(...) }
 - 单队判负置零（`POST /admin/matches/:id/results/:teamId/zero`）：删除该队该局成绩并重算积分榜、通知队长；
 - 回归巡检：E2E 增加「公开 / 登录 / 后台只读接口」全量 200 巡检（44 条），接口改坏会当场变红。
 
-## 6.4 v18 已落地：判罚总账 + 聊天举报
+## 6.4 v18 已落地：判罚总账
 
-- 判罚总账 `penalties`：取消资格 / 移出报名 / 单局置零 / 聊天禁言四类动作统一留痕，后台 `/admin/penalties` 可按类型与赛事筛选、可撤销（只标记不删除）；
-- 聊天举报：`POST /chat/messages/:id/report`（辱骂/政治/色情/广告/其他）+ 后台「举报」tab，支持驳回 / 删消息 / 禁言 60 分钟三种处置；
-- E2E 覆盖举报 → 后台列表 → 驳回，以及判罚列表与撤销。
+- 判罚总账 `penalties`：取消资格 / 移出报名 / 单局置零三类动作统一留痕，后台 `/admin/penalties` 可按类型与赛事筛选、可撤销（只标记不删除）；
+- E2E 覆盖判罚列表与撤销。
 
 ## 6.5 v22 已落地：审核 / 申请制 / 转会 / 雇佣兵
 

@@ -37,11 +37,12 @@ type OverstatPlayer struct {
 	Team       string `gorm:"size:80" json:"team"`
 	UserID     string `gorm:"type:uuid;index;default:null" json:"userId"`
 	// 下面三个是重算出来的，同一个账号的几个编号是同一份。
-	Rating    float64   `gorm:"not null;default:2400" json:"rating"`
-	Games     int       `gorm:"not null;default:0" json:"games"`
-	Best      float64   `gorm:"not null;default:2400" json:"best"`
-	BoundBy   string    `gorm:"type:uuid;default:null" json:"-"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Rating        float64   `gorm:"not null;default:2400" json:"rating"`
+	Games         int       `gorm:"not null;default:0" json:"games"`
+	Best          float64   `gorm:"not null;default:2400" json:"best"`
+	BindingSource string    `gorm:"size:16;not null;default:unknown" json:"-"`
+	BoundBy       string    `gorm:"type:uuid;default:null" json:"-"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 // OverstatClaim 是选手自己填的 Overstat 账号，等管理员确认；通过后写进 OverstatPlayer.UserID，这一行就删掉。

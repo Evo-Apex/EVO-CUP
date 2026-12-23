@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 
 import { cn } from "@/lib/utils";
+import { useBrand } from "@/lib/brand";
 
 /** 本次会话已播放过 → 标记写进 sessionStorage。 */
 const SESSION_KEY = "apexnexus.curtain.shown";
@@ -17,7 +18,7 @@ const FADE_SECONDS = 0.42;
 const LETTER_STAGGER = 0.05;
 
 /**
- * 开场幕布的品牌：ApexNexus（站点唯一皮肤）。
+ * 开场幕布按入口皮肤展示对应站点。
  */
 const BRAND = {
   /** 逐字入场的品牌词；空格字母会被渲染成不换行空格，否则 inline-block 会把空格吃掉。 */
@@ -72,7 +73,10 @@ function markPlayed() {
  */
 export function WelcomeCurtain() {
   const [visible, setVisible] = useState<boolean>(() => shouldPlayCurtain());
-  const brand = BRAND;
+  const profile = useBrand();
+  const brand = profile.id === "evo-cup"
+    ? { ...BRAND, word: profile.name, label: profile.name, bootLine: "initializing " + profile.name, mark: profile.logo }
+    : BRAND;
   // 空格渲染成不换行空格：inline-block 会把普通空格折叠掉，"ApexNexus" 会变成 "EVOCUP"
   const letters = brand.word.split("").map((letter) => (letter === " " ? "\u00A0" : letter));
 

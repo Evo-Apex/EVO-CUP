@@ -49,7 +49,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     response = await fetch(`/api${path}`, { ...init, headers });
   } catch (error) {
-    // fetch 抛错只有一种含义：请求根本没到服务端（离线、域名解析失败、/api 反代没配、跨域被拦）。
+    // 网络中断时，服务器可能已经写入。业务方必须使用原请求编号核对结果。
     // 统一翻译成人能看懂的一句话，别让页面只显示 "Failed to fetch"。
     throw new ApiError(
       "无法连接接口服务：请检查站点 /api 反向代理与跨域配置（" + ((error as Error).message || "网络错误") + "）",
@@ -58,6 +58,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     );
   }
 
+  const text = await response.text();
+  // 读取响应体也会让出执行权，完成后再核对账号，避免旧响应覆盖新会话。
   // 切号竞态守卫（v33 · C3）：登录测试账号再切回自己时，旧 token 的在途轮询
   // 会陆续 resolve —— invalidateQueries 只标 stale、不取消在途 promise，
   // 迟到的响应照样写进 react-query 缓存，界面就「还是上一个账号」。
@@ -70,7 +72,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   ) {
     throw new ApiError("会话已切换，丢弃过期响应", 0, STALE_SESSION_CODE);
   }
-  const text = await response.text();
   let payload: unknown = null;
   if (text) {
     try {

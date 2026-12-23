@@ -159,9 +159,15 @@ func (s *Service) AdminSetOverstatAccount(actor *model.User, userID, raw string)
 		return err
 	}
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockOverstatBindings(tx); err != nil {
+			return err
+		}
 		var player model.OverstatPlayer
 		if err := tx.Where("overstat_id = ?", id).Limit(1).Find(&player).Error; err != nil {
 			return err
+		}
+		if player.UserID == user.ID {
+			return Conflict("该选手已绑定这个 Overstat 编号")
 		}
 		if player.UserID != "" && player.UserID != user.ID {
 			return Conflict("这个 Overstat 账号已经绑定了别人，先在「选手分数」里解除")
@@ -280,6 +286,9 @@ func (s *Service) ReviewOverstatClaim(actor *model.User, claimID string, approve
 		return err
 	}
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockOverstatBindings(tx); err != nil {
+			return err
+		}
 		var player model.OverstatPlayer
 		if err := tx.Where("overstat_id = ?", claim.OverstatID).Limit(1).Find(&player).Error; err != nil {
 			return err
@@ -349,11 +358,11 @@ func bindOverstatAccount(tx *gorm.DB, overstatID, name, userID, actorID string) 
 			return Conflict("这个号和已经绑定的号同时打过「%s」，不能是同一个人", title)
 		}
 	}
-	row := model.OverstatPlayer{OverstatID: overstatID, Name: name, UserID: userID, BoundBy: actorID,
+	row := model.OverstatPlayer{OverstatID: overstatID, Name: name, UserID: userID, BoundBy: actorID, BindingSource: "manual",
 		Rating: scoring.EloInitRating, Best: scoring.EloInitRating, UpdatedAt: time.Now().UTC()}
 	// 还没打过导入的比赛时没有这一行，先建上，以后导入按编号直接对上
 	if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "overstat_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"user_id", "bound_by"})}).Create(&row).Error; err != nil {
+		DoUpdates: clause.AssignmentColumns([]string{"user_id", "bound_by", "binding_source"})}).Create(&row).Error; err != nil {
 		return err
 	}
 	if err := tx.Where("overstat_id = ? AND user_id = ?", overstatID, userID).Delete(&model.OverstatClaim{}).Error; err != nil {

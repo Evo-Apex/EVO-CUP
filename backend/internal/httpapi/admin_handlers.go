@@ -235,12 +235,12 @@ func (h *adminHandler) setPassword(c *gin.Context) {
 
 // teams 返回战队列表（含成员）。verify 可选：all / none / pending / approved / rejected。
 func (h *adminHandler) teams(c *gin.Context) {
-	items, err := h.svc.AdminTeams(c.Query("q"), c.Query("verify"), queryInt(c, "limit", 100))
+	items, total, err := h.svc.AdminTeams(c.Query("q"), c.Query("verify"), queryInt(c, "limit", 100), queryInt(c, "offset", 0))
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total})
 }
 
 // registrations 返回报名列表；省略 tournamentId 时取最近 10 场赛事。

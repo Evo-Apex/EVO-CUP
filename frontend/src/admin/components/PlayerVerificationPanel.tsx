@@ -1,10 +1,9 @@
 /**
- * 选手资料审核面板（从 Users 页抽出，Users 页「选手审核」tab 与后台「审核管理」页共用）。
+ * 选手管理中的资料审核面板。
  *
  * 界面与样式以这一份为准：工具条（审核状态 / 搜索本页 / 刷新队列 / 待审计数）、
  * 队列表（选手 / EA ID / QQ / 截图 / 缺失项 / 状态 / 提交时间 / 盾形操作）、
  * 上一页下一页翻页、通过 / 驳回 / 要求补充三个弹窗、截图对比与大图缩放。
- * bulk 属性给「审核管理」页开多选批量（Users 页保持纯旧界面不传）。
  */
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -53,6 +52,7 @@ import {
 } from "./AdminKit";
 import { VERIFY_FILTERS, VerifyBadge, verifyStatusOf } from "./verifyStatus";
 import { OverstatClaimInfo, useOverstatClaims } from "./OverstatClaims";
+import { PlayerOverstatAccounts } from "./PlayerOverstatAccounts";
 import { refreshElo } from "./elo/shared";
 /**
  * 后台 /admin/player-verifications 的行字段。
@@ -313,11 +313,15 @@ function ScreenshotCompare({
  */
 export function UserQuickDialog({
   user,
+  canManageUsers,
+  canManageElo,
   open,
   onOpenChange,
   onEdit,
 }: {
   user: AdminUserRow | null;
+  canManageUsers: boolean;
+  canManageElo: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onEdit: (user: AdminUserRow) => void;
@@ -329,7 +333,7 @@ export function UserQuickDialog({
       api.get<{ items: PlayerVerificationRow[] }>(
         `/admin/player-verifications?userId=${encodeURIComponent(user?.id ?? "")}&limit=1`,
       ),
-    enabled: open && Boolean(user?.id),
+    enabled: open && canManageUsers && Boolean(user?.id),
   });
   const verify = verifyQuery.data?.items?.[0] ?? null;
 
@@ -350,7 +354,7 @@ export function UserQuickDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="用户档案"
+      title="选手档案"
       description={user ? `${user.username} · ${user.id.slice(0, 8)}` : undefined}
       className="max-w-2xl"
       footer={
@@ -405,7 +409,10 @@ export function UserQuickDialog({
           {user.bio ? (
             <p className="border border-line/60 bg-void/20 p-3 text-[12px] leading-relaxed text-muted">{user.bio}</p>
           ) : null}
-          <div className="grid gap-2 sm:grid-cols-2">
+          {open && canManageUsers && canManageElo && (
+            <PlayerOverstatAccounts key={user.id} userId={user.id} username={user.username} />
+          )}
+          {canManageUsers && <div className="grid gap-2 sm:grid-cols-2">
             {shots.map((shot) => (
               <figure key={shot.label} className="border border-line bg-void/40">
                 <div className="flex items-center justify-between gap-2 border-b border-line/60 px-2.5 py-1.5">
@@ -438,21 +445,19 @@ export function UserQuickDialog({
                 )}
               </figure>
             ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+          </div>}
+          {canManageUsers && <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
             <span className="font-mono uppercase tracking-[0.16em]">资料审核</span>
             {verify ? (
-              <span className="border border-line px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink">
-                {verify.verifyStatus || "——"}
-              </span>
+              <VerifyBadge status={verifyStatusOf(verify)} />
             ) : (
               <span className="text-muted/70">未提交 / 无记录</span>
             )}
             {verify?.verifyNote ? <span className="min-w-0 truncate">· {verify.verifyNote}</span> : null}
-          </div>
+          </div>}
         </div>
       ) : null}
-      <ScreenshotZoom image={zoom} onClose={() => setZoom(null)} />
+      {canManageUsers && <ScreenshotZoom image={zoom} onClose={() => setZoom(null)} />}
     </Dialog>
   );
 }
@@ -460,10 +465,12 @@ export function UserQuickDialog({
 /** 通过 / 驳回一名选手的资料：驳回必须写理由（会原样进站内通知）。 */
 function ReviewPlayerDialog({
   row,
+  canManageElo,
   decision,
   onOpenChange,
 }: {
   row: PlayerVerificationRow | null;
+  canManageElo: boolean;
   decision: "approved" | "rejected" | null;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -500,6 +507,7 @@ function ReviewPlayerDialog({
       );
       // 前缀失效：列表按「状态 + offset」分键，这里一次刷掉全部页；顺手刷用户表与待审计数。
       void queryClient.invalidateQueries({ queryKey: ["admin", "player-verifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "todos"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
       onOpenChange(false);
     },
@@ -511,7 +519,7 @@ function ReviewPlayerDialog({
   const pending = mutation.isPending;
   const noteOk = approve || note.trim().length > 0;
   const missing = row?.missingFields ?? [];
-  const claims = useOverstatClaims().filter((claim) => claim.userId === row?.id);
+  const claims = useOverstatClaims(open && canManageElo).filter((claim) => claim.userId === row?.id);
 
   return (
     <Dialog
@@ -715,6 +723,7 @@ function RequestInfoDialog({
       });
       // 队列按「状态 + offset」分键，这里整前缀失效；顺手刷用户表与待审计数。
       void queryClient.invalidateQueries({ queryKey: ["admin", "player-verifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "todos"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
       onOpenChange(false);
     },
@@ -812,10 +821,6 @@ function RequestInfoDialog({
           </div>
         </Field>
 
-        <p className="break-all font-mono text-[11px] leading-relaxed text-muted">
-          PATCH /api/admin/player-verifications/{row?.id ?? ":id"} · body{" "}
-          {`{ action: "request_info", note }`}
-        </p>
       </div>
     </Dialog>
   );
@@ -829,10 +834,12 @@ function RequestInfoDialog({
  */
 export function PlayerVerificationPanel({
   pendingCount,
+  canManageElo = false,
   bulk = false,
 }: {
   pendingCount: number;
-  /** 审核管理页开多选批量；Users 页不传，保持纯旧界面。 */
+  canManageElo?: boolean;
+  /** 允许勾选多名选手一起审核。 */
   bulk?: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -923,6 +930,8 @@ export function PlayerVerificationPanel({
       setBulkAction(null);
       setBulkNote("");
       void queryClient.invalidateQueries({ queryKey: ["admin", "player-verifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "todos"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "overstat-claims"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
       const ok = result.total - result.failed;
       if (result.failed === 0) toast.success(`批量完成：${ok} 条`);
@@ -1219,7 +1228,7 @@ export function PlayerVerificationPanel({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2">
           <Meta>
-            PATCH /api/admin/player-verifications/:id · action=request_info 要求补充 · 两张截图都可点开看原图
+            点击截图查看原图。要求补充时，请写明需要补交的资料。
           </Meta>
           <div className="flex items-center gap-1.5">
             <Meta className="tabular-nums">
@@ -1252,6 +1261,7 @@ export function PlayerVerificationPanel({
 
       <ReviewPlayerDialog
         row={reviewing?.row ?? null}
+        canManageElo={canManageElo}
         decision={reviewing?.decision ?? null}
         onOpenChange={(open) => {
           if (!open) setReviewing(null);

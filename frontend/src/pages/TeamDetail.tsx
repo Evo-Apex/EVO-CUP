@@ -573,6 +573,7 @@ export default function TeamDetail() {
     return () => window.clearInterval(timer);
   }, []);
 
+  const needsTeamInfo = team?.verifyStatus === "none" && Boolean(team.verifyNote?.trim());
   const teamVerify = teamVerifyMeta(team?.verifyStatus);
 
   const roleMutation = useMutation({
@@ -774,17 +775,17 @@ export default function TeamDetail() {
 
             <div className="flex flex-col items-start gap-2.5 lg:items-end">
               {/* 入队只走转会邀请（2026-12-15 起入队申请停用）；还没通过审核时这里挂红框 */}
-              {teamVerify ? <Badge tone={teamVerify.tone}>{teamVerify.label}</Badge> : null}
+              {needsTeamInfo ? <Badge tone="warning">待补充</Badge> : teamVerify ? <Badge tone={teamVerify.tone}>{teamVerify.label}</Badge> : null}
               {/* 波 P27：驳回态把理由摊开给队长，并说清整改闭环——
                   后端会在队长改资料保存时自动打回 pending，不用单独找
                   运营点「重审」。理由原文来自 verify_note（赛事组驳回时填的）。 */}
-              {team?.verifyStatus === "rejected" && isCaptain ? (
+              {team && (team.verifyStatus === "rejected" || needsTeamInfo) && isCaptain ? (
                 <div className="max-w-md border border-danger/40 bg-danger/8 px-4 py-3 text-[13px] leading-relaxed text-ink/90">
-                  <p className="font-medium text-danger">整改提示</p>
+                  <p className="font-medium text-danger">{needsTeamInfo ? "请补充战队资料" : "整改提示"}</p>
                   {team.verifyNote ? (
-                    <p className="mt-1 text-muted">赛事组驳回理由：{team.verifyNote}</p>
+                    <p className="mt-1 text-muted">{team.verifyNote}</p>
                   ) : (
-                    <p className="mt-1 text-muted">赛事组没有填写驳回理由，可在队内频道问裁判。</p>
+                    <p className="mt-1 text-muted">赛事组没有填写驳回理由，请联系赛事组。</p>
                   )}
                   <p className="mt-1 text-muted">修改战队资料并保存后，会自动重新进入审核队列。</p>
                 </div>

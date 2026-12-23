@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -49,6 +50,7 @@ func main() {
 	alloc := buildAllocator(cfg)
 	hub := events.NewHub()
 	svc := service.New(db, alloc, hub, cfg.JWTSecret)
+	svc.SetStoreManagers(cfg.EPManagerIDs, cfg.ShopManagerIDs)
 
 	// v33 · C6：内置角色定义行补种。只补「查无此 key」的行（活行与墓碑都算有），
 	// 不覆盖后台的编辑；失败只日志，roleDefinition 会落回代码合成定义。
@@ -120,6 +122,22 @@ func main() {
 
 	svc.StartJobs(ctx, 30*time.Second)
 
+	// 服务恢复时先处理到期预约与补货，再按分钟刷新。多实例共享数据库锁。
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			if err := svc.ProcessShopReleases(time.Now().UTC()); err != nil {
+				log.Printf("shop: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+
 	// 埋点 90 天保留任务（v33 · C12）：每 6 小时分批删除过期事件；
 	// 失败只日志，不阻断 API。
 	go func() {
@@ -155,13 +173,13 @@ func main() {
 	log.Printf("security: 限流=%v 可信代理=%v CORS=%v",
 		cfg.RateLimitEnabled, cfg.TrustedProxies, cfg.CORSOrigins)
 	server := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              net.JoinHostPort(cfg.BindHost, cfg.Port),
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	go func() {
-		log.Printf("ApexNexus API listening on :%s", cfg.Port)
+		log.Printf("ApexNexus API listening on %s", server.Addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("listen: %v", err)
 		}

@@ -66,7 +66,7 @@ func TestPermissionCatalogShape(t *testing.T) {
 		}
 	}
 
-	// 33 个常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
+	// 权限常量必须一个不少地登记在目录里：漏一个 → 前端权限页少一行、闸门永远 403。
 	keys := []string{
 		PermRegistrationsManage, PermUsersPassword,
 		PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete,
@@ -75,7 +75,7 @@ func TestPermissionCatalogShape(t *testing.T) {
 		PermBackupRead, PermBackupRestore, PermAuditRead, PermAuditExport,
 		PermSettingsManage, PermPermissionsManage, PermThemeManage,
 		PermAnalyticsRead, PermUsersManage, PermTeamsManage, PermTournamentsManage, PermEloManage,
-		PermNewsManage, PermChatDelete, PermChatManage, PermFeedbackManage, PermAppealsManage,
+		PermNewsManage, PermFeedbackManage, PermAppealsManage,
 		PermApplicationsReview, PermAnnouncementsManage,
 		PermCaptainTournamentsCreate, PermCaptainTournamentsManage, PermCasualVotesManage,
 	}
@@ -139,7 +139,7 @@ func TestDefaultRolePermissions(t *testing.T) {
 			PermTournamentsCreate, PermTournamentsUpdate, PermTournamentsDelete, PermTournamentsManage,
 			PermRegistrationsManage, PermEloManage, PermNewsPublish, PermNewsManage,
 			PermAnnouncementsManage,
-			PermChatDelete, PermChatManage, PermApplicationsReview,
+			PermApplicationsReview,
 			PermCasualVotesManage,
 		}},
 		{role: string(model.RoleOrganizer), trueK: []string{

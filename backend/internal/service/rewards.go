@@ -27,6 +27,14 @@ func rewardTypeOrDefault(t model.RewardType) model.RewardType {
 	return t
 }
 
+// 只有大逃杀能使用逐局 Overstat 赛果结算 EP，不能先承诺无法发放的奖励。
+func validateRewardMode(mode model.TournamentMode, reward model.RewardType) error {
+	if reward == model.RewardTypeEvoPoints && mode != model.ModeBattleRoyale {
+		return BadRequest("EP 奖励仅支持大逃杀，请更换比赛模式或选择其他奖励")
+	}
+	return nil
+}
+
 // rewardsOrEmpty 保证接口永远返回数组，不返回 null。
 func rewardsOrEmpty(list model.RewardList) []model.RewardItem {
 	if list == nil {
@@ -36,7 +44,7 @@ func rewardsOrEmpty(list model.RewardList) []model.RewardItem {
 }
 
 // normalizeRewards 校验并整理一场赛事的奖励：去掉用不到的字段，按名次排好，MVP 放最后。
-// 「无」和「EVO 积分」不写明细，带了也丢掉。
+// 「无」和「EP」不写自定义奖品明细，带了也丢掉。
 func normalizeRewards(rawType string, items []model.RewardItem, maxTeams int) (model.RewardType, model.RewardList, error) {
 	rewardType := rewardTypeOrDefault(model.RewardType(strings.TrimSpace(rawType)))
 	switch rewardType {

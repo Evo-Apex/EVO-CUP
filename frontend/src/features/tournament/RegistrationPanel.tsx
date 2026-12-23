@@ -194,21 +194,23 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
     </Dialog>
   );
 
+  const exemption = tournament.greenExemptionEnabled ? "green" : tournament.metalExemptionEnabled ? "metal" : undefined;
+
   /* ---------- 已有报名 ---------- */
   if (registration) {
     const team = registration.team;
     const inactive = registration.status === "withdrawn" || registration.status === "disqualified";
-    const metal = tournament.metalExemptionEnabled && !registration.solo && registration.slot !== "substitute";
-    const manualReview = metal && (registration.manualReviewRequired ||
+    const medal = exemption && !registration.solo && registration.slot !== "substitute";
+    const manualReview = medal && (registration.manualReviewRequired ||
       registration.reviewStatus === "rejected" || registration.reviewStatus === "info_requested");
-    const metalPending = Boolean(metal && registration.status === "pending" && registration.reviewStatus === "pending");
-    const metalReviewDetail = manualReview
+    const medalPending = Boolean(medal && registration.status === "pending" && registration.reviewStatus === "pending");
+    const medalReviewDetail = manualReview
       ? "退回修改后需人工复核，即使全员有免审资格也不例外。"
       : "赛管只需复核未获免审的选手。";
     const canWithdraw = !inactive && isCaptain && tournament.status === "registering";
     const canChangeRoster = !notice && !registration.solo && registrationOpen(tournament) &&
       (registration.status === "pending" || registration.status === "confirmed") &&
-      (registration.reviewStatus === "approved" || !registration.reviewStatus || metalPending);
+      (registration.reviewStatus === "approved" || !registration.reviewStatus || medalPending);
     const submitLabel = notice?.action ?? (canChangeRoster ? "换人重交" : null);
     const canSubmit = isCaptain && Boolean(submitLabel);
     const awaitingSelection = registration.status === "pending" && registration.reviewStatus === "approved";
@@ -231,8 +233,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             {notice ? (
               <Badge tone={notice.tone}>{notice.label}</Badge>
             ) : awaitingSelection ? (
-              <Badge tone="ion">{registration.metalAutoApproved ? "金属杯免审 · 待选" : "审核通过 · 待选"}</Badge>
-            ) : metalPending ? (
+              <Badge tone="ion">{registration.greenAutoApproved ? "绿玩免审 · 待选" : registration.metalAutoApproved ? "金属杯免审 · 待选" : "审核通过 · 待选"}</Badge>
+            ) : medalPending ? (
               <Badge tone="warning">审核中</Badge>
             ) : substitute ? (
               <Badge tone="muted">替补席</Badge>
@@ -242,8 +244,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           </div>
           <CardDescription>
             {notice ? notice.detail
-              : awaitingSelection && registration.metalAutoApproved ? "本场阵容已自动通过审核，正选名单由赛管另行确定。"
-              : metalPending ? metalReviewDetail
+              : awaitingSelection && (registration.metalAutoApproved || registration.greenAutoApproved) ? "本场阵容已自动通过审核，正选名单由赛管另行确定。"
+              : medalPending ? medalReviewDetail
               : awaitingSelection ? "报名材料已通过审核，尚未入选正选或候补，请等待赛事组确定名单。"
               : substitute ? "当前为替补席，请等待赛事组安排。"
               : registration.status === "waitlist" ? "候补中，顺位递补。"
@@ -418,7 +420,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             )}
           </div>
 
-          {!inactive && !metalPending && registration.reviewStatus === "pending" ? (
+          {!inactive && !medalPending && registration.reviewStatus === "pending" ? (
             <p className="border border-ion/30 bg-ion/[0.06] px-3 py-2 text-xs leading-relaxed text-ion">
               材料审核中，结果会通知你。
             </p>
@@ -426,7 +428,7 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           {canSubmit && canChangeRoster && registration.reviewStatus === "approved" ? (
             <p className="border border-line/70 bg-panel-2/40 px-3 py-2 text-xs leading-relaxed text-muted">
               {manualReview ? "换人重交后仍需人工复核。"
-                : metal ? "换人重交后，系统会按新阵容重新判断免审资格。"
+                : medal ? "换人重交后，系统会按新阵容重新判断免审资格。"
                 : "队员有变？换人后重新提交，会再走一轮审核。"}
             </p>
           ) : null}
@@ -461,9 +463,9 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
           open={formOpen && canSubmit && !registration.solo}
           onOpenChange={setFormOpen}
           tournamentId={tournament.id}
-          metalReview={metal ? (manualReview ? "manual" : "auto") : undefined}
-          previousRoster={metal && !inactive ? roster : undefined}
-          requireChange={Boolean(metal && canChangeRoster)}
+          medalReview={medal ? (manualReview ? "manual" : exemption) : undefined}
+          previousRoster={medal && !inactive ? roster : undefined}
+          requireChange={Boolean(medal && canChangeRoster)}
           mercenaryEnabled={Boolean(tournament.mercenaryEnabled)}
           minAverageElo={tournament.minAverageElo ?? 0}
           team={myTeam ?? null}
@@ -522,8 +524,8 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
       : selectedTeam.verifyStatus !== "approved"
         ? "战队还没通过赛事组审核，通过后才能报名。"
         : null;
-  const metalClosed = tournament.metalExemptionEnabled && !registrationOpen(tournament);
-  const openForTeams = tournament.status === "registering" && !metalClosed;
+  const medalClosed = exemption && !registrationOpen(tournament);
+  const openForTeams = tournament.status === "registering" && !medalClosed;
   const canRegister =
     openForTeams &&
     Boolean(selectedTeam) &&
@@ -669,10 +671,10 @@ export function RegistrationPanel({ tournament }: { tournament: TournamentView }
             {soloBlock}
 
             <RegistrationFormDialog
-              open={formOpen && !metalClosed}
+              open={formOpen && !medalClosed}
               onOpenChange={setFormOpen}
               tournamentId={tournament.id}
-              metalReview={tournament.metalExemptionEnabled ? "auto" : undefined}
+              medalReview={exemption}
               mercenaryEnabled={Boolean(tournament.mercenaryEnabled)}
               minAverageElo={tournament.minAverageElo ?? 0}
               team={selectedTeam}
