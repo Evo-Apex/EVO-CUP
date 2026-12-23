@@ -57,7 +57,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	siteStats := &siteStatsHandler{svc: svc}
 	adminMgr := &adminHandler{svc: svc}
 	applications := &applicationHandler{svc: svc}
-	drops := &dropHandler{svc: svc}
 	notices := &notificationHandler{svc: svc}
 	hall := &hallHandler{svc: svc}
 	feedback := &feedbackHandler{svc: svc}
@@ -269,8 +268,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.POST("/tournaments/:id/spectate", authRequired(svc), spectators.apply)
 	api.GET("/tournaments/:id/spectate", authRequired(svc), spectators.status)
 	api.DELETE("/tournaments/:id/spectate", authRequired(svc), spectators.withdraw)
-	api.GET("/tournaments/:id/drop-board", authOptional(svc), drops.board)
-	api.POST("/tournaments/:id/drop-board/pick", authRequired(svc), drops.pick)
 
 	// 通知中心（需登录）
 	notifications := api.Group("/notifications", authRequired(svc))
@@ -284,7 +281,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	org.GET("/tournaments", organizers.list)
 	org.POST("/tournaments", organizers.create)
 	org.PATCH("/tournaments/:id", organizers.update)
-	org.POST("/tournaments/:id/drop-board/reset", organizers.resetDrop)
 	// 波 P7：队长 / 组织者的队伍与报名通道，归属闸在 service 层按 CreatedBy +
 	// captain.tournaments.manage 判，路由只要求登录（与 list / update 同口径）。
 	org.GET("/registrations", organizers.registrations)
@@ -309,7 +305,6 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/tournaments/:id/clone", tournaments.clone)
 	admin.GET("/tournaments/:id/team-stats", tournaments.teamStats)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
-	admin.POST("/tournaments/:id/drop-board/reset", drops.reset)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
 	admin.GET("/matches/:id/legends", tournaments.matchLegends)
 	admin.DELETE("/matches/:id", tournaments.deleteMatch)

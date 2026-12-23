@@ -2569,7 +2569,9 @@ export default function Tournaments({ canPostReview }: { canPostReview: boolean 
   // 改资料的窗口，期间任何编辑都会把 updatedAt 顶新、自动续期。
   const filtered = useMemo(() => {
     const needle = keyword.trim().toLowerCase();
-    const showFinished = statusFilter === "finished";
+    // 波 P33 补：post-review 视图豁免归档——待结算的复核对象全是 finished
+    // 赛事，缓冲到期后若一并沉底，「待结算」筛选会出现查无此赛的空视图。
+    const showFinished = statusFilter === "finished" || statusFilter === "post-review";
     return tournaments.filter((item) => {
       if (statusFilter === "post-review") {
         if (!supportsPostReview(item) || item.postReviewSettled) return false;

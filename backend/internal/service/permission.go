@@ -80,7 +80,7 @@ const (
 	// PermEPManage 是 EP 赛事通行证管理面的闸门：结算 / 统计 / 删除 / 后台页。
 	// EP 与商城分两把钥匙：结算管账本，履约管发货与兑换码，爆炸半径不同。
 	// 波 P31 起走权限矩阵（admin 默认全 true、矩阵页可逐角色逐人发放），
-	// EP_MANAGER_IDS env 白名单降级为引导兜底（见 store_access.go）。
+	// EVO 时代的 EP_MANAGER_IDS / SHOP_MANAGER_IDS env 白名单整套退役。
 	PermEPManage = "ep.manage"
 	// PermShopManage 是商城管理面（目录 / 订单 / 履约）的闸门，与 EP 分开授权。
 	PermShopManage = "shop.manage"

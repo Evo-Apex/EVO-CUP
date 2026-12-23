@@ -306,7 +306,6 @@ func (s *Service) createDraftTournamentForApplication(app *model.TournamentAppli
 		Format:              format,
 		MatchPointThreshold: threshold,
 		TotalMatches:        totalMatches,
-		DropMap:             defaultDropMap,
 		Map:                 app.Map,
 		// 波 P11：娱乐 / 竞技场由队长直接拉起，通过即报名中，不再经过「筹备中」；
 		// 大逃杀（历史申请）仍落草稿，管理员补完房间码再开放。

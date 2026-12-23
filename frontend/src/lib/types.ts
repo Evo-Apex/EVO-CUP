@@ -1028,19 +1028,9 @@ export interface EloStandingView {
 
 // ---- 回灌：drop / points 类型 ----
 
-export interface DropTeam {
-  order: number;
-  teamId: string;
-  name: string;
-  tag: string;
-  logoUrl: string;
-  poi: string;
-  pickedAt?: string | null;
-}
 
 /** picking = 还在选点；complete = 全部队伍选完。 */
 
-export type DropMode = "random" | "algs" | "weak";
 
 /* -------------------------------------------------------------------------
  * 选手卡片（PLAYER CARD）
@@ -1048,26 +1038,6 @@ export type DropMode = "random" | "algs" | "weak";
 
 /** 队长 / 队员；sub（替补）是 2026-12-15 以前的旧数据，现在一律算队员。 */
 
-export interface DropBoard {
-  tournamentId: string;
-  /** 地图 key（worlds-edge / broken-moon / storm-point / olympus / kings-canyon / edistrict）。 */
-  map: string;
-  /** 后端给的地图展示名，前端不自己拼。 */
-  mapName: string;
-  /** 当前选点模式（服务端落库值，前端切换只影响排序与下一次生成）。 */
-  mode: DropMode;
-  modeName: string;
-  phase: DropPhase;
-  /** 当前该谁选（1 起，complete 时等于队伍总数）。 */
-  currentOrder: number;
-  /** 当前顺位队伍 id，complete 时为空串。 */
-  currentTeamId: string;
-  /** 当前登录用户所在队伍中、在选点顺序里的那一支；未登录为空串。 */
-  myTeamId: string;
-  /** 只有「当前顺位队伍的队长」为 true。 */
-  canPick: boolean;
-  teams: DropTeam[];
-}
 
 /**
  * 跳点页的展示模式：
@@ -1144,7 +1114,6 @@ export interface TeamStatsView {
   players: TeamStatsPlayer[];
 }
 
-export type DropPhase = "picking" | "complete";
 
 /** GET /api/tournaments/:id/drop-board 的响应。 */
 
