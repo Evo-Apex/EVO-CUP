@@ -48,6 +48,14 @@ await page.waitForTimeout(1800);
 console.log("A 落点 URL:", page.url());
 console.log("A 期望 t-new（最近开赛），非 t-old（旧选择）→",
   page.url().includes("event=t-new") ? "PASS" : "FAIL");
+// 波 P33：侧栏高亮必须落在「赛事战队管理」，不是父级「赛事」
+const activeLinks = await page.locator("aside a[aria-current], nav a[aria-current], a[aria-current]").allTextContents();
+const activeTexts = JSON.stringify(activeLinks);
+const activeOnly = activeTexts.filter((x) => !/^赛事ops|^赛事teams/.test(x) === false);
+console.log("A 高亮项 =", activeTexts,
+  "→", activeTexts.length === 1 && activeTexts[0].includes("赛事战队管理") ? "PASS（唯一命中）" : "CHECK");
+const sidebarShot = page.locator("aside, nav").first();
+await sidebarShot.screenshot({ path: "shots/out/sidebar-p33.png" }).catch(() => {});
 
 // ── 场景 B：赛事管理列表归档缓冲 ──
 // t-old 结束 25h 前归档；t-mid 2h 前（缓冲内）可见；t-new 24h 整可见。

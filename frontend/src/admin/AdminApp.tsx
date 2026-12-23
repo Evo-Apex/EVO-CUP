@@ -111,10 +111,15 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin", label: "总览", hint: "dash", icon: LayoutDashboard, end: true },
       { to: "/admin/users", label: "选手", hint: "players", icon: Users, allow: STAFF_ROLES, perms: ["users.manage", "users.password"] },
       { to: "/admin/teams", label: "战队", hint: "teams", icon: UsersRound, perms: ["teams.members", "teams.manage"] },
-      { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage", "tournaments.manage"] },
+      // end（波 P33）：子路径 /admin/tournaments/teams 归「赛事战队管理」条目，
+      // 不加 end 的话 NavLink 前缀匹配会让「赛事」一直陪亮——两条红杠。
+      { to: "/admin/tournaments", label: "赛事", hint: "ops", icon: Trophy, end: true, perms: ["tournaments.create", "tournaments.update", "tournaments.delete", "registrations.manage", "tournaments.manage"] },
       // 波 P7：报名页并入「赛事战队管理」（同页两个标签：报名与审核 / 战队名单），
       // 独立入口删除，避免两页各管一半报名。
-      { to: "/admin/tournament-teams", label: "赛事战队管理", hint: "teams", icon: UserRound, perms: ["registrations.manage", "tournaments.manage"] },
+      // to 用规范路径 /admin/tournaments/teams（波 P33：旧写法 /admin/tournament-teams
+      // 只是重定向入口，落地 URL 是规范路径——NavLink 高亮按 to 前缀匹配，
+      // 写旧路径永远亮不起来，红着的是父级「赛事」）。
+      { to: "/admin/tournaments/teams", label: "赛事战队管理", hint: "teams", icon: UserRound, perms: ["registrations.manage", "tournaments.manage"] },
     ],
   },
   {
@@ -507,10 +512,15 @@ export function AdminApp() {
     return <Navigate to={lastAllowed?.to ?? "/admin"} replace />;
   };
 
+  // 波 P33：最长前缀命中——/admin/tournaments/teams 同时是「赛事」
+  // (/admin/tournaments) 的子路径，按列表顺序 find 会被父级截走，
+  // 侧栏红着「赛事」、点进去的却是战队管理页。
   const activeItem =
-    allowedItems.find((item) =>
-      item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
-    ) ?? allowedItems[0];
+    allowedItems
+      .filter((item) =>
+        item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
+      )
+      .sort((a, b) => b.to.length - a.to.length)[0] ?? allowedItems[0];
 
   return (
     <div

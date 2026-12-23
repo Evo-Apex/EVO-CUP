@@ -2720,6 +2720,31 @@ export default function Tournaments({ canPostReview }: { canPostReview: boolean 
             </div>
           </ToolbarField>
 
+          {/* 波 P33：已结束快捷开关——默认隐藏归档赛事（波 P32 的 24h 缓冲），
+              点开直接看全量已结束，不用再摸状态下拉。 */}
+          <ToolbarField label="已结束" className="w-auto">
+            <div className="flex h-9 items-center border border-line/70">
+              {([
+                { value: "off", label: "隐藏" },
+                { value: "on", label: "显示" },
+              ] as const).map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => setStatusFilter(item.value === "on" ? "finished" : "all")}
+                  className={cn(
+                    "h-full px-3 font-mono text-[12px] uppercase tracking-[0.12em] transition-colors",
+                    (item.value === "on") === (statusFilter === "finished")
+                      ? "bg-ember/15 text-ember"
+                      : "text-muted hover:text-ink",
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </ToolbarField>
+
           <ToolbarField label="状态" htmlFor="tour-status" className="w-28">
             <Select
               id="tour-status"
