@@ -45,6 +45,7 @@ import { landingModeLabel } from "@/features/landing/meta";
 import SpectatorPanel from "@/features/spectator/SpectatorPanel";
 import CaptainScoringPanel from "@/features/tournament/CaptainScoringPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
+import MatchSchedule from "@/features/tournament/MatchSchedule";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
 import { CaptainQqGroup } from "@/features/tournament/CaptainQqGroup";
@@ -652,6 +653,7 @@ export default function TournamentDetail() {
               <TabsList>
                 <TabsTrigger value="standings">积分榜</TabsTrigger>
                 {/* ELO 已经归选手个人（档案 / 选手卡片 / 选手数据榜），赛事不再出 ELO 榜 */}
+                <TabsTrigger value="schedule">赛程</TabsTrigger>
                 <TabsTrigger value="matches">对局战绩</TabsTrigger>
                 <TabsTrigger value="teams">报名队伍</TabsTrigger>
                 <TabsTrigger value="rules">规则说明</TabsTrigger>
@@ -717,6 +719,24 @@ export default function TournamentDetail() {
                 />
               ) : (
                 <MatchFeed matches={matches} />
+              )}
+            </TabsContent>
+
+            <TabsContent value="schedule" className="mt-3">
+              {matchesQuery.isLoading ? (
+                <Skeleton className="h-44 w-full" />
+              ) : matchesQuery.isError ? (
+                <EmptyState
+                  title="赛程加载失败"
+                  description={(matchesQuery.error as Error).message}
+                  action={
+                    <Button variant="secondary" size="sm" onClick={() => void matchesQuery.refetch()}>
+                      重新加载
+                    </Button>
+                  }
+                />
+              ) : (
+                <MatchSchedule matches={matches} />
               )}
             </TabsContent>
 

@@ -1,0 +1,140 @@
+// 波 P77：赛程视图——进度总览 + 每局紧凑网格卡。
+//
+// 和对局战绩（MatchFeed）同一个数据源（GET /tournaments/:id/matches），
+// 两种看法：战绩是「读每局细节」的流水账，赛程是「一眼看完整个赛事
+// 推进到哪了」的总览——录了几局、哪局在打、哪局还没开。
+import { CalendarClock, Swords } from "lucide-react";
+
+import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { EmptyState, TeamLogo } from "@/components/hud";
+import { formatTime } from "@/lib/format";
+import { tournamentMapLabel } from "@/lib/maps";
+import { cn } from "@/lib/utils";
+import type { MatchView } from "@/lib/types";
+
+const STATUS_META: Record<MatchView["status"], { label: string; tone: BadgeProps["tone"]; dot: string }> = {
+  scheduled: { label: "待开赛", tone: "default", dot: "bg-muted/60" },
+  live: { label: "进行中", tone: "ion", dot: "bg-ion animate-pulse" },
+  completed: { label: "已完赛", tone: "success", dot: "bg-success" },
+};
+
+function placementAccent(placement: number): string {
+  if (placement === 1) return "text-[#ffd166]";
+  if (placement === 2) return "text-ion";
+  if (placement === 3) return "text-flare";
+  return "text-muted";
+}
+
+export function MatchSchedule({ matches, className }: { matches: MatchView[]; className?: string }) {
+  const total = matches.length;
+  const completed = matches.filter((m) => m.status === "completed").length;
+  const live = matches.filter((m) => m.status === "live").length;
+  const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
+  const ordered = [...matches].sort((a, b) => a.matchNumber - b.matchNumber);
+
+  return (
+    <div className={cn("space-y-3", className)}>
+      {/* 进度总览 */}
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2 font-display text-sm font-semibold uppercase tracking-[0.18em] text-ink">
+            <CalendarClock className="h-4 w-4 text-ion" />
+            赛程进度
+          </span>
+          <span className="font-mono text-xs tabular-nums text-muted">
+            已录 <span className="text-ink">{completed}</span> / {total} 局
+          </span>
+        </div>
+        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/5">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-ion to-ember transition-[width] duration-500"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[12px] tracking-[0.1em] text-muted">
+          <span>待开赛 <span className="tabular-nums text-ink">{total - completed - live}</span></span>
+          {live > 0 ? (
+            <span>进行中 <span className="tabular-nums text-ion">{live}</span></span>
+          ) : null}
+          <span>已完赛 <span className="tabular-nums text-ink">{completed}</span></span>
+          {total > 0 ? <span className="ml-auto tabular-nums">{pct}%</span> : null}
+        </div>
+      </Card>
+
+      {/* 每局网格 */}
+      {total === 0 ? (
+        <EmptyState
+          icon={<Swords className="h-8 w-8" />}
+          title="还没有排入对局"
+          description="组织者创建对局后，这里按局次展示整个赛事的推进情况。"
+        />
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {ordered.map((match) => {
+            const meta = STATUS_META[match.status] ?? STATUS_META.scheduled;
+            const results = match.results ?? [];
+            const orderedResults = [...results].sort((a, b) => a.placement - b.placement);
+            const mapName = tournamentMapLabel(match.mapName);
+
+            return (
+              <Card key={match.id} className="overflow-hidden p-0">
+                <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3.5 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", meta.dot)} />
+                    <span className="font-display text-base font-bold leading-none tracking-[0.06em] text-white">
+                      M{match.matchNumber}
+                    </span>
+                    <span className="truncate font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
+                      {mapName || "地图待定"}
+                    </span>
+                  </div>
+                  <Badge tone={meta.tone}>{meta.label}</Badge>
+                </div>
+
+                {orderedResults.length === 0 ? (
+                  <p className="px-3.5 py-6 text-center text-xs leading-relaxed text-muted">
+                    录入后显示队伍与成绩
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-line/40">
+                    {orderedResults.map((result) => (
+                      <li key={result.teamId} className="flex items-center gap-2 px-3.5 py-1.5">
+                        <span
+                          className={cn(
+                            "w-6 shrink-0 font-mono text-[12px] font-semibold tabular-nums",
+                            placementAccent(result.placement),
+                          )}
+                        >
+                          #{result.placement}
+                        </span>
+                        <TeamLogo src={result.logoUrl} name={result.teamName} size="xs" />
+                        <span className="min-w-0 flex-1 truncate font-display text-[13px] font-semibold tracking-wide text-ink">
+                          {result.teamName}
+                        </span>
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-flare">
+                          {result.kills}杀
+                        </span>
+                        <span className="w-12 shrink-0 text-right font-display text-[13px] font-bold tabular-nums text-ember">
+                          {result.points}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {match.finishedAt ? (
+                  <div className="border-t border-line/50 bg-black/20 px-3.5 py-1.5 font-mono text-[11px] tracking-[0.14em] text-muted">
+                    完赛 {formatTime(match.finishedAt)}
+                  </div>
+                ) : null}
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default MatchSchedule;
