@@ -3,7 +3,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v35.0.0 / 随代码同步（波 P36：SSE 通知推送 + 版本节奏升大版本） |
+| 文档版本 | v35.0.1 / 随代码同步（波 P36：SSE 通知推送 + EventSource token 通道） |
 | 状态 | 生产运行（evo.apexcup.xyz，v35.0.0）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
