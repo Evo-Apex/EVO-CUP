@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -697,4 +698,34 @@ func (h *tournamentHandler) setFavorite(c *gin.Context) {
 	}
 	h.svc.InvalidateTournaments(id)
 	respondOK(c, http.StatusOK, gin.H{"favorited": in.Favorited, "tournamentId": id})
+}
+
+// myFavorites 我的收藏（波 P40）：GET /api/me/favorites——收藏时间
+// 倒序，赛事快照一次带出，前端 chip 直接渲染。
+func (h *tournamentHandler) myFavorites(c *gin.Context) {
+	user := currentUser(c)
+	rows, err := h.svc.ListMyFavorites(user.ID, 100)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": rows})
+}
+
+// favoriteTop 后台收藏榜（波 P40）：GET /api/admin/favorites-top——
+// 运营选赛参考：哪些赛事被收藏最多。挂 /admin 根避免与
+// /admin/tournaments/:id 抢 gin 静态/参数段。
+func (h *tournamentHandler) favoriteTop(c *gin.Context) {
+	limit := 10
+	if v := c.Query("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	rows, err := h.svc.TopFavoriteTournaments(limit)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": rows})
 }

@@ -8,6 +8,8 @@ package service
 // 兜底；反向查「某赛事的收藏者」走 idx_favorites_tournament。
 
 import (
+	"time"
+
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"gorm.io/gorm/clause"
 )
@@ -67,4 +69,98 @@ func (s *Service) favoriteUserIDs(tournamentID string) []string {
 		Limit(500).
 		Pluck("user_id", &ids)
 	return ids
+}
+
+// ---------------------------------------------------------------------------
+// 波 P40：收藏闭环——「我的收藏」列表 + 后台收藏榜。
+// ---------------------------------------------------------------------------
+
+// FavoriteTournamentView 收藏列表行：赛事快照 + 收藏时间。
+// 快照字段与列表卡片同口径，前端不用二次拉详情。
+type FavoriteTournamentView struct {
+	TournamentID  string    `json:"tournamentId"`
+	Slug          string    `json:"slug"`
+	Title         string    `json:"title"`
+	Status        string    `json:"status"`
+	Kind          string    `json:"kind"`
+	CoverURL      string    `json:"coverUrl"`
+	StartsAt      time.Time `json:"startsAt"`
+	FavoriteCount int       `json:"favoriteCount"`
+	FavoritedAt   time.Time `json:"favoritedAt"`
+}
+
+// ListMyFavorites 某用户的收藏列表（收藏时间倒序，封顶 100）。
+//
+// 赛事已删的行跳过（内连接天然跳过）；count 用窗口函数一次带出，
+// 避免逐行 COUNT 的 N+1。
+func (s *Service) ListMyFavorites(userID string, limit int) ([]FavoriteTournamentView, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 100
+	}
+	type row struct {
+		TournamentID  string
+		Slug          string
+		Title         string
+		Status        string
+		Kind          string
+		CoverURL      string
+		StartsAt      time.Time
+		FavoriteCount int64
+		FavoritedAt   time.Time
+	}
+	var rows []row
+	err := s.DB.Table("tournament_favorites AS f").
+		Select(`t.id AS tournament_id, t.slug, t.title, t.status, t.kind,
+			t.cover_url, t.starts_at,
+			(SELECT count(*) FROM tournament_favorites f2 WHERE f2.tournament_id = t.id) AS favorite_count,
+			f.created_at AS favorited_at`).
+		Joins("JOIN tournaments AS t ON t.id = f.tournament_id").
+		Where("f.user_id = ?", userID).
+		Order("f.created_at DESC").
+		Limit(limit).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]FavoriteTournamentView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, FavoriteTournamentView{
+			TournamentID: r.TournamentID, Slug: r.Slug, Title: r.Title,
+			Status: r.Status, Kind: r.Kind, CoverURL: r.CoverURL,
+			StartsAt: r.StartsAt, FavoriteCount: int(r.FavoriteCount),
+			FavoritedAt: r.FavoritedAt,
+		})
+	}
+	return out, nil
+}
+
+// FavoriteRankRow 后台收藏榜一行。
+type FavoriteRankRow struct {
+	TournamentID string `json:"tournamentId"`
+	Slug         string `json:"slug"`
+	Title        string `json:"title"`
+	Status       string `json:"status"`
+	Count        int64  `json:"count"`
+}
+
+// TopFavoriteTournaments 收藏榜（收藏数倒序，并列按最新收藏时间）。
+func (s *Service) TopFavoriteTournaments(limit int) ([]FavoriteRankRow, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	var rows []FavoriteRankRow
+	err := s.DB.Table("tournament_favorites AS f").
+		Select(`t.id AS tournament_id, t.slug, t.title, t.status, count(*) AS count,
+			max(f.created_at) AS last_fav`).
+		Joins("JOIN tournaments AS t ON t.id = f.tournament_id").
+		// t.id 必须进 GROUP BY：SELECT 用的是 t.id，PG 不认它与
+		// f.tournament_id 是同一列（JOIN 条件不推导函数依赖）。
+		Group("f.tournament_id, t.id, t.slug, t.title, t.status").
+		Order("count DESC, last_fav DESC").
+		Limit(limit).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
 }

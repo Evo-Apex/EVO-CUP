@@ -3,8 +3,8 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v35.3.0 / 随代码同步（波 P39：赛事收藏 + 缓存可观测性） |
-| 状态 | 生产运行（evo.apexcup.xyz，v35.3.0）；247 路由 · 53 张迁移表 · 33 权限键 |
+| 文档版本 | v35.4.0 / 随代码同步（波 P40：收藏闭环 + 收藏榜） |
+| 状态 | 生产运行（evo.apexcup.xyz，v35.4.0）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
 
@@ -102,6 +102,7 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 51. 全站事件总线（波 P37）：赛事状态变更扇出两路——赛事频道（观众）+ 报名用户频道（队员，含 solo 归属补漏）；前端 toast + 列表/详情缓存失效；连接池 24/8→48/16。
 52. brotli 传输层（波 P38）：web 镜像自建 ngx_brotli 动态模块（brotli 子模块 C 库先编，SHA 钉死），构建期 BROTLI=1 产 .br 预压缩 + /api JSON 实时压缩 level 5，gzip 双兜底；nginx 钉 1.27.5-alpine（动态模块 ABI 同版本）。后台 SSE 在线面板：Hub.Stats 维度统计 + /admin/stream-stats（15s 轮询）+ Dashboard 健康行喂真数据。
 53. 赛事收藏 + 缓存可观测性（波 P39）：tournament_favorites 复合主键表（0042）；详情页心形按钮（乐观更新写 tournament 包装层）；收藏者进 P37 扇出三路名册；cache.go atomic 计数器（L1/L2/miss/熔断）+ /admin/cache-stats + Dashboard 读缓存行喂真数据。
+54. 收藏闭环（波 P40）：GET /api/me/favorites 收藏列表（快照一次带出 + 窗口 count）；「参与的赛事」页第四个 chip「收藏」+ 列表内取消收藏（乐观移除）；后台 /admin/favorites-top 收藏榜 + Dashboard TOP5 卡片（t.id 进 GROUP BY——PG 不认 JOIN 列等价）。
 
 ### 2.2 后续版本（不在 MVP）
 

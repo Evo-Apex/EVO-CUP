@@ -5,6 +5,8 @@ import {
   BadgeCheck,
   CalendarClock,
   FileClock,
+  Heart,
+  HeartOff,
   Send,
   Trophy,
   Wrench,
@@ -18,7 +20,11 @@ import { EmptyState } from "@/components/hud";
 import { Skeleton } from "@/components/ui/misc";
 import { registrationNotice } from "@/features/tournament/registrationNotice";
 import { api } from "@/lib/api";
-import type { MyRegistrationRow, TournamentView } from "@/lib/types";
+import type {
+  FavoriteTournamentView,
+  MyRegistrationRow,
+  TournamentView,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { isAdmin, useAuthStore } from "@/store/auth";
 import { CaptainQqGroup } from "@/features/tournament/CaptainQqGroup";
@@ -45,7 +51,7 @@ const BUCKETS: { key: Bucket; label: string; icon: typeof FileClock }[] = [
 ];
 
 /** 第四个 chip 的哨兵值：办赛工作台（波 P29b，仅能办赛的人可见）。 */
-type TabKey = Bucket | "workbench";
+type TabKey = Bucket | "workbench" | "favorites";
 
 function bucketOf(row: MyRegistrationRow): Bucket {
   const t = row.tournament;
@@ -58,6 +64,7 @@ function bucketOf(row: MyRegistrationRow): Bucket {
 export default function MyTournaments() {
   const [tab, setTab] = useState<TabKey>("review");
   const user = useAuthStore((state) => state.user);
+  const queryClient = useQueryClient();
 
   // 能办赛的闸与 AppShell 导航同款：admin / organizer 角色 / 队长自动授权键。
   const permsQuery = useQuery({
@@ -78,6 +85,49 @@ export default function MyTournaments() {
   });
 
   const rows = query.data?.items ?? [];
+
+  // 波 P40：收藏 chip——列表 + 列表内取消收藏（乐观移除，失败回滚）。
+  const favoritesQuery = useQuery({
+    queryKey: ["me", "favorites"],
+    queryFn: () =>
+      api.get<{ items: FavoriteTournamentView[] }>("/me/favorites"),
+    enabled: Boolean(user),
+    refetchOnWindowFocus: true,
+  });
+  const favRows = favoritesQuery.data?.items ?? [];
+  const unfavorite = useMutation({
+    mutationFn: (tournamentId: string) =>
+      api.put(`/tournaments/${tournamentId}/favorite`, { favorited: false }),
+    onMutate: async (tournamentId) => {
+      await queryClient.cancelQueries({ queryKey: ["me", "favorites"] });
+      const prev = queryClient.getQueryData<{ items: FavoriteTournamentView[] }>([
+        "me",
+        "favorites",
+      ]);
+      queryClient.setQueryData<{ items: FavoriteTournamentView[] }>(
+        ["me", "favorites"],
+        (old: { items: FavoriteTournamentView[] } | undefined) =>
+          old
+            ? {
+                items: old.items.filter(
+                  (r: FavoriteTournamentView) => r.tournamentId !== tournamentId,
+                ),
+              }
+            : old,
+      );
+      return { prev };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.prev) {
+        queryClient.setQueryData(["me", "favorites"], ctx.prev);
+      }
+      toast.error("取消收藏失败，重试一次");
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["me", "favorites"] });
+      void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
+    },
+  });
   const grouped = useMemo(() => {
     const out: Record<Bucket, MyRegistrationRow[]> = { review: [], upcoming: [], done: [] };
     for (const row of rows) out[bucketOf(row)].push(row);
@@ -91,8 +141,16 @@ export default function MyTournaments() {
   };
   // 默认落在第一个非空分组：审核中 > 待开始 > 已结束。
   const firstBucket: Bucket = counts.review > 0 ? "review" : counts.upcoming > 0 ? "upcoming" : "done";
-  const effectiveTab: TabKey = tab === "workbench" ? "workbench" : counts[tab] > 0 ? tab : firstBucket;
-  const bucket: Bucket = effectiveTab === "workbench" ? firstBucket : effectiveTab;
+  const effectiveTab: TabKey =
+    tab === "workbench" || tab === "favorites"
+      ? tab
+      : counts[tab] > 0
+        ? tab
+        : firstBucket;
+  const bucket: Bucket =
+    effectiveTab === "workbench" || effectiveTab === "favorites"
+      ? firstBucket
+      : effectiveTab;
   const list = grouped[bucket];
 
   return (
@@ -133,6 +191,20 @@ export default function MyTournaments() {
               <span className="tabular-nums">{counts[key]}</span>
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setTab("favorites")}
+            className={cn(
+              "flex items-center gap-1.5 border px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.16em] transition-colors",
+              effectiveTab === "favorites"
+                ? "border-ember/60 bg-ember/[0.08] text-ember"
+                : "border-line/80 text-muted hover:text-ink",
+            )}
+          >
+            <Heart className="h-3.5 w-3.5" />
+            收藏
+            <span className="tabular-nums">{favRows.length}</span>
+          </button>
           {canOrganize ? (
             <button
               type="button"
@@ -151,7 +223,40 @@ export default function MyTournaments() {
         </div>
 
         {/* 办赛工作台：原 /organizer 页整体内嵌（懒加载，普通玩家不背这个 chunk）。 */}
-        {effectiveTab === "workbench" ? (
+        {effectiveTab === "favorites" ? (
+          favoritesQuery.isLoading ? (
+            <div className="grid gap-3">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} className="h-24 w-full" />
+              ))}
+            </div>
+          ) : favRows.length === 0 ? (
+            <EmptyState
+              icon={<Heart className="h-8 w-8" />}
+              title="还没有收藏的赛事"
+              description="赛事详情页点一下心形，想跟的赛就收进这里——状态变更还会顶栏提醒。"
+              action={
+                <Link
+                  to="/tournaments"
+                  className="border border-ember/50 bg-ember/[0.08] px-3 py-1.5 font-mono text-[12px] uppercase tracking-[0.16em] text-ember"
+                >
+                  去赛事矩阵
+                </Link>
+              }
+            />
+          ) : (
+            <div className="grid gap-3">
+              {favRows.map((row) => (
+                <FavoriteRowCard
+                  key={row.tournamentId}
+                  row={row}
+                  pending={unfavorite.isPending}
+                  onUnfavorite={() => unfavorite.mutate(row.tournamentId)}
+                />
+              ))}
+            </div>
+          )
+        ) : effectiveTab === "workbench" ? (
           <Suspense fallback={<Skeleton className="h-96 w-full" />}>
             <OrganizerPage />
           </Suspense>
@@ -397,4 +502,55 @@ function formatCountdown(ms: number): string {
   if (days > 0) return `${days} 天 ${hours} 小时`;
   if (hours > 0) return `${hours} 小时 ${minutes} 分`;
   return `${minutes} 分钟`;
+}
+
+// FavoriteRowCard 收藏列表行（波 P40）：快照渲染 + 列表内取消收藏。
+function FavoriteRowCard({
+  row,
+  pending,
+  onUnfavorite,
+}: {
+  row: FavoriteTournamentView;
+  pending: boolean;
+  onUnfavorite: () => void;
+}) {
+  const statusLabel = {
+    draft: "筹备中",
+    registering: "报名中",
+    checkin: "报名已截止",
+    ongoing: "进行中",
+    finished: "已结束",
+    cancelled: "已取消",
+  }[row.status] ?? row.status;
+  return (
+    <div className="flex items-center gap-3 border border-line/80 bg-panel/60 px-4 py-3">
+      <Link
+        to={`/tournaments/${row.slug || row.tournamentId}`}
+        className="min-w-0 flex-1 group"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="truncate text-[13px] font-medium text-ink transition-colors group-hover:text-ember">
+            {row.title}
+          </span>
+          <span className="shrink-0 border border-line/80 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+            {statusLabel}
+          </span>
+        </div>
+        <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-[11px] tracking-[0.08em] text-muted">
+          <span>开赛 {row.startsAt ? new Date(row.startsAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—"}</span>
+          <span>{row.favoriteCount} 人收藏</span>
+        </div>
+      </Link>
+      <button
+        type="button"
+        aria-label="取消收藏"
+        title="取消收藏"
+        disabled={pending}
+        onClick={onUnfavorite}
+        className="grid h-8 w-8 shrink-0 place-items-center border border-line/80 text-muted transition-colors hover:border-ember/50 hover:text-ember disabled:opacity-40"
+      >
+        <HeartOff className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
 }

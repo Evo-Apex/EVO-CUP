@@ -35,6 +35,7 @@ import type {
   AuditLog,
   FeedbackItem,
   TournamentView,
+  FavoriteRankRow,
 } from "@/lib/types";
 
 import {
@@ -327,6 +328,15 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
         };
       }>("/admin/cache-stats"),
     refetchInterval: 15_000,
+    retry: false,
+  });
+
+  // 波 P40：收藏榜——GROUP BY 一次查，60s 轮询足够。
+  const favTopQuery = useQuery({
+    queryKey: qk.admin("favorites-top"),
+    queryFn: () =>
+      api.get<{ items: FavoriteRankRow[] }>("/admin/favorites-top?limit=5"),
+    refetchInterval: 60_000,
     retry: false,
   });
 
@@ -872,6 +882,49 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
                 </div>
               );
             })}
+      </section>
+
+      {/* 波 P40：收藏榜 TOP 5——运营选赛参考：玩家用收藏投票。 */}
+      <section aria-label="收藏榜" className="border border-line bg-panel">
+        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+          <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
+            收藏榜 TOP 5 · 玩家用收藏投票
+          </span>
+          <Meta>数据 /api/admin/favorites-top</Meta>
+        </div>
+        {favTopQuery.isLoading ? (
+          <div className="grid gap-2 px-4 py-3 sm:grid-cols-2 xl:grid-cols-5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-14 animate-pulse bg-line/25" />
+            ))}
+          </div>
+        ) : favTopQuery.data?.items.length ? (
+          <div className="grid gap-2 px-4 py-3 sm:grid-cols-2 xl:grid-cols-5">
+            {favTopQuery.data.items.slice(0, 5).map((row, i) => (
+              <Link
+                key={row.tournamentId}
+                to={`/admin/tournaments/${row.tournamentId}`}
+                className="group flex min-w-0 items-center gap-2.5 border border-line/70 bg-void/30 px-3 py-2 transition-colors hover:border-ember/40"
+              >
+                <span className="font-display text-[18px] font-bold leading-none text-ember/70 tabular-nums">
+                  {i + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] text-ink transition-colors group-hover:text-ember">
+                    {row.title}
+                  </span>
+                  <span className="mt-0.5 block font-mono text-[10px] tabular-nums text-muted">
+                    {row.count} 收藏
+                  </span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="px-4 py-4 font-mono text-[12px] text-muted">
+            还没有收藏数据
+          </p>
+        )}
       </section>
 
       {/* 主区 8/4：流量趋势 + 系统健康 */}

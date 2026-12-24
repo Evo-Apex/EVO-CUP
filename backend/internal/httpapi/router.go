@@ -207,6 +207,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	me.GET("/teams", teams.mine)
 	me.GET("/captain-qq-groups", tournaments.captainQQGroups)
 	me.GET("/registrations", tournaments.myRegistrations) // 波 P29：参与的赛事（我的报名 + 赛事快照）
+	me.GET("/favorites", tournaments.myFavorites)         // 波 P40：我的收藏
 	me.POST("/registrations/:id/resubmit", tournaments.resubmitRegistration)
 	me.GET("/lft", lft.me)
 	me.PUT("/lft", lft.upsert)
@@ -306,8 +307,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.PATCH("/tournaments/:id", tournaments.update)
 	admin.DELETE("/tournaments/:id", tournaments.remove)
 	admin.POST("/tournaments/:id/clone", tournaments.clone)
-	admin.GET("/stream-stats", notices.streamStats) // 波 P38：SSE 在线面板
-	admin.GET("/cache-stats", notices.cacheStats)   // 波 P39：缓存面板
+	admin.GET("/stream-stats", notices.streamStats)      // 波 P38：SSE 在线面板
+	admin.GET("/cache-stats", notices.cacheStats)        // 波 P39：缓存面板
+	admin.GET("/favorites-top", tournaments.favoriteTop) // 波 P40：收藏榜
 	admin.GET("/tournaments/:id/team-stats", tournaments.teamStats)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
 	admin.POST("/matches/:id/results", tournaments.submitResults)

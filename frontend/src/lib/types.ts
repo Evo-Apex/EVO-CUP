@@ -325,6 +325,28 @@ export interface TournamentView {
   createdAt: string;
 }
 
+/** 波 P40：收藏列表行（赛事快照 + 收藏时间）。 */
+export interface FavoriteTournamentView {
+  tournamentId: string;
+  slug: string;
+  title: string;
+  status: string;
+  kind: string;
+  coverUrl: string;
+  startsAt: string;
+  favoriteCount: number;
+  favoritedAt: string;
+}
+
+/** 波 P40：后台收藏榜一行。 */
+export interface FavoriteRankRow {
+  tournamentId: string;
+  slug: string;
+  title: string;
+  status: string;
+  count: number;
+}
+
 export interface MatchLine {
   matchNumber: number;
   mapName?: string;
