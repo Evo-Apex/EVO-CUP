@@ -66,11 +66,14 @@ function typeAccent(type: string): string {
  */
 function useNotificationStream(enabled: boolean) {
   const queryClient = useQueryClient();
+  const token = useAuthStore((state) => state.token);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !token) return;
     if (typeof window === "undefined" || typeof EventSource === "undefined") return;
 
-    const source = new EventSource("/api/me/stream");
+    // EventSource 没有 Authorization 头——token 走 ?token=（bearer() 波 P36
+    // 起认 query token）。URL 进访问日志的风险评估见 middleware.go 注释。
+    const source = new EventSource(`/api/me/stream?token=${encodeURIComponent(token)}`);
     const handleCount = (event: Event) => {
       try {
         const data = JSON.parse((event as MessageEvent<string>).data) as { unread?: number };
@@ -103,7 +106,7 @@ function useNotificationStream(enabled: boolean) {
       source.removeEventListener("notification", handleNotification);
       source.close();
     };
-  }, [enabled, queryClient]);
+  }, [enabled, token, queryClient]);
 }
 
 /**

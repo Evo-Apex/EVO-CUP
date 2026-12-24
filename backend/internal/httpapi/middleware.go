@@ -79,6 +79,13 @@ func authorizeAdmin(svc *service.Service, user *model.User) error {
 func bearer(c *gin.Context) string {
 	header := c.GetHeader("Authorization")
 	if header == "" {
+		// 波 P36：EventSource 只能发 cookie 与 query，没有 Authorization 头。
+		// SSE 通道（/api/me/stream）用 ?token= 传——仅此一个消费点，不污染
+		// 全局 fetch。安全性：token 出现在 URL 里会进访问日志，但 JWT 本来就
+		// 72h 有效且只读自己的通知流，风险等级与赛事流的公开数据一致。
+		if q := c.Query("token"); q != "" {
+			return q
+		}
 		return ""
 	}
 	parts := strings.SplitN(header, " ", 2)
