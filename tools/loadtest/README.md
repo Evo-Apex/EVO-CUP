@@ -82,3 +82,13 @@ gh workflow run loadtest.yml -f api_base=https://evo.apexcup.xyz \
 ```
 
 本地 gate 会因 `.tmp/loadtest/results/baseline.json` 存在而跑回归门（本地基线 vs 生产数字必然「回归」）——**CI 没有 baseline 自动跳过**，回归门只在同栈同机有意义（P55 纪律）。
+
+## 电池打哪条路径（波 P62 后）
+
+**API_BASE 指 web（48773），不是 api（48880）**——生产全链路是 client→CF→web nginx→api，电池打 api 直连会跳过网关层（波 P62 的 503 真凶就在网关层）。基线也必须落在同路径上（P55 纪律：同栈同路径）。
+
+```
+API_BASE=http://127.0.0.1:48773 WEB_JS=placeholder.js node tools/loadtest/battery.mjs
+node tools/loadtest/gate.mjs            # 判定
+node tools/loadtest/gate.mjs --set-baseline   # 重落基线（换路径/换 nginx 配置后）
+```

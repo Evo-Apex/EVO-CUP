@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.13.2 — web nginx upstream keepalive 池（2026-12-25）
+
+- 真凶：变量 proxy_pass 无 upstream 块 → 每请求新建 TCP → 洪水打穿 web→api 连接 → 502/504 → @api_down 503（upstream_unavailable 信封）。
+- 修：upstream api_backend + zone + resolve + keepalive 64；14582 TIME_WAIT → 50 ESTABLISHED / 0。
+- capture503.sh 取证脚本；电池基线重落 web 路径（生产等价）。
+
 ## v35.13.1 — 门的生产模式（2026-12-25）
 
 - 首发实弹解剖：429=限流器按设计（120/min/IP）；503 health=洪水伪影（c=50 后 97%↓）；**503 list=响应大小相关真信号**（49%，宝塔 nginx 侧待排）。
