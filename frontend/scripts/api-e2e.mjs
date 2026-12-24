@@ -328,11 +328,13 @@ async function main() {
   const fxTeamApprove = await call("PATCH", `/admin/teams/${teamFxId}`, { verifyStatus: "approved" }, adminToken);
   check("夹具战队核准", fxTeamApprove.status, 200);
   // 报名闸要满编 teamSize=3：夹具队再邀两名无队新员（注册→资料→核准→邀请→接受）。
+  const fxMemberIds = [];
   for (const slot of ["b", "c"]) {
     const u = `e2e_fx${slot}_${stamp}`;
     const r = await register(u, `${u}@apexnexus.gg`);
     const tk = r.data?.data?.token ?? "";
     const uid = r.data?.data?.user?.id ?? "";
+    fxMemberIds.push(uid);
     await call("PATCH", "/me", {
       nickname: `FX${slot.toUpperCase()} ${stamp}`,
       qq: "111222333",
@@ -820,6 +822,9 @@ async function main() {
     await call("POST", `/teams/${teamFxId}/dissolve`, { confirmName: `Eefx${letterSuffix}` }, tokenFx);
     const delFxUser = await call("DELETE", `/admin/users/${userFxId}`, undefined, adminToken);
     check("夹具队长清理", delFxUser.status, 204);
+    for (const mid of fxMemberIds) {
+      await call("DELETE", `/admin/users/${mid}`, undefined, adminToken);
+    }
   }
 
   const leaveB = await call("POST", `/teams/${teamDId}/leave`, {}, tokenB);
