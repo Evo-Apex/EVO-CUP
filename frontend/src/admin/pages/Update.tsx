@@ -399,6 +399,48 @@ function LogPanel({
 /* 页面                                                                        */
 /* -------------------------------------------------------------------------- */
 
+/** semver 比较：去前导 v，逐段数字比。a>b 正、a<b 负、等 0。 */
+function compareVersions(a: string, b: string): number {
+  const pa = a.replace(/^v/, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/** changelog 条目列表（波 P48 更新记录 / P49 追平预览共用）。 */
+function ChangelogEntries({
+  entries,
+}: {
+  entries: { version: string; title: string; date: string; items: string[] }[];
+}) {
+  return (
+    <ul className="divide-y divide-line/60">
+      {entries.map((entry) => (
+        <li key={entry.version} className="px-4 py-3">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="font-mono text-[13px] font-bold text-ink">{entry.version}</span>
+            <span className="text-[13px] text-ink">{entry.title}</span>
+            {entry.date ? <Meta>{entry.date}</Meta> : null}
+          </div>
+          {entry.items.length ? (
+            <ul className="mt-1.5 space-y-1">
+              {entry.items.map((item, i) => (
+                <li key={i} className="flex gap-2 text-[12px] leading-relaxed text-muted">
+                  <span className="mt-[7px] h-1 w-1 shrink-0 bg-line" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function Update() {
   const queryClient = useQueryClient();
 
@@ -673,6 +715,48 @@ export default function Update() {
           </>
         }
       />
+
+      {/* ------------------ 追平提醒（波 P49） ------------------ */}
+      {/* has_update 且 changelog 在手：当前→最新之间每一版的更新内容
+          直接列出来，点更新前先看拿到啥。 */}
+      {hasUpdate && check ? (
+        <Panel>
+          <PanelHead
+            title="追平提醒"
+            hint={`当前 ${check.current_version || "—"} → 最新 ${check.latest_version || "—"}`}
+            icon={ArrowRight}
+          />
+          <div className="space-y-2 px-4 py-3">
+            {(() => {
+              const pending = (historyQuery.data?.entries ?? []).filter(
+                (e) => compareVersions(e.version, check.current_version) > 0,
+              );
+              if (pending.length === 0) {
+                return (
+                  <p className="text-[12px] leading-relaxed text-muted">
+                    有 {pending.length === 0 ? "若干" : ""} 个版本待追平——更新记录还没覆盖到
+                    当前版本之前的段落，详情见下方「更新记录」。
+                  </p>
+                );
+              }
+              return (
+                <>
+                  <p className="text-[13px] leading-relaxed text-ink">
+                    落后 <span className="font-mono font-bold text-ink">{pending.length}</span>{" "}
+                    个版本，点「开始更新」将依次拿到以下内容：
+                    {check.published_at ? (
+                      <Meta className="ml-2">发布于 {formatFullDateTime(check.published_at)}</Meta>
+                    ) : null}
+                  </p>
+                  <div className="-mx-4">
+                    <ChangelogEntries entries={pending} />
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </Panel>
+      ) : null}
 
       {/* ---------------------------- 结果横幅 ---------------------------- */}
       {/* 顺序：失败 > 回滚 > 完成 > 502 窗口 > 进行中。终态优先，进行中的进度靠状态链看。 */}
@@ -1185,27 +1269,7 @@ export default function Update() {
             还没有更新记录——docs/CHANGELOG.md 随首次发布同步后出现在这里。
           </div>
         ) : (
-          <ul className="divide-y divide-line/60">
-            {historyQuery.data!.entries.map((entry) => (
-              <li key={entry.version} className="px-4 py-3">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className="font-mono text-[13px] font-bold text-ink">{entry.version}</span>
-                  <span className="text-[13px] text-ink">{entry.title}</span>
-                  {entry.date ? <Meta>{entry.date}</Meta> : null}
-                </div>
-                {entry.items.length ? (
-                  <ul className="mt-1.5 space-y-1">
-                    {entry.items.map((item, i) => (
-                      <li key={i} className="flex gap-2 text-[12px] leading-relaxed text-muted">
-                        <span className="mt-[7px] h-1 w-1 shrink-0 bg-line" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <ChangelogEntries entries={historyQuery.data!.entries} />
         )}
       </Panel>
 
