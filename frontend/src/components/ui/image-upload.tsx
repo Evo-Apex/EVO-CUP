@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";
 
 import { Label } from "@/components/ui/form";
+import { compressForUpload, exceedsLimit } from "@/lib/image-compress";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 
@@ -14,9 +15,21 @@ import { useAuthStore } from "@/store/auth";
  * 所以这里单独用 fetch 发一次，其余错误处理口径（Bearer token、错误信息）保持一致。
  */
 
-const ACCEPTED_TYPES = ["image/jpeg", "image/png"] as const;
-/** 与后端 UploadMaxBytes 默认值一致：2 MB。前端先拦一道，避免白传一趟。 */
-const MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * 选择器白名单（波 P44 扩面）：HEIC（iPhone 截图默认格式）/ WebP / AVIF
+ * 都列进来——浏览器能解码的就能选，上传前过一遍 canvas 压缩转 JPEG，
+ * 后端魔数闸只认 JPEG/PNG/WebP，压缩层就是那道翻译。
+ */
+const ACCEPTED_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+  "image/heic",
+  "image/heif",
+] as const;
+/** 原始文件上限：HEIC/AVIF 截图动辄 5-8MB，压缩后再过 2MB 闸。 */
+const MAX_RAW_BYTES = 12 * 1024 * 1024;
 
 export interface ImageUploadProps {
   value?: string;
@@ -70,7 +83,7 @@ function extractUrl(payload: unknown): string {
 
 /** multipart 上传；失败时抛出的 message 直接给用户看，所以每条都要说人话。 */
 async function uploadImage(
-  file: File,
+  file: File | Blob,
   kind: ImageUploadProps["kind"],
   token: string | null,
 ): Promise<string> {
@@ -173,13 +186,13 @@ export function ImageUpload({
     // 少数系统在拖拽时给不出 MIME，此时退回扩展名判断；真正的格式校验仍由后端解码兜底。
     const typeOk =
       ACCEPTED_TYPES.includes(mime as (typeof ACCEPTED_TYPES)[number]) ||
-      (mime === "" && /\.(jpe?g|png)$/i.test(file.name));
+      (mime === "" && /\.(jpe?g|png|webp|avif|heic|heif)$/i.test(file.name));
     if (!typeOk) {
-      reject("仅支持 JPG / PNG 格式的图片");
+      reject("仅支持 JPG / PNG / WebP / AVIF / HEIC 格式的图片");
       return;
     }
-    if (file.size > MAX_BYTES) {
-      reject("图片不能超过 2MB，请压缩后重试");
+    if (file.size > MAX_RAW_BYTES) {
+      reject("图片过大（超过 12MB），请先压缩");
       return;
     }
     if (!token) {
@@ -191,9 +204,15 @@ export function ImageUpload({
     setLocalPreview(objectUrl);
     setUploading(true);
     try {
-      const url = await uploadImage(file, kind, token);
+      // 波 P44：先过客户端压缩（HEIC/AVIF/大截图 → JPEG），
+      // 压完仍超 2MB 才报错；压缩失败退回原图由后端魔数闸兜底。
+      const prepared = await compressForUpload(file, kind);
+      if (exceedsLimit(prepared.file)) {
+        throw new Error("压缩后仍超过 2MB，请换一张图或手动压缩");
+      }
+      const url = await uploadImage(prepared.file, kind, token);
       onChange(url);
-      toast.success(`${kindName}已上传`);
+      toast.success(prepared.compressed ? `${kindName}已上传（已自动压缩）` : `${kindName}已上传`);
     } catch (cause) {
       // 失败保留原值：丢掉本地预览，控件会回到 value（可能是旧图），表单不被清空。
       fail(cause instanceof Error && cause.message ? cause.message : "上传失败，请稍后重试");
@@ -268,7 +287,7 @@ export function ImageUpload({
 
         <div className="min-w-0 flex-1">
           <p className="text-[12px] leading-relaxed text-muted">
-            点击或拖拽 JPG / PNG 到左侧，单张不超过 2MB。
+            点击或拖拽 JPG / PNG / WebP / AVIF / HEIC 到左侧，自动压缩，单张不超过 2MB。
           </p>
           <p
             id={hintId}

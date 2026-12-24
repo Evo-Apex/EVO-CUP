@@ -2938,7 +2938,9 @@ func (s *Service) syncWaitlistPositions(tournamentID string) {
 		caseExpr := "CASE team_id"
 		caseArgs := make([]interface{}, 0, len(snap.Waitlist)*2)
 		for i, teamID := range snap.Waitlist {
-			caseExpr += " WHEN ? THEN ?"
+			// 显式 cast：不带 cast 时 PG 把 THEN 参数推成 text，
+			// CASE 结果类型 text 撞 waitlist_pos 的 bigint（42804）。
+			caseExpr += " WHEN ?::uuid THEN ?::bigint"
 			caseArgs = append(caseArgs, teamID, i+1)
 		}
 		caseExpr += " END"
@@ -2955,7 +2957,7 @@ func (s *Service) syncWaitlistPositions(tournamentID string) {
 		caseArgs := make([]interface{}, 0, len(soloWaitlist)*2)
 		ids := make([]string, 0, len(soloWaitlist))
 		for i := range soloWaitlist {
-			caseExpr += " WHEN ? THEN ?"
+			caseExpr += " WHEN ?::uuid THEN ?::bigint"
 			caseArgs = append(caseArgs, soloWaitlist[i].ID, i+1)
 			ids = append(ids, soloWaitlist[i].ID)
 		}

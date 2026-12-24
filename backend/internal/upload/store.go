@@ -8,6 +8,7 @@ package upload
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -114,7 +115,16 @@ func (s *Store) MaxBytes() int64 { return s.maxBytes }
 // 流程刻意分成「读 → 嗅探 → 解码头 → 整图解码 → 重编码」五步，
 // 任何一步都不信任上一步的字符串结论：客户端可以同时伪造扩展名和 Content-Type，
 // 但伪造不了能被 image.Decode 解出来的像素。
-func (s *Store) Save(kind string, r io.Reader, filename string) (Result, error) {
+func (s *Store) Save(kind string, r io.Reader, filename string) (result Result, err error) {
+	// 波 P44 护栏：第三方 webp 解码器对畸形输入会 panic（98 字节截断
+	// RIFF 头直接打崩进程）。上传路径的 panic 不该是 500 更不该是重启——
+	// 一律按「无效图片」400 处理。命名返回值给 recover 一条退路。
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result = Result{}
+			err = ErrInvalidImage
+		}
+	}()
 	subdir, ok := kindDirs[kind]
 	if !ok {
 		return Result{}, ErrInvalidKind
@@ -140,11 +150,19 @@ func (s *Store) Save(kind string, r io.Reader, filename string) (Result, error) 
 		return Result{}, ErrInvalidImage
 	}
 
-	// 第一道：按魔数判断真实类型。只有 JPEG/PNG 能过；
-	// SVG（可带脚本）、GIF/WebP（需要额外解码器且本项目没有引入）一律拒绝。
+	// 第一道：按魔数判断真实类型。JPEG/PNG/WebP 能过；
+	// SVG（可带脚本）、GIF（动图无压缩收益）一律拒绝。
+	// WebP（波 P44）：deepteams/webp 在 init 里 image.RegisterFormat，
+	// 下面 DecodeConfig/Decode 走标准注册表自动认它，白名单放行即可。
 	sniffed := http.DetectContentType(raw)
-	if sniffed != "image/png" && sniffed != "image/jpeg" {
+	if sniffed != "image/png" && sniffed != "image/jpeg" && sniffed != "image/webp" {
 		return Result{}, ErrUnsupportedType
+	}
+	// WebP 预检（波 P44）：第三方解码器对畸形输入会 fatal throw——
+	// recover 接不住，gin 中间件也接不住，进程直接重启。
+	// 先手工走一遍 RIFF 尺寸 / chunk 边界 / 内帧帧头，把这一类挡在解码前。
+	if sniffed == "image/webp" && !webpStructurallyOK(raw) {
+		return Result{}, ErrInvalidImage
 	}
 
 	// 第二道：先只解头拿尺寸。解压炸弹的典型形态是「文件很小、像素巨大」，
@@ -153,7 +171,7 @@ func (s *Store) Save(kind string, r io.Reader, filename string) (Result, error) 
 	if err != nil {
 		return Result{}, ErrInvalidImage
 	}
-	if format != "png" && format != "jpeg" {
+	if format != "png" && format != "jpeg" && format != "webp" {
 		return Result{}, ErrUnsupportedType
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 {
@@ -225,6 +243,75 @@ func (s *Store) Save(kind string, r io.Reader, filename string) (Result, error) 
 		Bytes:    int64(len(encoded)),
 		ThumbURL: thumbURL,
 	}, nil
+}
+
+// webpStructurallyOK 手工校验 WebP 容器：RIFF 尺寸一致、每个 chunk 不越界、
+// 内帧帧头合法（VP8 起始码 9D 01 2A / VP8L 签名 2F）。
+// 存在的理由：deepteams/webp 解码器对畸形输入会 panic 到 runtime.throw
+// （98 字节截断 RIFF 头实测打崩进程），recover 兜不住，只能事前验。
+func webpStructurallyOK(raw []byte) bool {
+	if len(raw) < 12 {
+		return false
+	}
+	if string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WEBP" {
+		return false
+	}
+	declared := int(binary.LittleEndian.Uint32(raw[4:8])) + 8
+	if declared < 12 || declared > len(raw) {
+		return false
+	}
+	pos := 12
+	for pos+8 <= declared {
+		fourcc := string(raw[pos : pos+4])
+		size := int(binary.LittleEndian.Uint32(raw[pos+4 : pos+8]))
+		if fourcc == "VP8X" {
+			// 扩展格式：尺寸是 24 位小端（第 4-6 字节），第 7 字节是 flags。
+			size = int(raw[pos+4]) | int(raw[pos+5])<<8 | int(raw[pos+6])<<16
+		}
+		data := pos + 8
+		if data+size > len(raw) {
+			return false
+		}
+		switch fourcc {
+		case "VP8 ":
+			// 有损帧：帧标记 9D 01 2A。注意不保证在 data[0]——deepteams
+			// 编码器会在前面垫 3 字节前缀（实测标记落在 data[3]），
+			// 所以在前 8 字节窗口内找。畸形文件（截断 RIFF / 乱码 chunk）
+			// 窗口内没有标记，照样拦下。
+			if size < 7 {
+				return false
+			}
+			window := size - 3
+			if window > 8 {
+				window = 8
+			}
+			found := false
+			for i := 0; i <= window-3; i++ {
+				if raw[data+i] == 0x9D && raw[data+i+1] == 0x01 && raw[data+i+2] == 0x2A {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false
+			}
+		case "VP8L":
+			// 无损帧：签名字节 0x2F。
+			if size < 5 || raw[data] != 0x2F {
+				return false
+			}
+		case "VP8X", "ANIM", "ALPH", "ICCP":
+			// 容器 / 辅助 chunk：继续走。
+		default:
+			// 不认识的 chunk 类型：不赌解码器的容错。
+			return false
+		}
+		pos = data + size
+		if size%2 == 1 {
+			pos++ // chunk 按偶数字节补齐。
+		}
+	}
+	return true
 }
 
 // ensureWithin 判断 target 是否确实位于 root 内（含等于 root）。
