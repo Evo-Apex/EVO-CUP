@@ -17,7 +17,7 @@ import { BRANDS, DEFAULT_BRAND_ID, brandById, type BrandId } from "./brand";
 export const SITE = {
   ...BRANDS[DEFAULT_BRAND_ID],
   /** 已知尺寸的站内图片前缀：只有这些才敢声明 og:image:width / height。 */
-  knownImagePrefixes: ["/assets/evo/evo.png", "/assets/brand/apexnexus.png"],
+  knownImagePrefixes: ["/assets/evo/evo.png", "/assets/brand/apexnexus.png", "/assets/brand/apexnexus.webp"],
   locale: "zh_CN",
   lang: "zh-CN",
   contactEmail: "ops@apexnexus.example",

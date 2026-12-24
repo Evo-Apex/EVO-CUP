@@ -621,7 +621,7 @@ function ProfileForm({ user }: { user: User }) {
                   className="group relative cursor-zoom-in border border-line/60"
                 >
                   <img
-                    src={`/examples/history-rank-${index}.png`}
+                    src={`/examples/history-rank-${index}.webp`}
                     alt={`历史段位截图示例${index}（点击放大）`}
                     className="h-16 w-auto object-cover transition-opacity group-hover:opacity-75"
                   />
@@ -638,12 +638,12 @@ function ProfileForm({ user }: { user: User }) {
           >
             <div className="space-y-3">
               <img
-                src="/examples/history-rank-1.png"
+                src="/examples/history-rank-1.webp"
                 alt="历史段位截图示例一"
                 className="w-full border border-line/60"
               />
               <img
-                src="/examples/history-rank-2.png"
+                src="/examples/history-rank-2.webp"
                 alt="历史段位截图示例二"
                 className="w-full border border-line/60"
               />
