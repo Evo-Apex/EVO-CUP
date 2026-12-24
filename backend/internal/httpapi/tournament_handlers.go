@@ -675,3 +675,26 @@ func describeTournamentPatch(in service.TournamentPatch) string {
 	}
 	return strings.Join(parts, "，")
 }
+
+// setFavorite 收藏 / 取消收藏（波 P39）：PUT 幂等语义——body 带目标态，
+// 重复提交不炸。收藏态进详情视图（favorited/favoriteCount），前端
+// 乐观更新后失效详情键即可。
+func (h *tournamentHandler) setFavorite(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Favorited bool `json:"favorited"`
+	}
+	if !bindJSON(c, &in) {
+		return
+	}
+	user := currentUser(c)
+	if err := h.svc.SetTournamentFavorite(user.ID, id, in.Favorited); err != nil {
+		respondError(c, err)
+		return
+	}
+	h.svc.InvalidateTournaments(id)
+	respondOK(c, http.StatusOK, gin.H{"favorited": in.Favorited, "tournamentId": id})
+}

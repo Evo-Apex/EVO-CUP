@@ -133,6 +133,16 @@ func (s *Service) tournamentParticipantIDs(tournamentID string) []string {
 			}
 		}
 	}
+	// 第三路（波 P39）：收藏者——不报名也收状态变更 toast。
+	for _, id := range s.favoriteUserIDs(tournamentID) {
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; !dup {
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+	}
 	if len(ids) > 500 {
 		ids = ids[:500]
 	}

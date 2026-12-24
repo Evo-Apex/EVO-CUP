@@ -332,6 +332,10 @@ type TournamentView struct {
 	Champion         *TeamBrief        `json:"champion,omitempty"`
 	RoomCodeUnlocked bool              `json:"roomCodeUnlocked"`
 	MyRegistration   *RegistrationView `json:"myRegistration,omitempty"`
+	// 波 P39 收藏：FavoriteCount 公开口径（进缓存无妨），Favorited 按
+	// viewerID 填充——登录路径本就绕过 tdetail 共享缓存（同 myRegistration）。
+	FavoriteCount int  `json:"favoriteCount"`
+	Favorited     bool `json:"favorited,omitempty"`
 	// CreatedBy 建赛人（波 P11）：队长记分面板按它判定「我是创建者」。
 	CreatedBy string    `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -1787,6 +1791,9 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 	} else if usesTeamRoster(t) {
 		views = publishedTeamRegistrations(views)
 	}
+	// 波 P39 收藏态：详情路径独有（列表不带），两次索引 COUNT 无 N+1。
+	view.FavoriteCount = s.TournamentFavoriteCount(t.ID)
+	view.Favorited = s.TournamentFavorited(viewerID, t.ID)
 	return view, views, nil
 }
 

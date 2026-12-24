@@ -538,6 +538,14 @@ type TeamMember struct {
 	User     *User      `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
 
+// TournamentFavorite 赛事收藏（波 P39）：复合主键即去重——同一用户
+// 对同一赛事只有一行。收藏用户进 P37 扇出名册：状态变更时顶栏 toast。
+type TournamentFavorite struct {
+	UserID       string    `gorm:"type:uuid;primaryKey" json:"userId"`
+	TournamentID string    `gorm:"type:uuid;primaryKey;index:idx_favorites_tournament" json:"tournamentId"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
 type LFTPost struct {
 	ID             string     `gorm:"type:uuid;primaryKey" json:"id"`
 	UserID         string     `gorm:"type:uuid;uniqueIndex;not null" json:"userId"`

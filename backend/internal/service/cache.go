@@ -196,6 +196,14 @@ type Cache struct {
 	mu        sync.Mutex
 	failures  int
 	downUntil time.Time
+
+	// 波 P39 可观测性：全 atomic，读路径无锁。Stats() 聚合给后台面板。
+	l1Hits       atomic.Uint64
+	l2Hits       atomic.Uint64
+	misses       atomic.Uint64
+	l2Errors     atomic.Uint64
+	sets         atomic.Uint64
+	breakerTrips atomic.Uint64
 }
 
 // NewCache 用已有 go-redis 客户端构造缓存；client 为 nil 时返回 nil（即不启用）。
@@ -247,6 +255,7 @@ func (c *Cache) GetJSON(ctx context.Context, key string, dest any) bool {
 	// L1：命中率最高的一层，直接省掉一次 Redis 往返（跨容器往返约 0.5ms）。
 	if raw, ok := c.local.get(key, c.clock()); ok {
 		if json.Unmarshal(raw, dest) == nil {
+			c.l1Hits.Add(1)
 			return true
 		}
 		c.local.delete(key)
@@ -257,7 +266,9 @@ func (c *Cache) GetJSON(ctx context.Context, key string, dest any) bool {
 	raw, err := c.rdb.Get(opCtx, c.prefix+key).Bytes()
 	if err != nil {
 		// redis.Nil 是正常未命中，不算故障；其它错误（超时/断连）计入熔断。
+		c.misses.Add(1)
 		if err != redis.Nil {
+			c.l2Errors.Add(1)
 			c.noteFailure()
 		}
 		return false
@@ -268,6 +279,7 @@ func (c *Cache) GetJSON(ctx context.Context, key string, dest any) bool {
 		return false
 	}
 	c.local.put(key, raw, c.clock())
+	c.l2Hits.Add(1)
 	c.noteSuccess()
 	return true
 }
@@ -290,6 +302,7 @@ func (c *Cache) SetJSON(ctx context.Context, key string, value any, ttl time.Dur
 	// Redis 写成功才写本地：Redis 挂掉时整条缓存链路应该是「关闭」状态，
 	// 而不是靠本地 200ms 继续供旧数据。
 	c.local.put(key, raw, c.clock())
+	c.sets.Add(1)
 	c.noteSuccess()
 	return nil
 }
@@ -375,7 +388,46 @@ func (c *Cache) noteFailure() {
 	if c.failures >= cacheFailThreshold {
 		c.failures = 0
 		c.downUntil = time.Now().Add(cacheCooldown)
+		c.breakerTrips.Add(1)
 	}
+}
+
+// CacheStats 是缓存层可观测性快照（波 P39 后台面板）。
+type CacheStats struct {
+	Enabled       bool    `json:"enabled"`
+	L1TTLMS       int64   `json:"l1TtlMs"`
+	BreakerOpen   bool    `json:"breakerOpen"`
+	L1Hits        uint64  `json:"l1Hits"`
+	L2Hits        uint64  `json:"l2Hits"`
+	Misses        uint64  `json:"misses"`
+	L2Errors      uint64  `json:"l2Errors"`
+	Sets          uint64  `json:"sets"`
+	BreakerTrips  uint64  `json:"breakerTrips"`
+	HitRatePct    float64 `json:"hitRatePct"` // (L1+L2)/(L1+L2+miss)
+}
+
+// Stats 聚合计数器。命中率分母含 miss，不含 sets（写不是命中候选）。
+func (c *Cache) Stats() CacheStats {
+	out := CacheStats{}
+	if c == nil {
+		return out
+	}
+	out.Enabled = c.Enabled()
+	out.L1TTLMS = c.LocalTTL().Milliseconds()
+	c.mu.Lock()
+	out.BreakerOpen = time.Now().Before(c.downUntil)
+	c.mu.Unlock()
+	out.L1Hits = c.l1Hits.Load()
+	out.L2Hits = c.l2Hits.Load()
+	out.Misses = c.misses.Load()
+	out.L2Errors = c.l2Errors.Load()
+	out.Sets = c.sets.Load()
+	out.BreakerTrips = c.breakerTrips.Load()
+	total := out.L1Hits + out.L2Hits + out.Misses
+	if total > 0 {
+		out.HitRatePct = float64(out.L1Hits+out.L2Hits) * 100 / float64(total)
+	}
+	return out
 }
 
 func (c *Cache) noteSuccess() {

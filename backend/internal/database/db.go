@@ -108,6 +108,7 @@ func Migrate(db *gorm.DB) error {
 		&model.ChatBlocklist{},
 		&model.ChatReport{},
 		&model.Notification{},
+		&model.TournamentFavorite{}, // 波 P39：赛事收藏
 		&model.AuditLog{},
 		&model.HallPost{},
 		&model.HallLike{},

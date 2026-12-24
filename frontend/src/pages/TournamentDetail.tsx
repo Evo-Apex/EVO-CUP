@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronLeft,
   Clock,
   Handshake,
+  Heart,
   KeyRound,
 
   RefreshCw,
@@ -56,6 +57,7 @@ import { mapLabel, tournamentMapLabel } from "@/lib/maps";
 import { countdown, formatDateTime, formatFullDateTime, formatLabel, formatTime, hasStarted, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
+import { toast } from "sonner";
 import type {
   MatchView,
   StandingsView,
@@ -236,6 +238,43 @@ export default function TournamentDetail() {
   const queryClient = useQueryClient();
   const me = useAuthStore((state) => state.user);
 
+  // 波 P39 收藏：乐观更新详情缓存，失败回滚 + toast；settled 再失效一次
+  // 拿后端权威计数（favoriteCount 是后端算的，本地只推 ±1 的即时反馈）。
+  const favoriteMutation = useMutation({
+    mutationFn: (favorited: boolean) =>
+      api.put<{ favorited: boolean }>(`/tournaments/${tournamentId}/favorite`, { favorited }),
+    onMutate: async (favorited) => {
+      await queryClient.cancelQueries({ queryKey: qk.tournament(tournamentId) });
+      const prev = queryClient.getQueryData(qk.tournament(tournamentId));
+      // 缓存形态是 TournamentDetailResponse 包装 {tournament, registrations}
+      // ——收藏态在 tournament 层里，别写错层（P39 E2E 抓过）。
+      queryClient.setQueryData(qk.tournament(tournamentId), (old: unknown) => {
+        if (!old || typeof old !== "object") return old;
+        const resp = old as {
+          tournament?: { favoriteCount?: number; favorited?: boolean };
+        };
+        if (!resp.tournament) return old;
+        const cur = resp.tournament;
+        return {
+          ...resp,
+          tournament: {
+            ...cur,
+            favorited,
+            favoriteCount: Math.max(0, (cur.favoriteCount ?? 0) + (favorited ? 1 : -1)),
+          },
+        };
+      });
+      return { prev };
+    },
+    onError: (_err, _fav, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(qk.tournament(tournamentId), ctx.prev);
+      toast.error("收藏操作失败，重试一次");
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.tournament(tournamentId) });
+    },
+  });
+
   const refetchAll = () => {
     void detailQuery.refetch();
     void standingsQuery.refetch();
@@ -300,6 +339,8 @@ export default function TournamentDetail() {
   }
 
   const { tournament, registrations } = detailQuery.data;
+  // 波 P39：收藏态（视图装配按 viewerID 填）。
+  const fav = tournament.favorited === true;
   // 赛事品牌：挂了专门品牌（evo-cup）的赛事，SEO 与主办方名用专门档案。
   const brand = brandById(tournament.brand);
   const registrationList = registrations ?? [];
@@ -425,6 +466,26 @@ export default function TournamentDetail() {
               >
                 <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
               </Button>
+              {/* 波 P39 收藏：登录才显示；心形填充 = 已收藏。 */}
+              {me ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={fav ? "取消收藏" : "收藏赛事"}
+                  title={
+                    fav
+                      ? `取消收藏（${tournament.favoriteCount ?? 0} 人收藏）`
+                      : `收藏赛事（${tournament.favoriteCount ?? 0} 人收藏）`
+                  }
+                  disabled={favoriteMutation.isPending}
+                  onClick={() => favoriteMutation.mutate(!fav)}
+                  className="mt-0"
+                >
+                  <Heart
+                    className={cn("h-4 w-4", fav ? "fill-ember text-ember" : undefined)}
+                  />
+                </Button>
+              ) : null}
               {/* 2026-12-15 去掉了分享链接、分享海报两个按钮（维护者定的） */}
             </div>
           </div>

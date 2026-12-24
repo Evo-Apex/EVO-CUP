@@ -91,6 +91,13 @@ func (h notificationHandler) streamStats(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"hub": stats})
 }
 
+// cacheStats 是后台缓存面板（波 P39）：命中/未命中/熔断维度。
+// GET /api/admin/cache-stats——15s 轮询，atomic 读零成本。
+func (h notificationHandler) cacheStats(c *gin.Context) {
+	stats := h.svc.Cache.Stats()
+	respondOK(c, http.StatusOK, gin.H{"cache": stats})
+}
+
 // stream 是当前用户的 SSE 通道：GET /api/me/stream（波 P36 通知推送）。
 //
 // 设计：复用赛事 SSE 的同一套 Hub / streamGuard / 心跳——频道键按用户

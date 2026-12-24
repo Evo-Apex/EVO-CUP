@@ -261,6 +261,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 
 	// 报名 / 房间码（签到 2026-12-15 取消，/tournaments/:id/checkin 一起删了）
 	api.POST("/tournaments/:id/register", authRequired(svc), tournaments.register)
+	api.PUT("/tournaments/:id/favorite", authRequired(svc), tournaments.setFavorite) // 波 P39
 	api.POST("/tournaments/:id/withdraw", authRequired(svc), tournaments.withdraw)
 	api.GET("/tournaments/:id/room-code", authRequired(svc), tournaments.roomCode)
 
@@ -306,6 +307,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.DELETE("/tournaments/:id", tournaments.remove)
 	admin.POST("/tournaments/:id/clone", tournaments.clone)
 	admin.GET("/stream-stats", notices.streamStats) // 波 P38：SSE 在线面板
+	admin.GET("/cache-stats", notices.cacheStats)   // 波 P39：缓存面板
 	admin.GET("/tournaments/:id/team-stats", tournaments.teamStats)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
 	admin.POST("/matches/:id/results", tournaments.submitResults)

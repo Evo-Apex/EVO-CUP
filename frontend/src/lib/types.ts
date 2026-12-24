@@ -317,6 +317,9 @@ export interface TournamentView {
   champion?: TeamBrief | null;
   roomCodeUnlocked: boolean;
   myRegistration?: RegistrationView | null;
+  /** 波 P39 收藏：公开计数 + 当前查看者收藏态（登录路径才有）。 */
+  favoriteCount?: number;
+  favorited?: boolean;
   /** 建赛人（波 P11）：队长记分面板按它判定「我是创建者」。 */
   createdBy?: string;
   createdAt: string;

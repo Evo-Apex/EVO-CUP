@@ -310,6 +310,26 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
   });
 
   // 今日待办走独立接口：失败只降级这一张卡，绝不牵连下面的统计卡与图表。
+  // 波 P39：缓存面板——atomic 计数器读，15s 轮询零压力。
+  const cacheStatsQuery = useQuery({
+    queryKey: qk.admin("cache-stats"),
+    queryFn: () =>
+      api.get<{
+        cache: {
+          enabled: boolean;
+          l1Hits: number;
+          l2Hits: number;
+          misses: number;
+          sets: number;
+          breakerTrips: number;
+          hitRatePct: number;
+          breakerOpen: boolean;
+        };
+      }>("/admin/cache-stats"),
+    refetchInterval: 15_000,
+    retry: false,
+  });
+
   // 波 P38：SSE 在线面板——Hub 内存扫描，15s 轮询零压力。
   const streamStatsQuery = useQuery({
     queryKey: qk.admin("stream-stats"),
@@ -545,6 +565,7 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
   const dbFailed = statsQuery.isError || tournamentsQuery.isError || auditQuery.isError;
 
   const hub = streamStatsQuery.data?.hub;
+  const cacheStats = cacheStatsQuery.data?.cache;
 
   const healthRows: {
     key: string;
@@ -573,10 +594,18 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
     {
       key: "redis",
       icon: Zap,
-      label: "Redis 缓存",
-      sub: "后台接口直读 DB",
-      state: "bypass",
-      value: "BYPASS",
+      label: "读缓存",
+      sub: cacheStats
+        ? `L1 ${cacheStats.l1Hits} · L2 ${cacheStats.l2Hits} 命中 · 熔断 ${cacheStats.breakerTrips} 次`
+        : "后台接口直读 DB",
+      state: cacheStatsQuery.isError
+        ? "down"
+        : cacheStats?.breakerOpen
+          ? "down"
+          : cacheStats?.enabled
+            ? "ok"
+            : "bypass",
+      value: cacheStats ? `${cacheStats.hitRatePct.toFixed(1)}%` : "BYPASS",
     },
     {
       key: "sse",
@@ -611,6 +640,7 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
     void auditQuery.refetch();
     void todosQuery.refetch();
     void streamStatsQuery.refetch();
+    void cacheStatsQuery.refetch();
   };
 
   const kpiCellClass = (index: number) =>
