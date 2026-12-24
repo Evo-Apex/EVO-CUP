@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.13.6 — Updater canary E2E（2026-12-25）
+
+- e2eOpts 旋钮（canary/观察窗/第 N 拍翻车/死端口）+ 三个 canary 场景：happy 两段 up / web_unhealthy 回滚 / 观察窗翻车回滚（web 不该被 up）。
+- 24 测试两轮连续绿。
+
 ## v35.13.5 — Updater 全流水线 E2E + CI 闸门（2026-12-25）
 
 - e2e_test.go 四连：happy / version mismatch 回滚 / digest mismatch 回滚 / socket 协议层——假 docker + 假 manifest + 假健康，进程内跑通全流水线。
