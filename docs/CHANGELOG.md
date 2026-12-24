@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.14.5 — vitest 扩面（2026-12-25）
+
+- ranks.test.ts：段位三路收敛 + meta/label 兜底（7 断言）。
+- utils.test.ts：cn 去重 + initials 兜底（5 断言）。
+- 前端单测 18 → 30 断言。
+
 ## v35.14.4 — vitest 进 CI（2026-12-25）
 
 - 前端第一份单测：format.ts 纯函数 18 断言（vitest，1.4s）。
