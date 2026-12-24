@@ -3926,3 +3926,41 @@ func (s *Service) TournamentDivisions() ([]*DivisionCountView, error) {
 	})
 	return views, nil
 }
+
+/* ------------------------------------------------- 后台收藏明细（波 P46） */
+
+// FavoriteUserRow 后台收藏明细一行：谁收藏了这场赛事。
+type FavoriteUserRow struct {
+	UserID      string    `json:"userId"`
+	Username    string    `json:"username"`
+	Nickname    string    `json:"nickname"`
+	AvatarURL   string    `json:"avatarUrl"`
+	RankTier    string    `json:"rankTier"`
+	FavoritedAt time.Time `json:"favoritedAt"`
+}
+
+// TournamentFavorites 后台收藏明细：某赛事的收藏者列表（收藏时间倒序）+ 总数。
+// 复合主键 (user_id, tournament_id) 自带去重，idx_favorites_tournament
+// 覆盖 tournament_id 反查——一条 join 就够，不用第二次往返。
+func (s *Service) TournamentFavorites(tournamentID string, limit, offset int) ([]FavoriteUserRow, int64, error) {
+	var total int64
+	if err := s.DB.Model(&model.TournamentFavorite{}).
+		Where("tournament_id = ?", tournamentID).
+		Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("统计收藏数: %w", err)
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows := make([]FavoriteUserRow, 0, limit)
+	if err := s.DB.Table("tournament_favorites AS f").
+		Select("f.user_id AS user_id, u.username AS username, u.nickname AS nickname, u.avatar_url AS avatar_url, u.rank_tier AS rank_tier, f.created_at AS favorited_at").
+		Joins("JOIN users AS u ON u.id = f.user_id").
+		Where("f.tournament_id = ?", tournamentID).
+		Order("f.created_at DESC").
+		Limit(limit).Offset(offset).
+		Scan(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("收藏明细查询: %w", err)
+	}
+	return rows, total, nil
+}

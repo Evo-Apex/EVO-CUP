@@ -9,6 +9,7 @@ import {
   Copy,
   Crown,
   ExternalLink,
+  Heart,
   ListChecks,
   Loader2,
   Pencil,
@@ -2167,6 +2168,93 @@ function CloneTournamentDialog({
 }
 
 /* -------------------------------------------------------------------------- */
+/* 收藏明细（波 P46）                                                            */
+
+interface FavoriteUserRow {
+  userId: string;
+  username: string;
+  nickname: string;
+  avatarUrl: string;
+  rankTier: string;
+  favoritedAt: string;
+}
+
+/** 谁收藏了这场赛事：头像 + 用户名 + 昵称 + 段位 + 收藏时间，倒序 50 条。 */
+function FavoritesDialog({
+  tournament,
+  onClose,
+}: {
+  tournament: AdminTournament | null;
+  onClose: () => void;
+}) {
+  const query = useQuery({
+    queryKey: qk.admin("tournament-favorites", tournament?.id ?? ""),
+    queryFn: () => api.get<{ items: FavoriteUserRow[]; total: number }>(
+      `/admin/tournaments/${encodeURIComponent(tournament!.id)}/favorites?limit=50`,
+    ),
+    enabled: !!tournament,
+  });
+
+  return (
+    <Dialog
+      open={!!tournament}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={`收藏明细 · ${tournament?.title ?? ""}`}
+    >
+      <div className="space-y-3">
+        <p className="text-[12px] text-muted">
+          共 {query.data?.total ?? "…"} 人收藏（按收藏时间倒序，最多展示 50 条）。
+        </p>
+        {query.isPending ? (
+          <div className="flex items-center gap-2 py-6 text-[13px] text-muted">
+            <Loader2 className="h-4 w-4 animate-spin" /> 加载中…
+          </div>
+        ) : query.isError ? (
+          <p className="py-6 text-[13px] text-warning">
+            {(query.error as Error).message || "加载失败"}
+          </p>
+        ) : (query.data?.items.length ?? 0) === 0 ? (
+          <p className="py-6 text-[13px] text-muted">还没有人收藏这场赛事。</p>
+        ) : (
+          <ul className="max-h-[50vh] divide-y divide-line/60 overflow-y-auto">
+            {query.data!.items.map((row) => (
+              <li key={row.userId} className="flex items-center gap-3 py-2.5">
+                {row.avatarUrl ? (
+                  <img
+                    src={row.avatarUrl}
+                    alt=""
+                    className="h-8 w-8 shrink-0 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-panel-2 font-mono text-[12px] text-muted">
+                    {row.username.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-mono text-[13px] text-ink">{row.username}</span>
+                    {row.nickname && row.nickname !== row.username ? (
+                      <span className="truncate text-[12px] text-muted">{row.nickname}</span>
+                    ) : null}
+                    {row.rankTier ? (
+                      <Badge tone="ion">{row.rankTier}</Badge>
+                    ) : null}
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
+                  {formatDateTime(row.favoritedAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
 /* 删除赛事                                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -2531,6 +2619,8 @@ export default function Tournaments({ canPostReview }: { canPostReview: boolean 
   const [opening, setOpening] = useState<AdminTournament | null>(null);
   const [cloning, setCloning] = useState<AdminTournament | null>(null);
   const [scoreTarget, setScoreTarget] = useState<AdminTournament | null>(null);
+  // 波 P46：收藏明细对话框的目标赛事。
+  const [favTarget, setFavTarget] = useState<AdminTournament | null>(null);
   // 多选集合只存 id：列表刷新会换掉赛事对象，id 才是稳定标识。
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -2931,6 +3021,16 @@ export default function Tournaments({ canPostReview }: { canPostReview: boolean 
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        title="收藏明细"
+                        aria-label={`查看《${tournament.title}》的收藏者`}
+                        onClick={() => setFavTarget(tournament)}
+                      >
+                        <Heart className="h-3.5 w-3.5" />
+                      </Button>
                       {canManageTeams && (
                         <Link
                           to={`/admin/tournaments/teams?event=${tournament.id}&tab=${tournament.reviewRequired && !tournament.rosterPublished ? "review" : "roster"}`}
@@ -3073,6 +3173,8 @@ export default function Tournaments({ canPostReview }: { canPostReview: boolean 
       />
 
       <OpenRegistrationDialog tournament={opening} onClose={() => setOpening(null)} />
+
+      <FavoritesDialog tournament={favTarget} onClose={() => setFavTarget(null)} />
 
       <DeleteTournamentDialog
         open={deleting !== null}

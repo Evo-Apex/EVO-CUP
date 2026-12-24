@@ -147,6 +147,13 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
+
+  /** 后台收藏明细（波 P46）：谁收藏了某赛事，收藏时间倒序。 */
+  adminTournamentFavorites: (id: string, limit = 50) =>
+    request<{
+      items: { userId: string; username: string; nickname: string; avatarUrl: string; rankTier: string; favoritedAt: string }[];
+      total: number;
+    }>(`/admin/tournaments/${encodeURIComponent(id)}/favorites?limit=${limit}`),
 };
 
 export const qk = {

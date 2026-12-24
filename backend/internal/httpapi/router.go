@@ -311,6 +311,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/cache-stats", notices.cacheStats)        // 波 P39：缓存面板
 	admin.GET("/favorites-top", tournaments.favoriteTop) // 波 P40：收藏榜
 	admin.GET("/tournaments/:id/team-stats", tournaments.teamStats)
+	admin.GET("/tournaments/:id/favorites", tournaments.favorites) // 波 P46：收藏明细
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
 	admin.POST("/matches/:id/results", tournaments.submitResults)
 	admin.GET("/matches/:id/legends", tournaments.matchLegends)

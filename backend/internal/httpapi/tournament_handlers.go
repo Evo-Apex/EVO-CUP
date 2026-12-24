@@ -729,3 +729,31 @@ func (h *tournamentHandler) favoriteTop(c *gin.Context) {
 	}
 	respondOK(c, http.StatusOK, gin.H{"items": rows})
 }
+
+// favorites 后台收藏明细（波 P46）：GET /api/admin/tournaments/:id/favorites——
+// 谁收藏了这场赛事（收藏时间倒序）+ 总数。收藏榜回答「哪些赛被收藏最多」，
+// 这个回答「具体是谁」——运营触达与选赛参考。
+func (h *tournamentHandler) favorites(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	limit := 50
+	if v := c.Query("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	offset := 0
+	if v := c.Query("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			offset = n
+		}
+	}
+	rows, total, err := h.svc.TournamentFavorites(id, limit, offset)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, gin.H{"items": rows, "total": total, "limit": limit, "offset": offset})
+}

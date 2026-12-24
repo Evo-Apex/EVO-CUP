@@ -883,6 +883,14 @@ async function main() {
     check("收藏列表一条", favList.data?.data?.items?.length, 1);
     check("收藏列表带快照", favList.data?.data?.items?.[0]?.title, `E2E 扇出赛 ${stamp}`);
 
+    // 波 P46 后台收藏明细：收藏者本人应在列表里（用户名 + 总数）。
+    const favAdmin = await call("GET", `/admin/tournaments/${sseTourId}/favorites?limit=10`, undefined, adminToken);
+    check("后台收藏明细 200", favAdmin.status, 200);
+    check("收藏明细总数", favAdmin.data?.data?.total, 1);
+    const favRow = (favAdmin.data?.data?.items ?? []).find((r) => r.userId === userEId);
+    check("收藏明细含收藏者", !!favRow, true);
+    check("收藏明细用户名", favRow?.username, `e2e_fav_${stamp}`);
+
     // SSE 扇出：挂用户流 → PATCH 状态 → 收 tournament 事件。
     const ctrl = new AbortController();
     const sseRes = await fetch(`${BASE}/me/stream`, {
