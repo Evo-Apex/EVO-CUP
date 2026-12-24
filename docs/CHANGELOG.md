@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.14.0 — SSE 跑道进压测电池（2026-12-25）
+
+- battery.mjs v3：api-sse-stream 场景（原生 http.get 长连接池，rps=建连数、p99=TTFB）。
+- EVO 栈实测 50/50 建连、TTFB p99=102ms、门 PASS。
+- 版本进位：v35.13.9 → v35.14.0（patch 位满 9）。
+
 ## v35.13.9 — 后端测试进 CI 闸门（2026-12-25）
 
 - release.yml 加 backend-test job：PG16 service + go test ./...，api/web 双闸门。

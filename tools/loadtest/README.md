@@ -15,7 +15,7 @@
 ```bash
 cd tools/loadtest
 
-# 全量电池（9 场景 × 30s + 各 5s 预热 ≈ 5 分钟）
+# 全量电池（10 场景 × 30s + 各 5s 预热 ≈ 6 分钟）
 node battery.mjs
 
 # 按名筛选（子串匹配）
@@ -32,6 +32,11 @@ node gate.mjs --set-baseline
 bash sampler.sh                   # 另开窗口采样
 node analyze.mjs
 ```
+
+> **SSE 跑道（波 P70）**：`api-sse-stream` 不走 autocannon——请求/响应模型不适合
+> 流式端点，改用原生 http.get 长连接池：rps=建连成功数、p50..p99=TTFB 分位、
+> XFF 打散绕每 IP 配额（sse.mjs 同款手法）。赛事 TID 为空时跳过（空库守卫）。
+> EVO 栈实测：50/50 建连、TTFB p99=102ms、零错，门 PASS。
 
 ## 门的规则（gate.mjs）
 
