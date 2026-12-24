@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.14.6 — vitest 第三扩（2026-12-25）
+
+- maps.test.ts：地图白名单四口径 + 多图串标签（8 断言）。
+- entry_slots.test.ts：报名形态派生 + 名额配额 + 公开时机（14 断言）。
+- 前端单测 30 → 52 断言，5 文件。
+
 ## v35.14.5 — vitest 扩面（2026-12-25）
 
 - ranks.test.ts：段位三路收敛 + meta/label 兜底（7 断言）。
