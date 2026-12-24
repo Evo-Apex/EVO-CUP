@@ -309,6 +309,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.POST("/tournaments/:id/clone", tournaments.clone)
 	admin.GET("/stream-stats", notices.streamStats)      // 波 P38：SSE 在线面板
 	admin.GET("/cache-stats", notices.cacheStats)        // 波 P39：缓存面板
+	admin.GET("/slow-queries", notices.slowQueries)      // 波 P47：慢查询面板
 	admin.GET("/favorites-top", tournaments.favoriteTop) // 波 P40：收藏榜
 	admin.GET("/tournaments/:id/team-stats", tournaments.teamStats)
 	admin.GET("/tournaments/:id/favorites", tournaments.favorites) // 波 P46：收藏明细

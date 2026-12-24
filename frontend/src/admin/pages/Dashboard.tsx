@@ -331,6 +331,26 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
     retry: false,
   });
 
+  // 波 P47：慢查询面板——pg_stat_statements 总耗时 top-10，30s 轮询。
+  // 扩展没装时 enabled=false，面板给安装提示而不是报错。
+  const slowQueriesQuery = useQuery({
+    queryKey: qk.admin("slow-queries"),
+    queryFn: () =>
+      api.get<{
+        enabled: boolean;
+        items: {
+          queryId: number;
+          calls: number;
+          totalExecMs: number;
+          meanExecMs: number;
+          rows: number;
+          query: string;
+        }[];
+      }>("/admin/slow-queries?limit=10"),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+
   // 波 P40：收藏榜——GROUP BY 一次查，60s 轮询足够。
   const favTopQuery = useQuery({
     queryKey: qk.admin("favorites-top"),
@@ -924,6 +944,42 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
           <p className="px-4 py-4 font-mono text-[12px] text-muted">
             还没有收藏数据
           </p>
+        )}
+      </section>
+
+      {/* 波 P47：慢查询面板——pg_stat_statements 总耗时 top-10，
+          这个库的时间都花在哪一眼看到。 */}
+      <section aria-label="慢查询" className="border border-line bg-panel">
+        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+          <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted">
+            慢查询 TOP 10 · 总耗时倒序
+          </span>
+          <Meta>数据 /api/admin/slow-queries</Meta>
+        </div>
+        {slowQueriesQuery.data && !slowQueriesQuery.data.enabled ? (
+          <p className="px-4 py-3 text-[12px] leading-relaxed text-muted">
+            pg_stat_statements 未安装——postgres 容器加
+            shared_preload_libraries=pg_stat_statements 重建后执行
+            CREATE EXTENSION（migration 0044）。
+          </p>
+        ) : slowQueriesQuery.isLoading ? (
+          <div className="px-4 py-3 text-[12px] text-muted">加载中…</div>
+        ) : (slowQueriesQuery.data?.items.length ?? 0) === 0 ? (
+          <p className="px-4 py-3 text-[12px] text-muted">还没有采集到语句——跑一会儿再刷新。</p>
+        ) : (
+          <div className="divide-y divide-line/60">
+            {slowQueriesQuery.data!.items.map((row) => (
+              <div key={row.queryId} className="flex items-center gap-3 px-4 py-2">
+                <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink" title={row.query}>
+                  {row.query}
+                </code>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
+                  {row.calls} 次 · 总 {Math.round(row.totalExecMs)}ms · 均{" "}
+                  {row.meanExecMs.toFixed(1)}ms
+                </span>
+              </div>
+            ))}
+          </div>
         )}
       </section>
 

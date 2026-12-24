@@ -9,6 +9,7 @@ import (
 
 	"github.com/YtMour/ApexNexus/backend/internal/events"
 	"github.com/YtMour/ApexNexus/backend/internal/service"
+	"strconv"
 )
 
 // notificationHandler 暴露站内通知与审计日志读取。
@@ -83,7 +84,11 @@ func (h *notificationHandler) audit(c *gin.Context) {
 
 // streamStats 是后台 SSE 在线面板（波 P38）：Hub 维度统计。
 // GET /api/admin/stream-stats——15s 轮询，内存扫描零成本。
-func (h notificationHandler) streamStats(c *gin.Context) {
+//
+// 波 P47：接收者改指针——notices 本来就是 *notificationHandler，
+// 值接收者在方法值求值时解引用拷贝，vet copylock 抓着 streamGuard
+// 里的 sync.Mutex 叫。指针接收后零拷贝。
+func (h *notificationHandler) streamStats(c *gin.Context) {
 	stats := events.HubStats{}
 	if h.svc.Hub != nil {
 		stats = h.svc.Hub.Stats()
@@ -93,9 +98,32 @@ func (h notificationHandler) streamStats(c *gin.Context) {
 
 // cacheStats 是后台缓存面板（波 P39）：命中/未命中/熔断维度。
 // GET /api/admin/cache-stats——15s 轮询，atomic 读零成本。
-func (h notificationHandler) cacheStats(c *gin.Context) {
+// 波 P47：同 streamStats 改指针接收者（copylock）。
+func (h *notificationHandler) cacheStats(c *gin.Context) {
 	stats := h.svc.Cache.Stats()
 	respondOK(c, http.StatusOK, gin.H{"cache": stats})
+}
+
+// slowQueries 是后台慢查询面板（波 P47）：pg_stat_statements
+// 按总耗时倒序 top-N。扩展没预加载时 enabled=false 优雅降级，
+// 不 500——面板自己提示「没装」。
+// GET /api/admin/slow-queries?limit=20
+func (h *notificationHandler) slowQueries(c *gin.Context) {
+	limit := 20
+	if v := c.Query("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	rows, enabled, err := h.svc.TopSlowQueries(limit)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if rows == nil {
+		rows = []service.SlowQueryRow{}
+	}
+	respondOK(c, http.StatusOK, gin.H{"enabled": enabled, "items": rows, "limit": limit})
 }
 
 // stream 是当前用户的 SSE 通道：GET /api/me/stream（波 P36 通知推送）。

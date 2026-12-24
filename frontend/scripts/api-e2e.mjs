@@ -891,6 +891,12 @@ async function main() {
     check("收藏明细含收藏者", !!favRow, true);
     check("收藏明细用户名", favRow?.username, `e2e_fav_${stamp}`);
 
+    // 波 P47 慢查询面板：端点形状（扩展装没装都 200，enabled 布尔）。
+    const slowQ = await call("GET", "/admin/slow-queries?limit=3", undefined, adminToken);
+    check("慢查询面板 200", slowQ.status, 200);
+    check("慢查询 enabled 布尔", typeof slowQ.data?.data?.enabled, "boolean");
+    check("慢查询 items 数组", Array.isArray(slowQ.data?.data?.items), true);
+
     // SSE 扇出：挂用户流 → PATCH 状态 → 收 tournament 事件。
     const ctrl = new AbortController();
     const sseRes = await fetch(`${BASE}/me/stream`, {
