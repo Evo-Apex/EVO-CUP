@@ -35,6 +35,7 @@ const BROWSER = (process.env.BROWSER || "auto").toLowerCase();
 const HEADLESS = process.env.HEADED !== "1";
 const TIMEOUT = Number(process.env.E2E_TIMEOUT_MS || 20000);
 const NAV_TIMEOUT = Math.max(TIMEOUT, 25000);
+const API = (process.env.API || "http://127.0.0.1:48880").replace(/\/+$/, "");
 const E2E_USER = process.env.E2E_USER || "referee";
 const E2E_PASS = process.env.E2E_PASS || "apexnexus2026";
 
@@ -342,6 +343,68 @@ async function stepOrganizer(page, state) {
   return { name, problems, ...takeWatchers(state) };
 }
 
+/** 波 P53：组织者申办赛事全链路——入口 → 弹窗填表 → 创建 → 列表可见 → API 清理。 */
+async function stepOrganizerCreate(page, state) {
+  const name = "组织者申办赛事（P53）";
+  resetWatchers(state);
+  const problems = [];
+  const title = "Journey 触达杯 P53";
+  let createdId = "";
+  try {
+    await page.goto(`${WEB}/organizer`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    await page.waitForTimeout(1200);
+    const entry = page.locator('button:has-text("申办赛事"), a:has-text("申办赛事")').first();
+    if ((await entry.count()) === 0) {
+      problems.push("工作台找不到「申办赛事」入口");
+      return { name, problems, ...takeWatchers(state) };
+    }
+    // 工作台按钮被持续 re-render 挪位（live 指示器），actionability 的
+    // stable 检查永远不过——JS 派发 click 绕开坐标。
+    await entry.evaluate((el) => el.click());
+    const titleInput = page.locator("#create-title");
+    await titleInput.waitFor({ state: "visible", timeout: TIMEOUT });
+    await titleInput.fill(title);
+    // 创建响应抓 id（清理用）。
+    const [resp] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().includes("/organizer/tournaments") && r.request().method() === "POST",
+        { timeout: TIMEOUT },
+      ),
+      page.locator('button:has-text("创建并开放报名")').evaluate((el) => el.click()),
+    ]);
+    const body = await resp.json().catch(() => null);
+    createdId = body?.data?.id || "";
+    if (!createdId) problems.push(`创建响应没有 id（http ${resp.status()}）`);
+    // 列表 invalidate 后重取：标题应出现。
+    await page.waitForTimeout(1500);
+    if ((await page.locator(`text=${title}`).count()) === 0) {
+      problems.push("列表没出现新建赛事");
+    }
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  }
+  // 清理：referee 是 admin，走后台删除（失败只留残局不判负——下轮清残 SQL 兜底）。
+  if (createdId) {
+    try {
+      const login = await fetch(`${API}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ login: E2E_USER, password: E2E_PASS }),
+      });
+      const token = (await login.json())?.data?.token || "";
+      if (token) {
+        await fetch(`${API}/admin/tournaments/${createdId}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+    } catch {
+      /* 清理失败不判负 */
+    }
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
 async function stepMobile(browser, state) {
   const name = "移动端 390：列表 → 详情";
   const context = await browser.newContext({
@@ -428,6 +491,7 @@ async function main() {
     results.push(await stepAdminDashboard(page, state));
     // 6. 组织者工作台
     results.push(await stepOrganizer(page, state));
+    results.push(await stepOrganizerCreate(page, state));
     // 7. 移动端抽查（独立 context）
     results.push(await stepMobile(browser, state));
   } finally {
