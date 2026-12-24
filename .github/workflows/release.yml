@@ -268,11 +268,14 @@ jobs:
       - name: 写 CI .env（种子 + 限流关 + captcha dev 码）
         run: |
           OWNER_LC="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          # 镜像 tag 去 v 前缀（契约 §1.1：版本号 = tag 去 v）——P71 首跑实锤：
+          # 拉 v35.14.1 not found，真 tag 是 35.14.1。
+          IMG_TAG="${TAG#v}"
           cat > .env <<EOF
           API_IMAGE=ghcr.io/${OWNER_LC}/apexnexus-api
-          API_TAG=${TAG}
+          API_TAG=${IMG_TAG}
           WEB_IMAGE=ghcr.io/${OWNER_LC}/apexnexus-web
-          WEB_TAG=${TAG}
+          WEB_TAG=${IMG_TAG}
           SEED_DEMO=true
           RATE_LIMIT_ENABLED=false
           SIGNUP_DAILY_LIMIT=0
@@ -285,8 +288,9 @@ jobs:
       - name: 拉镜像
         run: |
           OWNER_LC="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
-          docker pull "ghcr.io/${OWNER_LC}/apexnexus-api:${TAG}"
-          docker pull "ghcr.io/${OWNER_LC}/apexnexus-web:${TAG}"
+          IMG_TAG="${TAG#v}"
+          docker pull "ghcr.io/${OWNER_LC}/apexnexus-api:${IMG_TAG}"
+          docker pull "ghcr.io/${OWNER_LC}/apexnexus-web:${IMG_TAG}"
 
       - name: 起栈
         run: docker compose up -d
