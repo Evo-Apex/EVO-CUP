@@ -265,31 +265,31 @@ func normalizePlayerVerifyOffset(offset int) int {
 // 仍然可以改资料（改资料不自动降级），可能把 QQ / 截图清空。审核员一眼就能
 // 看出这条待审其实已经不能通过，避免点完批准再回头找玩家补。
 type PlayerVerificationView struct {
-	ID                       string     `json:"id"`
-	Username                 string     `json:"username"`
-	Email                    string     `json:"email"`
-	Nickname                 string     `json:"nickname"`
-	QQ                       string     `json:"qq"`
-	EAID                     string     `json:"eaId"`
-	SteamID                  string     `json:"steamId"`
-	RankTier                 string     `json:"rankTier"`
-	RankTierLabel            string     `json:"rankTierLabel"`
-	RankScreenshotURL        string     `json:"rankScreenshotUrl"`
-	HistoryRankScreenshotURL string     `json:"historyRankScreenshotUrl"`
-	AvatarURL                string     `json:"avatarUrl"`
-	Bio                      string     `json:"bio"`
-	PreferredRoles           []string   `json:"preferredRoles"`
-	FavoriteLegends          []string   `json:"favoriteLegends"`
-	OpenToTransfer           bool       `json:"openToTransfer"`
-	MercenaryAvailable       bool       `json:"mercenaryAvailable"`
-	VerifyStatus             string     `json:"verifyStatus"`
-	VerifyNote               string     `json:"verifyNote"`
+	ID                       string   `json:"id"`
+	Username                 string   `json:"username"`
+	Email                    string   `json:"email"`
+	Nickname                 string   `json:"nickname"`
+	QQ                       string   `json:"qq"`
+	EAID                     string   `json:"eaId"`
+	SteamID                  string   `json:"steamId"`
+	RankTier                 string   `json:"rankTier"`
+	RankTierLabel            string   `json:"rankTierLabel"`
+	RankScreenshotURL        string   `json:"rankScreenshotUrl"`
+	HistoryRankScreenshotURL string   `json:"historyRankScreenshotUrl"`
+	AvatarURL                string   `json:"avatarUrl"`
+	Bio                      string   `json:"bio"`
+	PreferredRoles           []string `json:"preferredRoles"`
+	FavoriteLegends          []string `json:"favoriteLegends"`
+	OpenToTransfer           bool     `json:"openToTransfer"`
+	MercenaryAvailable       bool     `json:"mercenaryAvailable"`
+	VerifyStatus             string   `json:"verifyStatus"`
+	VerifyNote               string   `json:"verifyNote"`
 	// VerifyRequestNote 是选手提交时写给审核员的备注（波 P34 拆列）：
 	// 审核队列卡片直接展示，审核员据此知道选手为什么这么填。
-	VerifyRequestNote        string     `json:"verifyRequestNote,omitempty"`
-	VerifiedAt               *time.Time `json:"verifiedAt"`
-	VerifiedBy               string     `json:"verifiedBy"`
-	MissingFields            []string   `json:"missingFields"`
+	VerifyRequestNote string     `json:"verifyRequestNote,omitempty"`
+	VerifiedAt        *time.Time `json:"verifiedAt"`
+	VerifiedBy        string     `json:"verifiedBy"`
+	MissingFields     []string   `json:"missingFields"`
 	// OverstatProblems：通过资料时一起通过他填的 Overstat 账号，绑不上的原因写在这里（只有审核那一次的回包带）。
 	OverstatProblems []string  `json:"overstatProblems,omitempty"`
 	CreatedAt        time.Time `json:"createdAt"`

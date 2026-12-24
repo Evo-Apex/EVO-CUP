@@ -11,7 +11,7 @@ import type { Notification, NotificationList } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
 const NOTIFICATION_LIMIT = 20;
-const POLL_INTERVAL_MS = 30_000;
+const POLL_INTERVAL_MS = 60_000;
 
 /** 通知类型的中文标签，后端 type 保持不变，只在这里翻译。 */
 const TYPE_LABELS: Record<string, string> = {

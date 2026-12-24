@@ -9,13 +9,13 @@ import (
 
 // Config 汇总服务运行所需的全部环境变量。
 type Config struct {
-	Port                         string
-	BindHost                     string
-	DatabaseURL                  string
-	RedisURL                     string
-	JWTSecret                    string
-	CORSOrigins                  []string
-	SeedDemo                     bool
+	Port        string
+	BindHost    string
+	DatabaseURL string
+	RedisURL    string
+	JWTSecret   string
+	CORSOrigins []string
+	SeedDemo    bool
 
 	// TrustedProxies 是允许携带 X-Forwarded-For / X-Real-IP 的上游代理网段（CIDR 或单个 IP）。
 	// 只有直连对端落在这些网段里，才相信转发头里写的客户端 IP —— 否则任何人都能伪造 IP，
@@ -85,13 +85,13 @@ func Load() Config {
 		redisURL = ""
 	}
 	return Config{
-		Port:           env("PORT", "48880"),
-		BindHost:       env("BIND_HOST", ""),
-		DatabaseURL:    env("DATABASE_URL", "postgres://apex:apex@localhost:48532/apexnexus?sslmode=disable"),
-		RedisURL:       redisURL,
-		JWTSecret:      env("JWT_SECRET", "apexnexus-dev-secret"),
-		CORSOrigins:    splitCSV(env("CORS_ORIGINS", "http://localhost:48773,http://127.0.0.1:48773")),
-		SeedDemo:       envBool("SEED_DEMO", true),
+		Port:        env("PORT", "48880"),
+		BindHost:    env("BIND_HOST", ""),
+		DatabaseURL: env("DATABASE_URL", "postgres://apex:apex@localhost:48532/apexnexus?sslmode=disable"),
+		RedisURL:    redisURL,
+		JWTSecret:   env("JWT_SECRET", "apexnexus-dev-secret"),
+		CORSOrigins: splitCSV(env("CORS_ORIGINS", "http://localhost:48773,http://127.0.0.1:48773")),
+		SeedDemo:    envBool("SEED_DEMO", true),
 
 		TrustedProxies:   trustedProxies(),
 		RateLimitEnabled: envBool("RATE_LIMIT_ENABLED", true),

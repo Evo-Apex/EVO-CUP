@@ -43,6 +43,27 @@ const TournamentDetail = lazyPage(() => import("@/pages/TournamentDetail"));
 const Tournaments = lazyPage(() => import("@/pages/Tournaments"));
 const Tools = lazyPage(() => import("@/pages/Tools"));
 
+/**
+ * 波 P35：导航 hover 预取表——鼠标悬停导航项即预载目标页 chunk。
+ *
+ * React Router 的 lazy 页在点击后才发 chunk 请求；桌面端鼠标从悬停到
+ * 点击有 200-500ms 的窗口，足够把 30-100KB 的 chunk 拉完，点击后就是
+ * 零等待渲染。触屏没有 hover，点了再拉（与改前一致），无回归。
+ * 键 = 路由路径；值 = 对应 lazy loader（复用同一份 import()，不重复打包）。
+ */
+export const NAV_PREFETCH: Record<string, () => Promise<unknown>> = {
+  "/tournaments": () => import("@/pages/Tournaments"),
+  "/casual-votes": () => import("@/pages/CasualVotes"),
+  "/points": () => import("@/pages/Points"),
+  "/store": () => import("@/features/shop/Store"),
+  "/teams": () => import("@/pages/Teams"),
+  "/transfers": () => import("@/pages/Transfers"),
+  "/hall": () => import("@/pages/Hall"),
+  "/feedback": () => import("@/pages/Feedback"),
+  "/my-tournaments": () => import("@/pages/MyTournaments"),
+  "/news": () => import("@/pages/News"),
+};
+
 function RequireAuth({ children, adminOnly = false }: { children: ReactNode; adminOnly?: boolean }) {
   const location = useLocation();
   const token = useAuthStore((state) => state.token);

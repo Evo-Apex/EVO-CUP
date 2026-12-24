@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,7 +72,12 @@ func (s *Service) Notify(userID, notifType, title, body, link string) error {
 		Body:   clipRunes(strings.TrimSpace(body), notificationBodyMax),
 		Link:   clipRunes(strings.TrimSpace(link), notificationLinkMax),
 	}
-	return s.DB.Create(entry).Error
+	if err := s.DB.Create(entry).Error; err != nil {
+		return err
+	}
+	// 波 P35：新通知落库即失效未读数/列表缓存。
+	s.InvalidateNotifications(userID)
+	return nil
 }
 
 // notify 是 Notify 的静默版本：通知失败只记日志，绝不影响报名/判负/结算等主流程。
@@ -95,6 +101,19 @@ func (s *Service) Notifications(userID string, limit int) (*NotificationList, er
 	if userID == "" {
 		return out, nil
 	}
+	// 波 P35：列表整体缓存 5s（挡多标签/双击），未读数单独缓存 10s——
+	// 每登录用户 30s 轮询一次，count 占响应一半成本；写路径（Notify/MarkRead）
+	// 精确 DEL，TTL 只是兜底。
+	listKey := ""
+	unreadKey := ""
+	if s.cacheOn() {
+		listKey = notifNSList + ":" + userID + ":" + strconv.Itoa(limit)
+		unreadKey = notifNSUnread + ":" + userID
+		var cached NotificationList
+		if s.Cache.GetJSON(s.ctx(), listKey, &cached) {
+			return &cached, nil
+		}
+	}
 	// 入队申请 2026-12-15 整套删掉了，它以前发的通知（「新的入队申请」等）不再显示，
 	// 也不算进未读数；数据留着不删。
 	if err := s.DB.Where("user_id = ? AND type <> ?", userID, NotifyTeamApplication).
@@ -102,10 +121,18 @@ func (s *Service) Notifications(userID string, limit int) (*NotificationList, er
 		return nil, err
 	}
 	var unread int64
+	if unreadKey != "" && s.Cache.GetJSON(s.ctx(), unreadKey, &unread) {
+		out.Unread = unread
+		out.Items = items
+		return out, nil
+	}
 	if err := s.DB.Model(&model.Notification{}).
 		Where("user_id = ? AND is_read = ? AND type <> ?", userID, false, NotifyTeamApplication).
 		Count(&unread).Error; err != nil {
 		return nil, err
+	}
+	if unreadKey != "" {
+		_ = s.Cache.SetJSON(s.ctx(), unreadKey, unread, notifUnreadTTL)
 	}
 	var total int64
 	if err := s.DB.Model(&model.Notification{}).
@@ -116,11 +143,16 @@ func (s *Service) Notifications(userID string, limit int) (*NotificationList, er
 	out.Items = items
 	out.Unread = unread
 	out.Total = total
+	if listKey != "" {
+		_ = s.Cache.SetJSON(s.ctx(), listKey, out, notifListTTL)
+	}
 	return out, nil
 }
 
 // MarkNotificationRead 把一条通知标记为已读；通知必须属于该用户。
 func (s *Service) MarkNotificationRead(userID, notificationID string) error {
+	// 波 P35：写后失效（无论成败都清——读侧 TTL 兜底）。
+	defer s.InvalidateNotifications(userID)
 	notificationID = strings.TrimSpace(notificationID)
 	if userID == "" || notificationID == "" {
 		return NotFound("通知不存在")
@@ -139,6 +171,8 @@ func (s *Service) MarkNotificationRead(userID, notificationID string) error {
 
 // MarkAllNotificationsRead 把该用户的未读通知一次性清空。
 func (s *Service) MarkAllNotificationsRead(userID string) error {
+	// 波 P35：同上。
+	defer s.InvalidateNotifications(userID)
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return Unauthorized("请先登录")

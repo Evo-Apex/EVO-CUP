@@ -262,7 +262,7 @@ type AdminMatchResultRow struct {
 // AdminMatchResults 对局视图：范围内（全部或选中赛事）的队级成绩扁平列表，
 // 带局号 / 地图 / 队名 / 赛事名 + 成绩行 ID（改分用）。q 匹配队名 / 赛事名 / 地图。
 func (s *Service) AdminMatchResults(tournamentID, q string) ([]AdminMatchResultRow, error) {
-_rq := s.DB.Model(&model.MatchResult{})
+	_rq := s.DB.Model(&model.MatchResult{})
 	if tournamentID != "" {
 		_rq = _rq.Where("match_results.tournament_id = ?", tournamentID)
 	}

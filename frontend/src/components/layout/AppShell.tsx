@@ -1,3 +1,4 @@
+import { NAV_PREFETCH } from "@/App";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
@@ -350,10 +351,14 @@ function NavItem({
   label: string;
   end?: boolean;
 }) {
+  // 波 P35：hover/触屏按下即预取目标页 chunk（表在 App.tsx，见 NAV_PREFETCH）。
+  const prefetch = () => NAV_PREFETCH[to]?.();
   return (
     <NavLink
       to={to}
       end={end}
+      onMouseEnter={prefetch}
+      onTouchStart={prefetch}
       className={({ isActive }) =>
         cn(
           // shrink-0 + nowrap：1024~1280 这一档导航被右侧簇挤压时，

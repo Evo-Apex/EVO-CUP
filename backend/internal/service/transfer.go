@@ -695,6 +695,13 @@ func (s *Service) AcceptTransferOffer(userID, offerID string) (*TransferView, er
 	if team, err := s.teamByUserIDs([]string{userID}); err == nil {
 		transfer.ToTeam = team[userID]
 	}
+	// 波 P35：转会动了两个队的阵容——一起失效。
+	if offer.FromTeamID != "" {
+		s.InvalidateTeams(offer.FromTeamID)
+	}
+	if offer.ToTeamID != "" {
+		s.InvalidateTeams(offer.ToTeamID)
+	}
 	return transferViewOf(transfer), nil
 }
 

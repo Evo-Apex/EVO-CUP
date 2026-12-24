@@ -41,6 +41,25 @@ const (
 	cacheNSStand = "tstand"
 	// cacheNSPoints 积分中心总榜（版本号控制）。
 	cacheNSPoints = "pstand"
+	// cacheNSTeams 战队列表（波 P35：版本号控制，写路径 Bump）。
+	cacheNSTeams = "tlist2"
+	// cacheNSTeamDetail 战队详情（按 ID 精确失效）。
+	cacheNSTeamDetail = "tdetail2"
+
+	// teamListTTL 战队列表缓存 5s：阵容变化容忍 5 秒延迟（与赛事列表同档）。
+	teamListTTL = 5 * time.Second
+	// teamDetailTTL 战队详情缓存 2s。
+	teamDetailTTL = 2 * time.Second
+	// notifNSUnread 通知未读数（按用户 key，写时精确 DEL）。
+	// 每个登录用户 30s 轮询一次通知列表，其中一条 count 查询占一半成本。
+	notifNSUnread = "nunread"
+	// notifUnreadTTL 10s：未读数的「新通知晚 10s 显示」可容忍（红点不是秒表）。
+	notifUnreadTTL = 10 * time.Second
+
+	// notifNSList 通知列表（按用户 key，写时精确 DEL）。
+	notifNSList = "nlist"
+	// notifListTTL 5s：挡多标签页/双击重复拉取。
+	notifListTTL = 5 * time.Second
 
 	// cacheOpTimeout 单次 Redis 操作上限。超时按失败处理，请求回落到数据库。
 	cacheOpTimeout = 60 * time.Millisecond
@@ -407,8 +426,45 @@ func (s *Service) InvalidateTournaments(tournamentID string) {
 	}
 	s.Cache.Bump(s.ctx(), cacheNSList)
 	s.Cache.Bump(s.ctx(), cacheNSPoints)
+	// 首页「已举办赛事数」同源——赛事状态变更顺带失效。
+	s.Cache.Bump(s.ctx(), cacheNSSiteStats)
 	if tournamentID != "" {
 		s.Cache.Delete(s.ctx(), cacheNSDetail+":"+tournamentID, cacheNSStand+":"+tournamentID)
+	}
+}
+
+// InvalidateNotifications 让某用户的未读数与列表缓存失效（波 P35）。
+// Notify / MarkRead / MarkAllRead 三处写路径调用。
+func (s *Service) InvalidateNotifications(userID string) {
+	if userID == "" {
+		return
+	}
+	if !s.cacheOn() {
+		if s.Cache != nil {
+			s.Cache.local.delete(notifNSUnread+":"+userID, notifNSList+":"+userID)
+		}
+		return
+	}
+	s.Cache.Delete(s.ctx(), notifNSUnread+":"+userID, notifNSList+":"+userID)
+}
+
+// InvalidateTeams 让战队列表与某战队详情的缓存失效（波 P35）。
+// 写路径：建队 / 入队 / 退队 / 改资料 / 角色变更 / 转会确认。
+func (s *Service) InvalidateTeams(teamID string) {
+	if !s.cacheOn() {
+		if s.Cache != nil {
+			s.Cache.local.dropPrefix(cacheNSTeams + ":")
+			if teamID != "" {
+				s.Cache.local.delete(cacheNSTeamDetail + ":" + teamID)
+			}
+		}
+		return
+	}
+	s.Cache.Bump(s.ctx(), cacheNSTeams)
+	// 首页三个大数字里有战队数——建队/退队顺带失效（Bump 便宜）。
+	s.Cache.Bump(s.ctx(), cacheNSSiteStats)
+	if teamID != "" {
+		s.Cache.Delete(s.ctx(), cacheNSTeamDetail+":"+teamID)
 	}
 }
 

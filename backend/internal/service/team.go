@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -260,6 +261,8 @@ func (s *Service) CreateTeam(user *model.User, in CreateTeamInput) (*TeamView, e
 	if err != nil {
 		return nil, ErrFromDB(err, "创建战队失败")
 	}
+	// 波 P35：写路径失效（列表 Bump + 详情 DEL）。
+	s.InvalidateTeams(team.ID)
 	return s.TeamDetail(team.ID, user.ID)
 }
 
@@ -317,6 +320,15 @@ func (s *Service) MyTeams(userID string) ([]*TeamView, error) {
 
 // TeamDetail 返回战队详情；邀请码仅对队内成员可见。
 func (s *Service) TeamDetail(teamID, viewerID string) (*TeamView, error) {
+	// 波 P35：详情缓存 2s，viewerID 进 key（成员视角与普通视角的成员标记不同）。
+	cacheKey := ""
+	if s.cacheOn() {
+		cacheKey = cacheNSTeamDetail + ":" + teamID + ":" + viewerID
+		var cached TeamView
+		if s.Cache.GetJSON(s.ctx(), cacheKey, &cached) {
+			return &cached, nil
+		}
+	}
 	var team model.Team
 	if err := s.DB.Preload("Members.User").First(&team, "id = ?", teamID).Error; err != nil {
 		return nil, NotFound("战队不存在")
@@ -327,7 +339,13 @@ func (s *Service) TeamDetail(teamID, viewerID string) (*TeamView, error) {
 		return nil, err
 	}
 	view.Elo = elo
-	return view, s.fillMercenaryCounts([]*TeamView{view})
+	if err := s.fillMercenaryCounts([]*TeamView{view}); err != nil {
+		return nil, err
+	}
+	if cacheKey != "" {
+		_ = s.Cache.SetJSON(s.ctx(), cacheKey, view, teamDetailTTL)
+	}
+	return view, nil
 }
 
 // FindTeamByInviteCode 按邀请码查战队。
@@ -457,6 +475,7 @@ func (s *Service) JoinTeamByCode(userID, code string) (*TeamView, error) {
 		// 唯一索引冲突（并发下同一个人被两队同时加入）走这里。
 		return nil, Conflict("加入失败：你已经在其它战队中，或该战队名额刚被占满")
 	}
+	s.InvalidateTeams(team.ID)
 	return s.TeamDetail(team.ID, userID)
 }
 
@@ -523,6 +542,7 @@ func (s *Service) UpdateMemberRole(actorID, teamID, targetUserID, role string) (
 	if err != nil {
 		return nil, ErrFromDB(err, "调整队内角色失败")
 	}
+	s.InvalidateTeams(teamID)
 	return s.TeamDetail(teamID, actorID)
 }
 
@@ -748,6 +768,7 @@ func (s *Service) LeaveTeam(actor *model.User, teamID string) error {
 		}
 		return ErrFromDB(err, "退出战队失败")
 	}
+	s.InvalidateTeams(teamID)
 	return nil
 }
 
@@ -881,6 +902,16 @@ func (s *Service) ListTeams(limit int) ([]*TeamView, error) {
 	if limit > 50 {
 		limit = 50
 	}
+	// 波 P35：战队列表是首页与战队页共享的热读面——版本号缓存 5s，
+	// 写路径（建队/入队/退队/改资料）Bump 后新请求才见新阵容。
+	cacheKey := ""
+	if s.cacheOn() {
+		cacheKey = cacheNSTeams + ":" + s.Cache.Version(s.ctx(), cacheNSTeams) + ":" + strconv.Itoa(limit)
+		var cached []*TeamView
+		if s.Cache.GetJSON(s.ctx(), cacheKey, &cached) {
+			return cached, nil
+		}
+	}
 	var teams []model.Team
 	if err := s.DB.Preload("Members.User").
 		Order("created_at ASC").Limit(limit).Find(&teams).Error; err != nil {
@@ -890,7 +921,13 @@ func (s *Service) ListTeams(limit int) ([]*TeamView, error) {
 	for i := range teams {
 		views = append(views, buildTeamView(&teams[i], false))
 	}
-	return views, s.fillMercenaryCounts(views)
+	if err := s.fillMercenaryCounts(views); err != nil {
+		return nil, err
+	}
+	if cacheKey != "" {
+		_ = s.Cache.SetJSON(s.ctx(), cacheKey, views, teamListTTL)
+	}
+	return views, nil
 }
 
 // TeamMembersByIDs 批量读取团队用于赛事展示。
@@ -1212,6 +1249,7 @@ func (s *Service) UpdateTeam(actor *model.User, teamID string, in UpdateTeamInpu
 			s.notifyTeamVerify(&fresh)
 		}
 	}
+	s.InvalidateTeams(team.ID)
 	return s.TeamDetail(team.ID, actor.ID)
 }
 

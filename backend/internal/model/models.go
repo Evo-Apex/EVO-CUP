@@ -472,9 +472,9 @@ type User struct {
 	// 与 verify_note（赛事组→选手的驳回理由/补充要求）分列：v31 之前两向挤
 	// 同一列，玩家备注会覆盖审核员刚提的要求；拆开后互不踩踏。
 	// 每次提交时覆盖写入（最新一次提交的话术），审核队列详情透出。
-	VerifyRequestNote string `gorm:"size:300" json:"verifyRequestNote,omitempty"`
-	VerifiedAt        *time.Time   `json:"verifiedAt,omitempty"`
-	VerifiedBy        string       `gorm:"type:uuid;default:null" json:"verifiedBy,omitempty"`
+	VerifyRequestNote string     `gorm:"size:300" json:"verifyRequestNote,omitempty"`
+	VerifiedAt        *time.Time `json:"verifiedAt,omitempty"`
+	VerifiedBy        string     `gorm:"type:uuid;default:null" json:"verifiedBy,omitempty"`
 	// LivePlatform 是可选直播平台（douyin / bilibili / douyu）；LiveURL 是直播间或视频链接。
 	LivePlatform string `gorm:"size:16" json:"livePlatform"`
 	LiveURL      string `gorm:"size:512" json:"liveUrl"`
@@ -777,14 +777,21 @@ type MatchLegendPick struct {
 // 只保留最近记录即可，历史通知不做归档。
 type Notification struct {
 	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID    string    `gorm:"type:uuid;index;not null" json:"userId"`
+	UserID    string    `gorm:"type:uuid;index;not null;index:idx_notifications_user_created,priority:1" json:"userId"`
 	Type      string    `gorm:"size:32;not null" json:"type"`
 	Title     string    `gorm:"size:120;not null" json:"title"`
 	Body      string    `gorm:"size:280" json:"body"`
 	Link      string    `gorm:"size:256" json:"link"`
-	IsRead    bool      `gorm:"not null;default:false" json:"isRead"`
-	CreatedAt time.Time `json:"createdAt"`
+	IsRead    bool      `gorm:"not null;default:false;index:idx_notifications_user_created,priority:2" json:"isRead"`
+	CreatedAt time.Time `json:"createdAt" gorm:"index:idx_notifications_user_created,priority:3 sort:desc"`
 }
+
+// 波 P35 性能索引（0041_perf_indexes.sql 同步）：
+// · idx_notifications_user_created (user_id, is_read, created_at DESC)——列表主查询与未读数
+// · idx_registrations_tournament_created (tournament_id, created_at DESC)——名单列表
+// · idx_audit_logs_actor_created (actor_id, created_at DESC)——审计组合过滤
+// 三个部分索引/复合索引走 db.go Migrate 里的 raw CREATE INDEX IF NOT EXISTS
+// （GORM tag 表达不了 WHERE 子句，部分索引必须 raw）。
 
 // AuditLog 是管理员关键操作的审计流水：谁、在什么时候、对什么东西做了什么。
 type AuditLog struct {

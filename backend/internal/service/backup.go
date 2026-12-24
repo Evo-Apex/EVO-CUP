@@ -171,20 +171,20 @@ var backupTableKeys = []string{
 // 「导出战队成员失败」与「写入「战队成员」失败」对不上，
 // 运营看到一句话还得回去数这是第几张表。
 var backupTableLabels = map[string]string{
-	backupTableUsers:         "用户",
-	backupTableTeams:         "战队",
-	backupTableTeamMembers:   "战队成员",
-	backupTableTournaments:   "赛事",
-	backupTableRegistrations: "报名",
-	backupTableMatches:       "单局",
-	backupTableMatchResults:  "成绩",
-	backupTableNews:          "资讯",
-	backupTableFeedback:      "反馈",
-	backupTablePenalties:     "判罚",
-	backupTableAppeals:       "申诉",
-	backupTableSettings:      "站点设置",
-	backupTableRolePerms:     "角色权限",
-	backupTableRoles:         "角色定义",
+	backupTableUsers:                  "用户",
+	backupTableTeams:                  "战队",
+	backupTableTeamMembers:            "战队成员",
+	backupTableTournaments:            "赛事",
+	backupTableRegistrations:          "报名",
+	backupTableMatches:                "单局",
+	backupTableMatchResults:           "成绩",
+	backupTableNews:                   "资讯",
+	backupTableFeedback:               "反馈",
+	backupTablePenalties:              "判罚",
+	backupTableAppeals:                "申诉",
+	backupTableSettings:               "站点设置",
+	backupTableRolePerms:              "角色权限",
+	backupTableRoles:                  "角色定义",
 	backupTableTournamentApplications: "办赛申请",
 	backupTableTournamentTeamInvites:  "赛事队邀",
 	backupTableAnnouncements:          "公告",
@@ -239,15 +239,15 @@ type BackupTables struct {
 	RolePerms     []model.RolePermission `json:"rolePermissions"`
 	Roles         []model.RoleDefinition `json:"roles"`
 	// 波 P12：P6–P11 功能表（见 backupTableKeys 注释）。
-	TournamentApplications []model.TournamentApplication  `json:"tournamentApplications"`
-	TournamentTeamInvites  []model.TournamentTeamInvite   `json:"tournamentTeamInvites"`
-	Announcements          []model.Announcement           `json:"announcements"`
-	Notifications          []model.Notification           `json:"notifications"`
-	AuditLogs              []model.AuditLog               `json:"auditLogs"`
-	CasualVotes            []model.CasualVote             `json:"casualVotes"`
-	SpectatorApplications  []model.SpectatorApplication   `json:"spectatorApplications"`
-	LandingPicks           []model.LandingPick            `json:"landingPicks"`
-	LandingProgress        []model.LandingProgress        `json:"landingProgress"`
+	TournamentApplications []model.TournamentApplication `json:"tournamentApplications"`
+	TournamentTeamInvites  []model.TournamentTeamInvite  `json:"tournamentTeamInvites"`
+	Announcements          []model.Announcement          `json:"announcements"`
+	Notifications          []model.Notification          `json:"notifications"`
+	AuditLogs              []model.AuditLog              `json:"auditLogs"`
+	CasualVotes            []model.CasualVote            `json:"casualVotes"`
+	SpectatorApplications  []model.SpectatorApplication  `json:"spectatorApplications"`
+	LandingPicks           []model.LandingPick           `json:"landingPicks"`
+	LandingProgress        []model.LandingProgress       `json:"landingProgress"`
 }
 
 // BackupExport 是 GET /api/admin/backup 的回包（也就是恢复端要收的 data）。

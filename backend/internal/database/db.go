@@ -37,8 +37,10 @@ func Open(url string) (*gorm.DB, error) {
 // 「队长身份变化」那一刻触发，部署前就当上队长的人没有事件可挂——角色列永远
 // 停在玩家（后台授权键靠 applyCaptainGrants 热补看着像队长，角色却还是玩家）。
 // 每次 api 启动把全量对齐一遍，与 syncCaptainRole 同一套规则、批量版：
-//   升：role=player 且（team_members 里有 captain 行 或 teams.captain_id 指他）
-//   降：role=captain 且两条都不满足
+//
+//	升：role=player 且（team_members 里有 captain 行 或 teams.captain_id 指他）
+//	降：role=captain 且两条都不满足
+//
 // admin / maintainer / organizer 是别的角色值，天然不在升降范围里。幂等，
 // 重复启动 no-op；有动作才打日志，docker compose logs api 一眼看见。
 func backfillCaptainRoles(db *gorm.DB) error {
