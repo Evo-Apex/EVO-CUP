@@ -3,7 +3,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v35.12.2 / 随代码同步（波 P52：收藏触达——发布的赛事通知收藏者） |
+| 文档版本 | v35.12.3 / 随代码同步（波 P53：旅程第 8 步——组织者申办赛事全链路） |
 | 状态 | 生产运行（evo.apexcup.xyz，v35.5.0）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
@@ -114,6 +114,8 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 
 patch 位从 0 数到 9，**满 9 进位 minor**：35.12.0 → 35.12.1 → … → 35.12.9 → 35.13.0 → 35.13.1 → …（minor 同理满 9 进 major）。每波无论大小一律 patch +1，进位是唯一的例外——不再按 feature/fix 分 minor/patch，版本号节奏 = 波节奏，一眼数得清第几波。 66. 收藏触达（波 P52）：草稿 → 公开的发布转换（UpdateTournament 的 publishing 标志，organizer PATCH 委托同一方法）→ notifyFavoritePublishers 查 tournament_favorites（limit 200）逐个 s.notify 站内通知，type=favorite_published，link=/tournaments/:id；静默版 notify 失败只日志。收藏功能闭环：收藏 → 发布 → 红点。冒烟脚本 p52-smoke.sh 全链路验证（建赛 → 收藏 → 发布 → /api/notifications 命中）。
     **坑**：`PUT /tournaments/:id/favorite` 是声明式 SET 不是 toggle——body `{"favorited": true}`，空 body 默认 false 走取消收藏。冒烟脚本发 `{}` 连查三轮「通知没来」，实际收藏行从没插入过（二进制探针 + 库级对账才定位）。
+ 67. 旅程第 8 步：组织者申办赛事（波 P53）——/organizer 工作台 →「申办赛事」弹窗 → 填标题 →「创建并开放报名」→ 201 抓 id → 列表可见断言 → referee 登录 API DELETE 清理。组织者建赛主流程从 API 层（P52 冒烟）升进浏览器旅程。
+    **坑**：工作台按钮被持续 re-render 挪位（live 指示器），playwright actionability 的 stable 检查 30s 永远不过；`force: true` 也不行（坐标漂，force 落空弹窗没开）。终极解：`locator.evaluate(el => el.click())` JS 派发，绕开坐标与 actionability，React 合成事件照收。探针脚本三步定位（入口匹配数 → 弹窗打开 → 提交态）。
 
 ### 2.2 后续版本（不在 MVP）
 
