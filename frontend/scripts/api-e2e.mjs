@@ -291,9 +291,78 @@ async function main() {
   check("删除草稿赛事", delTour.status, 204);
 
   section("6. 落点：跳伞的比赛不用选点");
-  const tours = await call("GET", "/admin/tournaments", undefined, adminToken);
-  const ladder = (tours.data?.data?.items ?? []).find((t) => t.slug === "apexnexus-rookie-ladder");
-  const ladderId = ladder?.id ?? "";
+  // 波 P42：种子赛事不保证存在（本地栈 SEED_DEMO=false，seed 只在 users 空时跑）——
+  // 自建夹具：跳伞赛 + 两队报名 review-approve 到 confirmed，9.8 尾部清理。
+  const fx = await call(
+    "POST",
+    "/admin/tournaments",
+    // kind=community：usesTeamRoster 只对官方队赛生效——夹具避开「参赛名单公布」闸。
+    { title: `E2E 跳伞夹具 ${stamp}`, description: "落点夹具", startsAt, maxTeams: 20, format: "points", totalMatches: 6, kind: "community" },
+    adminToken,
+  );
+  check("夹具建赛", fx.status, 201);
+  const ladderId = fx.data?.data?.id ?? "";
+  check("夹具默认跳伞", fx.data?.data?.landingMode, "ship");
+  check("夹具开放报名", (await call("PATCH", `/admin/tournaments/${ladderId}`, { status: "registering" }, adminToken)).status, 200);
+  const regFx = await register(`e2e_fx_${stamp}`, `e2e_fx_${stamp}@apexnexus.gg`);
+  const tokenFx = regFx.data?.data?.token ?? "";
+  const userFxId = regFx.data?.data?.user?.id ?? "";
+  // 建队闸门：选手资料审核通过（team.go:193）——夹具队长先走资料三连。
+  const fxProfile = await call("PATCH", "/me", {
+    nickname: `E2E FX ${stamp}`,
+    qq: "987654321",
+    eaId: "E2E-FX",
+    rankTier: "gold",
+    rankScreenshotUrl: "https://example.com/rank-fx.png",
+    historyRankScreenshotUrl: "https://example.com/history-fx.png",
+  }, tokenFx);
+  check("夹具选手资料完善", fxProfile.status, 200);
+  await call("POST", "/me/verify", { note: "E2E 夹具审核" }, tokenFx);
+  const fxApprove = await call("PATCH", `/admin/player-verifications/${userFxId}`, { status: "approved" }, adminToken);
+  check("夹具选手核准", fxApprove.status, 200);
+  const teamFx = await call("POST", "/teams", { name: `Eefx${letterSuffix}`, tag: `F${stamp.slice(-3).toUpperCase()}` }, tokenFx);
+  check("夹具战队创建", teamFx.status, 201);
+  if (teamFx.status !== 201) console.log("  TEAM FX ERR:", JSON.stringify(teamFx.data).slice(0, 160));
+  const teamFxId = teamFx.data?.data?.id ?? "";
+  // 新队 verifyStatus=pending，报名闸要 approved（与 section 2 同口径）。
+  const fxTeamApprove = await call("PATCH", `/admin/teams/${teamFxId}`, { verifyStatus: "approved" }, adminToken);
+  check("夹具战队核准", fxTeamApprove.status, 200);
+  // 报名闸要满编 teamSize=3：夹具队再邀两名无队新员（注册→资料→核准→邀请→接受）。
+  for (const slot of ["b", "c"]) {
+    const u = `e2e_fx${slot}_${stamp}`;
+    const r = await register(u, `${u}@apexnexus.gg`);
+    const tk = r.data?.data?.token ?? "";
+    const uid = r.data?.data?.user?.id ?? "";
+    await call("PATCH", "/me", {
+      nickname: `FX${slot.toUpperCase()} ${stamp}`,
+      qq: "111222333",
+      eaId: `E2E-FX${slot.toUpperCase()}`,
+      rankTier: "gold",
+      rankScreenshotUrl: "https://example.com/r.png",
+      historyRankScreenshotUrl: "https://example.com/h.png",
+    }, tk);
+    await call("POST", "/me/verify", { note: "E2E 夹具" }, tk);
+    await call("PATCH", `/admin/player-verifications/${uid}`, { status: "approved" }, adminToken);
+    const inv = await call("POST", `/teams/${teamFxId}/invites`, { userId: uid }, tokenFx);
+    await call("POST", `/invites/${inv.data?.data?.id}/accept`, {}, tk);
+  }
+  check("夹具队满编", ((await call("GET", `/teams/${teamFxId}`, undefined, tokenFx)).data?.data?.memberCount), 3);
+  const reg1 = await call("POST", `/tournaments/${ladderId}/register`, { teamId }, tokenA);
+  const reg2 = await call("POST", `/tournaments/${ladderId}/register`, { teamId: teamFxId }, tokenFx);
+  check("两队报名", [reg1.status, reg2.status].join("/"), "201/201");
+  if (reg2.status !== 201) console.log("  REG2 ERR:", JSON.stringify(reg2.data).slice(0, 180));
+  // 两段式：review-approve 只置审核位（Status 仍 pending），select 才转正进名额。
+  const fxRegList = await call("GET", `/admin/registrations?tournamentId=${ladderId}`, undefined, adminToken);
+  for (const r of fxRegList.data?.data?.items ?? []) {
+    const ap = await call("POST", `/organizer/registrations/${r.id}/actions`, { id: r.id, action: "review-approve", note: "夹具核准" }, adminToken);
+    if (ap.status !== 200) console.log("  FX APPROVE ERR:", r.status, "→", ap.status, JSON.stringify(ap.data).slice(0, 160));
+    const sel = await call("POST", `/organizer/registrations/${r.id}/actions`, { id: r.id, action: "select", note: "夹具入选" }, adminToken);
+    if (sel.status !== 200) console.log("  FX SELECT ERR:", r.status, "→", sel.status, JSON.stringify(sel.data).slice(0, 160));
+  }
+  const fxConfirmed = ((fxRegList.data?.data?.items ?? []).length) &&
+    ((await call("GET", `/admin/registrations?tournamentId=${ladderId}`, undefined, adminToken)).data?.data?.items ?? [])
+      .filter((r) => r.status === "confirmed").length;
+  check("夹具报名核准两条", fxConfirmed, 2);
   check("以前的赛事按跳伞", (await call("GET", `/tournaments/${ladderId}/landing`)).data?.data?.phase, "ship");
   check("不登录不能选", (await call("POST", `/tournaments/${ladderId}/landing/pick`, { map: "olympus", spot: "rift" })).status, 401);
 
@@ -372,7 +441,8 @@ async function main() {
   // 开赛时间要在 3 小时 10 分钟以后（报名在开赛前 3 小时截止，2026-12-15 起）。
   const csvStartsAt = new Date(Date.now() + 4 * 3600 * 1000).toISOString();
   const csvTour = await call("POST", "/admin/tournaments", {
-    title: `E2E CSV 赛 ${stamp}`, startsAt: csvStartsAt, maxTeams: 20, format: "points", mode: "battle_royale",
+    // kind=community 同夹具赛：报名 review-approve 即转正，不用走参赛名单公布闸。
+    title: `E2E CSV 赛 ${stamp}`, startsAt: csvStartsAt, maxTeams: 20, format: "points", mode: "battle_royale", kind: "community",
   }, adminToken);
   check("建 CSV 测试赛事", csvTour.status, 201);
   const csvTourId = csvTour.data?.data?.id ?? "";
@@ -382,6 +452,11 @@ async function main() {
   await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "registering" }, adminToken);
   const csvReg = await call("POST", `/tournaments/${csvTourId}/register`, { teamId, contactQq: "123456789", lastRankScreenshotUrl: "https://example.com/rank.png" }, tokenA);
   check("测试队伍报名", csvReg.status, 201);
+  // 导入闸要「已确认的队伍」：community 赛 review-approve 即转正。
+  const csvRegs = await call("GET", `/admin/registrations?tournamentId=${csvTourId}`, undefined, adminToken);
+  for (const r of csvRegs.data?.data?.items ?? []) {
+    await call("POST", `/organizer/registrations/${r.id}/actions`, { id: r.id, action: "review-approve", note: "CSV 夹具" }, adminToken);
+  }
   await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "ongoing" }, adminToken);
   await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "ongoing" }, adminToken);
 
@@ -407,6 +482,7 @@ async function main() {
   csvLines.push(`${teamId},E2E Squad,${1},3`);
   const imported = await call("POST", `/admin/tournaments/${csvTourId}/matches/${matchId}/results/import`, { csv: csvLines.join("\n") }, adminToken);
   check("导入 CSV", imported.status, 200);
+  if (imported.status !== 200) console.log("  CSV IMPORT ERR:", imported.status, JSON.stringify(imported.data).slice(0, 200));
   const badCsv = await call("POST", `/admin/tournaments/${csvTourId}/matches/${matchId}/results/import`, { csv: "teamId,teamName,placement,kills\nffffffff-ffff-ffff-ffff-ffffffffffff,Bad,1,0" }, adminToken);
   check("非法 CSV 被拒", badCsv.status, 400);
   const zero = await call("POST", `/admin/matches/${matchId}/results/${teamId}/zero`, {}, adminToken);
@@ -731,6 +807,21 @@ async function main() {
 
   section("10. 收尾：退出 / 注销 / 删用户");
   // 队员先退出，队长再注销：这两条是玩家侧入口，比后台硬删更贴近真实操作
+  // 波 P42 夹具清理：EESquad 还挂在夹具赛上——注销闸按「有效报名」拦，
+  // 先把夹具赛连报名一起收掉，注销块才能干净跑。
+  {
+    const fxRegs2 = await call("GET", `/admin/registrations?tournamentId=${ladderId}`, undefined, adminToken);
+    const fxIds2 = (fxRegs2.data?.data?.items ?? []).map((r) => r.id);
+    if (fxIds2.length > 0) {
+      await call("POST", "/organizer/registrations/bulk-delete", { ids: fxIds2 }, adminToken);
+    }
+    const delFx = await call("DELETE", `/admin/tournaments/${ladderId}`, undefined, adminToken);
+    check("夹具赛清理", delFx.status, 204);
+    await call("POST", `/teams/${teamFxId}/dissolve`, { confirmName: `Eefx${letterSuffix}` }, tokenFx);
+    const delFxUser = await call("DELETE", `/admin/users/${userFxId}`, undefined, adminToken);
+    check("夹具队长清理", delFxUser.status, 204);
+  }
+
   const leaveB = await call("POST", `/teams/${teamDId}/leave`, {}, tokenB);
   check("队员退出战队", leaveB.status, 204);
   const dissolveD = await call("POST", `/teams/${teamDId}/dissolve`, { confirmName: `EETwo${letterSuffix}` }, tokenD);
@@ -750,11 +841,109 @@ async function main() {
   const delA = await call("DELETE", `/admin/users/${userAId}`, undefined, adminToken);
   check("删除测试队长（连带解散空队）", delA.status, 204);
 
+  // -------------------------------------------------------------------------
+  // 9.8 波 P36-P41 能力回归：SSE 扇出 / 收藏闭环 / 可观测端点
+  //
+  // 自包含：自建赛事 + 自注册收藏者 + 自清理。SSE 用 fetch reader 挂流，
+  // PATCH 状态后等 2.5s 收事件——纯收藏者（无队无报名）也能收到，
+  // 这正是 P37 扇出三路的验收口径。
+  // -------------------------------------------------------------------------
+  section("9.8 SSE 扇出 / 收藏闭环 / 可观测端点");
+  {
+    const sseStartsAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
+    const sseTour = await call(
+      "POST",
+      "/admin/tournaments",
+      { title: `E2E 扇出赛 ${stamp}`, description: "SSE 扇出冒烟", startsAt: sseStartsAt, maxTeams: 20, format: "points", totalMatches: 6 },
+      adminToken,
+    );
+    check("扇出赛建赛", sseTour.status, 201);
+    const sseTourId = sseTour.data?.data?.id ?? "";
+
+    const regE = await register(`e2e_fav_${stamp}`, `e2e_fav_${stamp}@apexnexus.gg`);
+    const tokenE = regE.data?.data?.token ?? "";
+    const userEId = regE.data?.data?.user?.id ?? "";
+    check("收藏者注册", regE.status, 201);
+
+    // 收藏开关
+    const favOn = await call("PUT", `/tournaments/${sseTourId}/favorite`, { favorited: true }, tokenE);
+    check("收藏成功", favOn.status, 200);
+    check("收藏返回态", favOn.data?.data?.favorited, true);
+    const favOn2 = await call("PUT", `/tournaments/${sseTourId}/favorite`, { favorited: true }, tokenE);
+    check("重复收藏幂等", favOn2.status, 200);
+    const favDetail = await call("GET", `/tournaments/${sseTourId}`, undefined, tokenE);
+    check("详情 favorited", favDetail.data?.data?.tournament?.favorited, true);
+    check("详情收藏计数", favDetail.data?.data?.tournament?.favoriteCount, 1);
+    const favList = await call("GET", "/me/favorites", undefined, tokenE);
+    check("收藏列表一条", favList.data?.data?.items?.length, 1);
+    check("收藏列表带快照", favList.data?.data?.items?.[0]?.title, `E2E 扇出赛 ${stamp}`);
+
+    // SSE 扇出：挂用户流 → PATCH 状态 → 收 tournament 事件。
+    const ctrl = new AbortController();
+    const sseRes = await fetch(`${BASE}/me/stream`, {
+      headers: { Authorization: `Bearer ${tokenE}` },
+      signal: ctrl.signal,
+    });
+    check("用户流开流", sseRes.status, 200);
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    let sseBuf = "";
+    const drain = (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          sseBuf += decoder.decode(value, { stream: true });
+        }
+      } catch {
+        /* abort 即停 */
+      }
+    })();
+    await new Promise((r) => setTimeout(r, 900));
+    const statusPatch = await call("PATCH", `/admin/tournaments/${sseTourId}`, { status: "checkin" }, adminToken);
+    check("状态改 checkin", statusPatch.status, 200);
+    await new Promise((r) => setTimeout(r, 2500));
+    ctrl.abort();
+    await drain;
+    // abort 后 fetch 连接可能还吊着 event loop——显式 cancel 收干净。
+    await reader.cancel().catch(() => {});
+    check("收藏者收到扇出事件", sseBuf.includes("event: tournament") && sseBuf.includes(sseTourId), true);
+
+    // 可观测端点形态
+    const streamStats = await call("GET", "/admin/stream-stats", undefined, adminToken);
+    check("stream-stats 200", streamStats.status, 200);
+    check("hub.channels 是数字", typeof streamStats.data?.data?.hub?.channels, "number");
+    const cacheStats = await call("GET", "/admin/cache-stats", undefined, adminToken);
+    check("cache-stats 200", cacheStats.status, 200);
+    check("cache.enabled 是布尔", typeof cacheStats.data?.data?.cache?.enabled, "boolean");
+    check("命中率是数字", typeof cacheStats.data?.data?.cache?.hitRatePct, "number");
+    const favTop = await call("GET", "/admin/favorites-top", undefined, adminToken);
+    check("favorites-top 200", favTop.status, 200);
+    check("收藏榜含扇出赛", (favTop.data?.data?.items ?? []).some((r) => r.tournamentId === sseTourId), true);
+
+    // 清理：取消收藏 → 删赛 → 删用户。
+    const favOff = await call("PUT", `/tournaments/${sseTourId}/favorite`, { favorited: false }, tokenE);
+    check("取消收藏", favOff.status, 200);
+    const favList2 = await call("GET", "/me/favorites", undefined, tokenE);
+    check("收藏列表清空", favList2.data?.data?.items?.length, 0);
+    // 删赛闸门只认 draft / registering——SSE 检查把状态推到了 checkin，
+    // 删前先回 registering。
+    const backPatch = await call("PATCH", `/admin/tournaments/${sseTourId}`, { status: "registering" }, adminToken);
+    check("状态回 registering", backPatch.status, 200);
+    const delSse = await call("DELETE", `/admin/tournaments/${sseTourId}`, undefined, adminToken);
+    check("删除扇出赛", delSse.status, 204);
+    const delE = await call("DELETE", `/admin/users/${userEId}`, undefined, adminToken);
+    check("删除收藏者", delE.status, 204);
+
+  }
+
   console.log(`\n===== 结果：${pass} 通过 / ${failures.length} 失败 =====`);
   if (failures.length > 0) {
     failures.forEach((item) => console.log(`  - ${item}`));
-    process.exitCode = 1;
   }
+  // 9.8 的 SSE fetch reader 可能吊着 event loop（abort 后连接未必即关），
+  // 汇总打完强制退出——否则进程跑完不撒手。
+  process.exit(failures.length > 0 ? 1 : 0);
 }
 
 main().catch((error) => {

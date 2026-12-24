@@ -295,6 +295,9 @@ func (s *Service) RespondInvite(userID, inviteID string, accept bool) (*TeamView
 	if err := endMercenaryContractsOnJoin(s.DB, team.ID, userID); err != nil {
 		return nil, err
 	}
+	// 波 P42：入队路径此前零详情失效——tdetail2 键（2s TTL）里队长视角的
+	// 名单快照最长旧 2 秒，memberCount 停在旧数（api-e2e 波 P42 抓出来）。
+	s.InvalidateTeams(team.ID)
 	// 波 P6：接受后给队长发一条铃铛——不然队长得自己刷名单才知道进了人。
 	if captainID := s.teamCaptainID(team.ID); captainID != "" {
 		var member model.User

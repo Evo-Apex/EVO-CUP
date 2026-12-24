@@ -329,6 +329,55 @@ func (c *Cache) Delete(ctx context.Context, keys ...string) {
 	c.noteSuccess()
 }
 
+// DeletePrefix 删除前缀下的全部键（本地 + Redis）。
+//
+// 什么时候用：键尾挂了动态段、失效侧列不全尾巴的时候。波 P35 把 viewerID
+// 拼进战队详情键（tdetail2:{id}:{viewer}），而 InvalidateTeams 还在删精确键
+// tdetail2:{id}——viewer 级键一个都删不掉，队长改简介、队员入队之后读者
+// 最长还会看 2 秒旧载荷（api-e2e 波 P42 抓出来的回归）。
+//
+// Redis 侧 SCAN MATCH 分批删；战队详情这类小命名空间一两个键，
+// 每批 64 个足够。Bump 管不到它——详情键是裸键，不嵌命名空间版本号。
+func (c *Cache) DeletePrefix(ctx context.Context, prefix string) {
+	if c == nil || prefix == "" {
+		return
+	}
+	c.local.dropPrefix(prefix)
+	if !c.Enabled() {
+		return
+	}
+	opCtx, cancel := context.WithTimeout(ctx, c.opTimeout)
+	defer cancel()
+	batch := make([]string, 0, 64)
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		full := make([]string, 0, len(batch))
+		for _, key := range batch {
+			full = append(full, c.prefix+key)
+		}
+		c.local.delete(batch...)
+		if err := c.rdb.Del(opCtx, full...).Err(); err != nil {
+			c.noteFailure()
+		} else {
+			c.noteSuccess()
+		}
+		batch = batch[:0]
+	}
+	iter := c.rdb.Scan(opCtx, 0, c.prefix+prefix+"*", 200).Iterator()
+	for iter.Next(opCtx) {
+		batch = append(batch, strings.TrimPrefix(iter.Val(), c.prefix))
+		if len(batch) >= cap(batch) {
+			flush()
+		}
+	}
+	if err := iter.Err(); err != nil {
+		c.noteFailure()
+	}
+	flush()
+}
+
 // Version 读取命名空间当前版本号，本地缓存同一份 200ms。
 // 读不到（Redis 故障）时返回空串，调用方照常拼 key，后续 Get/Set 也会失败并回落数据库。
 func (c *Cache) Version(ctx context.Context, namespace string) string {
@@ -507,7 +556,9 @@ func (s *Service) InvalidateTeams(teamID string) {
 		if s.Cache != nil {
 			s.Cache.local.dropPrefix(cacheNSTeams + ":")
 			if teamID != "" {
-				s.Cache.local.delete(cacheNSTeamDetail + ":" + teamID)
+				// 尾冒号是关键：viewer 级键是 tdetail2:{id}:{viewer}，
+				// 删到 teamID 为止会连兄弟战队的前缀一起误伤。
+				s.Cache.local.dropPrefix(cacheNSTeamDetail + ":" + teamID + ":")
 			}
 		}
 		return
@@ -516,7 +567,9 @@ func (s *Service) InvalidateTeams(teamID string) {
 	// 首页三个大数字里有战队数——建队/退队顺带失效（Bump 便宜）。
 	s.Cache.Bump(s.ctx(), cacheNSSiteStats)
 	if teamID != "" {
-		s.Cache.Delete(s.ctx(), cacheNSTeamDetail+":"+teamID)
+		// 波 P42 修：P35 之后详情键带 viewerID 尾段，精确 Delete 删不掉
+		// viewer 级键——改前缀删（见 DeletePrefix 注释）。
+		s.Cache.DeletePrefix(s.ctx(), cacheNSTeamDetail+":"+teamID+":")
 	}
 }
 

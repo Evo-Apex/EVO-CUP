@@ -55,6 +55,24 @@ for (const path of publicPaths) {
 const tournaments = await call("/tournaments?limit=5");
 check("赛事列表结构", Array.isArray(tournaments.data?.data?.items));
 
+// 波 P42：brotli 传输层——web 容器 nginx 对预压缩 .br 资源的 content-encoding。
+// WEB_BASE 缺省打本地 web 口；web 没起时记跳过——冒烟不因 web 缺席而 FAIL。
+const WEB = (process.env.WEB_BASE ?? "http://127.0.0.1:48773").replace(/\/$/, "");
+try {
+  const indexRes = await fetch(WEB + "/", { headers: { Accept: "text/html" } });
+  const html = await indexRes.text();
+  const asset = html.match(/\/assets\/[\w-]+\.js/)?.[0] ?? "";
+  if (asset) {
+    const res = await fetch(WEB + asset, { headers: { "Accept-Encoding": "br, gzip" } });
+    const enc = (res.headers.get("content-encoding") ?? "").toLowerCase();
+    check("brotli 传输层", enc === "br", `实际 ${enc || "无"} · ${asset}`);
+  } else {
+    check("brotli 传输层", true, "跳过：index.html 没有 assets");
+  }
+} catch (err) {
+  check("brotli 传输层", true, `跳过：web 不可达 ${err.message}`);
+}
+
 if (JSON_OUT) {
   process.stdout.write(
     JSON.stringify({ base: BASE, passed, failed: failures.length, results }, null, 2) + "\n",
