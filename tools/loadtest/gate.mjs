@@ -28,6 +28,9 @@ const GATE_P99_BCRYPT = Number(process.env.GATE_P99_BCRYPT || 2500); // bcrypt �
 const GATE_ERR_RATE = Number(process.env.GATE_ERR_RATE || 0.01);
 const GATE_REGRESS_PCT = Number(process.env.GATE_REGRESS_PCT || 0.30);
 const GATE_REGRESS_RPS_PCT = Number(process.env.GATE_REGRESS_RPS_PCT || 0.25);
+// 波 P61：429 容忍名单——单 IP 压生产时限流器（120/min/IP）必然开炮，
+// 429 是「限流在工作」不是故障。GATE_TOLERATE_STATUS=429,503 CSV。
+const TOLERATE = new Set((process.env.GATE_TOLERATE_STATUS || '').split(',').map(s => s.trim()).filter(Boolean));
 
 const argv = process.argv.slice(2);
 const setBaseline = argv.includes('--set-baseline');
@@ -62,7 +65,14 @@ const table = [];
 const failures = [];
 for (const r of picked) {
   const p99Gate = r.name.includes('login') ? GATE_P99_BCRYPT : GATE_P99_MS;
-  const errCount = (r.errors || 0) + (r.non2xx || 0) + (r.timeouts || 0);
+  // 波 P61：容忍名单内的状态码（如 429）从错误率里扣——单 IP 压生产时
+  // 限流器必然开炮，429 是「限流在工作」不是故障。statusDist 键是字符串。
+  let tolerated = 0;
+  for (const st of TOLERATE) {
+    const c = r.statusDist && r.statusDist[st] ? (r.statusDist[st].count || 0) : 0;
+    tolerated += c;
+  }
+  const errCount = (r.errors || 0) + Math.max(0, (r.non2xx || 0) - tolerated) + (r.timeouts || 0);
   const errRate = r.total > 0 ? errCount / r.total : 1;
   const fails = [];
   if (r.p99 != null && r.p99 > p99Gate) fails.push(`p99 ${r.p99}ms > ${p99Gate}ms`);

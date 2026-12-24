@@ -15,6 +15,9 @@ const WEB = process.env.WEB_BASE || 'http://127.0.0.1:48773';
 const OUTDIR = ROOT + '/.tmp/loadtest/results';
 const OUTFILE = OUTDIR + '/battery.json';
 const FILTER = process.argv.slice(2);
+// 波 P61：连接数缩放——生产是共享 host（宝塔 + nginx），单 IP 洪水连接数
+// 要收敛；本地 perf 栈默认 1.0 不缩。
+const CONN_SCALE = Number(process.env.LT_CONN_SCALE || 1);
 
 function runAC(args) {
   const out = execFileSync(process.execPath, [AC_JS, ...args], {
@@ -54,7 +57,7 @@ const scenarios = [
 const picked = FILTER.length ? scenarios.filter(s => FILTER.some(f => s.name.includes(f))) : scenarios;
 
 function runOne(s, duration) {
-  const args = ['-c', String(s.c), '-d', String(duration), '-j', '-m', s.m || 'GET'];
+  const args = ['-c', String(Math.max(1, Math.round(s.c * CONN_SCALE))), '-d', String(duration), '-j', '-m', s.m || 'GET'];
   for (const [k, v] of Object.entries(s.headers || {})) args.push('-H', `${k}: ${v}`);
   if (s.body) args.push('-b', s.body);
   args.push(s.url);

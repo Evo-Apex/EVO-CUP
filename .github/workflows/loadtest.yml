@@ -20,6 +20,14 @@ on:
         description: "每场景秒数（battery 内置 30s + 5s 预热）"
         required: false
         default: "30"
+      conn_scale:
+        description: "连接数缩放（生产共享 host 建议 0.25）"
+        required: false
+        default: "0.25"
+      tolerate_status:
+        description: "错误率容忍状态码 CSV（429=限流在工作）"
+        required: false
+        default: "429"
 
 jobs:
   gate:
@@ -63,9 +71,12 @@ jobs:
           WEB_JS: placeholder.js
           LT_LOGIN_USER: ${{ secrets.LOADTEST_LOGIN_USER }}
           LT_LOGIN_PASS: ${{ secrets.LOADTEST_LOGIN_PASS }}
+          LT_CONN_SCALE: ${{ inputs.conn_scale }}
         run: node tools/loadtest/battery.mjs ${{ inputs.scenarios }}
 
       - name: 双门判定（无 baseline → 回归门自动跳过，只跑绝对门）
+        env:
+          GATE_TOLERATE_STATUS: ${{ inputs.tolerate_status }}
         run: node tools/loadtest/gate.mjs ${{ inputs.scenarios }}
 
       - name: 上传电池结果
