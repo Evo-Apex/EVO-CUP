@@ -5,6 +5,13 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.13.9 — 后端测试进 CI 闸门（2026-12-25）
+
+- release.yml 加 backend-test job：PG16 service + go test ./...，api/web 双闸门。
+- 修 Notification.TournamentID 空串 22P02（default:null 零值省略）——plain Notify 生产级潜伏案。
+- 修 shipping 测试缺 user_permissions 表（fixture tables 补一行）。
+- 全量 11 包全绿。
+
 ## v35.13.8 — 触达历史双落点（2026-12-25）
 
 - EditTournamentDialog 表单顶部折叠「触达历史」按钮，复用 ReachHistoryPanel。

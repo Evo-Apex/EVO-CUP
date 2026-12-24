@@ -79,13 +79,51 @@ jobs:
           go test ./internal/updateclient/ -run "TestSignGoldenVectors|TestContract"
 
   # ------------------------------------------------------------------
+  # 后端测试（波 P69：全套件进 CI 闸门——P63 的 tournament_id 空串 22P02
+  # 与 shipping 测试缺 user_permissions 表都是本地跑才现形的，CI 从此兜住）
+  # ------------------------------------------------------------------
+  backend-test:
+    name: 后端测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: apex
+          POSTGRES_PASSWORD: apex
+          POSTGRES_DB: apexnexus_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: go test（后端全套件：PG service + 隔离 schema）
+        working-directory: backend
+        env:
+          SHOP_TEST_DATABASE_URL: postgres://apex:apex@localhost:5432/apexnexus_test?sslmode=disable
+        run: go test ./... -count=1
+
+  # ------------------------------------------------------------------
   # API 镜像
   # ------------------------------------------------------------------
   api:
     name: 构建 API 镜像
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [updater-test]
+    needs: [updater-test, backend-test]
     outputs:
       imageid: ${{ steps.build.outputs.imageid }}
       digest: ${{ steps.build.outputs.digest }}
@@ -158,7 +196,7 @@ jobs:
     name: 构建 Web 镜像
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [updater-test]
+    needs: [updater-test, backend-test]
     outputs:
       imageid: ${{ steps.build.outputs.imageid }}
       digest: ${{ steps.build.outputs.digest }}

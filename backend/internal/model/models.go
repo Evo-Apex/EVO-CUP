@@ -784,17 +784,19 @@ type MatchLegendPick struct {
 // Notification 是站内通知：报名/候补/判负/结算等关键节点写给队长看的一条消息。
 // 只保留最近记录即可，历史通知不做归档。
 type Notification struct {
-	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
-	UserID    string    `gorm:"type:uuid;index;not null;index:idx_notifications_user_created,priority:1" json:"userId"`
-	Type      string    `gorm:"size:32;not null" json:"type"`
-	Title     string    `gorm:"size:120;not null" json:"title"`
-	Body      string    `gorm:"size:280" json:"body"`
-	Link      string    `gorm:"size:256" json:"link"`
+	ID     string `gorm:"type:uuid;primaryKey" json:"id"`
+	UserID string `gorm:"type:uuid;index;not null;index:idx_notifications_user_created,priority:1" json:"userId"`
+	Type   string `gorm:"size:32;not null" json:"type"`
+	Title  string `gorm:"size:120;not null" json:"title"`
+	Body   string `gorm:"size:280" json:"body"`
+	Link   string `gorm:"size:256" json:"link"`
 	// TournamentID（波 P63）：触达历史——收藏三档触达挂赛事 id，组织者端按此列查。
-	// 可空：其余通知（报名/审核/申诉/EP…）不挂赛事。
-	TournamentID string    `gorm:"type:uuid;index:idx_notifications_tournament" json:"tournamentId"`
-	IsRead    bool      `gorm:"not null;default:false;index:idx_notifications_user_created,priority:2" json:"isRead"`
-	CreatedAt time.Time `json:"createdAt" gorm:"index:idx_notifications_user_created,priority:3 sort:desc"`
+	// 可空：其余通知（报名/审核/申诉/EP…）不挂赛事。default:null 让 GORM 在
+	// 零值时省略该列出 INSERT（落 NULL）——plain Notify 的空串进 UUID 列会撞
+	// 22P02（P69 实锤：test 库出列后 ShopEPDeletionGuard / ShopHTTPPostgres 连锁挂）。
+	TournamentID string    `gorm:"type:uuid;index:idx_notifications_tournament;default:null" json:"tournamentId"`
+	IsRead       bool      `gorm:"not null;default:false;index:idx_notifications_user_created,priority:2" json:"isRead"`
+	CreatedAt    time.Time `json:"createdAt" gorm:"index:idx_notifications_user_created,priority:3 sort:desc"`
 }
 
 // 波 P35 性能索引（0041_perf_indexes.sql 同步）：

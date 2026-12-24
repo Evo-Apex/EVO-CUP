@@ -62,7 +62,10 @@ func shopTestDatabase(t *testing.T, fromSQL bool) *gorm.DB {
 	if err := db.Raw("SELECT current_schema()").Scan(&current).Error; err != nil || current != name {
 		t.Fatal("未进入隔离 schema")
 	}
-	tables := append(model.EPModels(), &model.User{}, &model.Notification{}, &model.AuditLog{})
+	// UserPermission（波 P69 补）：shipping 两案 grantShop 要 user_permissions 表，
+	// 它出自 0014_user_permissions.sql——0040_shop.sql 和 ShopModels() 都不含它，
+	// 隔离 schema 里两条分支都建不出来，grantShop 必撞 42P01。
+	tables := append(model.EPModels(), &model.User{}, &model.Notification{}, &model.AuditLog{}, &model.UserPermission{})
 	if err := db.AutoMigrate(tables...); err != nil {
 		t.Fatal(err)
 	}
