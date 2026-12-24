@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.14.8 — vitest 第四扩（2026-12-25）
+
+- brand.test.ts：皮肤→品牌映射 + 注册表回落（5 断言）。
+- seo.test.ts：路径规范化/绝对 URL/canonical/截断/私密路由（18 断言）。
+- 前端单测 52 → 75 断言，7 文件。
+
 ## v35.14.7 — 赛程视图（2026-12-25）
 
 - MatchSchedule：赛事详情新「赛程」tab——进度总览卡 + 每局网格卡。
