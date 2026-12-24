@@ -8,14 +8,21 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/service"
 )
 
-// roleHandler 是「角色定义」的只读入口：列表。
+// roleHandler 是「角色定义」的入口：列表、详情、模板、写面。
 //
-// EVO 剥除记录：原文件还挂着自建角色的写面（POST/PATCH/DELETE /roles、
-// 角色详情、role-templates 预设、整矩阵保存/重置），连同「权限矩阵」页
-// 一起剥除。只剩 GET /api/admin/roles 这条读面：用户页的角色下拉
-// 靠它带出运营自建角色（主播 / 合作方等），不能跟着写面一起删。
+// EVO 剥除记录（波 P34 修复注）：合并主线时这批方法随 EVO 树被剥过一轮，
+// 1521302 回灌了大半；波 P34 对照 8199f6b 逐方法补齐（templates 是最后
+// 一条漏网的）。路由注册见 router.go 的权限矩阵管理面段落。
 type roleHandler struct {
 	svc *service.Service
+}
+
+// templates 返回三套「新建角色」的只读预设：GET /api/admin/role-templates
+// → {items:[{key,label,description,base,permissions}]}。
+// 波 P34 修复回灌：EVO 合并把方法连同路由一起剥了，前端有兜底字典所以
+// 页面没炸，但兜底永远比接口旧——补回接口，兜底留作旧环境兼容。
+func (h *roleHandler) templates(c *gin.Context) {
+	respondOK(c, http.StatusOK, gin.H{"items": service.RoleTemplates()})
 }
 
 // list 返回全部角色：GET /api/admin/roles → {items}

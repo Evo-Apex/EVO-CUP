@@ -389,6 +389,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 角色定义只读：内置五级 + 运营自建（用户页的角色选项靠它）。
 	// EVO 剥除：建/改/删与角色抽屉随「权限矩阵」页一起下线，只留列表读面。
 	admin.GET("/roles", roles.list)
+	admin.GET("/role-templates", roles.templates)
 	// 回灌(2026-12-17)：93ca3e8 合并丢的四条——权限页角色抽屉靠 GET/:key 拿
 	// RoleDetailView（404 案根），建/改/删是自建角色的写面。
 	admin.POST("/roles", roles.create)
@@ -464,9 +465,21 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 按人覆盖（GET/PUT/DELETE /admin/users/:id/permissions）与角色写面
 	// （PUT/DELETE /admin/roles/:key/permissions）随「权限矩阵」「管理员」
 	// 两页一起下线。/api/me/permissions 读面与 GET /api/admin/roles 保留。
-
+	//
 	// EVO 增量合并（2026-12-23）：10 条 /api/admin/chat/* 聊天治理路由随 PR#11
 	// 下线（完整备份 legacy/chat-backup/）；权限矩阵管理面保留 main 的三组路由。
+	//
+	// 波 P34 修复（2026-12-24）：上面两行是 789980f「合并主线」时写下的意图，
+	// 但七条注册行随 EVO 树取胜被吃掉——权限矩阵页 GET /admin/permissions 404、
+	// 用户页按人覆盖抽屉与角色写面全部断线（handler 方法一直活着，死的只是
+	// 路由）。7899f6b → 1521302 回灌过一次，这里第二次补齐：
+	admin.GET("/permissions", permissions.matrix)
+	admin.PATCH("/permissions", permissions.update)
+	admin.GET("/users/:id/permissions", permissions.userPermsDetail)
+	admin.PUT("/users/:id/permissions", permissions.userPermsSet)
+	admin.DELETE("/users/:id/permissions", permissions.userPermsReset)
+	admin.PUT("/roles/:key/permissions", roles.setPermissions)
+	admin.DELETE("/roles/:key/permissions", roles.resetPermissions)
 
 	return router
 }
