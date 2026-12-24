@@ -5,6 +5,13 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.12.5 — 压测门：battery 双门判定 + 基线回归（2026-12-25）
+
+- `tools/loadtest/gate.mjs`：读 battery.json 双门判定——绝对阈值（p99/错误率，bcrypt 单独放宽）+ 基线回归（p99 涨 30% / rps 跌 25% 判 FAIL），exit 0/1 可进 CI。
+- `--set-baseline` 落基线；无基线时回归门跳过。
+- tools/loadtest/README.md：前置、用法、门规则表、基线纪律（基线是尺子不是数据，换环境必须重落）。
+- 真机首跑（本地栈子集）：health 17164 rps / p99 16ms，list 3425 rps / p99 102ms，bcrypt 430 rps / p99 445ms——双门 PASS。
+
 ## v35.12.4 — 收藏触达第二档：开赛时间变更（2026-12-25）
 
 - 已发布赛事改开赛时间 → 收藏者收 `favorite_time_changed` 站内通知，正文带新旧两个北京时间；取消/同值/发布首转不重复打扰。
