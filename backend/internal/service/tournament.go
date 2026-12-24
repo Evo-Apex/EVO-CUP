@@ -3836,6 +3836,10 @@ func (s *Service) ZeroTeamMatchResult(actor *model.User, matchID, teamID string)
 		return nil, err
 	}
 	s.publish(t.ID, "standings", standings)
+	// 波 P81：置零广播——对局卡分数实时归零（与录分同一口径）。
+	if views, err := s.buildMatchViews([]model.Match{match}); err == nil && len(views) > 0 {
+		s.publish(t.ID, "match", views[0])
+	}
 
 	// 判负通知只发给队长：队员看到的是积分榜，队长才需要知道「这是判罚，不是漏录」。
 	// 通知失败由 notify 静默兜底，不能影响判罚本身。

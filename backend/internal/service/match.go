@@ -291,6 +291,11 @@ func (s *Service) SubmitResults(adminID, matchID string, inputs []ResultInput) (
 	}
 
 	s.publish(t.ID, "standings", standings)
+	// 波 P81：match 事件广播——录分后赛程/对局战绩 tab 实时刷新
+	//（此前只广播 standings，对局卡要等手动重取才换成绩）。
+	if views, err := s.buildMatchViews([]model.Match{match}); err == nil && len(views) > 0 {
+		s.publish(t.ID, "match", views[0])
+	}
 	if finished {
 		if view, _, err := s.TournamentDetail(t.ID, adminID); err == nil {
 			s.publishTournamentEvent(t.ID, "tournament", view)
@@ -327,6 +332,9 @@ func (s *Service) DeleteMatch(adminID, matchID string) error {
 	})
 	if err == nil {
 		s.InvalidateTournaments(match.TournamentID)
+		// 波 P81：删除广播——前端 handleMatch 不看载荷直接 invalidate qk.matches，
+		// 赛程 tab 实时摘掉对局卡。
+		s.publish(match.TournamentID, "match", map[string]any{"deleted": true, "id": match.ID})
 	}
 	return err
 }

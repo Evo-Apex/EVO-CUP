@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.1 — match 事件广播补全（2026-12-25）
+
+- SubmitResults / ZeroTeamMatchResult / DeleteMatch 补发 match 事件。
+- 录分、置零、删局后赛程 tab 实时刷新（此前只有 standings 广播）。
+- CSV 导入走 SubmitResults 自动覆盖；活体探针 match ×2 验证。
+
 ## v35.15.0 — 观战人数（2026-12-25）
 
 - Hub.ChannelSubscribers 单频道计数；TournamentView.viewers（列表+详情）。
