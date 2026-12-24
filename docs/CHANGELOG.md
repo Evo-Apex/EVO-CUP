@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.12.9 — 缓存键形审计 + 台账（2026-12-25）
+
+- docs/CACHE_KEYS.md：十个键族读侧×失效侧全量对账台账。结论：版本 Bump 系免疫键形错配，nlist 是唯一错配（P58 已修），tdetail2 P42 修同族。
+- cache_key_test.go：键形回归测试，钉死 P58 同款错配不再犯。
+
 ## v35.12.8 — 套件触达三档 + 通知列表缓存失效修复（2026-12-25）
 
 - api-e2e 9.9 段：发布/改期/取消三档通知全链路断言（type + body + link），286 → 302 条。
