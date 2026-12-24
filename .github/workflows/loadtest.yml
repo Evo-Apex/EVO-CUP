@@ -28,6 +28,10 @@ on:
         description: "错误率容忍状态码 CSV（429=限流在工作）"
         required: false
         default: "429"
+      capture503:
+        description: "503 取证（50 并发 curl 抓第一具非 200 尸体）"
+        required: false
+        default: "false"
 
 jobs:
   gate:
@@ -78,6 +82,26 @@ jobs:
         env:
           GATE_TOLERATE_STATUS: ${{ inputs.tolerate_status }}
         run: node tools/loadtest/gate.mjs ${{ inputs.scenarios }}
+
+      - name: 503 取证（capture503=true 时：50 并发 curl 抓第一具非 200 尸体）
+        if: inputs.capture503 == 'true'
+        run: |
+          mkdir -p /tmp/p62
+          for i in $(seq 1 50); do
+            curl -s -D "/tmp/p62/h$i" -o "/tmp/p62/b$i" --max-time 20 "${{ inputs.api_base }}/api/tournaments" &
+          done
+          wait
+          for i in $(seq 1 50); do
+            code=$(head -1 "/tmp/p62/h$i" | awk '{print $2}')
+            if [ -n "$code" ] && [ "$code" != "200" ]; then
+              echo "=== 尸体 #$i: $code ==="
+              cat "/tmp/p62/h$i"
+              echo "=== body 前 600B ==="
+              head -c 600 "/tmp/p62/b$i"
+              echo
+              break
+            fi
+          done
 
       - name: 上传电池结果
         if: always()
