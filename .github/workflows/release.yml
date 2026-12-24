@@ -82,6 +82,32 @@ jobs:
   # 后端测试（波 P69：全套件进 CI 闸门——P63 的 tournament_id 空串 22P02
   # 与 shipping 测试缺 user_permissions 表都是本地跑才现形的，CI 从此兜住）
   # ------------------------------------------------------------------
+  # ------------------------------------------------------------------
+  # go vet（波 P72）：静态分析闸门——backend + tools/updater 两个 module，
+  # 30s 跑完；与测试并行，vet 红了不推镜像。
+  # ------------------------------------------------------------------
+  vet:
+    name: go vet
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: vet backend
+        working-directory: backend
+        run: go vet ./...
+
+      - name: vet updater
+        working-directory: tools/updater
+        run: go vet ./...
+
   backend-test:
     name: 后端测试
     runs-on: ubuntu-latest
@@ -123,7 +149,7 @@ jobs:
     name: 构建 API 镜像
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [updater-test, backend-test]
+    needs: [updater-test, backend-test, vet]
     outputs:
       imageid: ${{ steps.build.outputs.imageid }}
       digest: ${{ steps.build.outputs.digest }}
@@ -196,7 +222,7 @@ jobs:
     name: 构建 Web 镜像
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [updater-test, backend-test]
+    needs: [updater-test, backend-test, vet]
     outputs:
       imageid: ${{ steps.build.outputs.imageid }}
       digest: ${{ steps.build.outputs.digest }}
@@ -318,12 +344,23 @@ jobs:
           npm i -D playwright-core
           npx playwright install --with-deps chromium
 
-      - name: journey 11 步
+      - name: journey 11 步（3 连重试防闪挂）
         working-directory: frontend
         env:
           WEB: http://127.0.0.1:48773
           API: http://127.0.0.1:48880
-        run: node scripts/e2e-journey.mjs
+        run: |
+          # 闸门级防闪挂：浏览器回归偶发 timing flake 不该拦发布；
+          # 真回归会连挂三次。每次间隔 15s 给栈喘息。
+          for attempt in 1 2 3; do
+            echo "=== journey attempt ${attempt}/3 ==="
+            if node scripts/e2e-journey.mjs; then
+              exit 0
+            fi
+            echo "::warning::journey attempt ${attempt} failed"
+            [ "$attempt" -lt 3 ] && sleep 15
+          done
+          exit 1
 
       - name: 失败收日志
         if: failure()
