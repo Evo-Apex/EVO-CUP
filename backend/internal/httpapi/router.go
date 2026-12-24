@@ -272,6 +272,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 通知中心（需登录）
 	notifications := api.Group("/notifications", authRequired(svc))
 	notifications.GET("", notices.list)
+	// 波 P36：当前用户 SSE 通道（通知实时推送），60s 轮询降级为兜底。
+	api.GET("/me/stream", authRequired(svc), notices.stream)
 	notifications.POST("/read-all", notices.markAllRead)
 	notifications.POST("/:id/read", notices.markRead)
 

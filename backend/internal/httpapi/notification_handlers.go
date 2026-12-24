@@ -1,16 +1,21 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/YtMour/ApexNexus/backend/internal/events"
 	"github.com/YtMour/ApexNexus/backend/internal/service"
 )
 
 // notificationHandler 暴露站内通知与审计日志读取。
 type notificationHandler struct {
 	svc *service.Service
+	// streamGuard 是 SSE 连接配额（波 P36，与赛事流同款）。零值可用。
+	streamGuard streamGuard
 }
 
 // list 返回当前用户最近的通知与全部未读数：GET /api/notifications?limit=20
@@ -74,4 +79,86 @@ func (h *notificationHandler) audit(c *gin.Context) {
 		return
 	}
 	respondOK(c, http.StatusOK, gin.H{"items": items})
+}
+
+// stream 是当前用户的 SSE 通道：GET /api/me/stream（波 P36 通知推送）。
+//
+// 设计：复用赛事 SSE 的同一套 Hub / streamGuard / 心跳——频道键按用户
+// 分（events.UserChannelKey），Service.Notify 落库后 publishUser 推
+// "notification" 事件。前端的 60s 轮询保留为兜底：SSE 断开时
+// EventSource 自动重连，重连间隙轮询补洞。
+//
+// 配额：streamGuard 以 "user" 为槽位键——单用户全部标签页共享 5 条
+// 上限（浏览器同域连接数本来就少）；单 IP 对 "user" 槽同样 5 条，
+// NAT 后多用户共享时挤占的是同一池，够用且防扫描。
+func (h *notificationHandler) stream(c *gin.Context) {
+	user := currentUser(c)
+	if user == nil {
+		respondError(c, service.Unauthorized("请先登录"))
+		return
+	}
+
+	token, ok := h.streamGuard.acquire("user", c.ClientIP())
+	if !ok {
+		respondError(c, service.E(http.StatusTooManyRequests, "sse_quota",
+			"实时通知连接数已达上限（单 IP 最多 %d 条），请稍后再试", streamMaxPerIP))
+		return
+	}
+	defer h.streamGuard.release(token)
+
+	flusher, ok := c.Writer.(http.Flusher)
+	if !ok {
+		respondError(c, service.E(http.StatusInternalServerError, "sse_unsupported", "当前环境不支持 SSE"))
+		return
+	}
+
+	header := c.Writer.Header()
+	header.Set("Content-Type", "text/event-stream; charset=utf-8")
+	header.Set("Cache-Control", "no-cache")
+	header.Set("Connection", "keep-alive")
+	header.Set("X-Accel-Buffering", "no")
+	c.Writer.WriteHeader(http.StatusOK)
+	_, _ = c.Writer.WriteString("retry: 3000\n\n")
+
+	ch, cancel := h.svc.Hub.Subscribe(events.UserChannelKey(user.ID))
+	defer cancel()
+
+	// 开流先补一帧当前未读数：断线重连/刚登录的浏览器不用等下一条通知
+	// 才知道红点数。
+	if list, err := h.svc.Notifications(user.ID, 1); err == nil && list != nil {
+		if payload, err := json.Marshal(gin.H{"unread": list.Unread}); err == nil {
+			_, _ = c.Writer.WriteString("event: notification_count\n")
+			_, _ = c.Writer.WriteString("data: " + string(payload) + "\n\n")
+			flusher.Flush()
+		}
+	}
+
+	heartbeat := time.NewTicker(20 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-c.Request.Context().Done():
+			return
+		case event, ok := <-ch:
+			if !ok {
+				return
+			}
+			payload, err := json.Marshal(event.Data)
+			if err != nil {
+				continue
+			}
+			if _, err := c.Writer.WriteString("event: " + event.Type + "\n"); err != nil {
+				return
+			}
+			if _, err := c.Writer.WriteString("data: " + string(payload) + "\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-heartbeat.C:
+			if _, err := c.Writer.WriteString(": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
 }

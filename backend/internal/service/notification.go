@@ -77,6 +77,9 @@ func (s *Service) Notify(userID, notifType, title, body, link string) error {
 	}
 	// 波 P35：新通知落库即失效未读数/列表缓存。
 	s.InvalidateNotifications(userID)
+	// 波 P36：SSE 实时推送——挂着 /api/me/stream 的浏览器秒级收到红点，
+	// 60s 轮询退化为兜底（SSE 断开时 EventSource 自动重连）。
+	s.publishUser(userID, "notification", entry)
 	return nil
 }
 

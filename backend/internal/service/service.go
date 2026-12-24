@@ -61,6 +61,13 @@ func (s *Service) publish(tournamentID, eventType string, payload any) {
 	}
 }
 
+// publishUser 把事件推给某用户的全部 SSE 连接（波 P36 通知推送）。
+func (s *Service) publishUser(userID, eventType string, payload any) {
+	if s.Hub != nil {
+		s.Hub.PublishUser(userID, eventType, payload)
+	}
+}
+
 // TeamBrief 是赛事/积分榜中展示队伍所需的最小信息。
 type TeamBrief struct {
 	ID      string `json:"id"`

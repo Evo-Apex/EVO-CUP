@@ -55,8 +55,61 @@ function typeAccent(type: string): string {
 }
 
 /**
+ * 波 P36：SSE 通知推送 hook。/api/me/stream 开着时红点与列表秒级更新，
+ * 60s 轮询保留为兜底（SSE 断开 → EventSource 自动重连，间隙由轮询补洞；
+ * 重连成功也不关轮询——成本已被后端 10s 未读数缓存挡住）。
+ *
+ * 两类事件：
+ * - notification：整条通知落库推送（id/type/title/body/link）——直接
+ *   unshift 进列表缓存 + 未读数 +1（本地推算，下一条通知的权威数会修正）。
+ * - notification_count：开流/重连时后端补的权威未读数——直接覆盖。
+ */
+function useNotificationStream(enabled: boolean) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!enabled) return;
+    if (typeof window === "undefined" || typeof EventSource === "undefined") return;
+
+    const source = new EventSource("/api/me/stream");
+    const handleCount = (event: Event) => {
+      try {
+        const data = JSON.parse((event as MessageEvent<string>).data) as { unread?: number };
+        if (typeof data.unread === "number") {
+          queryClient.setQueryData<NotificationList | undefined>(qk.notifications(), (prev) =>
+            prev ? { ...prev, unread: data.unread as number } : prev,
+          );
+        }
+      } catch {
+        // 坏帧忽略，轮询兜底。
+      }
+    };
+    const handleNotification = (event: Event) => {
+      try {
+        const item = JSON.parse((event as MessageEvent<string>).data) as Notification;
+        if (!item || !item.id) return;
+        queryClient.setQueryData<NotificationList | undefined>(qk.notifications(), (prev) => {
+          if (!prev) return prev;
+          if (prev.items.some((n) => n.id === item.id)) return prev;
+          return { ...prev, items: [item, ...prev.items].slice(0, NOTIFICATION_LIMIT), unread: prev.unread + 1 };
+        });
+      } catch {
+        // 坏帧忽略。
+      }
+    };
+    source.addEventListener("notification_count", handleCount);
+    source.addEventListener("notification", handleNotification);
+    return () => {
+      source.removeEventListener("notification_count", handleCount);
+      source.removeEventListener("notification", handleNotification);
+      source.close();
+    };
+  }, [enabled, queryClient]);
+}
+
+/**
  * NotificationBell：顶栏铃铛 + 未读角标 + 下拉通知列表。
- * 每 30 秒轮询一次；点击条目标记已读并跳到 link，底部可一键全部已读。
+ * 波 P36：SSE 实时推送优先，60 秒轮询兜底；点击条目标记已读并跳到 link，
+ * 底部可一键全部已读。
  */
 export function NotificationBell() {
   const navigate = useNavigate();
@@ -67,6 +120,8 @@ export function NotificationBell() {
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   const signedIn = Boolean(token && user);
+
+  useNotificationStream(signedIn);
 
   const listQuery = useQuery({
     queryKey: qk.notifications(),

@@ -71,6 +71,23 @@ func (h *Hub) Publish(tournamentID, eventType string, payload any) {
 	}
 }
 
+// UserChannelKey 把用户 ID 折成 SSE 频道键。波 P36：通知推送复用同一
+// 条 Hub——频道键本就是 string，赛事频道用赛事 ID 原样，用户频道加
+// "user:" 前缀区分命名空间。
+const UserChannelPrefix = "user:"
+
+// UserChannelKey 返回某用户的 SSE 频道键。
+func UserChannelKey(userID string) string { return UserChannelPrefix + userID }
+
+// PublishUser 向某用户的全部 SSE 连接推送事件（波 P36 通知推送）。
+// 赛事频道键不会以 "user:" 开头（赛事是 UUID），两个命名空间天然隔离。
+func (h *Hub) PublishUser(userID, eventType string, payload any) {
+	if userID == "" {
+		return
+	}
+	h.Publish(UserChannelKey(userID), eventType, payload)
+}
+
 // SubscriberCount 返回当前订阅数（用于健康检查）。
 func (h *Hub) SubscriberCount(tournamentID string) int {
 	h.mu.RLock()
