@@ -72,6 +72,12 @@ jobs:
           go test ./... -v 2>&1 | tail -30
           go test ./...
 
+      - name: 契约对账（updateclient ↔ Updater 真进程）
+        run: |
+          cd backend
+          go test ./internal/updateclient/ -run "TestSignGoldenVectors|TestContract" -v 2>&1 | tail -20
+          go test ./internal/updateclient/ -run "TestSignGoldenVectors|TestContract"
+
   # ------------------------------------------------------------------
   # API 镜像
   # ------------------------------------------------------------------

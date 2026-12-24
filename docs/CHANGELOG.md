@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.13.7 — updateclient ↔ Updater 契约对账（2026-12-25）
+
+- contract_test.go 两层：金向量（Updater 侧算 sig 硬编码，后端 sign() 逐字节对齐 + 缺省 jobID 走 "-"）+ 真进程 E2E（真 Updater 二进制 + 三件假件，后端 Client 打 check/apply/status/rollback 四 op）。
+- release.yml updater-test job 加契约对账步骤进 CI 闸门。
+
 ## v35.13.6 — Updater canary E2E（2026-12-25）
 
 - e2eOpts 旋钮（canary/观察窗/第 N 拍翻车/死端口）+ 三个 canary 场景：happy 两段 up / web_unhealthy 回滚 / 观察窗翻车回滚（web 不该被 up）。
