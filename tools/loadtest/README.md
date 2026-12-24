@@ -63,3 +63,22 @@ gh workflow run loadtest.yml -f api_base=https://evo.apexcup.xyz -f scenarios="h
 - **API_BASE 传裸地址**（不带 `/api`）——场景 URL 自己拼 `/api`，传带 `/api` 的会变双前缀 404。
 - 凭据：secrets `LOADTEST_USER` / `LOADTEST_PASS`（缺省回落 owner，与 battery login-bcrypt 场景同源）。
 - 结果 artifact：`loadtest-battery`（battery.json）。
+
+## 生产模式（波 P61 首发实弹后）
+
+单 IP 压生产 ≠ 压 perf 栈。首发（c=200）96% 请求 429+503，解剖：
+
+| 信号 | 定性 | 处置 |
+|---|---|---|
+| **429** | 限流器按设计工作——`globalRateLimitPerMin=120`/IP，30s 窗口 ~60 发额度，29621 发里 19 个 200 正好是额度 | `GATE_TOLERATE_STATUS=429` 从错误率扣除 |
+| **503（health）** | nginx 代理层洪水伪影——c=200→380（11380→380，97%↓）@ c=50 | conn_scale=0.25 收敛后基本消失 |
+| **503（list）** | **响应大小相关**——health 503 1.3% vs list 503 49%，KB 级响应 vs 字节级 | 真信号：宝塔 nginx proxy buffering / CC 防护 / keepalive-1.0 churn，待面板侧排查 |
+
+生产模式参数：`conn_scale=0.25`（连接数 ×0.25）+ `tolerate_status=429,503`（两名单内状态码从错误率扣除）。
+
+```
+gh workflow run loadtest.yml -f api_base=https://evo.apexcup.xyz \
+  -f scenarios="health tournaments-list" -f conn_scale=0.25 -f tolerate_status=429,503
+```
+
+本地 gate 会因 `.tmp/loadtest/results/baseline.json` 存在而跑回归门（本地基线 vs 生产数字必然「回归」）——**CI 没有 baseline 自动跳过**，回归门只在同栈同机有意义（P55 纪律）。

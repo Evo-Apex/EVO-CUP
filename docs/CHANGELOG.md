@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.13.1 — 门的生产模式（2026-12-25）
+
+- 首发实弹解剖：429=限流器按设计（120/min/IP）；503 health=洪水伪影（c=50 后 97%↓）；**503 list=响应大小相关真信号**（49%，宝塔 nginx 侧待排）。
+- battery LT_CONN_SCALE + gate GATE_TOLERATE_STATUS + workflow 入参；登录步非致命 + login 凭据 env 驱动。
+- 头表教训第二回：P60 断言死在 write 前，头表停在 v35.12.9。
+
 ## v35.13.0 — 压测门进 CI（2026-12-25）· 进位波
 
 - loadtest.yml：workflow_dispatch，battery 子集打活栈（默认生产），gate exit 码当门；结果上 artifact。
