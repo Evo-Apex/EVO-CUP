@@ -3,8 +3,8 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v35.0.1 / 随代码同步（波 P36：SSE 通知推送 + EventSource token 通道） |
-| 状态 | 生产运行（evo.apexcup.xyz，v35.0.0）；247 路由 · 53 张迁移表 · 33 权限键 |
+| 文档版本 | v35.1.0 / 随代码同步（波 P37：全站事件总线扇出 + 连接池上调） |
+| 状态 | 生产运行（evo.apexcup.xyz，v35.1.0）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
 
@@ -99,6 +99,7 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 48. 后台逐页拆包（波 P34）：AdminApp 壳 679KB→57KB，24 子页 lazyPage 独立 chunk，chunk 失败自愈重载。
 49. 性能基座（波 P35）：两层读缓存（L1 200ms / L2 Redis）覆盖赛事/战队/通知/首页统计四族热面；0041 性能索引（通知部分索引 + 名单/审计复合索引）；导航 hover 预取页面 chunk。
 50. SSE 通知推送（波 P36）：`/api/me/stream` 复用赛事 Hub（`user:` 前缀频道），Notify 落库即推；60s 轮询降级兜底；开流补发权威未读数。版本节奏升大版本（§9.1）。
+51. 全站事件总线（波 P37）：赛事状态变更扇出两路——赛事频道（观众）+ 报名用户频道（队员，含 solo 归属补漏）；前端 toast + 列表/详情缓存失效；连接池 24/8→48/16。
 
 ### 2.2 后续版本（不在 MVP）
 

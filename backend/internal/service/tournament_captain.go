@@ -226,6 +226,6 @@ func (s *Service) FinishTournamentByCaptain(actor *model.User, tournamentID stri
 	if err != nil {
 		return nil, err
 	}
-	s.publish(t.ID, "tournament", view)
+	s.publishTournamentEvent(t.ID, "tournament", view)
 	return view, nil
 }

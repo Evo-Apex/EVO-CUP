@@ -5,7 +5,7 @@ import { Bell, CheckCheck, Inbox, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { api, qk } from "@/lib/api";
-import { fromNow } from "@/lib/format";
+import { fromNow, statusLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Notification, NotificationList } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
@@ -55,16 +55,20 @@ function typeAccent(type: string): string {
 }
 
 /**
- * 波 P36：SSE 通知推送 hook。/api/me/stream 开着时红点与列表秒级更新，
+ * 波 P36：SSE 事件流 hook。/api/me/stream 开着时红点与列表秒级更新，
  * 60s 轮询保留为兜底（SSE 断开 → EventSource 自动重连，间隙由轮询补洞；
  * 重连成功也不关轮询——成本已被后端 10s 未读数缓存挡住）。
  *
- * 两类事件：
+ * 三类事件：
  * - notification：整条通知落库推送（id/type/title/body/link）——直接
  *   unshift 进列表缓存 + 未读数 +1（本地推算，下一条通知的权威数会修正）。
  * - notification_count：开流/重连时后端补的权威未读数——直接覆盖。
+ * - tournament（波 P37 全站事件总线）：报名赛事的状态变更扇出到队员——
+ *   失效赛事列表/详情缓存 + 顶栏 toast（报名选手不在详情页也知道开赛了）。
+ *   payload 形态有三种：详情视图 / {tournamentId,deleted} / 带 tournament
+ *   嵌套的视图——统一按 id 兜底链取值。
  */
-function useNotificationStream(enabled: boolean) {
+function useEventStream(enabled: boolean) {
   const queryClient = useQueryClient();
   const token = useAuthStore((state) => state.token);
   useEffect(() => {
@@ -99,11 +103,40 @@ function useNotificationStream(enabled: boolean) {
         // 坏帧忽略。
       }
     };
+    const handleTournament = (event: Event) => {
+      try {
+        const data = JSON.parse((event as MessageEvent<string>).data) as {
+          id?: string;
+          tournamentId?: string;
+          status?: string;
+          title?: string;
+          deleted?: boolean;
+          tournament?: { id?: string; status?: string; title?: string };
+        };
+        const tid = data.tournamentId ?? data.id ?? data.tournament?.id;
+        const status = data.status ?? data.tournament?.status;
+        const title = data.title ?? data.tournament?.title;
+        if (tid) {
+          // 列表键是 ["tournaments", status]——按前缀整体失效，不带精确键。
+          void queryClient.invalidateQueries({ queryKey: ["tournaments"] });
+          void queryClient.invalidateQueries({ queryKey: ["tournament", tid] });
+        }
+        if (data.deleted) {
+          toast.info(title ? `赛事「${title}」已删除` : "你报名的赛事已删除");
+        } else if (status) {
+          toast.info(`${title ? `「${title}」` : "赛事"}状态更新：${statusLabel(status)}`);
+        }
+      } catch {
+        // 坏帧忽略，轮询兜底。
+      }
+    };
     source.addEventListener("notification_count", handleCount);
     source.addEventListener("notification", handleNotification);
+    source.addEventListener("tournament", handleTournament);
     return () => {
       source.removeEventListener("notification_count", handleCount);
       source.removeEventListener("notification", handleNotification);
+      source.removeEventListener("tournament", handleTournament);
       source.close();
     };
   }, [enabled, token, queryClient]);
@@ -124,7 +157,7 @@ export function NotificationBell() {
 
   const signedIn = Boolean(token && user);
 
-  useNotificationStream(signedIn);
+  useEventStream(signedIn);
 
   const listQuery = useQuery({
     queryKey: qk.notifications(),

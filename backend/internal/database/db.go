@@ -27,8 +27,12 @@ func Open(url string) (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unwrap sql.DB: %w", err)
 	}
-	sqlDB.SetMaxOpenConns(24)
-	sqlDB.SetMaxIdleConns(8)
+	// 波 P37：24→48 / 8→16。单 api 实例 + PG 默认 max_connections=100：
+	// 48 给足突发并发（赛事列表压测 c50 时 24 偶有排队），余量留给
+	// superuser / Updater exec / 迁移会话。SSE 不占 PG 连接（订阅在
+	// 内存 Hub），扇出查询复用池内连接。
+	sqlDB.SetMaxOpenConns(48)
+	sqlDB.SetMaxIdleConns(16)
 	sqlDB.SetConnMaxLifetime(time.Hour)
 	return db, nil
 }

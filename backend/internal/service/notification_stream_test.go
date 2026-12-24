@@ -2,6 +2,7 @@ package service
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,6 +51,78 @@ func TestNotificationSSEPush(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("2s 内没收到推送")
+	}
+}
+
+// TestTournamentEventFanout 验证波 P37 扇出：publishTournamentEvent 的
+// "tournament" 类型同时推赛事频道与报名队员的用户频道。
+func TestTournamentEventFanout(t *testing.T) {
+	db := openTestPG(t)
+	svc := New(db, nil, events.NewHub(), "test")
+	suffix := uuid.NewString()[:8]
+
+	// 用户 + 单人队（Solo 队 = 报名形态之一，TeamID 指向专属队）+ 报名。
+	userID := uuid.NewString()
+	teamID := uuid.NewString()
+	tournamentID := uuid.NewString()
+	if err := db.Create(&model.User{
+		ID: userID, Username: "fanout-" + suffix, Email: userID + "@example.invalid",
+		Role: model.RolePlayer, PasswordHash: "disabled",
+	}).Error; err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if err := db.Create(&model.Team{
+		ID: teamID, Name: "fanout-" + suffix, Tag: "FN" + strings.ToUpper(suffix[:4]),
+		CaptainID: userID, SoloOwnerID: userID, InviteCode: "F" + strings.ToUpper(suffix[:7]),
+	}).Error; err != nil {
+		t.Fatalf("seed team: %v", err)
+	}
+	if err := db.Create(&model.TeamMember{ID: uuid.NewString(), TeamID: teamID, UserID: userID, Role: model.MemberCaptain}).Error; err != nil {
+		t.Fatalf("seed member: %v", err)
+	}
+	if err := db.Create(&model.Tournament{
+		ID: tournamentID, Slug: "fanout-" + suffix, Title: "扇出测试", Status: model.TStatusRegistering, CreatedBy: userID,
+	}).Error; err != nil {
+		t.Fatalf("seed tournament: %v", err)
+	}
+	if err := db.Create(&model.Registration{
+		ID: uuid.NewString(), TournamentID: tournamentID, TeamID: teamID, Status: model.RegPending,
+	}).Error; err != nil {
+		t.Fatalf("seed registration: %v", err)
+	}
+	defer func() {
+		db.Where("tournament_id = ?", tournamentID).Delete(&model.Registration{})
+		db.Delete(&model.Tournament{}, tournamentID)
+		db.Where("team_id = ?", teamID).Delete(&model.TeamMember{})
+		db.Delete(&model.Team{}, teamID)
+		db.Delete(&model.User{}, userID)
+	}()
+
+	// 挂两个频道：赛事频道 + 用户频道。
+	tCh, tCancel := svc.Hub.Subscribe(tournamentID)
+	defer tCancel()
+	uCh, uCancel := svc.Hub.Subscribe(events.UserChannelKey(userID))
+	defer uCancel()
+
+	svc.publishTournamentEvent(tournamentID, "tournament", map[string]any{"tournamentId": tournamentID, "status": "ongoing"})
+
+	// 赛事频道必收。
+	select {
+	case ev := <-tCh:
+		if ev.Type != "tournament" {
+			t.Fatalf("赛事频道 type = %q", ev.Type)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("赛事频道 2s 没收到")
+	}
+	// 用户频道也收（扇出核心断言）。
+	select {
+	case ev := <-uCh:
+		if ev.Type != "tournament" {
+			t.Fatalf("用户频道 type = %q", ev.Type)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("用户频道 2s 没收到扇出")
 	}
 }
 

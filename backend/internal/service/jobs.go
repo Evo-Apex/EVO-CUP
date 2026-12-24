@@ -116,7 +116,7 @@ func (s *Service) publishTournament(tournamentID string) {
 	if err != nil {
 		return
 	}
-	s.publish(tournamentID, "tournament", view)
+	s.publishTournamentEvent(tournamentID, "tournament", view)
 }
 
 // HydrateFromDB 服务启动时用数据库状态重建所有进行中赛事的分配器。

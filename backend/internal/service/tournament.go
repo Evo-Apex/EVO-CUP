@@ -1199,7 +1199,7 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	if err != nil {
 		return nil, err
 	}
-	s.publish(tournamentID, "tournament", view)
+	s.publishTournamentEvent(tournamentID, "tournament", view)
 	return view, nil
 }
 
@@ -1288,7 +1288,7 @@ func (s *Service) DeleteTournament(actor *model.User, tournamentID string) error
 		_, _ = s.Alloc.Remove(s.ctx(), t.ID, teamID)
 	}
 	s.InvalidateTournaments(t.ID)
-	s.publish(t.ID, "tournament", map[string]any{"tournamentId": t.ID, "deleted": true})
+	s.publishTournamentEvent(t.ID, "tournament", map[string]any{"tournamentId": t.ID, "deleted": true})
 	return nil
 }
 
@@ -2149,7 +2149,7 @@ func (s *Service) RegisterForTournamentWithDetails(user *model.User, tournamentI
 
 	s.publish(t.ID, "registration", s.registrationView(reg, false))
 	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
-		s.publish(t.ID, "tournament", view)
+		s.publishTournamentEvent(t.ID, "tournament", view)
 	}
 	return s.registrationView(reg, true), nil
 }
@@ -2761,7 +2761,7 @@ func (s *Service) WithdrawFromTournament(user *model.User, tournamentID string) 
 	s.InvalidateTournaments(t.ID)
 	s.publish(t.ID, "registration", map[string]any{"tournamentId": t.ID, "withdrawnTeamId": reg.TeamID})
 	if view, _, err := s.TournamentDetail(t.ID, user.ID); err == nil {
-		s.publish(t.ID, "tournament", view)
+		s.publishTournamentEvent(t.ID, "tournament", view)
 	}
 	return nil
 }

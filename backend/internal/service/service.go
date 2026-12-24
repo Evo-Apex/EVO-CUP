@@ -68,6 +68,77 @@ func (s *Service) publishUser(userID, eventType string, payload any) {
 	}
 }
 
+// publishTournamentEvent 把赛事事件扇出两路（波 P37 全站事件总线）：
+//
+//  1. 赛事频道——详情页挂着的观众（原有行为）；
+//  2. 用户频道——该赛事全部报名队伍的队员（波 P37 新增，仅 "tournament"
+//     类型）。状态变更（开赛/结算/删除）发生时，报名选手即使不在详情页
+//     也能收到顶栏级更新。
+//
+// 为什么只有 "tournament" 类型扇出：match/standings 是录分高频事件，
+// 详情页的赛事频道已经实时覆盖；registration 大多伴随站内通知。
+// tournament 状态变更低频且对报名者最有意义，扇出成本一次索引查询。
+func (s *Service) publishTournamentEvent(tournamentID, eventType string, payload any) {
+	s.publish(tournamentID, eventType, payload)
+	if eventType != "tournament" || tournamentID == "" {
+		return
+	}
+	for _, userID := range s.tournamentParticipantIDs(tournamentID) {
+		s.publishUser(userID, eventType, payload)
+	}
+}
+
+// tournamentParticipantIDs 返回某赛事全部报名队伍的相关用户 ID（去重、封顶）。
+//
+// 两路并集：
+//  1. team_members 成员行——常规队伍的全部队员；
+//  2. teams.solo_owner_id——单人队的归属玩家。E2E 抓出来的坑：solo 队
+//     可以没有 team_members 行（归属只记在 solo_owner_id / captain_id），
+//     只查成员行会把所有单人报名者漏掉。
+//
+// 封顶 500：扇出是给「在线挂流的人」推消息，不是广播系统——超过 500 人
+// 的赛事（当前上限 20 队 × 5 人 = 100，远够）说明数据形态变了，宁可少推。
+func (s *Service) tournamentParticipantIDs(tournamentID string) []string {
+	seen := map[string]struct{}{}
+	ids := make([]string, 0, 16)
+	var members []string
+	if err := s.DB.Table("team_members AS tm").
+		Select("DISTINCT tm.user_id").
+		Joins("JOIN teams AS t ON t.id = tm.team_id").
+		Joins("JOIN registrations AS r ON r.tournament_id = ? AND r.team_id = t.id", tournamentID).
+		Pluck("tm.user_id", &members).Error; err == nil {
+		for _, id := range members {
+			if id == "" {
+				continue
+			}
+			if _, dup := seen[id]; !dup {
+				seen[id] = struct{}{}
+				ids = append(ids, id)
+			}
+		}
+	}
+	var solos []string
+	if err := s.DB.Table("teams AS t").
+		Select("DISTINCT t.solo_owner_id").
+		Joins("JOIN registrations AS r ON r.team_id = t.id AND r.tournament_id = ?", tournamentID).
+		Where("t.solo_owner_id <> ''").
+		Pluck("t.solo_owner_id", &solos).Error; err == nil {
+		for _, id := range solos {
+			if id == "" {
+				continue
+			}
+			if _, dup := seen[id]; !dup {
+				seen[id] = struct{}{}
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) > 500 {
+		ids = ids[:500]
+	}
+	return ids
+}
+
 // TeamBrief 是赛事/积分榜中展示队伍所需的最小信息。
 type TeamBrief struct {
 	ID      string `json:"id"`

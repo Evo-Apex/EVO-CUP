@@ -906,7 +906,7 @@ func (s *Service) afterOverstatChange(t *model.Tournament, standings bool, recor
 	}
 	s.publish(t.ID, "standings", view)
 	if detail, _, err := s.TournamentDetail(t.ID, ""); err == nil {
-		s.publish(t.ID, "tournament", detail)
+		s.publishTournamentEvent(t.ID, "tournament", detail)
 	}
 	return nil
 }

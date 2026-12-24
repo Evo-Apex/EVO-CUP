@@ -293,7 +293,7 @@ func (s *Service) SubmitResults(adminID, matchID string, inputs []ResultInput) (
 	s.publish(t.ID, "standings", standings)
 	if finished {
 		if view, _, err := s.TournamentDetail(t.ID, adminID); err == nil {
-			s.publish(t.ID, "tournament", view)
+			s.publishTournamentEvent(t.ID, "tournament", view)
 		}
 	}
 
