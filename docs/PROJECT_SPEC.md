@@ -3,8 +3,8 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v34.0.13 / 随代码同步（波 P33 文档审计） |
-| 状态 | 生产运行（evo.apexcup.xyz，v34.0.13）；247 路由 · 53 张迁移表 · 33 权限键 |
+| 文档版本 | v34.0.14 / 随代码同步（波 P34 素材与拆包） |
+| 状态 | 生产运行（evo.apexcup.xyz，v34.0.14）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
 
@@ -95,6 +95,8 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 44. 自更新 Updater（UDS + HMAC，canary 两段式，pg_dump 回滚点）+ GHCR 发布线。
 45. 已结束赛事 24h 归档缓冲（编辑自动续期）+「已结束/待结算」视图豁免。
 46. 赛事战队管理单页双 tab（波 P33）：报名审核/参赛名单，选择框跨页共享。
+47. 素材 webp 化（波 P34）：examples 段位示例 / 站标双文件策略（站内 webp、og 留 png）；上传管线本就 webp + 缩略图（后台 convert 幂等回填）。
+48. 后台逐页拆包（波 P34）：AdminApp 壳 679KB→57KB，24 子页 lazyPage 独立 chunk，chunk 失败自愈重载。
 
 ### 2.2 后续版本（不在 MVP）
 

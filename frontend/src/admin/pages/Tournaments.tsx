@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, type SetValueConfig } from "react-hook-form";
@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
+import { TeamManagementAccess } from "@/admin/components/team-management-access";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -2504,8 +2505,6 @@ function BulkDeleteTournamentsDialog({
     </Dialog>
   );
 }
-
-export const TeamManagementAccess = createContext(false);
 
 export default function Tournaments({ canPostReview }: { canPostReview: boolean }) {
   const canManageTeams = useContext(TeamManagementAccess);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -34,36 +34,49 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { lazyPage } from "@/lib/lazy-page";
 import { useAuthStore } from "@/store/auth";
 
 import "./admin.css";
 import Dashboard from "./pages/Dashboard";
-import News from "./pages/News";
-import Announcements from "./pages/Announcements";
-import Analytics from "./pages/Analytics";
-import Audit from "./pages/Audit";
-import EloPage from "./pages/Elo";
-import ShopAdmin from "./shop/ShopAdmin";
-import EpAdmin from "./pages/EpAdmin";
-import FeedbackQueue from "./pages/Feedback";
-import Appeals from "./pages/Appeals";
-import CasualVotesAdmin from "./pages/CasualVotes";
-import Backup from "./pages/Backup";
-import Update from "./pages/Update";
-import Penalties from "./pages/Penalties";
-import SettingsPage from "./pages/Settings";
-import DesignPage from "./pages/Design";
-import Teams from "./pages/Teams";
-import Tournaments, { TeamManagementAccess } from "./pages/Tournaments";
-import TournamentTeams from "./pages/TournamentTeams";
+const News = lazyPage(() => import("./pages/News"));
+const Announcements = lazyPage(() => import("./pages/Announcements"));
+const Analytics = lazyPage(() => import("./pages/Analytics"));
+const Audit = lazyPage(() => import("./pages/Audit"));
+const EloPage = lazyPage(() => import("./pages/Elo"));
+const ShopAdmin = lazyPage(() => import("./shop/ShopAdmin"));
+const EpAdmin = lazyPage(() => import("./pages/EpAdmin"));
+const FeedbackQueue = lazyPage(() => import("./pages/Feedback"));
+const Appeals = lazyPage(() => import("./pages/Appeals"));
+const CasualVotesAdmin = lazyPage(() => import("./pages/CasualVotes"));
+const Backup = lazyPage(() => import("./pages/Backup"));
+const Update = lazyPage(() => import("./pages/Update"));
+const Penalties = lazyPage(() => import("./pages/Penalties"));
+const SettingsPage = lazyPage(() => import("./pages/Settings"));
+const DesignPage = lazyPage(() => import("./pages/Design"));
+const Teams = lazyPage(() => import("./pages/Teams"));
+import { TeamManagementAccess } from "./components/team-management-access";
+const Tournaments = lazyPage(() => import("./pages/Tournaments"));
+const TournamentTeams = lazyPage(() => import("./pages/TournamentTeams"));
 import { postReviewUrl } from "./components/tournamentSelection";
-import PlayerStats from "./pages/PlayerStats";
+const PlayerStats = lazyPage(() => import("./pages/PlayerStats"));
 import { Seo } from "@/components/Seo";
-import Applications from "./pages/Applications";
-import PermissionsPage from "./pages/Permissions";
-import Admins from "./pages/Admins";
-import UsersPage from "./pages/Users";
+const Applications = lazyPage(() => import("./pages/Applications"));
+const PermissionsPage = lazyPage(() => import("./pages/Permissions"));
+const Admins = lazyPage(() => import("./pages/Admins"));
+const UsersPage = lazyPage(() => import("./pages/Users"));
 import { STAFF_ROLES, isStaffRole, isSuperAdmin, normalizeRole, roleLabel, type AdminRole } from "./components/roles";
+
+/** 子页 chunk 加载期的占位：骨架条，避免路由切换白屏。 */
+function AdminPageFallback() {
+  return (
+    <div className="space-y-4" role="status" aria-label="页面加载中">
+      <div className="h-8 w-48 animate-pulse rounded bg-panel2" />
+      <div className="h-40 animate-pulse rounded bg-panel2" />
+      <div className="h-64 animate-pulse rounded bg-panel2" />
+    </div>
+  );
+}
 
 interface NavItem {
   to: string;
@@ -590,6 +603,7 @@ export function AdminApp() {
 
         <main className="mx-auto w-full max-w-[1680px] px-4 py-5 sm:px-5 lg:px-7 lg:py-7">
           <TeamManagementAccess.Provider value={canManageTeams}>
+            <Suspense fallback={<AdminPageFallback />}>
             <Routes>
             <Route index element={gate("/admin", <Dashboard canPostReview={canPostReview} />)} />
             <Route path="news" element={gate("/admin/news", <News />)} />
@@ -626,6 +640,7 @@ export function AdminApp() {
             <Route path="settings" element={gate("/admin/settings", <SettingsPage />)} />
             <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>
+            </Suspense>
           </TeamManagementAccess.Provider>
         </main>
       </div>

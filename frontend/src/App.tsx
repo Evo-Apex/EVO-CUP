@@ -1,3 +1,4 @@
+import { lazyPage } from "@/lib/lazy-page";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 
@@ -20,18 +21,6 @@ import { usePreferencesStore } from "@/store/preferences";
  * 整页直接黑。这里把 import 失败接住：没刷过就自动刷一次（sessionStorage
  * 防循环），刷完拿到的就是新包；真刷不出来才把错抛给上层的错误边界。
  */
-const CHUNK_RELOAD_KEY = "apexnexus:chunk-reload";
-function lazyPage(loader: () => Promise<{ default: ComponentType<any> }>) {
-  return lazy(() =>
-    loader().catch((err: unknown) => {
-      if (typeof window !== "undefined" && !window.sessionStorage.getItem(CHUNK_RELOAD_KEY)) {
-        window.sessionStorage.setItem(CHUNK_RELOAD_KEY, "1");
-        window.location.reload();
-      }
-      throw err;
-    }),
-  );
-}
 
 const AdminApp = lazyPage(() => import("@/admin/AdminApp"));
 const AuthPage = lazyPage(() => import("@/pages/Auth"));
