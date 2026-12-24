@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.14.1 — journey E2E 进 release 闸门（2026-12-25）
+
+- release.yml 加 e2e-journey job：GHCR 真镜像起栈（SEED_DEMO + 限流关）+ playwright chromium 跑 11 步。
+- manifest needs 加 e2e-journey——浏览器回归红了不发清单。
+- 本地预演全链验证（GHCR 镜像 + 独立端口 + 11/11）。
+
 ## v35.14.0 — SSE 跑道进压测电池（2026-12-25）
 
 - battery.mjs v3：api-sse-stream 场景（原生 http.get 长连接池，rps=建连数、p99=TTFB）。

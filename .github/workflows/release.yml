@@ -247,13 +247,99 @@ jobs:
           cache-to: type=gha,mode=max,scope=web
 
   # ------------------------------------------------------------------
+  # Journey E2E（波 P71）：11 步浏览器回归进 release 闸门——拉刚推的
+  # GHCR 镜像起真栈（SEED_DEMO 种子 referee + 限流关 + captcha dev 码），
+  # playwright-core + chromium 跑 e2e-journey.mjs。红了不发 manifest。
+  # ------------------------------------------------------------------
+  e2e-journey:
+    name: Journey E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [api, web]
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 写 CI .env（种子 + 限流关 + captcha dev 码）
+        run: |
+          OWNER_LC="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          cat > .env <<EOF
+          API_IMAGE=ghcr.io/${OWNER_LC}/apexnexus-api
+          API_TAG=${TAG}
+          WEB_IMAGE=ghcr.io/${OWNER_LC}/apexnexus-web
+          WEB_TAG=${TAG}
+          SEED_DEMO=true
+          RATE_LIMIT_ENABLED=false
+          SIGNUP_DAILY_LIMIT=0
+          CAPTCHA_DEV_CODE=246810
+          EOF
+
+      - name: 登录 GHCR（私有镜像要凭据，公有些余也无害）
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: 拉镜像
+        run: |
+          OWNER_LC="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          docker pull "ghcr.io/${OWNER_LC}/apexnexus-api:${TAG}"
+          docker pull "ghcr.io/${OWNER_LC}/apexnexus-web:${TAG}"
+
+      - name: 起栈
+        run: docker compose up -d
+
+      - name: 等健康（api + web 双 200，最长 120s）
+        run: |
+          for i in $(seq 1 60); do
+            api=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:48880/api/health || true)
+            web=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:48773/ || true)
+            if [ "$api" = "200" ] && [ "$web" = "200" ]; then
+              echo "healthy at ${i}×2s"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::健康等待超时"
+          docker compose ps
+          docker compose logs api web | tail -80
+          exit 1
+
+      - name: 装 journey 依赖（playwright-core + chromium）
+        working-directory: frontend
+        run: |
+          npm ci
+          npm i -D playwright-core
+          npx playwright install --with-deps chromium
+
+      - name: journey 11 步
+        working-directory: frontend
+        env:
+          WEB: http://127.0.0.1:48773
+          API: http://127.0.0.1:48880
+        run: node scripts/e2e-journey.mjs
+
+      - name: 失败收日志
+        if: failure()
+        run: docker compose logs api web > journey-failure.log 2>&1 || true
+
+      - name: 上传失败日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journey-failure-logs
+          path: journey-failure.log
+
+  # ------------------------------------------------------------------
   # 发布清单：汇总 digest → release.json → Release Asset + manifest 分支
   # ------------------------------------------------------------------
   manifest:
     name: 发布清单（release.json）
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [api, web]
+    needs: [api, web, e2e-journey]
     steps:
       - name: 检出代码（含全部 tag 历史）
         uses: actions/checkout@v5
