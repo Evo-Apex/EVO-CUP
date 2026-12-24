@@ -23,6 +23,7 @@ const (
 	NotifyTeamJoined          = "team_joined"           // 被邀请人接受入队，发给队长（波 P6）
 	NotifyTournamentInvite    = "tournament_invite"     // 赛事邀请：主办人把队放进参赛名单（波 P7）
 	NotifyFavoritePublished   = "favorite_published"    // 收藏的赛事发布了（波 P52）
+	NotifyFavoriteTimeChanged = "favorite_time_changed" // 收藏的赛事时间变了（波 P54）
 	// 选手资料审核结果：赛事组通过 / 驳回后各发一条，玩家从通知中心点进个人资料页。
 	NotifyPlayerVerified       = "player_verified"        // 选手资料审核通过
 	NotifyPlayerVerifyRejected = "player_verify_rejected" // 选手资料审核未通过

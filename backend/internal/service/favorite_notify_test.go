@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -51,5 +52,58 @@ func TestNotifyFavoritePublishers(t *testing.T) {
 	f.DB.Model(&model.Notification{}).Where("type = ?", NotifyFavoritePublished).Count(&total)
 	if total != 3 {
 		t.Errorf("两次扇出（1 + 2）= %d 条, want 3", total)
+	}
+}
+
+/* 收藏触达第二档（波 P54）：已发布赛事时间变更 → 收藏者再收一档。 */
+
+func TestNotifyFavoriteTimeChanged(t *testing.T) {
+	f := shopFixtureFor(t, false)
+	if err := f.DB.AutoMigrate(&model.Tournament{}, &model.TournamentFavorite{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	fanID, otherID := uuid.NewString(), uuid.NewString()
+	f.must(f.DB.Create(&model.User{ID: fanID, Username: "tc_" + fanID[:6], Email: "tc_" + fanID[:8] + "@test.local"}).Error)
+	f.must(f.DB.Create(&model.User{ID: otherID, Username: "tc_" + otherID[:6], Email: "tc_" + otherID[:8] + "@test.local"}).Error)
+
+	tournamentID := uuid.NewString()
+	// 固定 UTC 时刻：12:00Z → 北京 20:00，正文断言用。
+	oldAt := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	newAt := time.Date(2026, 12, 30, 13, 0, 0, 0, time.UTC) // → 北京 21:00
+	tournament := &model.Tournament{
+		ID: tournamentID, Slug: "tc-" + tournamentID[:6], Title: "改期杯",
+		StartsAt: oldAt, Status: model.TStatusRegistering,
+		CreatedBy: f.admin.ID,
+	}
+	f.must(f.DB.Create(tournament).Error)
+	f.must(f.DB.Create(&model.TournamentFavorite{UserID: fanID, TournamentID: tournamentID}).Error)
+	f.must(f.DB.Create(&model.TournamentFavorite{UserID: otherID, TournamentID: tournamentID}).Error)
+
+	f.Service.notifyFavoriteTimeChanged(tournament, oldAt, newAt)
+
+	var notifs []model.Notification
+	f.must(f.DB.Where("type = ?", NotifyFavoriteTimeChanged).
+		Order("user_id ASC").Find(&notifs).Error)
+	if len(notifs) != 2 {
+		t.Fatalf("通知数 = %d, want 2（fan + other）", len(notifs))
+	}
+	for _, n := range notifs {
+		if n.UserID != fanID && n.UserID != otherID {
+			t.Errorf("收件人 = %s，不在收藏者里", n.UserID)
+		}
+		if n.Title != "你收藏的赛事时间变了" {
+			t.Errorf("title = %q", n.Title)
+		}
+		if n.Link != "/tournaments/"+tournamentID {
+			t.Errorf("link = %q", n.Link)
+		}
+	}
+	// 北京时区呈现：12:00Z → 20:00，13:00Z → 21:00。
+	body := notifs[0].Body
+	for _, want := range []string{"2026-12-28 20:00", "2026-12-30 21:00"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body 缺 %q: %q", want, body)
+		}
 	}
 }

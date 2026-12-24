@@ -1186,6 +1186,9 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	}
 	// 保存走 PR#12 抽出的助手：绿玩/金属免审联动清理 + 勋章事件 hook；
 	// EP guard 与模式/奖励乐观锁已并入助理事务（见 metal_exemption.go）。
+	// 波 P54：保存前抓旧开赛时间——saveTournamentChanges 走 Model(t).Updates，
+	// GORM 会把新值写回 t 结构体，保存后再读 t.StartsAt 已是新值（旧 == 新）。
+	oldStartsAt := t.StartsAt
 	if err := s.saveTournamentChanges(&t, patch, updates); err != nil {
 		return nil, err
 	}
@@ -1201,6 +1204,13 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	// 静默版 notify：失败只日志，不把发布主流程带下去。
 	if publishing {
 		s.notifyFavoritePublishers(&t)
+	}
+	// 波 P54：已发布赛事开赛时间变更 → 收藏者再收一档。发布触达由上面的
+	// publishing 块负责，这里只补「已经公开之后的时间改动」；取消与同值不算。
+	if newAt, ok := updates["starts_at"].(time.Time); ok && !publishing &&
+		t.Status != model.TStatusDraft && t.Status != model.TStatusCancelled &&
+		!newAt.Equal(oldStartsAt) {
+		s.notifyFavoriteTimeChanged(&t, oldStartsAt, newAt)
 	}
 	// 状态 / 参赛门槛 / 局数 / 房间码都会改变列表与详情，创建与取消同走这一条失效路径。
 	s.InvalidateTournaments(tournamentID)
@@ -3950,15 +3960,38 @@ type FavoriteUserRow struct {
 // notifyFavoritePublishers（波 P52）：赛事发布时通知全部收藏者。
 // 收藏上限 200 人一批——收藏功能本来就是小而美的触达，不是广播系统。
 func (s *Service) notifyFavoritePublishers(t *model.Tournament) {
-	var ids []string
-	s.DB.Model(&model.TournamentFavorite{}).
-		Where("tournament_id = ?", t.ID).
-		Limit(200).Pluck("user_id", &ids)
 	link := "/tournaments/" + t.ID
-	for _, id := range ids {
+	for _, id := range s.favoritePublisherIDs(t.ID) {
 		s.notify(id, NotifyFavoritePublished, "你收藏的赛事发布了",
 			t.Title+" 已进入开放报名，去看看阵容和时间。", link)
 	}
+}
+
+// favoritePublisherIDs：收藏者反查（上限 200 人一批）——波 P52 发布触达
+// 与波 P54 时间变更触达共用。收藏上限本来就是小而美的触达，不是广播。
+func (s *Service) favoritePublisherIDs(tournamentID string) []string {
+	var ids []string
+	s.DB.Model(&model.TournamentFavorite{}).
+		Where("tournament_id = ?", tournamentID).
+		Limit(200).Pluck("user_id", &ids)
+	return ids
+}
+
+// notifyFavoriteTimeChanged（波 P54）：已发布赛事开赛时间变更 → 收藏者
+// 再收一档。发布触达（P52）管「从草稿出来」，这一档管「出来后时间被改」——
+// 收藏者最关心的两件事各占一条。时间用北京时区呈现（赛事时间全按北京时间读）。
+func (s *Service) notifyFavoriteTimeChanged(t *model.Tournament, oldAt, newAt time.Time) {
+	link := "/tournaments/" + t.ID
+	body := fmt.Sprintf("%s 开赛时间从 %s 改到 %s（北京时间），记得重排训练。",
+		t.Title, formatBeijingTime(oldAt), formatBeijingTime(newAt))
+	for _, id := range s.favoritePublisherIDs(t.ID) {
+		s.notify(id, NotifyFavoriteTimeChanged, "你收藏的赛事时间变了", body, link)
+	}
+}
+
+// formatBeijingTime：通知正文用的北京时间呈现（beijingZone 在 auto_update.go，同包）。
+func formatBeijingTime(at time.Time) string {
+	return at.In(beijingZone).Format("2006-01-02 15:04")
 }
 
 func (s *Service) TournamentFavorites(tournamentID string, limit, offset int) ([]FavoriteUserRow, int64, error) {
