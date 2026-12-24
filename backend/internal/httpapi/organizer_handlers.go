@@ -87,6 +87,21 @@ func (h *organizerHandler) registrations(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
+// reach（波 P63）：组织者端触达历史——收藏三档通知的统计 + 最近明细。
+// 归属闸在 service 层（AuthorizeTournamentManage），与 update/registrations 同口径。
+func (h *organizerHandler) reach(c *gin.Context) {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	res, err := h.svc.TournamentReach(currentUser(c), id, 50)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, res)
+}
+
 type organizerRegisterInput struct {
 	TeamID string `json:"teamId"`
 	Slot   string `json:"slot"`

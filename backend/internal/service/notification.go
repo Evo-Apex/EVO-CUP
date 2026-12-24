@@ -63,6 +63,16 @@ type NotificationList struct {
 
 // Notify 给指定用户写一条站内通知。超长字段按字符数截断，避免入库报错。
 func (s *Service) Notify(userID, notifType, title, body, link string) error {
+	return s.notifyEntry(userID, notifType, title, body, link, "")
+}
+
+// NotifyTournament（波 P63）：带赛事 id 的 Notify——收藏三档触达
+// （发布/改期/取消）挂上赛事，组织者端触达历史按 tournament_id 列查。
+func (s *Service) NotifyTournament(userID, notifType, title, body, link, tournamentID string) error {
+	return s.notifyEntry(userID, notifType, title, body, link, tournamentID)
+}
+
+func (s *Service) notifyEntry(userID, notifType, title, body, link, tournamentID string) error {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return nil
@@ -74,6 +84,7 @@ func (s *Service) Notify(userID, notifType, title, body, link string) error {
 		Title:  clipRunes(strings.TrimSpace(title), notificationTitleMax),
 		Body:   clipRunes(strings.TrimSpace(body), notificationBodyMax),
 		Link:   clipRunes(strings.TrimSpace(link), notificationLinkMax),
+		TournamentID: strings.TrimSpace(tournamentID),
 	}
 	if err := s.DB.Create(entry).Error; err != nil {
 		return err
@@ -90,6 +101,14 @@ func (s *Service) Notify(userID, notifType, title, body, link string) error {
 func (s *Service) notify(userID, notifType, title, body, link string) {
 	if err := s.Notify(userID, notifType, title, body, link); err != nil {
 		log.Printf("notify: user=%s type=%s: %v", userID, notifType, err)
+	}
+}
+
+// notifyT（波 P63）是 NotifyTournament 的静默版本：收藏三档触达专用，
+// 失败只记日志——触达失败绝不影响发布/改期/取消主流程。
+func (s *Service) notifyT(userID, notifType, title, body, link, tournamentID string) {
+	if err := s.notifyEntry(userID, notifType, title, body, link, tournamentID); err != nil {
+		log.Printf("notifyT: user=%s type=%s: %v", userID, notifType, err)
 	}
 }
 

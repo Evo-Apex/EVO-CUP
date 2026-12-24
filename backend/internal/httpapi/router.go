@@ -288,6 +288,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	// 波 P7：队长 / 组织者的队伍与报名通道，归属闸在 service 层按 CreatedBy +
 	// captain.tournaments.manage 判，路由只要求登录（与 list / update 同口径）。
 	org.GET("/registrations", organizers.registrations)
+	// 波 P63：组织者端触达历史——收藏三档通知统计 + 最近 50 条明细。
+	org.GET("/tournaments/:id/reach", organizers.reach)
 	org.POST("/tournaments/:id/registrations", organizers.registerTeam)
 	org.POST("/registrations/bulk-delete", organizers.bulkDelete)
 	org.POST("/registrations/actions", organizers.registrationBulkAction)

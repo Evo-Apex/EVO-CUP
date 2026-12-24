@@ -790,6 +790,9 @@ type Notification struct {
 	Title     string    `gorm:"size:120;not null" json:"title"`
 	Body      string    `gorm:"size:280" json:"body"`
 	Link      string    `gorm:"size:256" json:"link"`
+	// TournamentID（波 P63）：触达历史——收藏三档触达挂赛事 id，组织者端按此列查。
+	// 可空：其余通知（报名/审核/申诉/EP…）不挂赛事。
+	TournamentID string    `gorm:"type:uuid;index:idx_notifications_tournament" json:"tournamentId"`
 	IsRead    bool      `gorm:"not null;default:false;index:idx_notifications_user_created,priority:2" json:"isRead"`
 	CreatedAt time.Time `json:"createdAt" gorm:"index:idx_notifications_user_created,priority:3 sort:desc"`
 }

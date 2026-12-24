@@ -1014,6 +1014,15 @@ async function main() {
     check("档3 favorite_cancelled", cancelled?.type, "favorite_cancelled");
     check("档3 body 含赛名", String(cancelled?.body).includes(`E2E 触达杯 ${stamp}`), true);
 
+    // 波 P63：组织者端触达历史——三档统计 + 最近明细（挂在 tournament_id 列）。
+    const reachRes = await call("GET", `/organizer/tournaments/${reachId}/reach`, undefined, adminToken);
+    check("触达历史 200", reachRes.status, 200);
+    const reachData = reachRes.data?.data ?? {};
+    check("触达 total=3", reachData.total, 3);
+    check("触达 byType 三键", Object.keys(reachData.byType ?? {}).length, 3);
+    check("触达明细有发布档", (reachData.items ?? []).some((it) => it.type === "favorite_published"), true);
+    check("触达明细带用户名", String((reachData.items ?? [])[0]?.username ?? "").length > 0, true);
+
     // 清理：删赛闸门只认 draft/registering——取消态先回 registering。
     const backR = await call("PATCH", `/admin/tournaments/${reachId}`, { status: "registering" }, adminToken);
     check("回 registering", backR.status, 200);

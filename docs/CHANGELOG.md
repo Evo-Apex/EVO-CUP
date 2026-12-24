@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.13.3 — 组织者端触达历史（2026-12-25）
+
+- notifications 表加 tournament_id（迁移 0045 + 部分索引）；NotifyTournament/notifyT 第六参包装，其余调用者零改动。
+- GET /api/organizer/tournaments/:id/reach：归属闸 + 类型统计 + join users 最近 50 条。
+- Organizer 工作台卡片「触达历史」展开面板；api-e2e 307/0。
+
 ## v35.13.2 — web nginx upstream keepalive 池（2026-12-25）
 
 - 真凶：变量 proxy_pass 无 upstream 块 → 每请求新建 TCP → 洪水打穿 web→api 连接 → 502/504 → @api_down 503（upstream_unavailable 信封）。

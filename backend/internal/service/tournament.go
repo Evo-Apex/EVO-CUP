@@ -3966,8 +3966,8 @@ type FavoriteUserRow struct {
 func (s *Service) notifyFavoritePublishers(t *model.Tournament) {
 	link := "/tournaments/" + t.ID
 	for _, id := range s.favoritePublisherIDs(t.ID) {
-		s.notify(id, NotifyFavoritePublished, "你收藏的赛事发布了",
-			t.Title+" 已进入开放报名，去看看阵容和时间。", link)
+		s.notifyT(id, NotifyFavoritePublished, "你收藏的赛事发布了",
+			t.Title+" 已进入开放报名，去看看阵容和时间。", link, t.ID)
 	}
 }
 
@@ -3989,7 +3989,7 @@ func (s *Service) notifyFavoriteTimeChanged(t *model.Tournament, oldAt, newAt ti
 	body := fmt.Sprintf("%s 开赛时间从 %s 改到 %s（北京时间），记得重排训练。",
 		t.Title, formatBeijingTime(oldAt), formatBeijingTime(newAt))
 	for _, id := range s.favoritePublisherIDs(t.ID) {
-		s.notify(id, NotifyFavoriteTimeChanged, "你收藏的赛事时间变了", body, link)
+		s.notifyT(id, NotifyFavoriteTimeChanged, "你收藏的赛事时间变了", body, link, t.ID)
 	}
 }
 
@@ -3999,8 +3999,8 @@ func (s *Service) notifyFavoriteTimeChanged(t *model.Tournament, oldAt, newAt ti
 func (s *Service) notifyFavoriteCancelled(t *model.Tournament) {
 	link := "/tournaments/" + t.ID
 	for _, id := range s.favoritePublisherIDs(t.ID) {
-		s.notify(id, NotifyFavoriteCancelled, "你收藏的赛事取消了",
-			t.Title+" 已被取消，不用再盯了。", link)
+		s.notifyT(id, NotifyFavoriteCancelled, "你收藏的赛事取消了",
+			t.Title+" 已被取消，不用再盯了。", link, t.ID)
 	}
 }
 

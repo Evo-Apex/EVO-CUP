@@ -148,6 +148,24 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  /** 组织者端触达历史（波 P63）：收藏三档触达统计 + 最近 50 条明细。 */
+  organizerReach: (id: string) =>
+    request<{
+      tournamentId: string;
+      title: string;
+      total: number;
+      byType: Record<string, number>;
+      items: {
+        id: string;
+        userId: string;
+        username: string;
+        type: string;
+        title: string;
+        body: string;
+        createdAt: string;
+      }[];
+    }>(`/organizer/tournaments/${encodeURIComponent(id)}/reach`),
+
   /** 后台收藏明细（波 P46）：谁收藏了某赛事，收藏时间倒序。 */
   adminTournamentFavorites: (id: string, limit = 50) =>
     request<{
