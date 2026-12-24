@@ -3,7 +3,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v35.12.5 / 随代码同步（波 P55：压测门——battery 双门判定 + 基线回归） |
+| 文档版本 | v35.12.6 / 随代码同步（波 P56：收藏触达第三档——取消通知） |
 | 状态 | 生产运行（evo.apexcup.xyz，v35.5.0）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
@@ -116,7 +116,7 @@ patch 位从 0 数到 9，**满 9 进位 minor**：35.12.0 → 35.12.1 → … �
     **坑**：`PUT /tournaments/:id/favorite` 是声明式 SET 不是 toggle——body `{"favorited": true}`，空 body 默认 false 走取消收藏。冒烟脚本发 `{}` 连查三轮「通知没来」，实际收藏行从没插入过（二进制探针 + 库级对账才定位）。
  67. 旅程第 8 步：组织者申办赛事（波 P53）——/organizer 工作台 →「申办赛事」弹窗 → 填标题 →「创建并开放报名」→ 201 抓 id → 列表可见断言 → referee 登录 API DELETE 清理。组织者建赛主流程从 API 层（P52 冒烟）升进浏览器旅程。
     **坑**：工作台按钮被持续 re-render 挪位（live 指示器），playwright actionability 的 stable 检查 30s 永远不过；`force: true` 也不行（坐标漂，force 落空弹窗没开）。终极解：`locator.evaluate(el => el.click())` JS 派发，绕开坐标与 actionability，React 合成事件照收。探针脚本三步定位（入口匹配数 → 弹窗打开 → 提交态）。 68. 收藏触达第二档（波 P54）：已发布赛事 `startsAt` 变更（非取消、非同值、非发布首转）→ 收藏者再收 `favorite_time_changed`，正文带新旧两个北京时间（`formatBeijingTime` 复用 P50 的 beijingZone）。扇出查询抽成 `favoritePublisherIDs` 与 P52 共用。收藏者最关心的两件事——发布与改期——各占一条触达。
-    **坑（GORM 写回）**：`saveTournamentChanges` 走 `Model(t).Updates(updates)`，GORM 会把新值**写回 t 结构体**——保存后再读 `t.StartsAt` 已是新值，「旧 != 新」判定永假、通知静默消失。修法：保存前 `oldStartsAt := t.StartsAt` 抓旧值。单测测不出这个（直接调 notify 函数不经过保存路径），真机冒烟才现形——**凡是「变更前后对比」类判定，旧值必须在持久化之前抓**。 69. 压测门（波 P55）：`tools/loadtest/gate.mjs` 读 battery.json 出双门判定——绝对门（p99 ≤ 800ms，bcrypt 登录 2500ms；错误率 ≤ 1%）+ 回归门（较 baseline.json 同场景 p99 涨 ≤ 30% / rps 跌 ≤ 25%），exit 0/1 可进 CI。`--set-baseline` 落基线。无 baseline 时回归门跳过。**基线纪律**：基线是尺子不是数据——同栈同机才有效，换环境（perf 栈 vs 开发栈）必须重落，否则跨环境对比全是噪声。tools/loadtest/README.md 全文档化（前置/用法/门规则/基线纪律）。真机首跑：health 17k rps p99 16ms、list 3.4k rps p99 102ms、bcrypt 430 rps p99 445ms，双门 PASS。
+    **坑（GORM 写回）**：`saveTournamentChanges` 走 `Model(t).Updates(updates)`，GORM 会把新值**写回 t 结构体**——保存后再读 `t.StartsAt` 已是新值，「旧 != 新」判定永假、通知静默消失。修法：保存前 `oldStartsAt := t.StartsAt` 抓旧值。单测测不出这个（直接调 notify 函数不经过保存路径），真机冒烟才现形——**凡是「变更前后对比」类判定，旧值必须在持久化之前抓**。 69. 压测门（波 P55）：`tools/loadtest/gate.mjs` 读 battery.json 出双门判定——绝对门（p99 ≤ 800ms，bcrypt 登录 2500ms；错误率 ≤ 1%）+ 回归门（较 baseline.json 同场景 p99 涨 ≤ 30% / rps 跌 ≤ 25%），exit 0/1 可进 CI。`--set-baseline` 落基线。无 baseline 时回归门跳过。**基线纪律**：基线是尺子不是数据——同栈同机才有效，换环境（perf 栈 vs 开发栈）必须重落，否则跨环境对比全是噪声。tools/loadtest/README.md 全文档化（前置/用法/门规则/基线纪律）。真机首跑：health 17k rps p99 16ms、list 3.4k rps p99 102ms、bcrypt 430 rps p99 445ms，双门 PASS。 70. 收藏触达第三档（波 P56）：赛事被取消（`updates["status"] == cancelled`，草稿期取消也通知）→ 收藏者收 `favorite_cancelled`「你收藏的赛事取消了」。发布（P52）/ 改期（P54）/ 取消（P56）——收藏者关心的三件生命周期事件齐活。取消判定走 updates 状态值，无前后对比，P54 的 GORM 写回坑天然绕开。
 
 ### 2.2 后续版本（不在 MVP）
 

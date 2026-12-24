@@ -107,3 +107,45 @@ func TestNotifyFavoriteTimeChanged(t *testing.T) {
 		}
 	}
 }
+
+/* 收藏触达第三档（波 P56）：赛事取消 → 收藏者最后一档触达。 */
+
+func TestNotifyFavoriteCancelled(t *testing.T) {
+	f := shopFixtureFor(t, false)
+	if err := f.DB.AutoMigrate(&model.Tournament{}, &model.TournamentFavorite{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	fanID, otherID := uuid.NewString(), uuid.NewString()
+	f.must(f.DB.Create(&model.User{ID: fanID, Username: "cx_" + fanID[:6], Email: "cx_" + fanID[:8] + "@test.local"}).Error)
+	f.must(f.DB.Create(&model.User{ID: otherID, Username: "cx_" + otherID[:6], Email: "cx_" + otherID[:8] + "@test.local"}).Error)
+
+	tournamentID := uuid.NewString()
+	tournament := &model.Tournament{
+		ID: tournamentID, Slug: "cx-" + tournamentID[:6], Title: "取消杯",
+		StartsAt: time.Now().Add(72 * time.Hour), Status: model.TStatusRegistering,
+		CreatedBy: f.admin.ID,
+	}
+	f.must(f.DB.Create(tournament).Error)
+	f.must(f.DB.Create(&model.TournamentFavorite{UserID: fanID, TournamentID: tournamentID}).Error)
+	f.must(f.DB.Create(&model.TournamentFavorite{UserID: otherID, TournamentID: tournamentID}).Error)
+
+	f.Service.notifyFavoriteCancelled(tournament)
+
+	var notifs []model.Notification
+	f.must(f.DB.Where("type = ?", NotifyFavoriteCancelled).Find(&notifs).Error)
+	if len(notifs) != 2 {
+		t.Fatalf("通知数 = %d, want 2（fan + other）", len(notifs))
+	}
+	for _, n := range notifs {
+		if n.Title != "你收藏的赛事取消了" {
+			t.Errorf("title = %q", n.Title)
+		}
+		if n.Link != "/tournaments/"+tournamentID {
+			t.Errorf("link = %q", n.Link)
+		}
+		if !strings.Contains(n.Body, "取消杯") {
+			t.Errorf("body 缺标题: %q", n.Body)
+		}
+	}
+}

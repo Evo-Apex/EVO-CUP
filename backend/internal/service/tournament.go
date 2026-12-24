@@ -1212,6 +1212,10 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 		!newAt.Equal(oldStartsAt) {
 		s.notifyFavoriteTimeChanged(&t, oldStartsAt, newAt)
 	}
+	// 波 P56：赛事被取消 → 收藏者收最后一档触达。
+	if st, ok := updates["status"].(model.TournamentStatus); ok && st == model.TStatusCancelled {
+		s.notifyFavoriteCancelled(&t)
+	}
 	// 状态 / 参赛门槛 / 局数 / 房间码都会改变列表与详情，创建与取消同走这一条失效路径。
 	s.InvalidateTournaments(tournamentID)
 	view, _, err := s.TournamentDetail(tournamentID, adminID)
@@ -3986,6 +3990,17 @@ func (s *Service) notifyFavoriteTimeChanged(t *model.Tournament, oldAt, newAt ti
 		t.Title, formatBeijingTime(oldAt), formatBeijingTime(newAt))
 	for _, id := range s.favoritePublisherIDs(t.ID) {
 		s.notify(id, NotifyFavoriteTimeChanged, "你收藏的赛事时间变了", body, link)
+	}
+}
+
+// notifyFavoriteCancelled（波 P56）：赛事被取消 → 收藏者最后一档触达。
+// 发布（P52）、改期（P54）、取消（P56）——赛事生命周期里收藏者
+// 真正关心的三件事各占一条。草稿期取消也通知（罕见但无害）。
+func (s *Service) notifyFavoriteCancelled(t *model.Tournament) {
+	link := "/tournaments/" + t.ID
+	for _, id := range s.favoritePublisherIDs(t.ID) {
+		s.notify(id, NotifyFavoriteCancelled, "你收藏的赛事取消了",
+			t.Title+" 已被取消，不用再盯了。", link)
 	}
 }
 

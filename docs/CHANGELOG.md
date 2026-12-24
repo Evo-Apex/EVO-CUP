@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.12.6 — 收藏触达第三档：取消通知（2026-12-25）
+
+- 赛事被取消 → 收藏者收 `favorite_cancelled`「你收藏的赛事取消了」；发布/改期/取消三件生命周期事件齐活。
+- 单测 TestNotifyFavoriteCancelled + 真机冒烟命中。
+
 ## v35.12.5 — 压测门：battery 双门判定 + 基线回归（2026-12-25）
 
 - `tools/loadtest/gate.mjs`：读 battery.json 双门判定——绝对阈值（p99/错误率，bcrypt 单独放宽）+ 基线回归（p99 涨 30% / rps 跌 25% 判 FAIL），exit 0/1 可进 CI。
