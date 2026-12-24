@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = 'D:/ApexNexus';
+const ROOT = process.env.LT_ROOT || path.resolve(DIR, '../..'); // 波 P60：CI 可移植
 const OUTDIR = ROOT + '/.tmp/loadtest/results';
 const BATTERY = OUTDIR + '/battery.json';
 const BASELINE = OUTDIR + '/baseline.json';

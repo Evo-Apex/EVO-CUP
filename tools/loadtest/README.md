@@ -50,3 +50,16 @@ node analyze.mjs
 1. 基线只在**同一种栈、同一台机器**上落。
 2. 大版本（minor 进位）前后各跑一次电池，p99 回归超阈值就是性能债，进 CHANGELOG。
 3. baseline.json 不入库（`.tmp` 下），丢了重落一次即可——基线是尺子不是数据。
+## CI 门（波 P60，v35.13.0）
+
+`.github/workflows/loadtest.yml`——workflow_dispatch 手动触发，battery 子集打目标栈，gate exit 码当门。
+
+```
+gh workflow run loadtest.yml -f api_base=https://evo.apexcup.xyz -f scenarios="health tournaments-list login"
+```
+
+- **为什么打活栈而不是 CI 起栈**：CI runner 是临时的，起栈要 compose + 种子数据 + 镜像构建，~10 分钟基建换 3 分钟压测不值；打活栈零基建，顺带验证生产健康。回归门没有 baseline（baseline.json 不进 git）自动跳过，只跑绝对门。
+- **可移植性**：battery.mjs / gate.mjs 的 ROOT 从脚本位置派生（`LT_ROOT` 可覆盖），不再写死 `D:/ApexNexus`；autocannon 在 CI 里 `npm i autocannon@8` 装进 `.tmp/perf`；`WEB_JS=placeholder.js` 跳过 assets 扫描。
+- **API_BASE 传裸地址**（不带 `/api`）——场景 URL 自己拼 `/api`，传带 `/api` 的会变双前缀 404。
+- 凭据：secrets `LOADTEST_USER` / `LOADTEST_PASS`（缺省回落 owner，与 battery login-bcrypt 场景同源）。
+- 结果 artifact：`loadtest-battery`（battery.json）。

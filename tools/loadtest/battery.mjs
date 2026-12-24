@@ -3,8 +3,11 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = 'D:/ApexNexus';
+// 仓库根：默认从脚本位置派生（tools/loadtest → ../..），LT_ROOT 可覆盖。
+// 波 P60：CI（ubuntu-latest）里跑同一份脚本，不能再写死 D:/ApexNexus。
+const ROOT = process.env.LT_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PERF = ROOT + '/.tmp/perf';
 const AC_JS = PERF + '/node_modules/autocannon/autocannon.js';
 const API = process.env.API_BASE || 'http://127.0.0.1:48881';
@@ -25,7 +28,7 @@ function runAC(args) {
 const loginRaw = JSON.parse(readFileSync(ROOT + '/.tmp/loadtest/login.json', 'utf8'));
 const TOKEN = loginRaw.data?.token || '';
 const tRaw = execFileSync('curl', ['-s', `${API}/api/tournaments?limit=5`], { encoding: 'utf8' });
-const TID = JSON.parse(tRaw).data.items[0].id;
+const TID = JSON.parse(tRaw).data.items[0]?.id ?? ''; // 空库守卫：detail 场景会 404，但 health/list/login 不受影响
 const assetsDir = ROOT + '/frontend/dist/static';
 const biggestJs = process.env.WEB_JS || readdirSync(assetsDir).filter(f => f.endsWith('.js'))
   .map(f => ({ f, s: readFileSync(path.join(assetsDir, f)).length }))
