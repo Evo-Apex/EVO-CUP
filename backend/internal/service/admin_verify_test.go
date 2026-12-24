@@ -311,9 +311,17 @@ func TestPlayerVerifyUpdates(t *testing.T) {
 	}
 
 	// 2. 重新提交：清空 note，两个审核时间列显式置 nil（map 里 nil 写 NULL）。
-	submit := playerVerifySubmitUpdates(model.VerifyPending)
+	submit := playerVerifySubmitUpdates(model.VerifyPending, "波 P34 备注落库验证")
 	if submit["verify_note"] != "" {
 		t.Fatalf("重新提交必须清空 verify_note：%+v", submit)
+	}
+	if submit["verify_request_note"] != "波 P34 备注落库验证" {
+		t.Fatalf("选手备注应写入 verify_request_note：%+v", submit)
+	}
+	// 备注为空时写空串（不是 NULL 也不是跳过）——每次提交覆盖旧话术。
+	blank := playerVerifySubmitUpdates(model.VerifyPending, "")
+	if v, ok := blank["verify_request_note"]; !ok || v != "" {
+		t.Fatalf("空备注应显式清空 verify_request_note：%+v", blank)
 	}
 	if submit["verify_status"] != string(model.VerifyPending) {
 		t.Fatalf("重新提交后应为 pending：%+v", submit)

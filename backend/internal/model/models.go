@@ -468,8 +468,13 @@ type User struct {
 	// VerifyStatus 是赛事组对该选手资料的审核状态（none/pending/approved/rejected）。
 	VerifyStatus VerifyStatus `gorm:"size:16;not null;default:none;index" json:"verifyStatus"`
 	VerifyNote   string       `gorm:"size:300" json:"verifyNote"`
-	VerifiedAt   *time.Time   `json:"verifiedAt,omitempty"`
-	VerifiedBy   string       `gorm:"type:uuid;default:null" json:"verifiedBy,omitempty"`
+	// VerifyRequestNote 是选手提交审核时写给赛事组的备注（选手→审核员单向）。
+	// 与 verify_note（赛事组→选手的驳回理由/补充要求）分列：v31 之前两向挤
+	// 同一列，玩家备注会覆盖审核员刚提的要求；拆开后互不踩踏。
+	// 每次提交时覆盖写入（最新一次提交的话术），审核队列详情透出。
+	VerifyRequestNote string `gorm:"size:300" json:"verifyRequestNote,omitempty"`
+	VerifiedAt        *time.Time   `json:"verifiedAt,omitempty"`
+	VerifiedBy        string       `gorm:"type:uuid;default:null" json:"verifiedBy,omitempty"`
 	// LivePlatform 是可选直播平台（douyin / bilibili / douyu）；LiveURL 是直播间或视频链接。
 	LivePlatform string `gorm:"size:16" json:"livePlatform"`
 	LiveURL      string `gorm:"size:512" json:"liveUrl"`

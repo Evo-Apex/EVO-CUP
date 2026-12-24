@@ -73,6 +73,8 @@ export interface PlayerVerificationRow {
   avatarUrl?: string;
   verifyStatus?: VerifyStatus;
   verifyNote?: string;
+  /** 选手提交时写给审核员的备注（波 P34 拆列），审核弹窗资料区展示。 */
+  verifyRequestNote?: string;
   /** 后端现算的「现在还缺哪些必填项」，比只看状态更能反映能不能通过。 */
   missingFields?: string[];
   /** 通过资料时没绑上的 Overstat 账号和原因，只有审核那一次的回包带。 */
@@ -455,6 +457,10 @@ export function UserQuickDialog({
             )}
             {verify?.verifyNote ? <span className="min-w-0 truncate">· {verify.verifyNote}</span> : null}
           </div>}
+          {verify?.verifyRequestNote ? <div className="mt-2 border border-line/70 bg-void/30 px-3 py-2 text-[12px] leading-relaxed text-muted">
+            <span className="font-mono uppercase tracking-[0.16em] text-ember/70">选手备注</span>
+            <span className="ml-2">{verify.verifyRequestNote}</span>
+          </div> : null}
         </div>
       ) : null}
       {canManageUsers && <ScreenshotZoom image={zoom} onClose={() => setZoom(null)} />}
@@ -569,6 +575,13 @@ function ReviewPlayerDialog({
             </div>
           </div>
         </div>
+
+        {row?.verifyRequestNote ? (
+          <div className="border border-line/70 bg-panel-2/40 px-4 py-3">
+            <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-ember/70">选手备注</div>
+            <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-ink/80">{row.verifyRequestNote}</p>
+          </div>
+        ) : null}
 
         {/* 两张截图并排：上赛季排位和历史段位放一起，一眼看清选手水平 */}
         {row ? (
@@ -784,6 +797,13 @@ function RequestInfoDialog({
             </div>
           </div>
         </div>
+
+        {row?.verifyRequestNote ? (
+          <div className="border border-line/70 bg-panel-2/40 px-4 py-3">
+            <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-ember/70">选手备注</div>
+            <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-ink/80">{row.verifyRequestNote}</p>
+          </div>
+        ) : null}
 
         {missing.length > 0 ? (
           <p className="flex items-start gap-2 border border-warning/40 bg-warning/10 px-3 py-2.5 text-[12px] leading-relaxed text-warning">

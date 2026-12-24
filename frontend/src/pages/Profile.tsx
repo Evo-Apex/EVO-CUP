@@ -184,7 +184,12 @@ function RankShot({ title, url }: { title: string; url: string }) {
 }
 
 /**
- * 「赛事组审核」卡。
+ * 「赛事组审核」卡：状态提示 + 备注 + 提交审核。
+ *
+ * 波 P34 布局手术：从资料卡顶部挪到「保存档案」下方（同一个 form 里）。
+ * 此前它挂在资料卡上方，玩家一进页面先撞见一个巨大的「提交审核」按钮，
+ * 没填完就点 → 被打回，被误导「审核好难」。现在流程顺序与阅读顺序一致：
+ * 填资料 → 保存档案 → 给审核员留言（可选）→ 提交审核。
  *
  * 提交审核前先把当前表单落盘：POST /me/verify 校验的是服务端那份数据，
  * 本地刚改没保存等于白改一次。
@@ -194,13 +199,16 @@ function VerifyCard({
   missing,
   submitting,
   onSubmit,
+  note,
+  onNoteChange,
 }: {
   user: User;
   missing: string[];
   submitting: boolean;
   onSubmit: (note: string) => void;
+  note: string;
+  onNoteChange: (value: string) => void;
 }) {
-  const [note, setNote] = useState("");
   const status: VerifyStatus = user.verifyStatus ?? "none";
   const meta = VERIFY_META[status];
   const locked = status === "pending" || status === "approved";
@@ -208,20 +216,20 @@ function VerifyCard({
     status === "approved" ? "已通过" : status === "pending" ? "审核中" : submitting ? "提交中" : "提交审核";
 
   return (
-    <Card className="p-5">
+    <div className="space-y-2 border-t border-line/70 pt-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="font-mono text-[12px] tracking-[0.3em] text-ember/80">VERIFY / 赛事组审核</div>
-          <h2 className="mt-1 font-display text-xl font-bold uppercase tracking-[0.08em] text-ink">
+          <h3 className="mt-1 font-display text-lg font-bold uppercase tracking-[0.08em] text-ink">
             资料审核状态
-          </h2>
+          </h3>
           <p className="mt-1 text-xs leading-relaxed text-muted">{meta.hint}</p>
         </div>
         <Badge tone={meta.tone}>{meta.label}</Badge>
       </div>
 
       {status === "rejected" ? (
-        <p className="mt-3 border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
+        <p className="border border-ember/40 bg-ember/10 px-3 py-2.5 text-[12px] leading-relaxed text-ember">
           驳回理由：
           {user.verifyNote && user.verifyNote.trim().length > 0
             ? user.verifyNote
@@ -229,7 +237,7 @@ function VerifyCard({
         </p>
       ) : null}
 
-      <div className="mt-3 space-y-2">
+      <div className="space-y-2">
         {missing.length === 0 ? (
           <p className="flex items-center gap-1.5 text-[12px] text-success">
             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -251,12 +259,12 @@ function VerifyCard({
         )}
       </div>
 
-      <Field className="mt-3">
-        <Label htmlFor="verify-note">给审核员的备注（选填，最多 300 字）</Label>
+      <Field>
+        <Label htmlFor="verify-note">给审核员的备注（选填，随本次提交发给赛事组，最多 300 字）</Label>
         <Textarea
           id="verify-note"
           value={note}
-          onChange={(event) => setNote(event.target.value)}
+          onChange={(event) => onNoteChange(event.target.value)}
           placeholder="例如：这是本赛季首次提交，历史段位图是上上赛季的截图……"
           maxLength={300}
           disabled={locked}
@@ -266,7 +274,7 @@ function VerifyCard({
 
       <Button
         type="button"
-        className="mt-3 w-full"
+        className="w-full"
         disabled={locked || submitting}
         onClick={() => onSubmit(note.trim())}
       >
@@ -279,7 +287,7 @@ function VerifyCard({
         )}
         {label}
       </Button>
-    </Card>
+    </div>
   );
 }
 
@@ -436,6 +444,10 @@ function ProfileForm({ user }: { user: User }) {
       toast.error((error as Error).message);
     },
   });
+
+  // 备注提到父级持有：VerifyCard 挪进 form 后 note 不能留在卡内 state，
+  // 否则 form.reset（保存成功）会把玩家写好的备注连锅端掉。
+  const [verifyNote, setVerifyNote] = useState("");
 
   const verifyMutation = useMutation({
     mutationFn: async (note: string) => {
@@ -696,6 +708,17 @@ function ProfileForm({ user }: { user: User }) {
           </FormProvider>
         )}
 
+        {!approved && (
+          <VerifyCard
+            user={user}
+            missing={missing}
+            submitting={verifyMutation.isPending}
+            onSubmit={submitVerify}
+            note={verifyNote}
+            onNoteChange={setVerifyNote}
+          />
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-4">
           <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
             上次更新 {fromNow(user.updatedAt)}
@@ -712,9 +735,6 @@ function ProfileForm({ user }: { user: User }) {
 
   return (
     <div className="space-y-4">
-      {!approved && (
-        <VerifyCard user={user} missing={missing} submitting={verifyMutation.isPending} onSubmit={submitVerify} />
-      )}
       <MyPenaltiesCard />
       {approved && (
         <Card className="p-5 sm:p-6">

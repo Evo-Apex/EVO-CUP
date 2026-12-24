@@ -197,10 +197,13 @@ func playerVerifyRequestInfoUpdates(note string) map[string]any {
 // （要求补充 / 驳回理由）。选手重新提交，意味着他照着那句话改完了，
 // 旧的要求就过期了；而如果让玩家自己填的说明写进同一列，他随手写一句
 // 就会把审核员的「请补上 S32 截图」覆盖掉，队列里再也看不到要求补的是什么。
-func playerVerifySubmitUpdates(next model.VerifyStatus) map[string]any {
+func playerVerifySubmitUpdates(next model.VerifyStatus, requestNote string) map[string]any {
 	return map[string]any{
 		"verify_status": string(next),
 		"verify_note":   "",
+		// 选手备注每次提交覆盖（波 P34：备注框从顶部挪到保存档案下方后
+		// 语义落地——v31 起这列只做长度校验、写完即丢，UI 与后端对齐）。
+		"verify_request_note": requestNote,
 		// map 更新里 nil 会写成 NULL，这正是「清空审核时间」想要的效果；
 		// 换成 struct 更新会被零值跳过，旧时间就永远清不掉。
 		"verified_at": nil,
@@ -281,6 +284,9 @@ type PlayerVerificationView struct {
 	MercenaryAvailable       bool       `json:"mercenaryAvailable"`
 	VerifyStatus             string     `json:"verifyStatus"`
 	VerifyNote               string     `json:"verifyNote"`
+	// VerifyRequestNote 是选手提交时写给审核员的备注（波 P34 拆列）：
+	// 审核队列卡片直接展示，审核员据此知道选手为什么这么填。
+	VerifyRequestNote        string     `json:"verifyRequestNote,omitempty"`
 	VerifiedAt               *time.Time `json:"verifiedAt"`
 	VerifiedBy               string     `json:"verifiedBy"`
 	MissingFields            []string   `json:"missingFields"`
@@ -317,6 +323,7 @@ func buildPlayerVerificationView(user *model.User) *PlayerVerificationView {
 		MercenaryAvailable:       user.MercenaryAvailable,
 		VerifyStatus:             string(user.VerifyStatus),
 		VerifyNote:               user.VerifyNote,
+		VerifyRequestNote:        user.VerifyRequestNote,
 		VerifiedAt:               user.VerifiedAt,
 		VerifiedBy:               user.VerifiedBy,
 		MissingFields:            missingPlayerVerifyFields(user),
@@ -355,10 +362,11 @@ func (s *Service) SubmitPlayerVerification(userID, note string) (*model.User, er
 	if err := validatePlayerVerifySubmission(&user); err != nil {
 		return nil, err
 	}
-	if _, err := normalizePlayerVerifyNote(note); err != nil {
+	normalized, err := normalizePlayerVerifyNote(note)
+	if err != nil {
 		return nil, err
 	}
-	updates := playerVerifySubmitUpdates(next)
+	updates := playerVerifySubmitUpdates(next, normalized)
 	if err := s.DB.Model(&model.User{}).Where("id = ?", user.ID).Updates(updates).Error; err != nil {
 		return nil, ErrFromDB(err, "提交审核失败")
 	}
