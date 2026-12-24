@@ -54,3 +54,31 @@ func TestHubPublishFanout(t *testing.T) {
 		t.Fatalf("用户频道收到 %q", ev.Type)
 	}
 }
+// TestHubChannelSubscribers 波 P80：单频道订阅者计数（观战人数）。
+func TestHubChannelSubscribers(t *testing.T) {
+	h := NewHub()
+	if got := h.ChannelSubscribers("t-1"); got != 0 {
+		t.Fatalf("empty channel: got %d want 0", got)
+	}
+	_, cancel1 := h.Subscribe("t-1")
+	_, cancel2 := h.Subscribe("t-1")
+	_, cancel3 := h.Subscribe("t-2")
+	if got := h.ChannelSubscribers("t-1"); got != 2 {
+		t.Fatalf("t-1: got %d want 2", got)
+	}
+	if got := h.ChannelSubscribers("t-2"); got != 1 {
+		t.Fatalf("t-2: got %d want 1", got)
+	}
+	cancel1()
+	if got := h.ChannelSubscribers("t-1"); got != 1 {
+		t.Fatalf("after cancel: got %d want 1", got)
+	}
+	cancel2()
+	cancel3()
+	if got := h.ChannelSubscribers("t-1"); got != 0 {
+		t.Fatalf("after all cancel: got %d want 0", got)
+	}
+	if got := h.ChannelSubscribers("ghost"); got != 0 {
+		t.Fatalf("ghost channel: got %d want 0", got)
+	}
+}

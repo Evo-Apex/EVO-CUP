@@ -244,6 +244,8 @@ export interface TournamentView {
   coverUrl: string;
   /** 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。 */
   brand: string;
+  /** 当前观战 SSE 订阅者数（波 P80；旧缓存可能没有，用 ?? 0 兜底）。 */
+  viewers: number;
   startsAt: string;
   /** 报名截止时间：波 P16 起设了显式截止时间读它，否则开赛前 3 小时。 */
   registrationClosesAt: string;

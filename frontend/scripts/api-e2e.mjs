@@ -496,6 +496,10 @@ async function main() {
   check("赛程 ICS 是 VCALENDAR", icsBody.startsWith("BEGIN:VCALENDAR"), true);
   check("赛程 ICS 闭合", icsBody.trimEnd().endsWith("END:VCALENDAR"), true);
   check("赛程 ICS content-type", (icsRes.headers.get("content-type") ?? "").includes("text/calendar"), true);
+  // 波 P80：详情端点 viewers 字段（SSE 观战人数；无人挂流为 0）。
+  const detailRes = await call("GET", `/tournaments/${csvTourId}`);
+  check("详情 200", detailRes.status, 200);
+  check("viewers 是数字", typeof detailRes.data?.data?.tournament?.viewers, "number");
   await call("DELETE", `/admin/matches/${matchId}`, undefined, adminToken);
   await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "registering" }, adminToken);
   await call("DELETE", `/admin/tournaments/${csvTourId}`, undefined, adminToken);

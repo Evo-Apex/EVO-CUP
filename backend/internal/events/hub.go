@@ -58,6 +58,14 @@ func (h *Hub) Stats() HubStats {
 	return out
 }
 
+// ChannelSubscribers 返回单频道订阅者数（波 P80 观战人数：赛事频道名即
+// 赛事 ID；不存在的频道返回 0）。
+func (h *Hub) ChannelSubscribers(name string) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.subs[name])
+}
+
 // Subscribe 订阅某赛事；cancel 用于释放通道。
 func (h *Hub) Subscribe(tournamentID string) (<-chan Event, func()) {
 	ch := make(chan Event, 32)

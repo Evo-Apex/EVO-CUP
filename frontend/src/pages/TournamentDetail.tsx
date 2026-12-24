@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
+  Eye,
   ChevronLeft,
   Clock,
   Handshake,
@@ -459,6 +460,12 @@ export default function TournamentDetail() {
                 {formatLabel(tournament.format)}
               </Badge>
               {live ? <LiveDot label="LIVE" /> : null}
+              {(tournament.viewers ?? 0) > 0 ? (
+                <Badge tone="muted" title="正在观战本赛事的观众（SSE 实时挂流）">
+                  <Eye className="h-3 w-3" />
+                  {tournament.viewers} 人观战
+                </Badge>
+              ) : null}
               {frozen ? <Badge tone="muted">积分榜冻结</Badge> : null}
               {tournament.roomCodeUnlocked ? <Badge tone="ion">房间码已解锁</Badge> : null}
             </div>

@@ -258,6 +258,8 @@ type TournamentView struct {
 	Description       string    `json:"description"`
 	CoverURL          string    `json:"coverUrl"`
 	Brand             string    `json:"brand"`
+	// Viewers 是当前正在观战该赛事的 SSE 订阅者数（波 P80；无人挂流为 0）。
+	Viewers           int       `json:"viewers"`
 	StartsAt          time.Time `json:"startsAt"`
 	// RegistrationClosesAt 报名截止时间（波 P16：设了显式截止时间读它，否则开赛前 3 小时）。
 	RegistrationClosesAt time.Time `json:"registrationClosesAt"`
@@ -1520,6 +1522,7 @@ func (s *Service) listTournamentViews(tournaments []model.Tournament, withFavori
 			Description:           t.Description,
 			CoverURL:              t.CoverURL,
 			Brand:                 t.Brand,
+			Viewers:               s.Hub.ChannelSubscribers(t.ID),
 			StartsAt:              t.StartsAt,
 			RegistrationClosesAt:  effectiveRegistrationClose(t),
 			RegistrationMode:      regModeOf(t.RegistrationMode),
@@ -1744,6 +1747,7 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 		ID:                    t.ID,
 		Slug:                  t.Slug,
 		Brand:                 t.Brand,
+		Viewers:               s.Hub.ChannelSubscribers(t.ID),
 		Title:                 t.Title,
 		Description:           t.Description,
 		CoverURL:              t.CoverURL,

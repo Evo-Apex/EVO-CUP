@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.0 — 观战人数（2026-12-25）
+
+- Hub.ChannelSubscribers 单频道计数；TournamentView.viewers（列表+详情）。
+- 详情页头部「N 人观战」徽章（SSE 实时挂流）。
+- hub_test + api-e2e 断言；活体探针 0→2 验证。
+
 ## v35.14.9 — 赛程 ICS 导出（2026-12-25）
 
 - GET /tournaments/:id/schedule.ics：报名截止 + 开赛 + 有时间的对局节点。
