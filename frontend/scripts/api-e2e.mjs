@@ -974,6 +974,55 @@ async function main() {
 
   }
 
+  section("9.9 触达三档：发布 / 改期 / 取消（P52/P54/P56）");
+  {
+    // 管理员建赛 → 粉丝注册 → 收藏 → 三档事件各触达一条。
+    const reachTour = await call("POST", "/admin/tournaments", { title: `E2E 触达杯 ${stamp}`, description: "触达三档", startsAt: new Date(Date.now() + 7 * 3600e3).toISOString(), maxTeams: 20, format: "points", totalMatches: 6 }, adminToken);
+    check("触达赛建赛", reachTour.status, 201);
+    const reachId = reachTour.data?.data?.id ?? "";
+
+    const regR = await register(`e2e_reach_${stamp}`, `e2e_reach_${stamp}@apexnexus.gg`);
+    const tokenR = regR.data?.data?.token ?? "";
+    const userIdR = regR.data?.data?.user?.id ?? "";
+    check("粉丝注册", regR.status, 201);
+
+    const favR = await call("PUT", `/tournaments/${reachId}/favorite`, { favorited: true }, tokenR);
+    check("收藏", favR.status, 200);
+
+    // 第一档：发布。
+    const pub = await call("PATCH", `/admin/tournaments/${reachId}`, { status: "registering" }, adminToken);
+    check("发布", pub.status, 200);
+    let notifs = (await call("GET", "/notifications", undefined, tokenR)).data?.data?.items ?? [];
+    const published = notifs.find((n) => n.type === "favorite_published");
+    check("档1 favorite_published", published?.type, "favorite_published");
+    check("档1 body 含赛名", String(published?.body).includes(`E2E 触达杯 ${stamp}`), true);
+    check("档1 link 指向详情", published?.link, `/tournaments/${reachId}`);
+
+    // 第二档：改期。
+    const res = await call("PATCH", `/admin/tournaments/${reachId}`, { startsAt: new Date(Date.now() + 9 * 3600e3).toISOString() }, adminToken);
+    check("改期", res.status, 200);
+    notifs = (await call("GET", "/notifications", undefined, tokenR)).data?.data?.items ?? [];
+    const changed = notifs.find((n) => n.type === "favorite_time_changed");
+    check("档2 favorite_time_changed", changed?.type, "favorite_time_changed");
+    check("档2 body 有新旧时间", /开赛时间从 .+ 改到 .+/.test(String(changed?.body)), true);
+
+    // 第三档：取消。
+    const cancel = await call("PATCH", `/admin/tournaments/${reachId}`, { status: "cancelled" }, adminToken);
+    check("取消", cancel.status, 200);
+    notifs = (await call("GET", "/notifications", undefined, tokenR)).data?.data?.items ?? [];
+    const cancelled = notifs.find((n) => n.type === "favorite_cancelled");
+    check("档3 favorite_cancelled", cancelled?.type, "favorite_cancelled");
+    check("档3 body 含赛名", String(cancelled?.body).includes(`E2E 触达杯 ${stamp}`), true);
+
+    // 清理：删赛闸门只认 draft/registering——取消态先回 registering。
+    const backR = await call("PATCH", `/admin/tournaments/${reachId}`, { status: "registering" }, adminToken);
+    check("回 registering", backR.status, 200);
+    const delR = await call("DELETE", `/admin/tournaments/${reachId}`, undefined, adminToken);
+    check("删触达赛", delR.status, 204);
+    const delUserR = await call("DELETE", `/admin/users/${userIdR}`, undefined, adminToken);
+    check("删粉丝", delUserR.status, 204);
+  }
+
   console.log(`\n===== 结果：${pass} 通过 / ${failures.length} 失败 =====`);
   if (failures.length > 0) {
     failures.forEach((item) => console.log(`  - ${item}`));

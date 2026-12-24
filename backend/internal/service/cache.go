@@ -540,13 +540,19 @@ func (s *Service) InvalidateNotifications(userID string) {
 	if userID == "" {
 		return
 	}
+	listPrefix := notifNSList + ":" + userID + ":"
 	if !s.cacheOn() {
 		if s.Cache != nil {
-			s.Cache.local.delete(notifNSUnread+":"+userID, notifNSList+":"+userID)
+			s.Cache.local.dropPrefix(listPrefix)
+			s.Cache.local.delete(notifNSUnread + ":" + userID)
 		}
 		return
 	}
-	s.Cache.Delete(s.ctx(), notifNSUnread+":"+userID, notifNSList+":"+userID)
+	s.Cache.Delete(s.ctx(), notifNSUnread+":"+userID)
+	// 波 P58：列表缓存键带 limit 后缀（nlist:<uid>:<limit>），旧失效删的是
+	// nlist:<uid>——键形不一致，列表缓存从未真正失效，全靠 5s TTL 兜底。
+	// 前缀删覆盖全部 limit 变体；UUID 定长且前缀以「:」结尾，不会误伤别人。
+	s.Cache.DeletePrefix(s.ctx(), listPrefix)
 }
 
 // InvalidateTeams 让战队列表与某战队详情的缓存失效（波 P35）。

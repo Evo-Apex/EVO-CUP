@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.12.8 — 套件触达三档 + 通知列表缓存失效修复（2026-12-25）
+
+- api-e2e 9.9 段：发布/改期/取消三档通知全链路断言（type + body + link），286 → 302 条。
+- **修复**：`InvalidateNotifications` 删 `nlist:<uid>` 而读侧键是 `nlist:<uid>:<limit>`——键形不一致，列表缓存从未失效，全靠 5s TTL 兜底（P35 时代遗留）。改 DeletePrefix 前缀删。
+
 ## v35.12.7 — 旅程第 9 步：通知铃铛改期触达（2026-12-25）
 
 - e2e-journey 第 9 步：API 自触达（建赛 → 发布 → 自收藏 → 改期）→ 浏览器开铃铛下拉断言通知 + 未读徽标。单会话设计，token 从 localStorage 取（避开登录限流）。
