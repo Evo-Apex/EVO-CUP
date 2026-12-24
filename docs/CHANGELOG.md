@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.13.4 — journey 第 10 步：触达历史面板（2026-12-25）
+
+- stepReachHistory：P57 单会话模式 + API 自触达 + 浏览器面板断言（触达总数 / 类型徽章）。
+- 十步 54.4s 全绿；踩坑：前端改动要重建 web 镜像，api 重建不够。
+
 ## v35.13.3 — 组织者端触达历史（2026-12-25）
 
 - notifications 表加 tournament_id（迁移 0045 + 部分索引）；NotifyTournament/notifyT 第六参包装，其余调用者零改动。
