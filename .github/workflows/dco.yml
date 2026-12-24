@@ -1,0 +1,31 @@
+name: DCO
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    name: Signed-off-by check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check sign-off on every commit
+        run: |
+          fail=0
+          for sha in $(git log --no-merges --format='%H' "origin/${{ github.base_ref }}"..HEAD); do
+            if ! git log -1 --format='%(trailers:key=Signed-off-by,valueonly=true)' "$sha" | grep -q .; then
+              echo "::error::commit ${sha:0:7} 缺少 Signed-off-by trailer"
+              fail=1
+            fi
+          done
+          if [ "$fail" -eq 0 ]; then
+            echo "所有提交均含 Signed-off-by"
+          fi
+          exit $fail
