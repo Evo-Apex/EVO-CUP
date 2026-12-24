@@ -114,6 +114,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/tournaments/:id/registrations", tournaments.registrations)
 	api.GET("/tournaments/:id/standings", tournaments.standings)
 	api.GET("/tournaments/:id/matches", tournaments.matches)
+	api.GET("/tournaments/:id/schedule.ics", tournaments.scheduleICS)
 	api.GET("/tournaments/:id/stream", tournaments.stream)
 	api.GET("/calendar", authOptional(svc), calendar.list)
 	api.GET("/calendar.ics", authOptional(svc), calendar.ics)

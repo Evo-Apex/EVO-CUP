@@ -233,6 +233,19 @@ func (h *tournamentHandler) matches(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
+// scheduleICS 导出单赛事赛程节点为 iCalendar（波 P79）：报名截止 + 开赛 +
+// 有开赛时间的对局。赛程 tab 的「日历 .ics」按钮走这里。
+func (h *tournamentHandler) scheduleICS(c *gin.Context) {
+	body, err := h.svc.TournamentScheduleICS(c.Param("id"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.Header("Content-Type", "text/calendar; charset=utf-8")
+	c.Header("Content-Disposition", `attachment; filename="schedule.ics"`)
+	c.String(http.StatusOK, body)
+}
+
 func (h *tournamentHandler) create(c *gin.Context) {
 	var in service.CreateTournamentInput
 	if !bindJSON(c, &in) {

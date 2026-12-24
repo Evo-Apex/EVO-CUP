@@ -489,6 +489,13 @@ async function main() {
   check("非法 CSV 被拒", badCsv.status, 400);
   const zero = await call("POST", `/admin/matches/${matchId}/results/${teamId}/zero`, {}, adminToken);
   check("单队判负置零", zero.status, 200);
+  // 波 P79：单赛事赛程 ICS 导出——结构断言（VEVENT 数量视 startsAt 与对局时间而定）。
+  const icsRes = await fetch(`${BASE}/tournaments/${csvTourId}/schedule.ics`);
+  const icsBody = await icsRes.text();
+  check("赛程 ICS 状态 200", icsRes.status, 200);
+  check("赛程 ICS 是 VCALENDAR", icsBody.startsWith("BEGIN:VCALENDAR"), true);
+  check("赛程 ICS 闭合", icsBody.trimEnd().endsWith("END:VCALENDAR"), true);
+  check("赛程 ICS content-type", (icsRes.headers.get("content-type") ?? "").includes("text/calendar"), true);
   await call("DELETE", `/admin/matches/${matchId}`, undefined, adminToken);
   await call("PATCH", `/admin/tournaments/${csvTourId}`, { status: "registering" }, adminToken);
   await call("DELETE", `/admin/tournaments/${csvTourId}`, undefined, adminToken);

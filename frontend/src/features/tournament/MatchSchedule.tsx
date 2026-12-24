@@ -3,7 +3,7 @@
 // 和对局战绩（MatchFeed）同一个数据源（GET /tournaments/:id/matches），
 // 两种看法：战绩是「读每局细节」的流水账，赛程是「一眼看完整个赛事
 // 推进到哪了」的总览——录了几局、哪局在打、哪局还没开。
-import { CalendarClock, Swords } from "lucide-react";
+import { CalendarClock, CalendarDays, Swords } from "lucide-react";
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -42,9 +42,22 @@ export function MatchSchedule({ matches, className }: { matches: MatchView[]; cl
             <CalendarClock className="h-4 w-4 text-ion" />
             赛程进度
           </span>
-          <span className="font-mono text-xs tabular-nums text-muted">
-            已录 <span className="text-ink">{completed}</span> / {total} 局
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-xs tabular-nums text-muted">
+              已录 <span className="text-ink">{completed}</span> / {total} 局
+            </span>
+            {total > 0 ? (
+              <a
+                href={`/api/tournaments/${ordered[0].tournamentId}/schedule.ics`}
+                download
+                className="flex items-center gap-1.5 border border-line/70 px-2 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted transition-colors hover:border-ion/50 hover:text-ion"
+                title="导入系统日历（报名截止 / 开赛 / 有时间的对局）"
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                日历 .ics
+              </a>
+            ) : null}
+          </div>
         </div>
         <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/5">
           <div

@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.14.9 — 赛程 ICS 导出（2026-12-25）
+
+- GET /tournaments/:id/schedule.ics：报名截止 + 开赛 + 有时间的对局节点。
+- buildICS 抽出共用；draft 赛事也能导出（不走窗口 status 过滤）。
+- 赛程 tab「日历 .ics」下载按钮；api-e2e +4 断言。
+
 ## v35.14.8 — vitest 第四扩（2026-12-25）
 
 - brand.test.ts：皮肤→品牌映射 + 注册表回落（5 断言）。

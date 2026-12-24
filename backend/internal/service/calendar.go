@@ -189,9 +189,86 @@ func (s *Service) CalendarICS(from, to time.Time, viewerID string) (string, erro
 	if err != nil {
 		return "", err
 	}
+	return buildICS(view.Items, "EVO CUP 赛事日历"), nil
+}
+
+// TournamentScheduleICS 导出单个赛事的赛程节点（波 P79）：报名截止 + 开赛 +
+// 有开赛时间的对局。没排到时间的对局进不了日历（无时间即无槽位），
+// 赛事详情「赛程」tab 的「日历 .ics」按钮走这里。
+//
+// 不走 Calendar 窗口查询：那条 SQL 带 status NOT IN (draft, cancelled) 过滤，
+// 筹备中（draft）的赛事导出来会是空日历——组织者恰恰需要在发布前把赛程
+// 塞进手机日历。这里直接按赛事+对局拼节点，只要求 startsAt 非零。
+func (s *Service) TournamentScheduleICS(tournamentID string) (string, error) {
+	t, err := s.loadTournament(tournamentID)
+	if err != nil {
+		return "", err
+	}
+
+	var matches []model.Match
+	if err := s.DB.Where("tournament_id = ?", t.ID).Order("match_number ASC").Find(&matches).Error; err != nil {
+		return "", err
+	}
+
+	base := CalendarEvent{
+		TournamentID:    t.ID,
+		TournamentSlug:  t.Slug,
+		TournamentTitle: t.Title,
+		Status:          string(t.Status),
+		Format:          string(t.Format),
+		CoverURL:        t.CoverURL,
+	}
+	items := make([]CalendarEvent, 0, len(matches)+2)
+
+	if !t.StartsAt.IsZero() {
+		closing := base
+		closing.ID = fmt.Sprintf("%s:registration_close", t.ID)
+		closing.Type = "registration_close"
+		closing.Title = "报名截止"
+		closing.Subtitle = t.Title
+		closing.StartsAt = effectiveRegistrationClose(t)
+		items = append(items, closing)
+
+		start := base
+		start.ID = fmt.Sprintf("%s:start", t.ID)
+		start.Type = "start"
+		start.Title = "开赛"
+		start.Subtitle = t.Title
+		start.StartsAt = t.StartsAt
+		items = append(items, start)
+	}
+
+	for _, m := range matches {
+		if m.StartedAt == nil {
+			continue
+		}
+		me := base
+		me.ID = fmt.Sprintf("%s:match:%d", t.ID, m.MatchNumber)
+		me.Type = "match"
+		me.Title = fmt.Sprintf("第 %d 局 · %s", m.MatchNumber, mapDisplayName(m.MapName))
+		me.Subtitle = t.Title
+		me.StartsAt = *m.StartedAt
+		me.MatchNumber = m.MatchNumber
+		me.MapName = mapDisplayName(m.MapName)
+		items = append(items, me)
+	}
+
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].StartsAt.Equal(items[j].StartsAt) {
+			return items[i].ID < items[j].ID
+		}
+		return items[i].StartsAt.Before(items[j].StartsAt)
+	})
+
+	return buildICS(items, t.Title+" · 赛程"), nil
+}
+
+// buildICS 把节点列表拼成 iCalendar 文档（波 P79 从 CalendarICS 抽出，
+// 窗口导出与单赛事导出共用）。CRLF 行尾 + X-WR-CALNAME 转义。
+func buildICS(items []CalendarEvent, calName string) string {
 	var b strings.Builder
-	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//ApexNexus//Calendar//CN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:EVO CUP 赛事日历\r\n")
-	for _, ev := range view.Items {
+	b.WriteString("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//ApexNexus//Calendar//CN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:" + icsEscape(calName) + "\r\n")
+	for _, ev := range items {
 		b.WriteString("BEGIN:VEVENT\r\n")
 		b.WriteString("UID:" + icsEscape(ev.ID) + "@apexnexus\r\n")
 		b.WriteString("DTSTAMP:" + ev.StartsAt.UTC().Format("20060102T150405Z") + "\r\n")
@@ -204,7 +281,7 @@ func (s *Service) CalendarICS(from, to time.Time, viewerID string) (string, erro
 		b.WriteString("END:VEVENT\r\n")
 	}
 	b.WriteString("END:VCALENDAR\r\n")
-	return b.String(), nil
+	return b.String()
 }
 
 func icsEscape(raw string) string {
