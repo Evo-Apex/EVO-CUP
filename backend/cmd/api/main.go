@@ -24,6 +24,7 @@ import (
 	"github.com/YtMour/ApexNexus/backend/internal/lobby"
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/YtMour/ApexNexus/backend/internal/service"
+	"github.com/YtMour/ApexNexus/backend/internal/updateclient"
 	"github.com/YtMour/ApexNexus/backend/internal/upload"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -184,6 +185,23 @@ func main() {
 				return
 			case <-ticker.C:
 				svc.AutoBackupTick()
+			}
+		}
+	}()
+
+	// 自动更新调度器（波 P50）：每 60s 看一眼排程，北京时间到点且
+	// 今天没跑过才开火（check → apply 同手动按钮一条 Updater 链路）。
+	// client 无状态，构造一次复用。
+	autoUpdateClient := updateclient.New(cfg.UpdaterSocket, cfg.UpdateHMACSecret)
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				svc.AutoUpdateTick(ctx, autoUpdateClient, time.Now())
 			}
 		}
 	}()

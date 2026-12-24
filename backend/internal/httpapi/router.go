@@ -420,7 +420,9 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.GET("/update/check", update.check)
 	admin.POST("/update/apply", update.apply)
 	admin.GET("/update/status", update.status)
-	admin.GET("/update/history", update.history) // 波 P48：更新记录
+	admin.GET("/update/history", update.history)      // 波 P48：更新记录
+	admin.GET("/update/schedule", update.schedule)    // 波 P50：自动更新排程
+	admin.PUT("/update/schedule", update.putSchedule) // 波 P50：保存排程
 	admin.POST("/users", adminBulk.createUser)
 	admin.GET("/registrations", adminMgr.registrations)
 	admin.POST("/tournaments/:id/registrations", adminMgr.adminRegisterTeam)

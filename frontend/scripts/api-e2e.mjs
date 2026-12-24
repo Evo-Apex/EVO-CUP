@@ -900,6 +900,20 @@ async function main() {
     const updHist = await call("GET", "/admin/update/history", undefined, adminToken);
     check("更新记录 200", updHist.status, 200);
     check("更新记录 entries 数组", Array.isArray(updHist.data?.data?.entries), true);
+    // 波 P50 自动更新排程：GET 默认视图 + PUT round-trip（默认停用，
+    // 调度器不会在套件期间开火；保存完恢复原值）。
+    const sched0 = await call("GET", "/admin/update/schedule", undefined, adminToken);
+    check("排程视图 200", sched0.status, 200);
+    check("排程默认停用", sched0.data?.data?.enabled, false);
+    check("排程默认时间", sched0.data?.data?.time, "04:30");
+    const schedPut = await call("PUT", "/admin/update/schedule", { enabled: true, time: "05:15", confirmMigration: false }, adminToken);
+    check("排程保存 200", schedPut.status, 200);
+    check("排程 round-trip", schedPut.data?.data?.time, "05:15");
+    check("排程迁移确认回读", schedPut.data?.data?.confirmMigration, false);
+    const schedBack = await call("PUT", "/admin/update/schedule", { enabled: false, time: "04:30", confirmMigration: true }, adminToken);
+    check("排程恢复 200", schedBack.status, 200);
+    const schedBad = await call("PUT", "/admin/update/schedule", { enabled: true, time: "25:99" }, adminToken);
+    check("排程非法时间 4xx/5xx", schedBad.status >= 400, true);
 
     // SSE 扇出：挂用户流 → PATCH 状态 → 收 tournament 事件。
     const ctrl = new AbortController();

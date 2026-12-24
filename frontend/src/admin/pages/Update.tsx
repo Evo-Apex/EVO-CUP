@@ -441,6 +441,85 @@ function ChangelogEntries({
   );
 }
 
+/** 自动更新排程表单（波 P50）：开关 + 时间 + 迁移确认 + 保存。 */
+function AutoUpdateForm({
+  schedule,
+  pending,
+  saving,
+  onSave,
+}: {
+  schedule: { enabled: boolean; time: string; confirmMigration: boolean } | null;
+  pending: boolean;
+  saving: boolean;
+  onSave: (body: { enabled: boolean; time: string; confirmMigration: boolean }) => void;
+}) {
+  const [enabled, setEnabled] = useState(schedule?.enabled ?? false);
+  const [time, setTime] = useState(schedule?.time ?? "04:30");
+  const [confirmMigration, setConfirmMigration] = useState(schedule?.confirmMigration ?? true);
+  // 排程到达后同步一次（query 回来前表单先挂默认值）。
+  const [synced, setSynced] = useState(false);
+  useEffect(() => {
+    if (schedule && !synced) {
+      setEnabled(schedule.enabled);
+      setTime(schedule.time);
+      setConfirmMigration(schedule.confirmMigration);
+      setSynced(true);
+    }
+  }, [schedule, synced]);
+
+  if (pending) {
+    return <div className="text-[12px] text-muted">加载中…</div>;
+  }
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end gap-4">
+        <label className="flex items-center gap-2 text-[13px] text-ink">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+            className="h-4 w-4"
+          />
+          启用自动更新
+        </label>
+        <label className="flex items-center gap-2 text-[13px] text-ink">
+          每天
+          <input
+            type="time"
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            className="border border-line/70 bg-panel-2 px-2 py-1 font-mono text-[13px] text-ink"
+          />
+          （北京时间）
+        </label>
+        <label className="flex items-center gap-2 text-[13px] text-ink">
+          <input
+            type="checkbox"
+            checked={confirmMigration}
+            onChange={(e) => setConfirmMigration(e.target.checked)}
+            className="h-4 w-4"
+          />
+          自动确认数据库迁移
+        </label>
+        <Button
+          size="sm"
+          disabled={saving}
+          onClick={() => onSave({ enabled, time, confirmMigration })}
+        >
+          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+          保存排程
+        </Button>
+      </div>
+      {!confirmMigration ? (
+        <p className="text-[12px] leading-relaxed text-warning">
+          注意：关掉迁移确认后，带数据库迁移的版本到点会停在确认闸——需要手动进页面补一次确认。
+          默认开着，Updater 侧还有 last_good 回滚兜底。
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export default function Update() {
   const queryClient = useQueryClient();
 
@@ -520,6 +599,32 @@ export default function Update() {
       }>("/admin/update/history"),
     refetchInterval: 5 * 60_000,
     retry: false,
+  });
+
+  // 波 P50：自动更新排程——北京时间到点自动 check + apply。
+  const scheduleQuery = useQuery({
+    queryKey: qk.admin("update-schedule"),
+    queryFn: () =>
+      api.get<{
+        enabled: boolean;
+        time: string;
+        confirmMigration: boolean;
+        lastRun: string;
+        lastResult: { at: string; outcome: string; detail: string; version: string } | null;
+        serverTime: string;
+      }>("/admin/update/schedule"),
+    retry: false,
+  });
+  const scheduleMutation = useMutation({
+    mutationFn: (body: { enabled: boolean; time: string; confirmMigration: boolean }) =>
+      api.post<{ data?: unknown }>("/admin/update/schedule", body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.admin("update-schedule") });
+      toast.success("自动更新排程已保存");
+    },
+    onError: (error) => {
+      toast.error((error as Error).message || "保存失败");
+    },
   });
 
   const job = statusQuery.data ?? null;
@@ -1254,6 +1359,42 @@ export default function Update() {
           </div>
         </Panel>
       )}
+
+      {/* --------------------- 自动更新（波 P50） --------------------- */}
+      <Panel>
+        <PanelHead
+          title="自动更新"
+          hint={
+            scheduleQuery.data
+              ? `每天 ${scheduleQuery.data.time}（北京时间）检查并更新 · 服务器 ${scheduleQuery.data.serverTime}`
+              : "到点自动检查最新版本并更新"
+          }
+          icon={Timer}
+        />
+        <div className="space-y-3 px-4 py-3">
+          <AutoUpdateForm
+            schedule={scheduleQuery.data ?? null}
+            pending={scheduleQuery.isPending}
+            saving={scheduleMutation.isPending}
+            onSave={(body) => scheduleMutation.mutate(body)}
+          />
+          {scheduleQuery.data?.lastResult ? (
+            <p className="border border-line/70 bg-panel-2/40 px-3 py-2 text-[12px] leading-relaxed text-muted">
+              最近一次调度 <span className="text-ink">{scheduleQuery.data.lastResult.at}</span> ·{" "}
+              <span className="font-mono text-ink">{scheduleQuery.data.lastResult.outcome}</span>
+              {scheduleQuery.data.lastResult.version ? (
+                <> · 目标 <span className="font-mono text-ink">{scheduleQuery.data.lastResult.version}</span></>
+              ) : null}
+              {scheduleQuery.data.lastResult.detail ? <> · {scheduleQuery.data.lastResult.detail}</> : null}
+            </p>
+          ) : null}
+          <p className="text-[11px] leading-relaxed text-muted">
+            调度器每分钟看一次排程：到点后的第一个 tick 触发，按北京日期每天只跑一次。
+            apply 走和手动按钮同一条 Updater 链路——失败有 last_good 回滚兜底，
+            api 容器被重建也不影响 job 继续。
+          </p>
+        </div>
+      </Panel>
 
       {/* --------------------- 更新记录（波 P48） --------------------- */}
       <Panel>

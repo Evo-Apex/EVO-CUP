@@ -261,6 +261,41 @@ func (h *updateHandler) history(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"entries": cached, "source": changelogURL()})
 }
 
+// schedule 读自动更新排程（波 P50）：GET /api/admin/update/schedule。
+func (h *updateHandler) schedule(c *gin.Context) {
+	if err := h.requireUpdatePerm(c); err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, h.svc.AutoUpdateScheduleView())
+}
+
+// putSchedule 写自动更新排程：PUT /api/admin/update/schedule
+// body {enabled, time: "HH:MM", confirmMigration}。
+func (h *updateHandler) putSchedule(c *gin.Context) {
+	if err := h.requireUpdatePerm(c); err != nil {
+		respondError(c, err)
+		return
+	}
+	var in struct {
+		Enabled          bool   `json:"enabled"`
+		Time             string `json:"time"`
+		ConfirmMigration *bool  `json:"confirmMigration"`
+	}
+	if !bindJSONOptional(c, &in) {
+		return
+	}
+	confirmMig := true
+	if in.ConfirmMigration != nil {
+		confirmMig = *in.ConfirmMigration
+	}
+	if err := h.svc.SaveAutoUpdateSchedule(in.Enabled, strings.TrimSpace(in.Time), confirmMig); err != nil {
+		respondError(c, err)
+		return
+	}
+	respondOK(c, http.StatusOK, h.svc.AutoUpdateScheduleView())
+}
+
 func (h *updateHandler) cacheCheck(r updateclient.CheckResult) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
