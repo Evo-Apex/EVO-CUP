@@ -75,6 +75,12 @@ type updateHandler struct {
 	mu          sync.Mutex
 	lastCheck   *updateclient.CheckResult
 	lastCheckAt time.Time
+
+	// 波 P48：更新记录缓存——changelog 5 分钟拉一次，拉取失败回旧缓存
+	// （stale-while-error），GitHub raw 抖一下不让整页空掉。
+	histMu      sync.Mutex
+	histEntries []historyEntry
+	histAt      time.Time
 }
 
 // requireUpdatePerm 是三个接口共用的闸门：update.manage（契约 §14.1.3）。
@@ -223,6 +229,38 @@ func (h *updateHandler) status(c *gin.Context) {
 }
 
 // cacheCheck 把一次 check 结果写进内存缓存（5 分钟 TTL）。
+// history 是后台更新记录（波 P48）：GET /api/admin/update/history——
+// manifest 分支的手写 changelog 解析成结构化 entries（版本/标题/日期/要点）。
+// 5 分钟缓存；拉取失败有旧缓存就回旧的，连缓存都没有才 500。
+func (h *updateHandler) history(c *gin.Context) {
+	if err := h.requireUpdatePerm(c); err != nil {
+		respondError(c, err)
+		return
+	}
+	h.histMu.Lock()
+	cached, cachedAt := h.histEntries, h.histAt
+	h.histMu.Unlock()
+
+	fresh := cached != nil && time.Since(cachedAt) < 5*time.Minute
+	if !fresh {
+		fetched, err := fetchChangelog(changelogURL())
+		if err == nil {
+			h.histMu.Lock()
+			h.histEntries, h.histAt = fetched, time.Now()
+			h.histMu.Unlock()
+			cached = fetched
+		} else if cached == nil {
+			respondError(c, err)
+			return
+		}
+		// 拉取失败但有旧缓存：静默回旧的（下一轮再试）。
+	}
+	if cached == nil {
+		cached = []historyEntry{}
+	}
+	respondOK(c, http.StatusOK, gin.H{"entries": cached, "source": changelogURL()})
+}
+
 func (h *updateHandler) cacheCheck(r updateclient.CheckResult) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

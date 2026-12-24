@@ -1,0 +1,77 @@
+# ApexNexus 更新记录
+
+> 手写 changelog，**每波收尾在最上面加一条**（格式：`## vX.Y.Z — 标题（日期）` + `- ` 要点）。
+> CI manifest job 发布时把本文件同步到 `manifest` 分支，后台「版本更新」页
+> 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
+> 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
+
+## v35.10.0 — 更新记录（2026-12-24）
+
+- 后台「版本更新」页新增「更新记录」面板：每版标题 + 日期 + 要点时间线，不用翻 git。
+- 建立手写 changelog 管线：docs/CHANGELOG.md 随 CI 发布同步 manifest 分支，后端 /admin/update/history 拉取解析（5 分钟缓存，失败回旧缓存）。
+- 回填 v35.0.1 起全部 12 版历史记录；此后每波收尾自动维护。
+
+## v35.9.0 — 慢查询可观测（2026-12-24）
+
+- pg_stat_statements 接入：compose postgres 加 shared_preload_libraries 预加载 + migration 0044 CREATE EXTENSION。
+- 新端点 `GET /api/admin/slow-queries`：语句级统计按总耗时倒序 top-N，扩展缺席时优雅降级（enabled=false 不 500）。
+- 后台仪表盘新增「慢查询 TOP 10」面板，30s 轮询，未装扩展时给安装指引。
+- 修复 vet copylock 两处：streamStats/cacheStats 改指针接收者，消除 streamGuard 锁拷贝。
+
+## v35.8.0 — 后台收藏明细（2026-12-24）
+
+- 新端点 `GET /api/admin/tournaments/:id/favorites`：某赛事的收藏者列表（用户名/昵称/头像/段位/收藏时间，倒序 + 分页）。
+- 后台赛事列表每行新增收藏明细按钮 → 弹窗查看「谁收藏了这场赛事」。
+- 收藏榜回答「哪些赛被收藏最多」，本波回答「具体是谁」——运营触达参考。
+
+## v35.7.1 — 用户旅程 E2E（2026-12-24）
+
+- 新增 `e2e-journey.mjs`：浏览器级 7 步旅程（登录→赛事列表→详情→收藏来回→战队名录→战队详情→后台仪表盘→组织者工作台→移动端视口）。
+- 每步收集 pageerror + 5xx，失败不中断整条链；SSE 打 detached 与粘性区 hit-test 两个坑都有降级对策。
+- 测试向版本：无产品代码改动，纯质量基建。
+
+## v35.7.0 — 上传管线扩面（2026-12-24）
+
+- 前端上传前压缩管线：createImageBitmap 解码（浏览器解 HEIC/AVIF/WebP）→ canvas 缩放 → JPEG 0.85，比原图小才替换。
+- 头像/队徽 1024px、新闻封面 1920px、段位证明 2560px 三档上限；小于 400KB 跳过压缩。
+- 后端白名单收 WebP（结构校验：RIFF 尺寸一致 + chunk 边界遍历 + VP8/VP8L/VP8X 帧头识别）+ Save 加 recover 护栏。
+- 修复候补顺位批量更新的 42804 类型错：CASE WHEN 参数补显式 `::uuid` / `::bigint` cast。
+
+## v35.6.0 — N+1 审计 + 索引补齐（2026-12-24）
+
+- 列表查询共享 helper `listTournamentViews`：公开列表带收藏数、组织者列表不带，收藏数一次 `IN` 查询带出。
+- 队长自动入队、候补顺位同步、内置角色播种三处 N+1 改批量（team_id IN / CASE WHEN 批量 UPDATE / key IN Pluck）。
+- migration 0043：`tournaments (created_by, starts_at DESC)` 复合索引——组织者工作台按创建人过滤走索引。
+
+## v35.5.1 — E2E 套件扩面 + 缓存回归双修（2026-12-24）
+
+- api-e2e 套件扩面：组织者路由、收藏闭环、可观测端点回归断言补齐。
+- 缓存回归双修：熔断器与 L1/L2 命中路径的回归断言修正。
+
+## v35.5.0 — 收藏露出扩面（2026-12-24）
+
+- 收藏入口从赛事详情扩面到列表卡片与更多曝光位，提高收藏渗透。
+
+## v35.4.0 — 收藏闭环 + 收藏榜（2026-12-24）
+
+- 收藏开关闭环：详情页收藏按钮、`GET /api/me/favorites` 我的收藏（带赛事快照）。
+- 后台收藏榜 `GET /api/admin/favorites-top`：运营选赛参考——哪些赛事被收藏最多。
+
+## v35.3.0 — 赛事收藏 + 缓存可观测性（2026-12-24）
+
+- 赛事收藏模型（复合主键去重）+ 收藏计数；收藏用户进 SSE 扇出名册。
+- L1/L2 缓存层 + 熔断器；后台缓存面板 `GET /api/admin/cache-stats`（命中率/熔断维度）。
+
+## v35.2.0 — brotli 传输层 + SSE 在线面板（2026-12-24）
+
+- brotli 压缩中间件：文本响应传输层压缩。
+- 后台 SSE 在线面板 `GET /api/admin/stream-stats`：Hub 连接维度统计，15s 轮询。
+
+## v35.1.0 — 全站事件总线（2026-12-24）
+
+- 波 P37：赛事状态变更扇出到报名用户——用户级 SSE 通道 `/me/stream`，报名/收藏/候补变动实时顶栏 toast。
+- 连接配额按「用户|IP」限流，单用户全标签页共享配额。
+
+## v35.0.1 — EventSource token 通道修复（2026-12-24）
+
+- EventSource 不支持 Authorization 头——SSE 加 `?token=` 查询参数通道 + 观察脚本。

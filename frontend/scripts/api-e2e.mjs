@@ -896,6 +896,10 @@ async function main() {
     check("慢查询面板 200", slowQ.status, 200);
     check("慢查询 enabled 布尔", typeof slowQ.data?.data?.enabled, "boolean");
     check("慢查询 items 数组", Array.isArray(slowQ.data?.data?.items), true);
+    // 波 P48 更新记录：端点形状（entries 数组；manifest 同步窗口内可能为空）。
+    const updHist = await call("GET", "/admin/update/history", undefined, adminToken);
+    check("更新记录 200", updHist.status, 200);
+    check("更新记录 entries 数组", Array.isArray(updHist.data?.data?.entries), true);
 
     // SSE 扇出：挂用户流 → PATCH 状态 → 收 tournament 事件。
     const ctrl = new AbortController();

@@ -468,6 +468,18 @@ export default function Update() {
     refetchIntervalInBackground: true,
   });
 
+  // 波 P48：更新记录——manifest 分支的手写 changelog，后端 5 分钟缓存。
+  const historyQuery = useQuery({
+    queryKey: qk.admin("update-history"),
+    queryFn: () =>
+      api.get<{
+        entries: { version: string; title: string; date: string; items: string[] }[];
+        source: string;
+      }>("/admin/update/history"),
+    refetchInterval: 5 * 60_000,
+    retry: false,
+  });
+
   const job = statusQuery.data ?? null;
   const state = job?.state ?? "";
   const healthy = state === "healthy";
@@ -1158,6 +1170,44 @@ export default function Update() {
           </div>
         </Panel>
       )}
+
+      {/* --------------------- 更新记录（波 P48） --------------------- */}
+      <Panel>
+        <PanelHead title="更新记录" hint="手写 changelog · 随每次发布同步 manifest 分支" icon={History} />
+        {historyQuery.isPending ? (
+          <div className="px-4 py-3 text-[12px] text-muted">加载中…</div>
+        ) : historyQuery.isError ? (
+          <div className="px-4 py-3 text-[12px] text-warning">
+            {(historyQuery.error as Error).message || "加载失败"}
+          </div>
+        ) : (historyQuery.data?.entries.length ?? 0) === 0 ? (
+          <div className="px-4 py-3 text-[12px] text-muted">
+            还没有更新记录——docs/CHANGELOG.md 随首次发布同步后出现在这里。
+          </div>
+        ) : (
+          <ul className="divide-y divide-line/60">
+            {historyQuery.data!.entries.map((entry) => (
+              <li key={entry.version} className="px-4 py-3">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="font-mono text-[13px] font-bold text-ink">{entry.version}</span>
+                  <span className="text-[13px] text-ink">{entry.title}</span>
+                  {entry.date ? <Meta>{entry.date}</Meta> : null}
+                </div>
+                {entry.items.length ? (
+                  <ul className="mt-1.5 space-y-1">
+                    {entry.items.map((item, i) => (
+                      <li key={i} className="flex gap-2 text-[12px] leading-relaxed text-muted">
+                        <span className="mt-[7px] h-1 w-1 shrink-0 bg-line" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
 
       <p className="font-mono text-[11px] leading-relaxed text-muted">
         回滚锚点是 /var/lib/apexnexus-updater/last_good.env（Updater 在动手前先写当前两行镜像指针）：

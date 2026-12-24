@@ -285,13 +285,18 @@ jobs:
 
           # ---- 备：manifest orphan 分支固定路径覆盖写（契约 §2）----
           # orphan = 无父提交，整个分支只有这一个文件；--force 因为每次都是新根
+          # 波 P48：手写 changelog 随 release.json 一起进 manifest 分支——
+          # 后台「版本更新」页的历史更新记录从这里拉。git rm -rqf 会清工作区，
+          # 先备份到 /tmp。
+          cp docs/CHANGELOG.md /tmp/APEX_CHANGELOG.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --orphan manifest
           # -f 是必须的：--orphan 切过去后 HEAD 没了，索引里所有文件都算
           # 「staged changes」，不带 -f 的 git rm 会拒绝清场（v34.0.0 首轮就死在这）。
           git rm -rqf .                # 清掉工作区里检出的一切，只留 release.json
-          git add release.json
+          cp /tmp/APEX_CHANGELOG.md CHANGELOG.md   # 波 P48：更新记录同分支双文件
+          git add release.json CHANGELOG.md
           git commit -m "manifest: ${TAG} (${VERSION})"
           git push --force origin manifest
 
