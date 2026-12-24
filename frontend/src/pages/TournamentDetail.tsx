@@ -270,6 +270,11 @@ export default function TournamentDetail() {
       if (ctx?.prev) queryClient.setQueryData(qk.tournament(tournamentId), ctx.prev);
       toast.error("收藏操作失败，重试一次");
     },
+    onSuccess: (_d, favorited) => {
+      toast.success(favorited ? "已加入收藏" : "已取消收藏", {
+        description: tournament.title,
+      });
+    },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: qk.tournament(tournamentId) });
     },

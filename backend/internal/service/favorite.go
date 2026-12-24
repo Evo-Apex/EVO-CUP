@@ -164,3 +164,28 @@ func (s *Service) TopFavoriteTournaments(limit int) ([]FavoriteRankRow, error) {
 	}
 	return rows, nil
 }
+
+// favoriteCountsFor 一批赛事的收藏数（波 P41 列表卡片）。
+//
+// 一次 GROUP BY 带全页，避免逐卡片 COUNT 的 N+1。公开口径——
+// 进 tlist 共享缓存无妨。
+func (s *Service) favoriteCountsFor(ids []string) map[string]int {
+	out := make(map[string]int, len(ids))
+	if len(ids) == 0 {
+		return out
+	}
+	type row struct {
+		TournamentID string
+		Count        int64
+	}
+	var rows []row
+	s.DB.Model(&model.TournamentFavorite{}).
+		Select("tournament_id, count(*) AS count").
+		Where("tournament_id IN ?", ids).
+		Group("tournament_id").
+		Scan(&rows)
+	for _, r := range rows {
+		out[r.TournamentID] = int(r.Count)
+	}
+	return out
+}

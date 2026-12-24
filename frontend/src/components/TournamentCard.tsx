@@ -1,7 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Coins, Flame, Timer, Trophy, Users } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUpRight, Coins, Flame, Heart, Timer, Trophy, Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/misc";
@@ -17,6 +17,9 @@ import { useSecondTick } from "@/features/tournament/useTournamentStream";
 import { CaptainQqGroup } from "@/features/tournament/CaptainQqGroup";
 import { defaultEPLabel, supportsEP } from "@/features/tournament/rewards";
 import { api, qk } from "@/lib/api";
+import type { FavoriteTournamentView } from "@/lib/types";
+import { useAuthStore } from "@/store/auth";
+import { toast } from "sonner";
 import { entrySlots } from "@/lib/entry_slots";
 import { countdown, formatDateTime, formatLabel, hasStarted } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -28,6 +31,78 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
 
   // 卡片自带倒计时，列表页不需要再向子组件传时间。
   useSecondTick();
+
+  // 波 P41：卡片收藏——列表是公开口径（只有 favoriteCount，没有
+  // favorited），收藏态从 ["me","favorites"] 缓存水合（react-query
+  // 按键去重，整页卡片共享一次请求）。点击乐观翻转 + toast 确认。
+  const user = useAuthStore((state) => state.user);
+  const favQuery = useQuery({
+    queryKey: ["me", "favorites"],
+    queryFn: () =>
+      api.get<{ items: FavoriteTournamentView[] }>("/me/favorites"),
+    enabled: Boolean(user),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const favIds = useMemo(
+    () => new Set((favQuery.data?.items ?? []).map((r) => r.tournamentId)),
+    [favQuery.data],
+  );
+  const fav = favIds.has(tournament.id);
+  const favMutation = useMutation({
+    mutationFn: (favorited: boolean) =>
+      api.put<void>(`/tournaments/${tournament.id}/favorite`, { favorited }),
+    onMutate: async (favorited) => {
+      await queryClient.cancelQueries({ queryKey: ["me", "favorites"] });
+      const prev = queryClient.getQueryData<{ items: FavoriteTournamentView[] }>([
+        "me",
+        "favorites",
+      ]);
+      queryClient.setQueryData<{ items: FavoriteTournamentView[] }>(
+        ["me", "favorites"],
+        (old: { items: FavoriteTournamentView[] } | undefined) => {
+          if (!old) return old;
+          const rest = old.items.filter(
+            (r: FavoriteTournamentView) => r.tournamentId !== tournament.id,
+          );
+          if (!favorited) return { items: rest };
+          return {
+            items: [
+              {
+                tournamentId: tournament.id,
+                slug: "",
+                title: tournament.title,
+                status: tournament.status,
+                kind: tournament.kind,
+                coverUrl: tournament.coverUrl ?? "",
+                startsAt: tournament.startsAt,
+                favoriteCount: (tournament.favoriteCount ?? 0) + 1,
+                favoritedAt: new Date().toISOString(),
+              },
+              ...rest,
+            ],
+          };
+        },
+      );
+      return { prev };
+    },
+    onError: (_err, _f, ctx) => {
+      if (ctx?.prev) {
+        queryClient.setQueryData(["me", "favorites"], ctx.prev);
+      }
+      toast.error("收藏操作失败，重试一次");
+    },
+    onSuccess: (_d, favorited) => {
+      toast.success(favorited ? "已加入收藏" : "已取消收藏", {
+        description: tournament.title,
+      });
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["me", "favorites"] });
+      void queryClient.invalidateQueries({ queryKey: qk.tournaments() });
+      void queryClient.invalidateQueries({ queryKey: qk.tournament(tournament.id) });
+    },
+  });
 
   /** 悬停/聚焦即预取详情，点进去时首屏数据已经在缓存里。 */
   const prefetchDetail = useCallback(() => {
@@ -78,6 +153,27 @@ export function TournamentCard({ tournament, className }: { tournament: Tourname
           onMouseEnter={prefetchDetail} onFocus={prefetchDetail} />
         {/* 顶部边缘光 */}
         <span className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-transparent to-transparent transition-all duration-300 group-hover:via-ember/90" />
+
+        {/* 波 P41 收藏钮：z-20 压过 z-[5] 的拉伸链接；登录才显示。 */}
+        {user ? (
+          <button
+            type="button"
+            aria-label={fav ? "取消收藏" : "收藏赛事"}
+            title={
+              fav
+                ? `取消收藏（${tournament.favoriteCount ?? 0} 人收藏）`
+                : `收藏赛事（${tournament.favoriteCount ?? 0} 人收藏）`
+            }
+            disabled={favMutation.isPending}
+            onClick={() => favMutation.mutate(!fav)}
+            className="absolute right-2.5 top-2.5 z-20 flex items-center gap-1 border border-line/80 bg-void/70 px-1.5 py-1 font-mono text-[11px] tabular-nums text-muted backdrop-blur-sm transition-colors hover:border-ember/50 hover:text-ember disabled:opacity-40"
+          >
+            <Heart
+              className={cn("h-3.5 w-3.5", fav ? "fill-ember text-ember" : undefined)}
+            />
+            {tournament.favoriteCount ?? 0}
+          </button>
+        ) : null}
 
         {/* 封面带：只在办赛方上传了封面时出现；没有封面就整块不渲染，卡片首元素是标题。 */}
         {cover ? (

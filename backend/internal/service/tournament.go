@@ -1543,6 +1543,15 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 	}
 	if cacheKey != "" {
 		// 失败静默：缓存写不进去不影响本次响应。
+		// 波 P41：收藏数进列表视图（公开口径，一次 GROUP BY）。
+		ids := make([]string, 0, len(tournaments))
+		for _, tm := range tournaments {
+			ids = append(ids, tm.ID)
+		}
+		favCounts := s.favoriteCountsFor(ids)
+		for _, v := range views {
+			v.FavoriteCount = favCounts[v.ID]
+		}
 		_ = s.Cache.SetJSON(s.ctx(), cacheKey, views, tournamentListTTL)
 	}
 	return views, nil
