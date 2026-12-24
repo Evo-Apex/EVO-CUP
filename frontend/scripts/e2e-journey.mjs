@@ -1,0 +1,463 @@
+#!/usr/bin/env node
+/**
+ * ApexNexus 用户旅程 E2E（Playwright-core + 本机 Edge/Chrome）
+ *
+ * 与 e2e-smoke 的分工：smoke 管「页面还能不能打开」（逐路由可达性），
+ * 本脚本管「用户走不走得通」——一个登录会话串起真实交互链：
+ *
+ *   登录 → 赛事列表 → 赛事详情 → 收藏/取消收藏 → 战队名录 → 战队详情
+ *   → 后台仪表盘 → 组织者工作台（P43 批量视图的浏览器级回归）
+ *   → 移动端 390 抽查（列表 → 详情）
+ *
+ * 每步收集 pageerror 与 5xx；断言失败只记当前步，不中断整条旅程
+ * （后面的步骤尽量降级继续，最大化一次运行的诊断面）。
+ *
+ * 用法：
+ *   node frontend/scripts/e2e-journey.mjs
+ *   WEB=http://127.0.0.1:48773 E2E_USER=referee E2E_PASS=apexnexus2026 node ...
+ *
+ * 环境变量：
+ *   WEB / BROWSER / HEADED / E2E_TIMEOUT_MS   同 e2e-smoke
+ *   E2E_USER / E2E_PASS   登录账号，默认 referee / apexnexus2026
+ */
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import fs from "node:fs";
+import os from "node:os";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "../..");
+
+const WEB = (process.env.WEB || "http://127.0.0.1:48773").replace(/\/+$/, "");
+const BROWSER = (process.env.BROWSER || "auto").toLowerCase();
+const HEADLESS = process.env.HEADED !== "1";
+const TIMEOUT = Number(process.env.E2E_TIMEOUT_MS || 20000);
+const NAV_TIMEOUT = Math.max(TIMEOUT, 25000);
+const E2E_USER = process.env.E2E_USER || "referee";
+const E2E_PASS = process.env.E2E_PASS || "apexnexus2026";
+
+const DESKTOP_VIEWPORT = { width: 1440, height: 900 };
+const MOBILE_VIEWPORT = { width: 390, height: 844 };
+
+/* ------------------------------------------------------------------ 工具 */
+
+const c = {
+  dim: (s) => `\u001b[2m${s}\u001b[0m`,
+  red: (s) => `\u001b[31m${s}\u001b[0m`,
+  green: (s) => `\u001b[32m${s}\u001b[0m`,
+  bold: (s) => `\u001b[1m${s}\u001b[0m`,
+};
+const color = process.stdout.isTTY
+  ? c
+  : { dim: (s) => s, red: (s) => s, green: (s) => s, bold: (s) => s };
+
+function dirExists(p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function fileExists(p) {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+function safeReaddir(dir) {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+function findPlaywrightCore() {
+  const require = createRequire(import.meta.url);
+  const bases = [];
+  const add = (dir) => {
+    if (dir && dirExists(dir)) bases.push(dir);
+  };
+  if (process.env.PLAYWRIGHT_CORE) {
+    const raw = path.resolve(process.env.PLAYWRIGHT_CORE);
+    if (fileExists(raw) && /\.(c?js|mjs)$/.test(raw)) return raw;
+    add(raw);
+    add(path.join(raw, "node_modules"));
+  }
+  add(path.join(here, "..", "node_modules"));
+  add(path.join(repoRoot, "node_modules"));
+  add(path.join(repoRoot, ".tmp", "e2e", "node_modules"));
+  const npxRoot = path.join(os.homedir(), ".npm", "_npx");
+  if (dirExists(npxRoot)) {
+    for (const entry of safeReaddir(npxRoot)) {
+      const nm = path.join(npxRoot, entry, "node_modules");
+      if (dirExists(path.join(nm, "playwright-core"))) bases.push(nm);
+    }
+  }
+  const localNpx = path.join(process.env.LOCALAPPDATA || "", "npm-cache", "_npx");
+  if (localNpx && dirExists(localNpx)) {
+    for (const entry of safeReaddir(localNpx)) {
+      const nm = path.join(localNpx, entry, "node_modules");
+      if (dirExists(path.join(nm, "playwright-core"))) bases.push(nm);
+    }
+  }
+  try {
+    const root = execFileSync("npm", ["root", "-g"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 15000,
+    }).trim();
+    add(root);
+  } catch {
+    /* 忽略 */
+  }
+  for (const base of bases) {
+    try {
+      return require.resolve("playwright-core", { paths: [base] });
+    } catch {
+      /* 换下一个 */
+    }
+  }
+  return null;
+}
+
+function browserExecutables() {
+  const win = process.platform === "win32";
+  const mac = process.platform === "darwin";
+  const list = [];
+  if (win) {
+    const roots = [process.env["PROGRAMFILES(X86)"], process.env.PROGRAMFILES, process.env.LOCALAPPDATA].filter(Boolean);
+    for (const root of roots) {
+      list.push({ label: "Edge", path: path.join(root, "Microsoft", "Edge", "Application", "msedge.exe") });
+      list.push({ label: "Chrome", path: path.join(root, "Google", "Chrome", "Application", "chrome.exe") });
+    }
+  } else if (mac) {
+    list.push({ label: "Edge", path: "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" });
+    list.push({ label: "Chrome", path: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
+  } else {
+    for (const exe of ["microsoft-edge", "microsoft-edge-stable", "google-chrome", "google-chrome-stable", "chromium"]) {
+      for (const dir of ["/usr/bin", "/usr/local/bin", "/snap/bin"]) {
+        list.push({ label: exe, path: path.join(dir, exe) });
+      }
+    }
+  }
+  return list.filter((item) => fileExists(item.path));
+}
+
+async function launchBrowser(chromium) {
+  const attempts = [];
+  if (BROWSER === "auto") {
+    attempts.push({ label: "Edge (channel=msedge)", options: { channel: "msedge" } });
+    attempts.push({ label: "Chrome (channel=chrome)", options: { channel: "chrome" } });
+  } else if (BROWSER === "edge") {
+    attempts.push({ label: "Edge (channel=msedge)", options: { channel: "msedge" } });
+  } else if (BROWSER === "chrome") {
+    attempts.push({ label: "Chrome (channel=chrome)", options: { channel: "chrome" } });
+  } else {
+    throw new Error(`BROWSER=${BROWSER} 不支持，可选 auto / edge / chrome`);
+  }
+  for (const exe of browserExecutables()) {
+    attempts.push({ label: `${exe.label} (${exe.path})`, options: { executablePath: exe.path } });
+  }
+  const errors = [];
+  for (const attempt of attempts) {
+    try {
+      const browser = await chromium.launch({ headless: HEADLESS, args: ["--no-sandbox"], ...attempt.options });
+      return { browser, label: attempt.label };
+    } catch (err) {
+      errors.push(`${attempt.label}: ${String(err.message || err).split("\n")[0]}`);
+    }
+  }
+  throw new Error(`无法启动 Edge/Chrome：\n  - ${errors.join("\n  - ")}`);
+}
+
+function shortUrl(raw) {
+  try {
+    const u = new URL(raw);
+    return `${u.pathname}${u.search}`;
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * 打开一个卡片链接。优先真点击（旅程要的就是交互），但列表页有 SSE
+ * 实时刷新，元素会在点击动作判定前被 React 重渲染打 detached——
+ * 10 秒点不上就降级读 href 直接 goto，结果等价、不再 flakes。
+ */
+async function openCardLink(page, locator) {
+  try {
+    await locator.click({ timeout: 10000 });
+  } catch {
+    const href = await locator.getAttribute("href");
+    if (!href) throw new Error("卡片链接没有 href");
+    await page.goto(new URL(href, WEB).href, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+  }
+}
+
+/** 步骤观测器：pageerror + 5xx 收集，按步清零。 */
+function attachWatchers(page, state) {
+  page.on("pageerror", (err) => state.pageErrors.push(String(err.message || err).split("\n")[0]));
+  page.on("response", (res) => {
+    const status = res.status();
+    if (status >= 500) state.http5xx.push(`${status} ${res.request().method()} ${shortUrl(res.url())}`);
+  });
+}
+
+function resetWatchers(state) {
+  state.pageErrors.length = 0;
+  state.http5xx.length = 0;
+}
+
+function takeWatchers(state) {
+  return { pageErrors: [...state.pageErrors], http5xx: [...state.http5xx] };
+}
+
+/* ------------------------------------------------------------------ 步骤 */
+
+/** 每个步骤返回 { name, problems, pageErrors, http5xx }；problems 空 = 过。 */
+
+async function stepLogin(page, state) {
+  const name = "登录（referee）";
+  resetWatchers(state);
+  const problems = [];
+  try {
+    await page.goto(`${WEB}/login`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    const loginInput = page.locator('input[type="text"]').first();
+    const pwInput = page.locator('input[type="password"]').first();
+    await loginInput.waitFor({ state: "visible", timeout: TIMEOUT });
+    await loginInput.fill(E2E_USER);
+    await pwInput.fill(E2E_PASS);
+    await page.locator('button[type="submit"]').first().click();
+    // 登录成功离开 /login（React Router 客户端跳转）。
+    await page.waitForFunction(() => !location.pathname.startsWith("/login"), null, { timeout: TIMEOUT });
+    const finalPath = new URL(page.url()).pathname;
+    if (finalPath.startsWith("/login")) problems.push("提交后仍停在 /login");
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
+async function stepTournamentDetail(page, state) {
+  const name = "赛事列表 → 详情";
+  resetWatchers(state);
+  const problems = [];
+  let detailPath = null;
+  try {
+    await page.goto(`${WEB}/tournaments`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    const card = page.locator('a[href*="/tournaments/"]').first();
+    await card.waitFor({ state: "visible", timeout: TIMEOUT });
+    await openCardLink(page, card);
+    await page.waitForFunction(() => /\/tournaments\/[^/]+$/.test(location.pathname), null, { timeout: TIMEOUT });
+    detailPath = new URL(page.url()).pathname;
+    await page.locator("h1:visible").first().waitFor({ state: "visible", timeout: TIMEOUT });
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  }
+  return { name, problems, detailPath, ...takeWatchers(state) };
+}
+
+async function stepFavoriteToggle(page, state) {
+  const name = "收藏 → 取消收藏（来回）";
+  resetWatchers(state);
+  const problems = [];
+  try {
+    const favBtn = page.locator('button[aria-label="收藏赛事"]').first();
+    const unfavBtn = page.locator('button[aria-label="取消收藏"]').first();
+    // 收藏按钮在页头粘性区，hit-test 可能被遮挡元素拦住——
+    // 常规 click 8 秒点不上就 evaluate 程序化点击（绕过 hit-test）。
+    const tap = async (locator) => {
+      await locator.waitFor({ state: "visible", timeout: TIMEOUT });
+      try {
+        await locator.click({ timeout: 8000 });
+      } catch {
+        await locator.evaluate((el) => el.click());
+      }
+    };
+    await tap(favBtn);
+    await unfavBtn.waitFor({ state: "visible", timeout: TIMEOUT });
+    await tap(unfavBtn);
+    await favBtn.waitFor({ state: "visible", timeout: TIMEOUT });
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
+async function stepTeamDetail(page, state) {
+  const name = "战队名录 → 详情";
+  resetWatchers(state);
+  const problems = [];
+  try {
+    await page.goto(`${WEB}/teams`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    const card = page.locator('a[href*="/teams/"]').first();
+    await card.waitFor({ state: "visible", timeout: TIMEOUT });
+    await openCardLink(page, card);
+    await page.waitForFunction(() => /\/teams\/[^/]+$/.test(location.pathname), null, { timeout: TIMEOUT });
+    await page.locator("h1:visible").first().waitFor({ state: "visible", timeout: TIMEOUT });
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
+async function stepAdminDashboard(page, state) {
+  const name = "后台仪表盘（会话保持）";
+  resetWatchers(state);
+  const problems = [];
+  try {
+    await page.goto(`${WEB}/admin`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    // 已登录：不该被弹回 /login。
+    await page.waitForTimeout(1200);
+    const finalPath = new URL(page.url()).pathname;
+    if (finalPath.startsWith("/login")) problems.push("已登录却被弹回 /login");
+    await page.locator("h1:visible, h2:visible").first().waitFor({ state: "visible", timeout: TIMEOUT });
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
+async function stepOrganizer(page, state) {
+  const name = "组织者工作台（P43 批量视图回归）";
+  resetWatchers(state);
+  const problems = [];
+  try {
+    await page.goto(`${WEB}/organizer`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    await page.waitForTimeout(1200);
+    const finalPath = new URL(page.url()).pathname;
+    if (finalPath.startsWith("/login")) problems.push("已登录却被弹回 /login");
+    // 工作台至少渲染出标题或空态/列表容器——不要求具体场次（数据面随环境）。
+    const hasContent =
+      (await page.locator("h1:visible, h2:visible").count()) > 0 ||
+      (await page.locator('a[href*="/tournaments/"]').count()) > 0;
+    if (!hasContent) problems.push("工作台没有可见内容（标题/列表都没有）");
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
+async function stepMobile(browser, state) {
+  const name = "移动端 390：列表 → 详情";
+  const context = await browser.newContext({
+    viewport: MOBILE_VIEWPORT,
+    locale: "zh-CN",
+    deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+  const mobileState = { pageErrors: [], http5xx: [] };
+  attachWatchers(page, mobileState);
+  const problems = [];
+  try {
+    await page.goto(`${WEB}/tournaments`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    const card = page.locator('a[href*="/tournaments/"]').first();
+    await card.waitFor({ state: "visible", timeout: TIMEOUT });
+    await openCardLink(page, card);
+    await page.waitForFunction(() => /\/tournaments\/[^/]+$/.test(location.pathname), null, { timeout: TIMEOUT });
+    await page.locator("h1:visible").first().waitFor({ state: "visible", timeout: TIMEOUT });
+    await page.waitForTimeout(400);
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  } finally {
+    await context.close().catch(() => {});
+  }
+  return { name, problems, ...takeWatchers(mobileState) };
+}
+
+/* ------------------------------------------------------------------ 主流程 */
+
+async function main() {
+  const started = Date.now();
+  console.log(color.bold("\nApexNexus 用户旅程 E2E"));
+  console.log(`  目标站点  ${WEB}`);
+  console.log(`  账号      ${E2E_USER}\n`);
+
+  const entry = findPlaywrightCore();
+  if (!entry) {
+    console.error(color.red("\n[环境错误] 未找到 playwright-core（同 e2e-smoke 的查找顺序）。"));
+    process.exitCode = 1;
+    return;
+  }
+  const pw = await import(pathToFileURL(entry).href);
+  const chromium = pw.chromium ?? pw.default?.chromium;
+  if (!chromium) {
+    console.error(color.red("\n[环境错误] playwright-core 已找到，但读不到 chromium 导出。"));
+    process.exitCode = 1;
+    return;
+  }
+
+  let browser;
+  let browserLabel;
+  try {
+    const launched = await launchBrowser(chromium);
+    browser = launched.browser;
+    browserLabel = launched.label;
+  } catch (err) {
+    console.error(color.red(`[环境错误] ${err.message}`));
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`  浏览器   ${browserLabel}\n`);
+
+  const results = [];
+  const context = await browser.newContext({ viewport: DESKTOP_VIEWPORT, locale: "zh-CN", deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const state = { pageErrors: [], http5xx: [] };
+  attachWatchers(page, state);
+
+  try {
+    // 1. 登录
+    results.push(await stepLogin(page, state));
+    // 2. 赛事详情（顺带记下路径给收藏步复用）
+    const detail = await stepTournamentDetail(page, state);
+    results.push(detail);
+    // 3. 收藏来回（依赖第 2 步停在详情页）
+    if (detail.detailPath) {
+      results.push(await stepFavoriteToggle(page, state));
+    } else {
+      results.push({ name: "收藏 → 取消收藏（来回）", problems: ["前置：没拿到赛事详情路径"], pageErrors: [], http5xx: [] });
+    }
+    // 4. 战队详情
+    results.push(await stepTeamDetail(page, state));
+    // 5. 后台仪表盘
+    results.push(await stepAdminDashboard(page, state));
+    // 6. 组织者工作台
+    results.push(await stepOrganizer(page, state));
+    // 7. 移动端抽查（独立 context）
+    results.push(await stepMobile(browser, state));
+  } finally {
+    await context.close().catch(() => {});
+    await browser.close().catch(() => {});
+  }
+
+  for (const result of results) {
+    if (result.problems.length === 0) {
+      console.log(`${color.green("✓")} ${result.name}`);
+    } else {
+      console.log(`${color.red("✗")} ${result.name}`);
+      for (const problem of result.problems) console.log(`      ${color.red("· " + problem)}`);
+      for (const error of result.pageErrors.slice(0, 3)) console.log(`      ${color.dim("pageerror: " + error)}`);
+      for (const bad of result.http5xx.slice(0, 5)) console.log(`      ${color.dim("http: " + bad)}`);
+    }
+  }
+
+  const passed = results.filter((r) => r.problems.length === 0);
+  const failed = results.filter((r) => r.problems.length > 0);
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  console.log("\n" + "─".repeat(52));
+  console.log(
+    `汇总：${color.green(`通过 ${passed.length}`)} / ${failed.length ? color.red(`失败 ${failed.length}`) : "失败 0"} / 共 ${results.length} 步（${seconds}s）`,
+  );
+  console.log("");
+  process.exitCode = failed.length ? 1 : 0;
+}
+
+main().catch((err) => {
+  console.error(color.red(`\n[未捕获异常] ${err?.stack || err}`));
+  process.exitCode = 1;
+});

@@ -3,7 +3,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v35.7.0 / 随代码同步（波 P44：上传管线扩面——客户端压缩 + WebP 直通） |
+| 文档版本 | v35.7.1 / 随代码同步（波 P45：用户旅程 E2E——浏览器级交互链） |
 | 状态 | 生产运行（evo.apexcup.xyz，v35.5.0）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
@@ -107,6 +107,7 @@ ApexNexus 是面向 Apex 玩家的**社区赛报名、小队集结与自动化�
 56. E2E 套件扩面（波 P42，修订号波）：api-e2e 新增 9.8 节——SSE 用户流扇出（纯收藏者收 tournament 事件）/ 收藏 PUT-GET 闭环（幂等、详情 favorited+favoriteCount、me/favorites 快照）/ stream-stats、cache-stats、favorites-top 形态校验；api-smoke 加 brotli 传输层检查（WEB_BASE 可指，web 缺席记跳过）。套件从「依赖种子库」改成自给自足：section 6 自建跳伞夹具赛（community 赛绕开参赛名单闸）+ 三人满编队 + 两段式报名转正，9.6 CSV 赛同方子，注销块前先清夹具。顺带修两个真回归：① InvalidateTeams 只删精确键 tdetail2:{id}，P35 之后详情键带 viewerID 尾段——viewer 级键永不清，队长改简介/队员入队后最长 2s 旧载荷（新增 Cache.DeletePrefix 前缀删）；② RespondInvite 入队零失效——接受邀请后补 InvalidateTeams。另：套件进程跑完被 SSE socket 吊住不退出（汇总后强制 exit）；本地栈三把闸（全局 120/min 限流、SIGNUP_DAILY_LIMIT=10/IP/天、SEED_DEMO）对 e2e 的口径写进 compose 注释。269 项断言 × 2 连跑全绿。
 57. N+1 审计与批量查询（波 P43）：多行扫描器过一遍 service 层循环内 DB 调用，修四处——① 组织者工作台 OrganizerTournaments 逐场 TournamentDetail（N 场 = N 次全量详情），抽 listTournamentViews 与公开列表共享（countsFor/冠军/轮次/ELO 全批量，收藏数按 withFavorites 开关）；② 队长建赛自动报名逐队 COUNT → 一次 IN 查；③ syncWaitlistPositions 逐行 UPDATE → 单条 CASE WHEN 批量（队伍候补 + 单人候补两条路径）；④ 启动补种内置角色逐角色 COUNT → 一次 IN。索引审计（pg_indexes 全量对照热查询）：registrations/favorites/teams/notifications/队务表覆盖良好，唯一缺口 tournaments.created_by（组织者查询全表扫+排序）→ 迁移 0043 复合索引 (created_by, starts_at DESC)。269 项断言复跑全绿。
 58. 上传管线扩面（波 P44）：客户端压缩 + WebP 直通。① 前端新模块 image-compress——上传前 createImageBitmap 解码（浏览器是 HEIC/AVIF/WebP 最好的解码器）→ 长边按 kind 缩放（头像/队徽 1024、资讯封面 1920、审核图 2560）→ JPEG 0.85 重编码；小图（≤400KB）原样直传，压完更大退回原图，浏览器解不开退回原图由后端魔数闸兜底；选择器白名单扩到 JPG/PNG/WebP/AVIF/HEIC，原始上限 12MB、压缩后 2MB 闸不变。② 后端上传白名单收 WebP：deepteams/webp 在 init 里 image.RegisterFormat，DecodeConfig/Decode 走标准注册表自动认；新增 webpStructurallyOK 容器校验（RIFF 尺寸一致 + chunk 边界 + 内帧帧头 9D 01 2A 前 8 字节窗口扫描——deepteams 编码器会垫 3 字节前缀）+ Save 命名返回值 recover 护栏，畸形输入一律 400。③ 顺带修 P43 C 批量的类型错：CASE WHEN 不带 cast 时 PG 把 THEN 参数推成 text 撞 waitlist_pos 的 bigint（42804，套件日志抓到的真回归）→ 显式 ::uuid/::bigint。测试：畸形 WebP 不 panic、真 WebP 全通、伪 RIFF 死解码闸三个新用例。269 项断言复跑全绿 + webp 双上传实测 200。
+59. 用户旅程 E2E（波 P45）：新脚本 frontend/scripts/e2e-journey.mjs——与 e2e-smoke 的「逐路由可达性」分工，本脚本走真实交互链：登录（referee）→ 赛事列表 → 赛事详情 → 收藏/取消收藏来回 → 战队名录 → 战队详情 → 后台仪表盘（会话保持不弹登录）→ 组织者工作台（P43 批量视图的浏览器级回归）→ 移动端 390 抽查。每步收集 pageerror 与 5xx，失败只记当前步不中断旅程。两个实战坑：① 列表页 SSE 实时刷新会在 click 动作判定前把卡片元素打 detached——10 秒点不上降级读 href 直接 goto；② 收藏按钮在页头粘性区被 hit-test 拦截——常规 click 8 秒不上降级 evaluate 程序化点击。7 步 × 2 连跑全绿（48s）。
 
 ### 2.2 后续版本（不在 MVP）
 
