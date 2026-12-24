@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.13.8 — 触达历史双落点（2026-12-25）
+
+- EditTournamentDialog 表单顶部折叠「触达历史」按钮，复用 ReachHistoryPanel。
+- journey 第 11 步（编辑弹窗落点）+ EVO api-e2e 副本同步（抓到 284 行版本漂移）。
+- journey 11/11 + api-e2e 307/0。
+
 ## v35.13.7 — updateclient ↔ Updater 契约对账（2026-12-25）
 
 - contract_test.go 两层：金向量（Updater 侧算 sig 硬编码，后端 sign() 逐字节对齐 + 缺省 jobID 走 "-"）+ 真进程 E2E（真 Updater 二进制 + 三件假件，后端 Client 打 check/apply/status/rollback 四 op）。

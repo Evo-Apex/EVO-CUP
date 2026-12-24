@@ -548,6 +548,90 @@ async function stepReachHistory(page, state) {
   return { name, problems, ...takeWatchers(state) };
 }
 
+/** 波 P68：触达历史第二落点——编辑弹窗。同 step 10 的触达链建赛，
+ *  但浏览器相走「卡片编辑按钮 → 弹窗内触达历史」——双落点各自独立断言。 */
+async function stepReachDialogEdit(page, state) {
+  const name = "触达历史·编辑弹窗落点（P68）";
+  resetWatchers(state);
+  const problems = [];
+  const title = "Journey 触达杯 P68";
+  let tid = "";
+  let token = "";
+  const H = (tk) => ({ "Content-Type": "application/json", Authorization: `Bearer ${tk}` });
+  try {
+    // token 从浏览器会话取（P57 同款——API 再登会撞登录限流）。
+    token = await page.evaluate(() => {
+      try {
+        return JSON.parse(window.localStorage.getItem("apexnexus.auth") || "{}").token || "";
+      } catch {
+        return "";
+      }
+    });
+    if (!token) problems.push("浏览器会话里拿不到 token");
+    // 触达链与 step 10 同款：建赛 → 发布 → 自收藏 → 改期。
+    const startsAt = new Date(Date.now() + 3 * 86400_000).toISOString();
+    const create = await fetch(`${API}/api/organizer/tournaments`, {
+      method: "POST", headers: H(token),
+      body: JSON.stringify({ title, startsAt }),
+    });
+    tid = (await create.json().catch(() => null))?.data?.id || "";
+    if (!tid) problems.push(`建赛失败 http ${create.status()}`);
+    await fetch(`${API}/api/organizer/tournaments/${tid}`, {
+      method: "PATCH", headers: H(token), body: JSON.stringify({ status: "registering" }),
+    });
+    await fetch(`${API}/api/tournaments/${tid}/favorite`, {
+      method: "PUT", headers: H(token), body: JSON.stringify({ favorited: true }),
+    });
+    const newAt = new Date(Date.now() + 5 * 86400_000).toISOString();
+    const resched = await fetch(`${API}/api/organizer/tournaments/${tid}`, {
+      method: "PATCH", headers: H(token), body: JSON.stringify({ startsAt: newAt }),
+    });
+    if (resched.status !== 200) problems.push(`改期 http ${resched.status()}`);
+    // 浏览器相：卡片「编辑」按钮 → 弹窗内「触达历史」→ 断言面板。
+    await page.goto(`${WEB}/organizer`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    await page.waitForTimeout(1500);
+    const card = page.locator(`article:has-text("${title}")`).first();
+    if ((await card.count()) === 0) {
+      problems.push("工作台找不到新建赛事的卡片");
+    } else {
+      const editBtn = card.locator('button:has-text("编辑")').first();
+      if ((await editBtn.count()) === 0) {
+        problems.push("卡片上没有「编辑」按钮");
+      } else {
+        await editBtn.evaluate((el) => el.click());
+        await page.waitForTimeout(800);
+        const dialog = page.locator('[role="dialog"]').last();
+        if ((await dialog.count()) === 0) {
+          problems.push("编辑弹窗没打开");
+        } else {
+          const btn = dialog.locator('button:has-text("触达历史")').first();
+          if ((await btn.count()) === 0) {
+            problems.push("弹窗里没有「触达历史」按钮");
+          } else {
+            await btn.evaluate((el) => el.click());
+            await page.waitForTimeout(1200);
+            const total = await dialog.locator("text=触达总数 1").count();
+            if (total === 0) problems.push("弹窗面板没有「触达总数 1」");
+            const badge = await dialog.locator("text=改期触达 × 1").count();
+            if (badge === 0) problems.push("弹窗面板没有「改期触达 × 1」徽章");
+          }
+        }
+      }
+    }
+  } catch (err) {
+    problems.push(String(err.message || err).split("\\n")[0]);
+  }
+  // 清理：删赛事（通知行留着无害——断言按标题唯一，不靠计数）。
+  if (tid && token) {
+    try {
+      await fetch(`${API}/api/admin/tournaments/${tid}`, {
+        method: "DELETE", headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch { /* 清理失败不判负 */ }
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
 async function stepMobile(browser, state) {
   const name = "移动端 390：列表 → 详情";
   const context = await browser.newContext({
@@ -638,6 +722,7 @@ async function main() {
     results.push(await stepNotifyBell(page, state));
     // 波 P64：触达历史面板（紧跟铃铛步——同一套 API 自触达模式）。
     results.push(await stepReachHistory(page, state));
+    results.push(await stepReachDialogEdit(page, state));
     // 7. 移动端抽查（独立 context）
     results.push(await stepMobile(browser, state));
   } finally {

@@ -98,6 +98,9 @@ function EditTournamentDialog({
   const [initial] = useState<EditValues | null>(() => (tournament ? buildDefaults(tournament) : null));
   const [values, setValues] = useState<EditValues | null>(() => (tournament ? buildDefaults(tournament) : null));
   const [error, setError] = useState<string | null>(null);
+  // 波 P68：编辑弹窗里的触达历史第二落点——改期/取消前想先看看都触达过谁，
+  // 不用退回卡片再点一遍。折叠态默认收起，不占表单空间。
+  const [reachOpen, setReachOpen] = useState(false);
   const landingOpen =
     tournament?.status === "draft" ||
     (tournament?.status === "registering" && Date.parse(tournament.startsAt) - Date.now() > 3 * 3600_000);
@@ -153,6 +156,21 @@ function EditTournamentDialog({
       }
     >
       <div className="space-y-4">
+        {tournament && (
+          <div className="space-y-2">
+            <Button
+              size="sm"
+              variant={reachOpen ? "primary" : "secondary"}
+              type="button"
+              onClick={() => setReachOpen((value) => !value)}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              触达历史
+            </Button>
+            {reachOpen && <ReachHistoryPanel tournamentId={tournament.id} />}
+          </div>
+        )}
+
         <Field>
           <Label htmlFor="org-title">赛事标题</Label>
           <Input
