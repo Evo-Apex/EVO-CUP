@@ -38,24 +38,30 @@ jobs:
           npm init -y >/dev/null
           npm i autocannon@8 --no-audit --no-fund
 
-      - name: 登录拿 token（login.json 形状 = /auth/login 原响应）
+      - name: 登录拿 token（非致命——health/list 场景不需要 token）
         env:
           LT_USER: ${{ secrets.LOADTEST_USER }}
           LT_PASS: ${{ secrets.LOADTEST_PASS }}
         run: |
           USER="${LT_USER:-owner}"
           PASS="${LT_PASS:-IVz0C3LrfEWeyuOu}"
-          curl -sf -X POST "${{ inputs.api_base }}/api/auth/login" \
+          curl -s -X POST "${{ inputs.api_base }}/api/auth/login" \
             -H 'Content-Type: application/json' \
             -d "{\"login\":\"$USER\",\"password\":\"$PASS\"}" \
-            -o .tmp/loadtest/login.json
-          echo "token 长度: $(python3 -c 'import json;print(len(json.load(open(".tmp/loadtest/login.json"))["data"]["token"]))')"
+            -o .tmp/loadtest/login.json || true
+          # 波 P61：生产库凭据与本地栈独立——没配 secrets 时 401 不致命，
+          # 落空 token（battery 的 data?.token || '' 兜底），auth-me/feedback
+          # 场景才会用到 token。
+          python3 -c 'import json,sys; t=json.load(open(".tmp/loadtest/login.json"))["data"]["token"]; assert t; print("token 长度:", len(t))' \
+            || echo '{"data":{"token":""}}' > .tmp/loadtest/login.json
 
-      - name: 跑电池（子集）
+            - name: 跑电池（子集）
         env:
           # battery 场景 URL 自己拼 /api——API_BASE 传裸地址。
           API_BASE: ${{ inputs.api_base }}
           WEB_JS: placeholder.js
+          LT_LOGIN_USER: ${{ secrets.LOADTEST_LOGIN_USER }}
+          LT_LOGIN_PASS: ${{ secrets.LOADTEST_LOGIN_PASS }}
         run: node tools/loadtest/battery.mjs ${{ inputs.scenarios }}
 
       - name: 双门判定（无 baseline → 回归门自动跳过，只跑绝对门）
