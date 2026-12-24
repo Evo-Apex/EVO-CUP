@@ -1378,6 +1378,13 @@ export default function Update() {
             saving={scheduleMutation.isPending}
             onSave={(body) => scheduleMutation.mutate(body)}
           />
+          {scheduleQuery.data?.lastResult &&
+          ["check-failed", "apply-failed", "busy"].includes(scheduleQuery.data.lastResult.outcome) ? (
+            <p className="border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] leading-relaxed text-ink">
+              最近一次自动更新没有成功（{scheduleQuery.data.lastResult.outcome}）——已推站内通知，
+              详情见下方；修好后今天不会再重试，明天到点照常。
+            </p>
+          ) : null}
           {scheduleQuery.data?.lastResult ? (
             <p className="border border-line/70 bg-panel-2/40 px-3 py-2 text-[12px] leading-relaxed text-muted">
               最近一次调度 <span className="text-ink">{scheduleQuery.data.lastResult.at}</span> ·{" "}

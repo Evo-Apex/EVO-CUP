@@ -151,6 +151,7 @@ func (s *Service) AutoUpdateTick(ctx context.Context, up UpdaterController, now 
 		})
 		s.putSettingKV(settingAutoUpdateLastResult, string(raw))
 		log.Printf("auto-update: %s %s %s", outcome, version, detail)
+		notifyAutoUpdateAdmins(s, outcome, detail, version)
 	}
 
 	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -178,4 +179,31 @@ func (s *Service) AutoUpdateTick(ctx context.Context, up UpdaterController, now 
 		return
 	}
 	record("applied", "job "+jobID, check.LatestVersion)
+}
+
+// notifyAutoUpdateAdmins（波 P51）：失败类 outcome 推站内通知给
+// admin + maintainer——凌晨自动更新炸了，爸爸早上打开网站红点里就有。
+// busy 也算「要人看一眼」：今天不再重试，但可能有人正手动更新着。
+func notifyAutoUpdateAdmins(s *Service, outcome, detail, version string) {
+	var title, body string
+	switch outcome {
+	case "check-failed":
+		title = "自动更新失败"
+		body = "调度检查最新版本失败：" + detail
+	case "apply-failed":
+		title = "自动更新失败"
+		body = "更新到 " + version + " 失败：" + detail
+	case "busy":
+		title = "自动更新跳过"
+		body = "已有更新 job 在跑，今天不再重试：" + detail
+	default:
+		return // up-to-date / applied 不打扰
+	}
+	var ids []string
+	s.DB.Model(&model.User{}).
+		Where("role IN ?", []model.Role{model.RoleAdmin, model.RoleMaintainer}).
+		Limit(50).Pluck("id", &ids)
+	for _, id := range ids {
+		s.notify(id, "system", title, body, "/admin/update")
+	}
 }

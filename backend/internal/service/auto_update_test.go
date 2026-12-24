@@ -190,3 +190,53 @@ func TestAutoUpdateTickDedupSameDay(t *testing.T) {
 		t.Errorf("次日 applyCalls = %d, want 2", stub.applyCalls)
 	}
 }
+
+func TestAutoUpdateFailureNotifiesAdmins(t *testing.T) {
+	f := shopFixtureFor(t, false)
+	if err := f.DB.AutoMigrate(&model.Setting{}, &model.Notification{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	svc := f.Service
+	stub := &stubUpdater{
+		check:    updateclient.CheckResult{LatestVersion: "35.13.0", HasUpdate: true},
+		applyErr: errors.New("compose 炸了"),
+	}
+	if err := svc.SaveAutoUpdateSchedule(true, "04:30", true); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	svc.AutoUpdateTick(context.Background(), stub, cstAt(2026, 12, 25, 4, 31))
+
+	// admin 用户应收到一条「自动更新失败」。
+	var notifs []model.Notification
+	if err := f.DB.Where("type = ?", "system").Find(&notifs).Error; err != nil {
+		t.Fatalf("find: %v", err)
+	}
+	var found bool
+	for _, n := range notifs {
+		if n.UserID == f.admin.ID && n.Title == "自动更新失败" {
+			found = true
+			if n.Link != "/admin/update" {
+				t.Errorf("link = %q", n.Link)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("admin 未收到失败通知（共 %d 条）", len(notifs))
+	}
+
+	// up-to-date 不打扰：换个 fixture 状态跑一次成功路径。
+	f2 := shopFixtureFor(t, false)
+	if err := f2.DB.AutoMigrate(&model.Setting{}, &model.Notification{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	stub2 := &stubUpdater{check: updateclient.CheckResult{LatestVersion: "35.12.0", HasUpdate: false}}
+	if err := f2.SaveAutoUpdateSchedule(true, "04:30", true); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	f2.Service.AutoUpdateTick(context.Background(), stub2, cstAt(2026, 12, 25, 4, 31))
+	var count int64
+	f2.DB.Model(&model.Notification{}).Where("type = ?", "system").Count(&count)
+	if count != 0 {
+		t.Errorf("up-to-date 不应发通知，实际 %d 条", count)
+	}
+}
