@@ -13,7 +13,8 @@
         "test:shop": "node scripts/shop-e2e.mjs",
         "typecheck": "tsc -p tsconfig.json --noEmit",
         "test:api": "node scripts/api-e2e.mjs",
-        "test:smoke": "node scripts/api-smoke.mjs"
+        "test:smoke": "node scripts/api-smoke.mjs",
+        "test:unit": "vitest run"
     },
     "dependencies": {
         "@hookform/resolvers": "^3.9.1",
@@ -48,6 +49,7 @@
         "@vitejs/plugin-react": "^4.3.4",
         "tailwindcss": "^4.0.0",
         "typescript": "~5.7.2",
-        "vite": "^6.0.7"
+        "vite": "^6.0.7",
+        "vitest": "^5.1.2"
     }
 }

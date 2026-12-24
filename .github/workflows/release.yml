@@ -108,6 +108,33 @@ jobs:
         working-directory: tools/updater
         run: go vet ./...
 
+  # ------------------------------------------------------------------
+  # 前端单测（波 P74）：vitest 跑 src/**/*.test.ts——纯函数零 DOM 零配置，
+  # 1.4s 跑完。与 updater-test 并行，红了不推镜像。
+  # ------------------------------------------------------------------
+  unit-test:
+    name: 前端单测
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 装依赖
+        working-directory: frontend
+        run: npm ci
+
+      - name: vitest
+        working-directory: frontend
+        run: npx vitest run
+
   backend-test:
     name: 后端测试
     runs-on: ubuntu-latest
@@ -149,7 +176,7 @@ jobs:
     name: 构建 API 镜像
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [updater-test, backend-test, vet]
+    needs: [updater-test, backend-test, vet, unit-test]
     outputs:
       imageid: ${{ steps.build.outputs.imageid }}
       digest: ${{ steps.build.outputs.digest }}
@@ -222,7 +249,7 @@ jobs:
     name: 构建 Web 镜像
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [updater-test, backend-test, vet]
+    needs: [updater-test, backend-test, vet, unit-test]
     outputs:
       imageid: ${{ steps.build.outputs.imageid }}
       digest: ${{ steps.build.outputs.digest }}
