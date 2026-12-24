@@ -254,6 +254,16 @@ function SplitBar({ segments }: { segments: { value: number; tone: string }[] })
   );
 }
 
+/** 波 P38：/admin/stream-stats 返回的 Hub 维度统计。 */
+type HubStats = {
+  channels: number;
+  subscribers: number;
+  userChannels: number;
+  userSubscribers: number;
+  tournamentChannels: number;
+  tournamentSubscribers: number;
+};
+
 export default function Dashboard({ canPostReview }: { canPostReview: boolean }) {
   const [range, setRange] = useState<RangeDays>(14);
   const [statsLatency, setStatsLatency] = useState<number | null>(null);
@@ -300,6 +310,14 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
   });
 
   // 今日待办走独立接口：失败只降级这一张卡，绝不牵连下面的统计卡与图表。
+  // 波 P38：SSE 在线面板——Hub 内存扫描，15s 轮询零压力。
+  const streamStatsQuery = useQuery({
+    queryKey: qk.admin("stream-stats"),
+    queryFn: () => api.get<{ hub: HubStats }>("/admin/stream-stats"),
+    refetchInterval: 15_000,
+    retry: false,
+  });
+
   const todosQuery = useQuery({
     queryKey: qk.admin("todos"),
     queryFn: () => api.get<AdminTodosPayload>("/admin/todos"),
@@ -526,6 +544,8 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
 
   const dbFailed = statsQuery.isError || tournamentsQuery.isError || auditQuery.isError;
 
+  const hub = streamStatsQuery.data?.hub;
+
   const healthRows: {
     key: string;
     icon: LucideIcon;
@@ -562,9 +582,15 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
       key: "sse",
       icon: Radio,
       label: "SSE 推送",
-      sub: "赛事页 /stream",
-      state: "standby",
-      value: `${stats?.ongoing ?? 0} 场进行中`,
+      sub: hub
+        ? `${hub.userSubscribers} 用户流 · ${hub.tournamentSubscribers} 观众流`
+        : "赛事页 /stream",
+      state: streamStatsQuery.isError
+        ? "down"
+        : streamStatsQuery.isSuccess
+          ? "ok"
+          : "standby",
+      value: `${hub?.subscribers ?? 0} 连接`,
     },
   ];
 
@@ -584,6 +610,7 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
     void tournamentsQuery.refetch();
     void auditQuery.refetch();
     void todosQuery.refetch();
+    void streamStatsQuery.refetch();
   };
 
   const kpiCellClass = (index: number) =>

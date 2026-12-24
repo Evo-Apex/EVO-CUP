@@ -305,6 +305,7 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	admin.PATCH("/tournaments/:id", tournaments.update)
 	admin.DELETE("/tournaments/:id", tournaments.remove)
 	admin.POST("/tournaments/:id/clone", tournaments.clone)
+	admin.GET("/stream-stats", notices.streamStats) // 波 P38：SSE 在线面板
 	admin.GET("/tournaments/:id/team-stats", tournaments.teamStats)
 	admin.POST("/tournaments/:id/matches", tournaments.createMatch)
 	admin.POST("/matches/:id/results", tournaments.submitResults)

@@ -3,6 +3,7 @@ package events
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 )
@@ -25,6 +26,36 @@ type Hub struct {
 // NewHub 创建广播总线。
 func NewHub() *Hub {
 	return &Hub{subs: map[string]map[chan Event]struct{}{}}
+}
+
+// HubStats 是总线的维度统计（波 P38 后台面板）。
+type HubStats struct {
+	Channels              int `json:"channels"`              // 有订阅者的频道数
+	Subscribers           int `json:"subscribers"`           // 总订阅连接数
+	UserChannels          int `json:"userChannels"`          // user: 前缀频道数（SSE 通知流）
+	UserSubscribers       int `json:"userSubscribers"`       // 用户频道订阅数
+	TournamentChannels    int `json:"tournamentChannels"`    // 赛事频道数
+	TournamentSubscribers int `json:"tournamentSubscribers"` // 赛事频道订阅数
+}
+
+// Stats 遍历统计。频道数小（赛事 + 在线挂流用户），锁内全扫没压力；
+// 这是后台低频面板，不追求 O(1)。
+func (h *Hub) Stats() HubStats {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var out HubStats
+	for name, subs := range h.subs {
+		out.Channels++
+		out.Subscribers += len(subs)
+		if strings.HasPrefix(name, UserChannelPrefix) {
+			out.UserChannels++
+			out.UserSubscribers += len(subs)
+		} else {
+			out.TournamentChannels++
+			out.TournamentSubscribers += len(subs)
+		}
+	}
+	return out
 }
 
 // Subscribe 订阅某赛事；cancel 用于释放通道。

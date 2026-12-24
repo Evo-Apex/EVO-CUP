@@ -81,6 +81,16 @@ func (h *notificationHandler) audit(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
+// streamStats 是后台 SSE 在线面板（波 P38）：Hub 维度统计。
+// GET /api/admin/stream-stats——15s 轮询，内存扫描零成本。
+func (h notificationHandler) streamStats(c *gin.Context) {
+	stats := events.HubStats{}
+	if h.svc.Hub != nil {
+		stats = h.svc.Hub.Stats()
+	}
+	respondOK(c, http.StatusOK, gin.H{"hub": stats})
+}
+
 // stream 是当前用户的 SSE 通道：GET /api/me/stream（波 P36 通知推送）。
 //
 // 设计：复用赛事 SSE 的同一套 Hub / streamGuard / 心跳——频道键按用户
