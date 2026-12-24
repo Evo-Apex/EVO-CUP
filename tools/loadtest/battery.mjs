@@ -43,7 +43,8 @@ const scenarios = [
     headers: { Authorization: `Bearer ${TOKEN}` } },
   { name: 'api-login-bcrypt',      url: `${API}/api/auth/login`, m: 'POST', c: 50, d: 30,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ login: 'owner', password: 'IVz0C3LrfEWeyuOu' }) },
+    // 波 P61：凭据 env 驱动——生产库凭据与本地栈独立，写死 owner 打生产全 401。
+    body: JSON.stringify({ login: process.env.LT_LOGIN_USER || 'owner', password: process.env.LT_LOGIN_PASS || 'IVz0C3LrfEWeyuOu' }) },
   { name: 'api-feedback-write',    url: `${API}/api/feedback`, m: 'POST', c: 50, d: 30,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
     body: JSON.stringify({ type: 'bug', title: 'loadtest-write', body: 'x'.repeat(64), page: '/loadtest' }) },
