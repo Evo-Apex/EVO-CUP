@@ -2,6 +2,7 @@ name: loadtest-gate
 
 # 波 P60（v35.13.0）：压测门进 CI。workflow_dispatch 手动触发——
 # battery 子集打目标栈（默认生产），gate.mjs exit 码当门。
+# 波 P61：登录步非致命（生产库凭据与本地栈独立）+ login 场景凭据 env 驱动。
 # 设计取舍见 tools/loadtest/README.md「CI 门」一节。
 
 on:
@@ -55,7 +56,7 @@ jobs:
           python3 -c 'import json,sys; t=json.load(open(".tmp/loadtest/login.json"))["data"]["token"]; assert t; print("token 长度:", len(t))' \
             || echo '{"data":{"token":""}}' > .tmp/loadtest/login.json
 
-            - name: 跑电池（子集）
+      - name: 跑电池（子集）
         env:
           # battery 场景 URL 自己拼 /api——API_BASE 传裸地址。
           API_BASE: ${{ inputs.api_base }}
