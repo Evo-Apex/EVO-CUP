@@ -1197,6 +1197,11 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	if status, ok := updates["status"].(model.TournamentStatus); ok && shouldReleaseMercenaryLoans(status) {
 		s.ReleaseMercenaryLoans(t.ID)
 	}
+	// 波 P52：草稿 → 公开，收藏这场赛事的人逐个收站内通知。
+	// 静默版 notify：失败只日志，不把发布主流程带下去。
+	if publishing {
+		s.notifyFavoritePublishers(&t)
+	}
 	// 状态 / 参赛门槛 / 局数 / 房间码都会改变列表与详情，创建与取消同走这一条失效路径。
 	s.InvalidateTournaments(tournamentID)
 	view, _, err := s.TournamentDetail(tournamentID, adminID)
@@ -3942,6 +3947,20 @@ type FavoriteUserRow struct {
 // TournamentFavorites 后台收藏明细：某赛事的收藏者列表（收藏时间倒序）+ 总数。
 // 复合主键 (user_id, tournament_id) 自带去重，idx_favorites_tournament
 // 覆盖 tournament_id 反查——一条 join 就够，不用第二次往返。
+// notifyFavoritePublishers（波 P52）：赛事发布时通知全部收藏者。
+// 收藏上限 200 人一批——收藏功能本来就是小而美的触达，不是广播系统。
+func (s *Service) notifyFavoritePublishers(t *model.Tournament) {
+	var ids []string
+	s.DB.Model(&model.TournamentFavorite{}).
+		Where("tournament_id = ?", t.ID).
+		Limit(200).Pluck("user_id", &ids)
+	link := "/tournaments/" + t.ID
+	for _, id := range ids {
+		s.notify(id, NotifyFavoritePublished, "你收藏的赛事发布了",
+			t.Title+" 已进入开放报名，去看看阵容和时间。", link)
+	}
+}
+
 func (s *Service) TournamentFavorites(tournamentID string, limit, offset int) ([]FavoriteUserRow, int64, error) {
 	var total int64
 	if err := s.DB.Model(&model.TournamentFavorite{}).
