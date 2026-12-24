@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.13.5 — Updater 全流水线 E2E + CI 闸门（2026-12-25）
+
+- e2e_test.go 四连：happy / version mismatch 回滚 / digest mismatch 回滚 / socket 协议层——假 docker + 假 manifest + 假健康，进程内跑通全流水线。
+- release.yml 新增 updater-test job，api/web needs 它——测试红了不推镜像。
+- 21 测试全绿 0.789s。
+
 ## v35.13.4 — journey 第 10 步：触达历史面板（2026-12-25）
 
 - stepReachHistory：P57 单会话模式 + API 自触达 + 浏览器面板断言（触达总数 / 类型徽章）。

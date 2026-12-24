@@ -47,12 +47,39 @@ env:
 
 jobs:
   # ------------------------------------------------------------------
+  # Updater 测试（波 P65）：release 前的闸门——tools/updater 独立 module，
+  # 21 个测试含 E2E 四连（happy / version mismatch 回滚 / digest mismatch
+  # 回滚 / socket 协议层）。假 docker + 假 manifest + 假健康，不碰真栈。
+  # api / web 两个构建 job 都 needs 它：测试红了就不推镜像、不发 release。
+  # ------------------------------------------------------------------
+  updater-test:
+    name: Updater 测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/updater/go.mod
+          cache-dependency-path: tools/updater/go.sum
+
+      - name: go test（updater 全套件）
+        run: |
+          cd tools/updater
+          go test ./... -v 2>&1 | tail -30
+          go test ./...
+
+  # ------------------------------------------------------------------
   # API 镜像
   # ------------------------------------------------------------------
   api:
     name: 构建 API 镜像
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    needs: [updater-test]
     outputs:
       imageid: ${{ steps.build.outputs.imageid }}
       digest: ${{ steps.build.outputs.digest }}
@@ -125,6 +152,7 @@ jobs:
     name: 构建 Web 镜像
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    needs: [updater-test]
     outputs:
       imageid: ${{ steps.build.outputs.imageid }}
       digest: ${{ steps.build.outputs.digest }}
