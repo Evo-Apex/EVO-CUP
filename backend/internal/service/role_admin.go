@@ -904,15 +904,22 @@ func (s *Service) EnsureBuiltinRoleRows() {
 		return
 	}
 	seeded := 0
-	for _, definition := range builtinRoleDefinitions() {
-		var count int64
-		if err := s.DB.Model(&model.RoleDefinition{}).
-			Where("key = ?", definition.Key).
-			Count(&count).Error; err != nil {
-			log.Printf("roles: 补种内置角色 %s 失败: %v", definition.Key, err)
-			continue
+	// 波 P43：存在性一次 IN 查完（启动路径，之前逐角色一次 COUNT）。
+	presentKeys := map[string]bool{}
+	definitions := builtinRoleDefinitions()
+	allKeys := make([]string, 0, len(definitions))
+	for _, d := range definitions {
+		allKeys = append(allKeys, d.Key)
+	}
+	var existingKeys []string
+	if err := s.DB.Model(&model.RoleDefinition{}).
+		Where("key IN ?", allKeys).Pluck("key", &existingKeys).Error; err == nil {
+		for _, k := range existingKeys {
+			presentKeys[k] = true
 		}
-		if count > 0 {
+	}
+	for _, definition := range definitions {
+		if presentKeys[definition.Key] {
 			continue
 		}
 		row := &model.RoleDefinition{

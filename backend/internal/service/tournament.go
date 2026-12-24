@@ -1447,6 +1447,23 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 		Limit(limit).Offset(offset).Find(&tournaments).Error; err != nil {
 		return nil, err
 	}
+	// 波 P43：视图构建抽给 listTournamentViews（组织者列表共享，不再逐场详情）。
+	views, err := s.listTournamentViews(tournaments, true)
+	if err != nil {
+		return nil, err
+	}
+	if cacheKey != "" {
+		// 失败静默：缓存写不进去不影响本次响应。
+		// 收藏数已在 listTournamentViews(withFavorites) 里一次 GROUP BY 带上。
+		_ = s.Cache.SetJSON(s.ctx(), cacheKey, views, tournamentListTTL)
+	}
+	return views, nil
+}
+
+// listTournamentViews 批量构建列表视图——公开列表（withFavorites=true，
+// 波 P41 收藏数）与组织者列表（false）共享。波 P43 之前组织者列表逐场
+// TournamentDetail，N 场 = N 次全量详情（报名/候补/冠军/ELO 全算一遍）。
+func (s *Service) listTournamentViews(tournaments []model.Tournament, withFavorites bool) ([]*TournamentView, error) {
 	ids := make([]string, 0, len(tournaments))
 	for i := range tournaments {
 		ids = append(ids, tournaments[i].ID)
@@ -1469,13 +1486,10 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 	}
 	// 波 P29b：列表卡片「共 N 队伍」左边要露平均 ELO——批量算一次，
 	// 口径与 registrationSummary / teamEloOf 完全一致（上场队员、0 分回落 2400）。
-	// 注意：teamEloOf 要 Preload("Team.Members.User") 整条链，所以这里先把
-	// 本页赛事的报名全量捞进来再批量聚合。
 	avgEloMap, err := s.avgEloByTournament(ids)
 	if err != nil {
 		return nil, err
 	}
-
 	views := make([]*TournamentView, 0, len(tournaments))
 	for i := range tournaments {
 		t := &tournaments[i]
@@ -1541,18 +1555,11 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 			CreatedAt:          t.CreatedAt,
 		})
 	}
-	if cacheKey != "" {
-		// 失败静默：缓存写不进去不影响本次响应。
-		// 波 P41：收藏数进列表视图（公开口径，一次 GROUP BY）。
-		ids := make([]string, 0, len(tournaments))
-		for _, tm := range tournaments {
-			ids = append(ids, tm.ID)
-		}
+	if withFavorites {
 		favCounts := s.favoriteCountsFor(ids)
 		for _, v := range views {
 			v.FavoriteCount = favCounts[v.ID]
 		}
-		_ = s.Cache.SetJSON(s.ctx(), cacheKey, views, tournamentListTTL)
 	}
 	return views, nil
 }
@@ -2924,22 +2931,38 @@ func (s *Service) markPromoted(tournamentID, teamID string, now time.Time) {
 }
 
 func (s *Service) syncWaitlistPositions(tournamentID string) {
+	// 波 P43：两条路径都从逐行 UPDATE 改成单条 CASE WHEN 批量 UPDATE
+	// （报名变动是热路径，候补名单多时原来是 N 次往返）。
 	// 队伍候补：按分配器的实时队列顺序镜像。
-	if snap, err := s.Alloc.Snapshot(s.ctx(), tournamentID); err == nil {
+	if snap, err := s.Alloc.Snapshot(s.ctx(), tournamentID); err == nil && len(snap.Waitlist) > 0 {
+		caseExpr := "CASE team_id"
+		caseArgs := make([]interface{}, 0, len(snap.Waitlist)*2)
 		for i, teamID := range snap.Waitlist {
-			s.DB.Model(&model.Registration{}).
-				Where("tournament_id = ? AND team_id = ? AND status = ?", tournamentID, teamID, model.RegWaitlist).
-				Update("waitlist_pos", i+1)
+			caseExpr += " WHEN ? THEN ?"
+			caseArgs = append(caseArgs, teamID, i+1)
 		}
+		caseExpr += " END"
+		s.DB.Model(&model.Registration{}).
+			Where("tournament_id = ? AND team_id IN ? AND status = ?", tournamentID, snap.Waitlist, model.RegWaitlist).
+			Update("waitlist_pos", gorm.Expr(caseExpr, caseArgs...))
 	}
 	// 单人候补（波 P24）不走分配器：按提交顺序重排。
 	var soloWaitlist []model.Registration
 	s.DB.Where("tournament_id = ? AND solo = ? AND status = ?", tournamentID, true, model.RegWaitlist).
 		Order("created_at ASC").Find(&soloWaitlist)
-	for i := range soloWaitlist {
+	if len(soloWaitlist) > 0 {
+		caseExpr := "CASE id"
+		caseArgs := make([]interface{}, 0, len(soloWaitlist)*2)
+		ids := make([]string, 0, len(soloWaitlist))
+		for i := range soloWaitlist {
+			caseExpr += " WHEN ? THEN ?"
+			caseArgs = append(caseArgs, soloWaitlist[i].ID, i+1)
+			ids = append(ids, soloWaitlist[i].ID)
+		}
+		caseExpr += " END"
 		s.DB.Model(&model.Registration{}).
-			Where("id = ?", soloWaitlist[i].ID).
-			Update("waitlist_pos", i+1)
+			Where("id IN ?", ids).
+			Update("waitlist_pos", gorm.Expr(caseExpr, caseArgs...))
 	}
 }
 

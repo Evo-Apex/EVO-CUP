@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/YtMour/ApexNexus/backend/internal/events"
 	"github.com/YtMour/ApexNexus/backend/internal/model"
+	"github.com/google/uuid"
 )
 
 func TestTournamentFavorite(t *testing.T) {

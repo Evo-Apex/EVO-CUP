@@ -92,9 +92,9 @@ func staffOnlyPatchFields(patch TournamentPatch) []string {
 // 他历史上申请通过的赛事归属不应该跟着角色漂移。列表按开赛时间倒序，
 // 让最近排期的场次排在最前，与后台赛事列表的时间口径保持一致。
 //
-// 视图统一复用 TournamentDetail：确认数、轮次、冠军等派生字段只在这里维护一份，
-// 组织者看到的数字和公开详情页永远一致。某场详情生成失败时直接返回错误，
-// 而不是静默跳过 —— 否则工作台会「少一场」，组织者却以为赛事被删了。
+// 波 P43 起与公开列表共享 listTournamentViews（确认数、轮次、冠军等派生
+// 字段口径不变）：之前逐场 TournamentDetail，N 场 = N 次全量详情构建，
+// 组织者工作台每刷一次就把每场的报名/候补/冠军/ELO 全算一遍。
 func (s *Service) OrganizerTournaments(userID string) ([]*TournamentView, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
@@ -106,15 +106,7 @@ func (s *Service) OrganizerTournaments(userID string) ([]*TournamentView, error)
 		Find(&tournaments).Error; err != nil {
 		return nil, err
 	}
-	views := make([]*TournamentView, 0, len(tournaments))
-	for i := range tournaments {
-		view, _, err := s.TournamentDetail(tournaments[i].ID, userID)
-		if err != nil {
-			return nil, err
-		}
-		views = append(views, view)
-	}
-	return views, nil
+	return s.listTournamentViews(tournaments, false)
 }
 
 // UpdateOrganizerTournament 是组织者更新自己赛事的入口。

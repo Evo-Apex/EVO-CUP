@@ -443,16 +443,16 @@ func (c *Cache) noteFailure() {
 
 // CacheStats 是缓存层可观测性快照（波 P39 后台面板）。
 type CacheStats struct {
-	Enabled       bool    `json:"enabled"`
-	L1TTLMS       int64   `json:"l1TtlMs"`
-	BreakerOpen   bool    `json:"breakerOpen"`
-	L1Hits        uint64  `json:"l1Hits"`
-	L2Hits        uint64  `json:"l2Hits"`
-	Misses        uint64  `json:"misses"`
-	L2Errors      uint64  `json:"l2Errors"`
-	Sets          uint64  `json:"sets"`
-	BreakerTrips  uint64  `json:"breakerTrips"`
-	HitRatePct    float64 `json:"hitRatePct"` // (L1+L2)/(L1+L2+miss)
+	Enabled      bool    `json:"enabled"`
+	L1TTLMS      int64   `json:"l1TtlMs"`
+	BreakerOpen  bool    `json:"breakerOpen"`
+	L1Hits       uint64  `json:"l1Hits"`
+	L2Hits       uint64  `json:"l2Hits"`
+	Misses       uint64  `json:"misses"`
+	L2Errors     uint64  `json:"l2Errors"`
+	Sets         uint64  `json:"sets"`
+	BreakerTrips uint64  `json:"breakerTrips"`
+	HitRatePct   float64 `json:"hitRatePct"` // (L1+L2)/(L1+L2+miss)
 }
 
 // Stats 聚合计数器。命中率分母含 miss，不含 sets（写不是命中候选）。

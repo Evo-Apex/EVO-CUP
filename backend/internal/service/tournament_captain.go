@@ -80,11 +80,18 @@ func (s *Service) autoRegisterCaptainTeam(t *model.Tournament, userID string) {
 	if err != nil || len(teamIDs) == 0 {
 		return
 	}
+	// 波 P43：已报名判定一次 IN 查完（之前逐队一次 COUNT）。
+	registered := map[string]bool{}
+	var existing []model.Registration
+	if err := s.DB.Select("team_id").
+		Where("tournament_id = ? AND team_id IN ?", t.ID, teamIDs).
+		Find(&existing).Error; err == nil {
+		for _, r := range existing {
+			registered[r.TeamID] = true
+		}
+	}
 	for _, teamID := range teamIDs {
-		var count int64
-		if err := s.DB.Model(&model.Registration{}).
-			Where("tournament_id = ? AND team_id = ?", t.ID, teamID).
-			Count(&count).Error; err == nil && count > 0 {
+		if registered[teamID] {
 			continue
 		}
 		if _, regErr := s.adminRegisterTeam(&user, t.ID, teamID, ""); regErr != nil {
