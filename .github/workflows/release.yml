@@ -362,6 +362,15 @@ jobs:
           done
           exit 1
 
+      - name: api-e2e 307 断言（波 P73，同栈顺手跑）
+        working-directory: frontend
+        env:
+          API_BASE: http://127.0.0.1:48880/api
+        # 栈刚被 journey 起好，api-e2e 零边际成本——307 条 API 断言
+        # （注册/登录/赛事/战队/反馈/通知/商店）拉进同一道闸门。
+        # SIGNUP_DAILY_LIMIT=0 + 限流关 + CAPTCHA_DEV_CODE 已在 .env 配好。
+        run: node scripts/api-e2e.mjs
+
       - name: 失败收日志
         if: failure()
         run: docker compose logs api web > journey-failure.log 2>&1 || true

@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.14.3 — api-e2e 进 release 闸门（2026-12-25）
+
+- e2e-journey job 在 journey 后顺手跑 api-e2e.mjs——307 条 API 断言零边际成本进闸门。
+- EVO 栈预演 307/0。
+
 ## v35.14.2 — CI 加固双击（2026-12-25）
 
 - go vet job：backend + updater 静态分析闸门，与测试并行。
