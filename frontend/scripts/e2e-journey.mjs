@@ -393,7 +393,7 @@ async function stepOrganizerCreate(page, state) {
       });
       const token = (await login.json())?.data?.token || "";
       if (token) {
-        await fetch(`${API}/admin/tournaments/${createdId}`, {
+        await fetch(`${API}/api/admin/tournaments/${createdId}`, {
           method: "DELETE",
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -401,6 +401,75 @@ async function stepOrganizerCreate(page, state) {
     } catch {
       /* 清理失败不判负 */
     }
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
+/** 波 P57：通知铃铛全链路——API 自触达（建赛 → 自收藏 → 改期）→
+ *  浏览器开铃铛下拉断言「你收藏的赛事时间变了」+ 未读徽标。
+ *  单会话设计：referee 既是组织者也是收藏者，不需要第二个浏览器。 */
+async function stepNotifyBell(page, state) {
+  const name = "通知铃铛：改期触达（P57）";
+  resetWatchers(state);
+  const problems = [];
+  const title = "Journey 触达杯 P57";
+  let tid = "";
+  let token = "";
+  const H = (tk) => ({ "Content-Type": "application/json", Authorization: `Bearer ${tk}` });
+  try {
+    // API 相：token 直接从浏览器会话取（stepLogin 已登录）——API 再登一次
+    // 会撞登录限流（P52 冒烟同款坑），localStorage 里就躺着。
+    token = await page.evaluate(() => {
+      try {
+        return JSON.parse(window.localStorage.getItem("apexnexus.auth") || "{}").token || "";
+      } catch {
+        return "";
+      }
+    });
+    if (!token) problems.push("浏览器会话里拿不到 token");
+    const startsAt = new Date(Date.now() + 3 * 86400_000).toISOString();
+    const create = await fetch(`${API}/api/organizer/tournaments`, {
+      method: "POST", headers: H(token),
+      body: JSON.stringify({ title, startsAt }),
+    });
+    tid = (await create.json().catch(() => null))?.data?.id || "";
+    if (!tid) problems.push(`建赛失败 http ${create.status()}`);
+    // 先发布再改期：P54 触达只认「已公开的赛事」（草稿改期不打扰）。
+    await fetch(`${API}/api/organizer/tournaments/${tid}`, {
+      method: "PATCH", headers: H(token), body: JSON.stringify({ status: "registering" }),
+    });
+    await fetch(`${API}/api/tournaments/${tid}/favorite`, {
+      method: "PUT", headers: H(token), body: JSON.stringify({ favorited: true }),
+    });
+    const newAt = new Date(Date.now() + 5 * 86400_000).toISOString();
+    const resched = await fetch(`${API}/api/organizer/tournaments/${tid}`, {
+      method: "PATCH", headers: H(token), body: JSON.stringify({ startsAt: newAt }),
+    });
+    if (resched.status !== 200) problems.push(`改期 http ${resched.status()}`);
+    // 浏览器相：铃铛下拉里应出现这条通知（SSE 秒推或开下拉时拉取）。
+    await page.goto(`${WEB}/tournaments`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    await page.waitForTimeout(1500);
+    const bell = page.locator('button[aria-label^="通知中心"]').first();
+    if ((await bell.count()) === 0) {
+      problems.push("顶栏没有通知铃铛");
+    } else {
+      await bell.evaluate((el) => el.click());
+      await page.waitForTimeout(1200);
+      const hit = await page.locator(`text=${title}`).count();
+      if (hit === 0) problems.push("铃铛下拉里没有找到改期通知");
+      const label = await bell.getAttribute("aria-label");
+      if (!label || !label.includes("未读")) problems.push(`铃铛没有未读徽标（aria-label=${label}）`);
+    }
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  }
+  // 清理：删赛事（通知行留着无害——断言按标题唯一，不靠计数）。
+  if (tid && token) {
+    try {
+      await fetch(`${API}/api/admin/tournaments/${tid}`, {
+        method: "DELETE", headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch { /* 清理失败不判负 */ }
   }
   return { name, problems, ...takeWatchers(state) };
 }
@@ -492,6 +561,7 @@ async function main() {
     // 6. 组织者工作台
     results.push(await stepOrganizer(page, state));
     results.push(await stepOrganizerCreate(page, state));
+    results.push(await stepNotifyBell(page, state));
     // 7. 移动端抽查（独立 context）
     results.push(await stepMobile(browser, state));
   } finally {
