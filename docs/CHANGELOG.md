@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.6 — CI actions 全升 v5（2026-12-25）
+
+- checkout@v4→v5 ×3 + setup-node@v4→v5 ×3（dco/loadtest/release）。
+- node20 运行时 deprecation 警告清账；输入面全兼容。
+
 ## v35.15.5 — battery 基线落盘（2026-12-25）
 
 - baseline.json 住 tools/loadtest/（随代码提交），.tmp 旧位置只读回落。
