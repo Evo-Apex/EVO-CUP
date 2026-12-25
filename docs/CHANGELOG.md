@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.3 — P79-P81 测试补强（2026-12-25）
+
+- calendar_ics_test.go：buildICS 纯拼装 / TournamentScheduleICS draft 导出 / TournamentDetail viewers 三测。
+- 复用隔离 schema 引导 + Tournament/Match 系表 AutoMigrate。
+- 后端 service 包 18s 全绿，11 包零 FAIL。
+
 ## v35.15.2 — vitest 第五扩（2026-12-25）
 
 - qk.test.ts：查询键工厂形状/默认值/前缀族/嵌套关系（7 断言）。
