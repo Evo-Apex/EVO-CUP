@@ -2,8 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   ArrowUpRight,
+  Check,
+  CheckSquare,
   Crosshair,
   Crown,
+  Download,
+  Loader2,
   LogIn,
   Megaphone,
   Plus,
@@ -33,6 +37,7 @@ import { CreateTeamDialog } from "@/features/team/dialogs";
 import { useFreshMe } from "@/features/profile/useFreshMe";
 import { MemberAvatar, RoleBadge } from "@/features/team/shared";
 import { api, qk } from "@/lib/api";
+import { exportTeamLogos } from "@/lib/team-logos";
 import type { TeamView } from "@/lib/types";
 import { useAuthStore } from "@/store/auth";
 
@@ -387,6 +392,50 @@ export default function Teams() {
   const [page, setPage] = useState(1);
   const registryRef = useRef<HTMLElement | null>(null);
 
+  // 波 P110.5（公开页补齐）：队徽导出——名册多选 + 一键导出所有。
+  // pickMode 开多选（卡片右上角勾选框），picked 是当前页选中集，
+  // 导出走 lib/team-logos.ts（512 透明 PNG，文件名 TAG 大写）。
+  const [pickMode, setPickMode] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [exporting, setExporting] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+
+  const togglePick = (id: string) =>
+    setPicked(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const runExport = async (list: TeamView[]) => {
+    if (!list.length) return;
+    setExporting(true);
+    try {
+      const result = await exportTeamLogos(list, (done, total) => setProgress({ done, total }));
+      toast.success(
+        result.placeholder.length
+          ? `已导出 ${result.count} 枚队徽，其中 ${result.placeholder.length} 支无队徽用占位卡（${result.zip}）`
+          : `已导出 ${result.count} 枚队徽（${result.zip}）`,
+      );
+    } catch {
+      toast.error("队徽导出失败，请重试");
+    } finally {
+      setExporting(false);
+      setProgress(null);
+    }
+  };
+
+  // 一键导出所有：跨页全量——/teams 公开路由 cap 5000（teamListMaxLimit）。
+  const runExportAll = async () => {
+    try {
+      const fresh = await api.get<{ items: TeamView[] }>("/teams?limit=5000");
+      await runExport(fresh.items);
+    } catch {
+      toast.error("名册读取失败，请重试");
+    }
+  };
+
   // 会话途中被审核通过时，建队按钮要立刻解禁：这里刷新一次服务端 user。
   useFreshMe();
 
@@ -506,12 +555,30 @@ export default function Teams() {
           title="社区战队名册"
           hint={`已登记 ${communityTotal} 支战队 · 点开查看阵容`}
           action={
-            <Link to="/transfers?tab=pool">
-              <Button variant="secondary" size="sm">
-                <ArrowUpRight className="h-3.5 w-3.5" />
-                转会选人
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setPickMode(m => !m);
+                  setPicked(new Set());
+                }}
+                disabled={community.length === 0}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                {pickMode ? "退出选择" : "选择队徽"}
               </Button>
-            </Link>
+              <Button variant="secondary" size="sm" onClick={() => void runExportAll()} disabled={exporting || communityTotal === 0}>
+                {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                {exporting && progress ? `导出中 ${progress.done}/${progress.total}` : "导出全部队徽"}
+              </Button>
+              <Link to="/transfers?tab=pool">
+                <Button variant="secondary" size="sm">
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                  转会选人
+                </Button>
+              </Link>
+            </div>
           }
         />
         {communityQuery.isLoading ? (
@@ -542,11 +609,30 @@ export default function Teams() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {community.map((team) => {
                 const verify = teamVerifyMeta(team.verifyStatus);
+                const isPicked = picked.has(team.id);
                 return (
                   <div
                     key={team.id}
-                    className="clip-notch-sm flex flex-col gap-2.5 border border-line/70 bg-panel/50 p-3 transition-colors hover:border-ember/50 hover:bg-white/[0.04]"
+                    className={
+                      "clip-notch-sm relative flex flex-col gap-2.5 border p-3 transition-colors " +
+                      (pickMode && isPicked
+                        ? "border-ember/70 bg-white/[0.06] ring-1 ring-ember/40"
+                        : "border-line/70 bg-panel/50 hover:border-ember/50 hover:bg-white/[0.04]")
+                    }
+                    // 波 P110.5：选择模式下整卡点击切换勾选，Link 的跳转被拦下。
+                    onClick={pickMode ? (e) => { e.preventDefault(); togglePick(team.id); } : undefined}
                   >
+                    {pickMode && (
+                      <span
+                        aria-hidden
+                        className={
+                          "absolute right-2.5 top-2.5 z-10 flex h-5 w-5 items-center justify-center border " +
+                          (isPicked ? "border-ember bg-ember/25 text-ember" : "border-line bg-void/60 text-muted")
+                        }
+                      >
+                        {isPicked ? <Check className="h-3.5 w-3.5" /> : null}
+                      </span>
+                    )}
                     <Link to={`/teams/${team.id}`} className="group flex items-center gap-3">
                       <TeamLogo src={team.logoUrl} name={team.name} size="md" />
                       <div className="min-w-0 flex-1">
@@ -621,6 +707,29 @@ export default function Teams() {
           </div>
         </div>
       </section>
+
+      {/* 波 P110.5：选择模式浮动批量条——底部居中，选中数 + 本页全选 + 导出选中。 */}
+      {pickMode && (
+        <div className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
+          <div className="flex flex-wrap items-center gap-2 border border-ember/40 bg-void/95 px-4 py-2.5 shadow-[0_8px_32px_rgba(0,0,0,0.5)] backdrop-blur">
+            <span className="font-mono text-xs uppercase tracking-[0.16em] text-muted">已选 {picked.size} 支</span>
+            <Button size="sm" variant="secondary" onClick={() => setPicked(new Set(community.map(t => t.id)))} disabled={community.length === 0}>
+              本页全选
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setPicked(new Set())} disabled={picked.size === 0}>
+              清空
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => void runExport(community.filter(t => picked.has(t.id)))}
+              disabled={exporting || picked.size === 0}
+            >
+              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {exporting && progress ? `导出中 ${progress.done}/${progress.total}` : "导出选中队徽"}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <CreateTeamDialog open={createOpen} onOpenChange={setCreateOpen} />
     </div>
