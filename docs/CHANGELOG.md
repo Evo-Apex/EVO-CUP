@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.9 — journey 第 12 步·录分全回路（2026-12-25）
+
+- e2e-journey 新增 stepScoringLoop：API 搭靶（建赛→开放报名→报两队→roster 圈定公布→翻 ongoing→开局）→ 浏览器录分提交 → toast 断言 → 清靶。
+- P95 全量报名 / P96 提交映射回归门进 CI；release.yml journey 11→12 步。
+- 顺带修 stepOrganizerCreate 清理段 login URL 缺 /api 前缀。
+
 ## v35.16.8 — tab 条 sticky 吸顶（2026-12-25）
 
 - 赛事详情 tab 条 + StreamHint 吸在 navbar 下（top-65px），滚动切 tab 不用回顶。

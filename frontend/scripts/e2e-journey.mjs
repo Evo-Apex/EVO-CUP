@@ -386,7 +386,7 @@ async function stepOrganizerCreate(page, state) {
   // 清理：referee 是 admin，走后台删除（失败只留残局不判负——下轮清残 SQL 兜底）。
   if (createdId) {
     try {
-      const login = await fetch(`${API}/auth/login`, {
+      const login = await fetch(`${API}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ login: E2E_USER, password: E2E_PASS }),
@@ -632,6 +632,192 @@ async function stepReachDialogEdit(page, state) {
   return { name, problems, ...takeWatchers(state) };
 }
 
+/** 波 P99：队长记分台全回路（第 12 步）——API 搭靶（建 casual → 轮询 ongoing →
+ *  报两支队 → 开局）+ 浏览器 UI 录分（填击杀 → 提交 → toast + 录分区收起）
+ *  + admin 清理。P95/P96 回归门：published 闸藏名单（记分台「待录 0 队」）/
+ *  placement 0 走 ?? 被后端 400。token 从浏览器会话取（P57 同款，不撞登录限流）。 */
+async function stepScoringLoop(page, state) {
+  const name = "队长记分台全回路（P99）";
+  resetWatchers(state);
+  const problems = [];
+  const title = "Journey 录分杯 P99";
+  let tid = "";
+  try {
+    const token = await page.evaluate(() => {
+      try {
+        return JSON.parse(localStorage.getItem("apexnexus.auth") || "{}").token || "";
+      } catch {
+        return "";
+      }
+    });
+    if (!token) {
+      problems.push("localStorage 没 token（stepLogin 没跑？）");
+      return { name, problems, ...takeWatchers(state) };
+    }
+    const api = (path, init) =>
+      fetch(`${API}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          ...(init?.headers || {}),
+        },
+      });
+
+    // 1. 建 casual 靶（startsAt 须 ≥3h10m 后——报名窗闸）。
+    const startsAt = new Date(Date.now() + 4 * 3600_000).toISOString();
+    const createResp = await api("/api/organizer/tournaments", {
+      method: "POST",
+      body: JSON.stringify({ title, description: "P99 录分回路靶", mode: "casual", startsAt }),
+    });
+    const createBody = await createResp.json().catch(() => null);
+    tid = createBody?.data?.id || "";
+    if (!tid) {
+      problems.push(`建靶没有 id（http ${createResp.status}）`);
+      return { name, problems, ...takeWatchers(state) };
+    }
+
+    // 2. 开放报名（API 建出来是 draft；roster 编排闸只认 registering/checkin）。
+    const openResp = await api(`/api/admin/tournaments/${tid}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "registering" }),
+    });
+    if (openResp.status >= 400) problems.push(`开放报名失败 http ${openResp.status}`);
+
+    // 3. 报名两支队（registering 态进池子，status=pending）。
+    //    /api/teams 不吃 limit 参数（吞掉回全量）——自己 slice 前二。
+    const teamsResp = await api("/api/teams");
+    const teams = ((await teamsResp.json().catch(() => null))?.data?.items || []).slice(0, 2);
+    if (teams.length < 2) {
+      problems.push(`seed 战队不足两支（${teams.length}）`);
+    }
+    const regIds = [];
+    for (const team of teams) {
+      const regResp = await api(`/api/organizer/tournaments/${tid}/registrations`, {
+        method: "POST",
+        body: JSON.stringify({ teamId: team.id }),
+      });
+      const regId = (await regResp.json().catch(() => null))?.data?.id || "";
+      if (regId) regIds.push(regId);
+      else problems.push(`报名 ${team.name} 失败 http ${regResp.status}`);
+    }
+
+    // 3. roster 圈定：save（selectedIds=报名 id）+ publish——都必须在
+    //    registering 态（ongoing 会 conflict「仅报名中或已截止可编排正选」），
+    //    顺序：报名 → 圈定 → publish → 翻 ongoing → 开局。
+    if (regIds.length === teams.length && teams.length >= 2) {
+      const rosterView = await api(`/api/admin/tournaments/${tid}/team-roster`).then((r) => r.json()).catch(() => null);
+      const version = rosterView?.data?.version || "";
+      if (!version) {
+        problems.push("team-roster 没 version");
+      } else {
+        const saveResp = await api(`/api/admin/tournaments/${tid}/team-roster`, {
+          method: "PUT",
+          body: JSON.stringify({ version, selectedIds: regIds }),
+        });
+        if (saveResp.status >= 400) {
+          const b = await saveResp.json().catch(() => null);
+          problems.push(`roster save 失败 http ${saveResp.status}${b?.error?.message ? `：${b.error.message}` : ""}`);
+        }
+        // save 会 bump version——publish 必须拿 save 之后的新 version。
+        const view2 = await api(`/api/admin/tournaments/${tid}/team-roster`).then((r) => r.json()).catch(() => null);
+        const version2 = view2?.data?.version || version;
+        const pubResp = await api(`/api/admin/tournaments/${tid}/team-roster/publish`, {
+          method: "POST",
+          body: JSON.stringify({ version: version2 }),
+        });
+        if (pubResp.status >= 400) {
+          const b = await pubResp.json().catch(() => null);
+          problems.push(`roster publish 失败 http ${pubResp.status}${b?.error?.message ? `：${b.error.message}` : ""}`);
+        }
+      }
+    }
+
+    // 4. admin PATCH 强翻 ongoing（不等调度器）+ confirmed 断言 + 开一局。
+    const patchResp = await api(`/api/admin/tournaments/${tid}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "ongoing" }),
+    });
+    const status = (await api(`/api/tournaments/${tid}`).then((r) => r.json()).catch(() => null))
+      ?.data?.tournament?.status || "";
+    if (status !== "ongoing") {
+      problems.push(`admin PATCH 没翻 ongoing（status=${status || "?"}，patch http ${patchResp.status}）`);
+    }
+    const confirmedCount = (await api(`/api/organizer/registrations?tournamentId=${tid}`)
+      .then((r) => r.json())
+      .catch(() => null))?.data?.items?.filter((it) => it.status === "confirmed").length ?? 0;
+    if (confirmedCount < 2) problems.push(`confirmed 报名不足两支（${confirmedCount}）`);
+    if (!problems.length) {
+      const matchResp = await api(`/api/organizer/tournaments/${tid}/matches`, {
+        method: "POST",
+        body: JSON.stringify({ mapName: "" }),
+      });
+      const matchBody = await matchResp.json().catch(() => null);
+      if (!matchBody?.data?.id) problems.push(`开局失败 http ${matchResp.status}`);
+    }
+
+    // 5. 浏览器 UI 录分。
+    if (!problems.length) {
+        await page.goto(`${WEB}/tournaments/${tid}`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+        await page.waitForTimeout(1500);
+        const close = page.locator('button:has-text("我知道了")').first();
+        if ((await close.count()) > 0) {
+          await close.evaluate((el) => el.click());
+          await page.waitForTimeout(500);
+        }
+        const panel = page.locator("text=队长记分台").first();
+        await panel
+          .waitFor({ state: "visible", timeout: TIMEOUT })
+          .catch(() => problems.push("记分台面板没出现"));
+        const kills = page.locator('input[type="number"][aria-label$="击杀"]');
+        await kills
+          .nth(1)
+          .waitFor({ state: "visible", timeout: TIMEOUT })
+          .catch(() => problems.push("录分输入行没出现（P95 回归？）"));
+        if ((await kills.count()) >= 2) {
+          await kills.nth(0).fill("14");
+          await kills.nth(1).fill("9");
+          await page
+            .locator('button:has-text("提交本局成绩")')
+            .first()
+            .evaluate((el) => el.click());
+          const toast = page.locator("text=本局成绩已录入").first();
+          await toast
+            .waitFor({ state: "visible", timeout: 8000 })
+            .catch(() => problems.push("提交后没有 toast（P96 回归？）"));
+          const left = await kills.count();
+          await page.waitForTimeout(800);
+          if ((await kills.count()) > 0 && left > 0) {
+            problems.push("提交后录分区没收起");
+          }
+        }
+    }
+  } catch (err) {
+    problems.push(String(err.message || err).split("\n")[0]);
+  }
+  // 清理：admin 删除靶赛事。
+  if (tid) {
+    try {
+      const token = await page.evaluate(() => {
+        try {
+          return JSON.parse(localStorage.getItem("apexnexus.auth") || "{}").token || "";
+        } catch {
+          return "";
+        }
+      });
+      if (token) {
+        await fetch(`${API}/api/admin/tournaments/${tid}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+    } catch {
+      /* 清理失败不判负 */
+    }
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
 async function stepMobile(browser, state) {
   const name = "移动端 390：列表 → 详情";
   const context = await browser.newContext({
@@ -723,6 +909,8 @@ async function main() {
     // 波 P64：触达历史面板（紧跟铃铛步——同一套 API 自触达模式）。
     results.push(await stepReachHistory(page, state));
     results.push(await stepReachDialogEdit(page, state));
+    // 波 P99：录分回路第 12 步（P95/P96 回归门）。
+    results.push(await stepScoringLoop(page, state));
     // 7. 移动端抽查（独立 context）
     results.push(await stepMobile(browser, state));
   } finally {
