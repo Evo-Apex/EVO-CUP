@@ -174,18 +174,18 @@ func updateMedalEvent(t *model.Tournament, patch TournamentPatch, updates map[st
 // 报名、名单公布及赛事改门槛使用同一赛事锁。关掉绿玩资格时，未公布名单中
 // 依赖绿玩自动过审的报名退回待审；人工结论、已公布名单和已开赛的结果保持原样。
 func (s *Service) saveTournamentChanges(t *model.Tournament, patch TournamentPatch, updates map[string]any) error {
-	// 模式 / 奖励变更也要走事务（EP guard + 乐观锁），不能落快路径。（PR#13 融合）
+	// 状态 / 模式 / 奖励 / 赛制 / 总局数也要走事务（EP guard），不能落快路径。
 	if patch.GreenExemptionEnabled == nil && patch.MetalExemptionEnabled == nil &&
 		patch.Brand == nil && patch.MinAverageElo == nil && patch.ReviewRequired == nil &&
 		patch.Kind == nil && patch.EntryMode == nil && patch.SoloEnabled == nil &&
-		patch.Mode == nil && updates["reward_type"] == nil {
+		!touchesEPGuard(updates) {
 		if len(updates) == 0 {
 			return nil
 		}
 		return s.DB.Model(t).Updates(updates).Error
 	}
-	return s.DB.Transaction(func(tx *gorm.DB) error {
-		var current model.Tournament
+	var current model.Tournament
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "id = ?", t.ID).Error; err != nil {
 			return err
 		}
@@ -217,6 +217,12 @@ func (s *Service) saveTournamentChanges(t *model.Tournament, patch TournamentPat
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// 与快路径一致，把保存后的值写回 t，后续的收藏通知要按新状态和新标题判断。
+	*t = current
+	return nil
 }
 
 func clearApproval(column string) map[string]any {

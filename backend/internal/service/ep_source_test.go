@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/YtMour/ApexNexus/backend/internal/lobby"
 	"github.com/YtMour/ApexNexus/backend/internal/model"
@@ -51,6 +52,31 @@ func TestEPSettledSource(t *testing.T) {
 	editable.DB = before
 	check(editable.DeleteMatch(admin.ID, match.ID))
 	check(before.Rollback().Error)
+
+	// 首次发放前，状态、总局数、赛制单独改都应放行并落库。
+	open := temporary()
+	editable.DB = open
+	ongoing, short, format := "ongoing", 7, string(model.FormatPoints)
+	for _, patch := range []TournamentPatch{{Status: &ongoing}, {TotalMatches: &short}, {Format: &format}} {
+		_, err = editable.UpdateTournament(admin.ID, id, patch)
+		check(err)
+	}
+	var saved model.Tournament
+	check(open.First(&saved, "id = ?", id).Error)
+	if saved.Status != model.TStatusOngoing || saved.TotalMatches != short || saved.Format != model.FormatPoints {
+		t.Fatalf("未结算赛事的修改没有落库 %s/%d/%s", saved.Status, saved.TotalMatches, saved.Format)
+	}
+	// 取消时一并改名、改时间，收藏者只收取消通知，标题用改后的。
+	check(open.Create(&model.TournamentFavorite{UserID: player.ID, TournamentID: id}).Error)
+	cancelled, title, startsAt := "cancelled", "改名后取消的训练赛", time.Now().UTC().Add(48*time.Hour)
+	_, err = editable.UpdateTournament(admin.ID, id, TournamentPatch{Status: &cancelled, Title: &title, StartsAt: &startsAt})
+	check(err)
+	var notices []model.Notification
+	check(open.Where("user_id = ? AND type IN ?", player.ID, []string{NotifyFavoriteCancelled, NotifyFavoriteTimeChanged}).Find(&notices).Error)
+	if len(notices) != 1 || notices[0].Type != NotifyFavoriteCancelled || !strings.Contains(notices[0].Body, title) {
+		t.Fatalf("取消赛事的收藏通知有误 %+v", notices)
+	}
+	check(open.Rollback().Error)
 
 	// 非 EP 赛事仍可撤销导入。用子事务回滚，后续再验证同一场已发 EP 的保护。
 	tx := temporary()
