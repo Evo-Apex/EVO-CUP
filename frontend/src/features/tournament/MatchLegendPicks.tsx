@@ -57,7 +57,8 @@ export function MatchLegendPicks({
               </>
             );
             const chipClass = cn(
-              "flex items-center gap-1 border border-line/60 bg-white/[0.03] px-1.5 py-0.5",
+              // 波 P94：移动端触摸目标加高（py-1 ≈ 32px），sm 起收回紧凑。
+              "flex items-center gap-1 border border-line/60 bg-white/[0.03] px-2 py-1 sm:px-1.5 sm:py-0.5",
               onPlayerClick && "transition-colors hover:border-ion/50",
             );
             return onPlayerClick ? (

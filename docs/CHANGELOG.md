@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.4 — 赛程移动端体检（2026-12-25）
+
+- 390px 四态探针零横向溢出。
+- 图例 chip 触摸目标加高（移动 28px，桌面保持紧凑）。
+
 ## v35.16.3 — lazy-page 可测化（2026-12-25）
 
 - chunkLoader 提取导出，lazyPage 变一行包装。
