@@ -824,6 +824,132 @@ async function stepScoringLoop(page, state) {
   return { name, problems, ...takeWatchers(state) };
 }
 
+/** 波 P101：更新页排程保存回归（第 13 步）——P101 前 scheduleMutation 写 POST，
+ *  后端注册的是 PUT /admin/update/schedule（router.go），gin 无此路由直接 404，
+ *  保存按钮点了等于石沉大海。本步三步走：
+ *    1. API 记原排程（GET）——浏览器保存的就是表单同步后的同一份值，末尾 PUT 还原；
+ *    2. 浏览器进 /admin/update（AdminApp 路由是单数）点「保存排程」，断言 PUT 回 200
+ *       （404/405 即 P101 回归）+ sonner toast「自动更新排程已保存」；
+ *    3. API PUT 回原状态。
+ *  更新页还有「检查更新/立即更新(apply)」按钮——绝不能误点 apply，所以只点
+ *  「保存排程」（has-text 子串匹配天然区分：页面上没有第二个「保存排程」）。
+ *  限流注意：全局令牌桶 120/min/IP（ratelimit.go），前 12 步的 API 洪峰可能把桶
+ *  打空——GET 按 Retry-After 退避重试，浏览器 PUT 撞 429 不算 P101 回归、补一发。 */
+async function stepUpdateSchedule(page, state) {
+  const name = "更新页排程保存（P101）";
+  resetWatchers(state);
+  const problems = [];
+  let token = "";
+  let original = null;
+  try {
+    token = await page.evaluate(() => {
+      try {
+        return JSON.parse(localStorage.getItem("apexnexus.auth") || "{}").token || "";
+      } catch {
+        return "";
+      }
+    });
+    if (!token) {
+      problems.push("localStorage 没 token（stepLogin 没跑？）");
+      return { name, problems, ...takeWatchers(state) };
+    }
+    const api = (path, init) =>
+      fetch(`${API}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          ...(init?.headers || {}),
+        },
+      });
+    // 429 的退避时长：Retry-After 秒 → 毫秒，夹在 [1s, 8s]；读不出来兜底 4s。
+    const backoff = (res) => {
+      const ra = Number(res.headers.get("retry-after"));
+      return Number.isFinite(ra) && ra > 0 ? Math.min(ra, 8) * 1000 : 4000;
+    };
+
+    // 1. 记原排程（enabled/time/confirmMigration）——末尾 PUT 还原用。
+    //    429 退避重试最多 6 轮：前序步骤可能把全局桶打空，桶补 1 token 约 0.5s，
+    //    几轮下来必然见到 200（真 401/403/5xx 不重试，直接记 problem）。
+    let before = null;
+    for (let i = 0; i < 6; i++) {
+      before = await api("/api/admin/update/schedule");
+      if (before.status !== 429) break;
+      await page.waitForTimeout(backoff(before));
+    }
+    const beforeView = (await before.json().catch(() => null))?.data || null;
+    if (before.status === 200 && beforeView) {
+      original = {
+        enabled: beforeView.enabled,
+        time: beforeView.time,
+        confirmMigration: beforeView.confirmMigration,
+      };
+    } else {
+      problems.push(`GET schedule 没拿到原排程 http ${before.status}`);
+    }
+
+    // 2. 浏览器：更新页 → 关引导弹窗 → 点「保存排程」。
+    await page.goto(`${WEB}/admin/update`, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
+    await page.waitForTimeout(1500);
+    const close = page.locator('button:has-text("我知道了")').first();
+    if ((await close.count()) > 0) {
+      await close.evaluate((el) => el.click());
+      await page.waitForTimeout(500);
+    }
+    // 排程 query 回来前表单先挂默认值（AutoUpdateForm 的 synced 闸门）——
+    // 等表单同步完（enabled 复选框落地）再点，保证点的是真排程值。
+    const saveBtn = page.locator('button:has-text("保存排程")').first();
+    await saveBtn
+      .waitFor({ state: "visible", timeout: TIMEOUT })
+      .catch(() => problems.push("更新页找不到「保存排程」按钮"));
+    if (!problems.length) {
+      // 更新页有 live 轮询 re-render，JS 派发 click 绕开 actionability 坐标判定。
+      // 429（限流空桶）不算 P101 回归：等 3s 让桶补 token 再补一发，最多两轮。
+      let resp = null;
+      for (let attempt = 0; attempt < 2 && !resp; attempt++) {
+        if (attempt > 0) await page.waitForTimeout(3000);
+        const [r] = await Promise.all([
+          page.waitForResponse(
+            (r) =>
+              r.url().includes("/admin/update/schedule") && r.request().method() === "PUT",
+            { timeout: TIMEOUT },
+          ),
+          saveBtn.evaluate((el) => el.click()),
+        ]);
+        resp = r.status() === 429 ? null : r;
+      }
+      if (!resp) {
+        problems.push("保存排程两轮都撞 429（限流桶没恢复）");
+      } else {
+        // P101 本体断言：POST 时代这里就是 404（gin 无路由）。
+        if (resp.status() >= 400) problems.push(`保存排程 http ${resp.status()}（P101 回归？）`);
+      }
+      const toast = page.locator("text=自动更新排程已保存").first();
+      await toast
+        .waitFor({ state: "visible", timeout: 8000 })
+        .catch(() => problems.push("保存后没有 toast（P101 回归？）"));
+    }
+  } catch (err) {
+    problems.push(String(err.message || err).split("\\n")[0]);
+  }
+  // 3. 还原：API PUT 回原状态（失败不判负——下轮 GET 会再记一次原值）。
+  if (original && token) {
+    try {
+      await fetch(`${API}/api/admin/update/schedule`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(original),
+      });
+    } catch {
+      /* 还原失败不判负 */
+    }
+  }
+  return { name, problems, ...takeWatchers(state) };
+}
+
 async function stepMobile(browser, state) {
   const name = "移动端 390：列表 → 详情";
   const context = await browser.newContext({
@@ -917,6 +1043,8 @@ async function main() {
     results.push(await stepReachDialogEdit(page, state));
     // 波 P99：录分回路第 12 步（P95/P96 回归门）。
     results.push(await stepScoringLoop(page, state));
+    // 波 P101：更新页排程保存第 13 步（P101 回归门——POST/PUT 撞 404）。
+    results.push(await stepUpdateSchedule(page, state));
     // 7. 移动端抽查（独立 context）
     results.push(await stepMobile(browser, state));
   } finally {

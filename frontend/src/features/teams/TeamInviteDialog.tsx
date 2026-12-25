@@ -83,7 +83,7 @@ export function TeamInviteDialog({
 
   const mercQuery = useQuery({
     queryKey: ["team-invite-merc", teamId, term],
-    queryFn: () => api.get<{ items: InviteMercRow[] }>(`/teams/${teamId}/mercenary-candidates?${params.toString()}`),
+    queryFn: () => api.get<{ items: InviteMercRow[] }>(`/teams/${teamId}/mercenary-candidates?limit=200&${params.toString()}`),
     enabled: open && tab === "merc",
   });
   const mercs = mercQuery.data?.items ?? [];

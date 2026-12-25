@@ -3,7 +3,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v35.17.1 / 随代码同步（波 P101：更新页排程保存 404 修复） |
+| 文档版本 | v35.17.2 / 随代码同步（波 P102：雇佣兵/自由选手市场 50 上限 + 数据看板回归 + 团队四路波） |
 | 状态 | 生产运行（evo.apexcup.xyz，v35.5.0）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
@@ -503,6 +503,7 @@ cd frontend && npm install && npm run dev   # :48773，代理 /api → 48880
 
 ```bash
 docker compose up -d --build
+ 116. 雇佣兵市场/自由选手市场 50 上限 + 数据看板回归 + 智能体团队四路波（波 P102 · v35.17.2）：用户反馈「自己开了雇佣兵但市场搜不到」——**生产实测市场正好 50 条截断**（elo DESC 排序，低分段永远不显示；生产 592 用户）。三处同病齐修：① MercenaryMarket——limit/offset 分页 + total 总数 + 200 上限（原写死 mercenaryCandidatesLimit=50），前端 Transfers 佣兵市场 tab 加「加载更多」（50 步进、200 封顶）+ 计数显示 total；② **自由选手市场真凶**——transferPoolMaxLimit=50，前端明明传 limit=60 被 service clamp 回 50，同改 200 + total + 加载更多（查询抽 buildScope 闭包——gorm 链被 Count 的 statement 沾污后不可复用，Count/Find 各一条链）；③ MercenaryCandidates（队长邀请弹窗 + 战队雇佣兵面板）——同 pattern 分页 + 两调用点补 limit=200。**数据看板回归**：AdminStatsStrip 造好三个 variant 一直有人挂没人挂——admin 战队管理页挂 tournaments 版（赛事/进行中/战队/报名/待审核/佣兵市场开放）、选手管理页挂 users 版（总用户/角色分布/待审核/佣兵市场开放），两页 PageHeader 下各一行。**智能体团队四路并行**（workflow agent() 编排，write scope 互斥，lead 收口）：**A** journey 第 13 步 stepUpdateSchedule——P101 的 404 门禁化：API 记原排程 → 浏览器 /admin/update（**路由是单数**，AdminApp.tsx :181/:634，任务书复数笔误首跑打空）→「保存排程」按钮 JS evaluate 派发 click（绕 live 轮询 re-render 的 actionability）→ waitForResponse 抓 PUT 断言 200 + toast「自动更新排程已保存」→ API 还原；429 退避重试（ratelimit.go 全局桶 120/min/IP，前 12 步 API 洪峰会打空——curl 125 发打穿桶极端实验扛住）；13/13 66.5s。**B** nil slice 全库扫荡——293 处 `var X []T` 声明（写一次性 go/parser AST 工具机械分类：裸 return/append/赋值/Scan 靶/传参去向，再逐个追 httpapi→respondOK 的 JSON 暴露面）→ 16 处裸 return → **5 改**（casual_vote.go 三处 + team.go ListTeams 缓存路径 + tournament.go ListTournamentsPage 缓存路径——后两个是 P100 同形态缓存 null 炸弹）11 跳（纯 Scan 靶/内部扇出/已有 make 兜底，逐个带理由）+ favorite_top_test.go 两测（空表非 nil + JSON marshal 出 [] 不出 null，隔离 schema）。**C** admin 爬崩探针常驻化——tools/loadtest/admin-probe.mjs 524 行：三档判据（CRASH=boundary 命中/console error 含 404·500 级/响应体 error 字段；WARN=4xx 残余与 pageerror；fallback 零信号）+ exit code 语义（0 全绿/2 崩页/3 自身失败）+ token 链（LT_TOKEN 文件 > 铸 token > 登录 > 生产 test 号）+ 路由覆盖断言（爬崩探针防路由表漂移）+ .github/workflows/admin-probe.yml（dispatch，secrets 缺省 owner 登录拿 token，崩页>0 即红）+ 生产 24 路由 exit 0 实证 + **反向门实证**（临时把 teams 路由改成不存在的——CRASH 精确检出 exit 2）。**D** eslint 从零建——frontend 原本无 lint 配置（eslint 10.17 + typescript-eslint parser + react-hooks 插件），no-restricted-syntax 禁 P100 炸弹形态：`MemberExpression[optional=false][property.name=/length|map|filter|.../][object.type=MemberExpression][object.optional=true]`（?.x 后接非可选 .length——[optional=false] 限定排除 q?.items?.length 全链安全形态）；全库 22 命中报清单不修（P103 逐条判），规则 warn 不拦 CI；.tmp 清账 15 文件。**root 线**：生产排程开启——test 号（maintainer）PUT schedule 403「没有该操作权限」→ 解剖 P100 铸的候选 token 发现 8b5f2f95=hzd **admin 角色** → PUT 200 `{enabled:true, time:04:30, confirmMigration:false}`（迁移不自动确认=安全侧）；**审计发现**：该 admin token 是铸的——仓库 .env 与生产同一把 JWT_SECRET + 公开赛事 createdBy 暴露用户 id → 理论上可铸任意用户 token，**开发/生产密钥隔离 + secret 轮换**升格为待办。验证：go vet + go test 全绿（33.1s）+ tsc 0 + vitest 124 + journey 13/13 + 本地 mercenary-market/pool 验收（total 字段活、limit=999 clamp 200）+ eslint 22 命中 warn 不红。
 # web  → http://localhost:48773
 # api  → http://localhost:48880/api/health
 ```

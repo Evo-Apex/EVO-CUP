@@ -371,7 +371,7 @@ jobs:
           npm i -D playwright-core
           npx playwright install --with-deps chromium
 
-      - name: journey 12 步（3 连重试防闪挂）
+      - name: journey 13 步（3 连重试防闪挂）
         working-directory: frontend
         env:
           WEB: http://127.0.0.1:48773

@@ -224,7 +224,7 @@ function InviteMercenaryDialog({
     queryKey: mercenaryKeys.candidates(teamId, keyword),
     queryFn: () =>
       api.get<{ items: MercenaryCandidateView[]; limit: number }>(
-        `/teams/${teamId}/mercenary-candidates?q=${encodeURIComponent(keyword)}`,
+        `/teams/${teamId}/mercenary-candidates?limit=200&q=${encodeURIComponent(keyword)}`,
       ),
     enabled: open && Boolean(teamId),
   });

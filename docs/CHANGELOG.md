@@ -1,6 +1,15 @@
 # ApexNexus 更新记录
 
 > 手写 changelog，**每波收尾在最上面加一条**（格式：`## vX.Y.Z — 标题（日期）` + `- ` 要点）。
+
+## v35.17.2 — 雇佣兵市场/自由选手市场 50 上限 + 数据看板回归（2026-12-25）
+
+- 用户反馈「开了雇佣兵搜不到」——生产市场正好 50 条截断实锤（592 用户，elo DESC 低分段永不显示）。
+- MercenaryMarket / TransferPool / MercenaryCandidates 三处：limit/offset 分页 + total + 200 上限（pool 真凶：前端传 60 被 clamp 回 50）。
+- Transfers 佣兵市场 + 自由选手市场 tab：加载更多 + total 计数；邀请弹窗/战队雇佣面板 limit=200。
+- 数据看板回归：admin 战队管理页（tournaments 版）+ 选手管理页（users 版）各挂 AdminStatsStrip。
+- 智能体团队四路：journey 13 步（P101 门禁化，429 退避）/ nil slice 扫荡（293→16→5 改 11 跳 + 空表两测）/ admin-probe 常驻化（24 路由 exit 0 + 反向门 exit 2 实证）/ eslint 从零建（P102 形态规则 warn，22 命中报单）。
+- 生产排程开启：04:30 每日自动更新（confirmMigration=false 安全侧）；hzd admin token 铸证实 → JWT secret 开发/生产隔离升格待办。
 > CI manifest job 发布时把本文件同步到 `manifest` 分支，后台「版本更新」页
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。

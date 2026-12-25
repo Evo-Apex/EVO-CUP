@@ -179,23 +179,32 @@ export default function Transfers() {
   const [offerMessage, setOfferMessage] = useState("");
 
   // 佣兵市场（波 J）：公开只读列表；邀请打队长那套 /teams/:id/mercenaries。
+  // 波 P102：limit 分页（50 起步、200 封顶）+ total 总数——原来后端写死 50 条，
+  // 生产市场超 50 人后低分段用户永远不显示。
   const [mercSearch, setMercSearch] = useState("");
+  const [mercLimit, setMercLimit] = useState(50);
+  const [poolLimit, setPoolLimit] = useState(60);
   const [mercTerm, setMercTerm] = useState("");
   useEffect(() => {
-    const timer = window.setTimeout(() => setMercTerm(mercSearch.trim()), 320);
+    const timer = window.setTimeout(() => {
+      setMercTerm(mercSearch.trim());
+      setMercLimit(50);
+    }, 320);
     return () => window.clearTimeout(timer);
   }, [mercSearch]);
 
   const mercQuery = useQuery({
-    queryKey: ["mercenary-market", mercTerm],
+    queryKey: ["mercenary-market", mercTerm, mercLimit],
     queryFn: () => {
       const params = new URLSearchParams();
       if (mercTerm) params.set("q", mercTerm);
-      return api.get<{ items: MercenaryMarketRow[] }>(`/mercenary-market?${params.toString()}`);
+      params.set("limit", String(mercLimit));
+      return api.get<{ items: MercenaryMarketRow[]; total: number }>(`/mercenary-market?${params.toString()}`);
     },
     staleTime: 30_000,
   });
   const mercs = mercQuery.data?.items ?? [];
+  const mercTotal = mercQuery.data?.total ?? mercs.length;
 
   const mercInvite = useMutation({
     mutationFn: (row: MercenaryMarketRow) =>
@@ -215,11 +224,11 @@ export default function Transfers() {
   });
 
   const poolQuery = useQuery({
-    queryKey: ["transfer-pool", term],
+    queryKey: ["transfer-pool", term, poolLimit],
     queryFn: () => {
-      const params = new URLSearchParams({ limit: "60" });
+      const params = new URLSearchParams({ limit: String(poolLimit) });
       if (term) params.set("q", term);
-      return api.get<{ items: TransferPoolItem[] }>(`/transfers/pool?${params.toString()}`);
+      return api.get<{ items: TransferPoolItem[]; total: number }>(`/transfers/pool?${params.toString()}`);
     },
     // 池子有 EA ID，接口本身就要登录；未登录时不必白跑一趟。
     enabled: Boolean(token) && tab === "pool",
@@ -245,6 +254,7 @@ export default function Transfers() {
 
   const hall = hallQuery.data?.items ?? [];
   const pool = poolQuery.data?.items ?? [];
+  const poolTotal = poolQuery.data?.total ?? pool.length;
   const inbox = inboxQuery.data?.items ?? [];
   const pendingOffers = inbox.filter((item) => item.status === "pending").length;
 
@@ -442,7 +452,7 @@ export default function Transfers() {
                   />
                 </div>
                 <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                  {poolQuery.isLoading ? "检索中…" : `${pool.length} 名可邀请选手`}
+                  {poolQuery.isLoading ? "检索中…" : `${poolTotal} 名可邀请选手${pool.length < poolTotal ? `（已显示 ${pool.length}）` : ""}`}
                 </span>
               </div>
 
@@ -544,6 +554,18 @@ export default function Transfers() {
                   })}
                 </div>
               )}
+              {pool.length > 0 && pool.length < poolTotal ? (
+                <div className="flex justify-center pt-1">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={poolQuery.isFetching}
+                    onClick={() => setPoolLimit((n) => Math.min(n + 60, 200))}
+                  >
+                    加载更多（已显示 {pool.length} / {poolTotal}）
+                  </Button>
+                </div>
+              ) : null}
             </div>
           )}
         </TabsContent>
@@ -565,7 +587,7 @@ export default function Transfers() {
                 />
               </div>
               <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                {mercQuery.isLoading ? "检索中…" : `${mercs.length} 名可接雇佣的佣兵`}
+                {mercQuery.isLoading ? "检索中…" : `${mercTotal} 名可接雇佣的佣兵${mercs.length < mercTotal ? `（已显示 ${mercs.length}）` : ""}`}
               </span>
             </div>
 
@@ -656,6 +678,18 @@ export default function Transfers() {
                 })}
               </div>
             )}
+            {mercs.length > 0 && mercs.length < mercTotal ? (
+              <div className="flex justify-center pt-1">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={mercQuery.isFetching}
+                  onClick={() => setMercLimit((n) => Math.min(n + 50, 200))}
+                >
+                  加载更多（已显示 {mercs.length} / {mercTotal}）
+                </Button>
+              </div>
+            ) : null}
           </div>
         </TabsContent>
 

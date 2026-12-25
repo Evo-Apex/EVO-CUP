@@ -1,6 +1,7 @@
 # ApexNexus 压测工具箱
 
-四个脚本一条链：**battery 跑分 → gate 判定 → analyze 看容器开销 → sampler 采 CPU/内存**。
+四个脚本一条链：**battery 跑分 → gate 判定 → analyze 看容器开销 → sampler 采 CPU/内存**；
+外加一把 P100 事故常驻化的浏览器级探针 **admin-probe**（见文末）。
 
 ## 前置
 
@@ -100,3 +101,100 @@ API_BASE=http://127.0.0.1:48773 WEB_JS=placeholder.js node tools/loadtest/batter
 node tools/loadtest/gate.mjs            # 判定
 node tools/loadtest/gate.mjs --set-baseline   # 重落基线（换路径/换 nginx 配置后）
 ```
+
+## admin 爬崩探针（P100 事故常驻化）
+
+`admin-probe.mjs`——**battery 管「扛不扛得住」，它管「点进去炸不炸」**。
+
+出身：P100 生产事故。后端 `TopFavoriteTournaments` 用 `var rows []FavoriteRankRow` 接空结果，
+空表序列化成 JSON `null`，前端 `data?.items.length` 在 null 上取长度 → 渲染期抛错 →
+`RouteErrorBoundary` 把整棵后台树接成一张「页面加载失败」卡片。抓它的是 `.tmp/p100_prod_probe2.mjs`
+那把一次性脚本（写死路径/token/路由）。本脚本是它的参数化常驻版。
+
+**为什么必须浏览器级**：P100 的崩点在渲染期——API 全 200，curl/autocannon 看不出任何异常，
+只有真跑 React 才看得见边界卡片立起来。
+
+```bash
+node tools/loadtest/admin-probe.mjs                      # 生产 + 24 路由全量
+node tools/loadtest/admin-probe.mjs /admin,/admin/users  # 子集（裸名也吃：users → /admin/users）
+WEB=http://127.0.0.1:48773 LT_USER=referee LT_PASS=apexnexus2026 \
+  node tools/loadtest/admin-probe.mjs                    # 本地栈 + 本地账号
+node tools/loadtest/admin-probe.mjs --list               # 打印缺省路由表
+```
+
+| 判据 | 触发 | 计入门 |
+|---|---|---|
+| 💥 CRASH | 边界卡片立起来（`h1` 含「页面加载失败」），且复现确认还在 | 总是 |
+| ⚠ WARN | 导航失败 / 文档 4xx-5xx / 被弹回登录页 / 空壳（body < 60 字）/ API 5xx / 未被容忍的 4xx / 控制台报错 | `--strict` 时 |
+| · 回落 | 被 `AdminApp gate()` 弹回 `lastAllowed`（账号没这个权限）或路由别名 | 不计门，只列明细 |
+
+**exit code = 崩页数**（CI 门直接用），基础设施失败（无 token / 起不了浏览器）= 3。
+
+**回落为什么要单列一类**：`gate()` 对没权限的路由 `<Navigate to={lastAllowed?.to} replace />`——
+拿减权账号（生产 `test` / maintainer）爬 24 条路由，`audit`/`backup`/`design`/`settings`/`ep`/`shop`
+会被一路弹回 `lastAllowed`（那个账号上是 `/admin/penalties`）。这是 PermGate 在干活，不是崩、
+也不是 token 失效，所以只要 `/auth/me` 校验过身份就归到回落类；落到 `/login` 才是 token 真失效。
+
+- **复现确认**（`--retry`，缺省 1）：边界立起来后 reload 重走一次，还在才算真崩。
+  滤掉 `RouteErrorBoundary` 注释里那种「发版后浏览器拿着旧 chunk」的假崩——P100 的 null
+  解引用是确定性的，两次必现；旧 chunk 假崩重走一次就好。没复现的记 `flaky`，不计门。
+- **token 解析顺序**：`--token` → `--token-file`（缺省回落 `.tmp/p100_prod_token.txt`，
+  裸 JWT 和 `{"data":{"token":...}}` 都吃）→ `.tmp/loadtest/login.json`（battery 惯例位置）
+  → 现场 `LT_USER`/`LT_PASS` 登录。拿到后打 `/api/auth/me` 校验身份并打印角色。
+- **打哪个账号**：生产的探针号是 `test` / `123456789`（maintainer）。脚本缺省的
+  `owner` / `IVz0C3LrfEWeyuOu` 是**本地栈**口令（battery `login-bcrypt` 场景同源），
+  打生产实测 401 `{"code":"unauthorized"}`。所以打生产要么本地已有 token 文件，
+  要么 `LT_USER=test LT_PASS=123456789`（workflow 里就是这条回落）。
+- **生产限流**：`globalRateLimitPerMin=120`/IP，24 路由 × 每页 5~8 个 API 调用贴着额度——
+  连跑两轮就能把配额烧穿（P100 复验实测满屏 429）。429 在容忍名单里不计门，
+  但打生产建议 `PROBE_THROTTLE=800` 给限流器留窗口。
+- **JWT TTL 72h**：token 文件放三天就在爬取途中过期，症状是中途开始 `/api/auth/me` 401
+  + 逐路由弹回 `/login`（脚本记成「token 失效 / 爬取途中过期」警告，不是崩页）。
+- **登录态注入**：`ctx.addInitScript` 写 `localStorage['apexnexus.auth'] = {token, user}`
+  （前端 `useAuth` 的持久化键），所以不用爬登录表单。
+- **浏览器解析链**：channel msedge → channel chrome → 本机可执行文件 → playwright-core
+  自带 chromium（CI 走最后一跳）。`PLAYWRIGHT_CORE` 可显式指路径。
+- **产物**：崩页截图 `.tmp/loadtest/probe/<route>.png`、JSON 报告
+  `.tmp/loadtest/results/admin-probe.json`、`GITHUB_STEP_SUMMARY` 里一张逐路由表。
+
+### CI 门
+
+`.github/workflows/admin-probe.yml`——workflow_dispatch 手动触发，崩页 > 0 即红。
+
+```
+# dispatch 认的是**默认分支上的那份文件**——新加的 workflow 要等它进了 main 才 dispatch 得动
+gh workflow run admin-probe.yml -f web_base=https://evo.apexcup.xyz
+gh workflow run admin-probe.yml -f routes="/admin,/admin/tournaments" -f strict=true
+gh run list --workflow admin-probe.yml -L 3
+gh run watch <run-id> --exit-status
+```
+
+- **凭据**：secrets `LOADTEST_LOGIN_USER` / `LOADTEST_LOGIN_PASS`，缺省回落
+  `test` / `123456789`（生产探针号）。**不是** loadtest.yml 那个 `owner`——owner 口令是
+  本地栈的，打生产 401（workflow 里注释写了）。token 由脚本自己现场拿，没有 curl 步。
+- **`web_base` 传裸地址**（不带 `/api`）——脚本自己拼 `<web>/api` 做登录与 `/auth/me`。
+- **浏览器**：runner 上 `channel msedge/chrome` 未必在，workflow 装 `playwright@1.66.1`
+  （对齐 frontend 的 `playwright-core ^1.66.1`）+ `npx playwright install chromium`，
+  脚本的解析链最后一跳用它。
+- 结果 artifact：`admin-probe`（admin-probe.json + 崩页截图目录）。
+- **strict 模式的减权噪声**：`gate()` 在 `permissions === null`（权限矩阵还没回来）时**放行**，
+  靠接口 403 兜底。所以减权账号爬 `design` / `settings` 时，同一条路由可能在
+  「· 回落」和「⚠ WARN（403）」之间抖——缺省模式只计崩页不受影响，跑 `-f strict=true`
+  时看到这两条 403 别当回归。
+- **收尾纪律**：脚本走 `process.exitCode` + 500ms 兜底 exit，不裸调 `process.exit()`——
+  Windows 上后者撞上 playwright 浏览器子进程会 libuv fastfail（0xC0000409），
+  CI 表现为「红了但日志截断」。
+
+### 验收记录（v35.17.x 常驻化当轮）
+
+| 跑法 | 浏览器 / 凭据 | 结果 |
+|---|---|---|
+| 生产 24 路由全量 | msedge + `.tmp/p100_prod_token.txt`（test/maintainer） | exit **0** · 崩 0 · 警告 11（当时没分类回落，全是权限回落） |
+| 生产 24 路由（CI 排练） | bundled chromium + 现场登录 `test` | exit **0** · 崩 0 · 警告 5 · 回落 6 · 103.9s |
+| 生产 24 路由（收口） | bundled chromium + 现场登录 `test` + throttle 800 | exit **0** · 崩 0 · 警告 3（三条同一个 `403 /api/admin/audit?limit=4`）· 回落 8 · 103.3s |
+| 反向门验证 | 假 web 喂真边界 markup（`/admin` + `/admin/crash`×2） | exit **2** = 崩页数，截图 + `<pre>` 里的 message 都抓到 |
+| 失败路径 | 死端口 → 登录失败 | exit **3**（跟「崩了几页」区分开），单次打印不重复 |
+
+三条生产警告同一个根因：后台仪表盘的 todos 挂件对减权账号照发
+`GET /api/admin/audit?limit=4`，maintainer 没 `audit.read` 就 403。不是崩，值得单开一条
+前端守卫（`perm && <Todos/>`），但不该拦门。

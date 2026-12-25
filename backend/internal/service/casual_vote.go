@@ -104,7 +104,10 @@ func (s *Service) UpsertCasualVote(user *model.User, in CasualVoteSlotInput) (*m
 
 // CasualVoteSummary 是公开热度表：按（日期 × 时段）聚票，前台画档期热力用。
 func (s *Service) CasualVoteSummary() ([]CasualVoteCell, error) {
-	var rows []CasualVoteCell
+	// 波 P102：make 而不是 var——投票表空（或当天没人投）时 nil slice
+	// 序列化成 JSON null，前端热度表 data.items.length 直接炸
+	// （P100 收藏榜同形态全库扫荡）。
+	rows := make([]CasualVoteCell, 0)
 	err := s.DB.Model(&model.CasualVote{}).
 		Select("play_date, slot, COUNT(*) AS count").
 		Where("play_date >= ?", time.Now().Truncate(24*time.Hour).Format("2006-01-02")).
@@ -135,7 +138,9 @@ func (s *Service) MyCasualVotes(user *model.User) ([]*model.CasualVote, error) {
 	if user == nil || user.ID == "" {
 		return nil, Unauthorized("请先登录")
 	}
-	var rows []*model.CasualVote
+	// 波 P102：make 而不是 var——没投过票的用户 Find 零行留 nil，
+	// {"items": null} 会让前台高亮循环炸（P100 同形态）。
+	rows := make([]*model.CasualVote, 0)
 	if err := s.DB.Where("user_id = ?", user.ID).
 		Order("play_date ASC, slot ASC").
 		Find(&rows).Error; err != nil {
@@ -201,7 +206,9 @@ func (s *Service) AdminBulkDeleteCasualVotes(actor *model.User, ids []string) (i
 		return 0, nil, BadRequest("至少选一票")
 	}
 	var deleted int64
-	var failed []string
+	// 波 P102：make 而不是 var——全部删成功时 failed 留 nil，
+	// {"failed": null} 进后台回包（P100 同形态）。
+	failed := make([]string, 0)
 	for _, raw := range ids {
 		id := strings.TrimSpace(raw)
 		if id == "" {

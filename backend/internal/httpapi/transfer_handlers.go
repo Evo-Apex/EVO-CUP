@@ -17,17 +17,18 @@ type transferHandler struct {
 	svc *service.Service
 }
 
-// pool 处理 GET /api/transfers/pool?q=&limit=
+// pool 处理 GET /api/transfers/pool?q=&limit=&offset=
 //
 // 需要登录（路由挂 authRequired）：池子里有 EA ID 与段位，
 // 公开列出等于给爬虫一份「全站可挖角名单」。
+// 波 P102：分页 + total（max limit 50→200，原 50 条截断实锤）。
 func (h *transferHandler) pool(c *gin.Context) {
-	items, err := h.svc.TransferPool(currentUser(c), c.Query("q"), queryInt(c, "limit", 0))
+	items, total, err := h.svc.TransferPool(currentUser(c), c.Query("q"), queryInt(c, "limit", 0), queryInt(c, "offset", 0))
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items})
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total})
 }
 
 // createOffer 处理 POST /api/transfers/offers {userId, message?}

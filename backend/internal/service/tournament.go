@@ -1442,7 +1442,9 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 	cacheKey := ""
 	if s.cacheOn() {
 		cacheKey = s.listCacheKey(status, cacheScope, limit, offset)
-		var cached []*TournamentView
+		// 波 P102：make 而不是 var——缓存命中反序列化出来的 nil slice
+		// 会原样当 {"items": null} 回给前端（P100 收藏榜同形态）。
+		cached := make([]*TournamentView, 0)
 		if s.Cache.GetJSON(s.ctx(), cacheKey, &cached) {
 			return cached, nil
 		}

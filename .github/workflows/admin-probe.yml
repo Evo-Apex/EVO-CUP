@@ -1,0 +1,89 @@
+name: admin-probe-gate
+
+# 波 P100（生产事故常驻化）：admin 爬崩探针进 CI。
+#
+# 事故经过：后端 TopFavoriteTournaments 用 `var rows []FavoriteRankRow` 接空结果，
+# 空表序列化成 JSON `null`，前端 `data?.items.length` 在 null 上取长度 → 渲染期抛错
+# → RouteErrorBoundary 把整棵后台树接成「页面加载失败」。HTTP 层全是 200，
+# 只有真起浏览器才看得见。当时抓它的是 .tmp 里的一次性脚本，这个 workflow 让那把
+# 脚本变成常驻资产：**24 条 admin 路由逐条爬，边界卡片立起来即崩，exit code = 崩页数**。
+#
+# 与 loadtest-gate 的分工：loadtest 管「扛不扛得住」（p99 / 错误率 / 基线回归），
+# 本 workflow 管「点进去炸不炸」（渲染期崩穿）。两者都是 workflow_dispatch 打活栈——
+# runner 临时、起栈要 compose + 种子数据 + 镜像，~10 分钟基建换 3 分钟验收不值。
+# 设计取舍见 tools/loadtest/README.md「admin 爬崩探针」一节。
+
+on:
+  workflow_dispatch:
+    inputs:
+      web_base:
+        description: "目标 web 裸地址（不含 /api；api 由脚本拼 <web>/api）"
+        required: true
+        default: "https://evo.apexcup.xyz"
+      routes:
+        description: "路由筛选（逗号分隔，可写裸名如 tournaments；空 = 24 路由全量）"
+        required: false
+        default: ""
+      strict:
+        description: "严格模式（警告页也计入 exit code）"
+        required: false
+        default: "false"
+      settle:
+        description: "每路由落地后静置 ms（懒加载 chunk + 首屏取数）"
+        required: false
+        default: "2800"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # 探针要真浏览器。ubuntu runner 上 channel msedge/chrome 未必在，
+      # 装 playwright 自带的 chromium 最稳（脚本的浏览器解析链最后一跳就是它）。
+      # 版本跟 frontend/package.json 的 playwright-core ^1.66.1 对齐，
+      # 免得浏览器 build 号和驱动版本对不上。
+      - name: 装 playwright-core + chromium
+        run: |
+          mkdir -p .tmp/probe .tmp/loadtest/results .tmp/loadtest/probe
+          cd .tmp/probe
+          npm init -y >/dev/null
+          npm i playwright@1.66.1 --no-audit --no-fund
+          npx playwright install chromium || npx playwright install --with-deps chromium
+          node -e "console.log('playwright-core', require('playwright-core/package.json').version)"
+
+      - name: 爬 admin 路由（崩页 > 0 即红）
+        env:
+          WEB: ${{ inputs.web_base }}
+          API: ${{ inputs.web_base }}/api
+          PROBE_ROUTES: ${{ inputs.routes }}
+          PROBE_STRICT: ${{ inputs.strict }}
+          PROBE_SETTLE: ${{ inputs.settle }}
+          # 生产限流 120/min/IP：24 路由 × 每页 5~8 个 API 调用贴着额度，给点喘息。
+          PROBE_THROTTLE: "800"
+          SECRETS_USER: ${{ secrets.LOADTEST_LOGIN_USER }}
+          SECRETS_PASS: ${{ secrets.LOADTEST_LOGIN_PASS }}
+        run: |
+          # token 由脚本自己拿——现场登录 → /api/auth/me 校验身份 → 注入 localStorage。
+          # 凭据回落 test/123456789（生产探针号，maintainer）而不是 loadtest.yml 那个
+          # owner/IVz0C3LrfEWeyuOu——后者是本地栈的口令，打生产实测 401
+          # {"code":"unauthorized","message":"账号或密码错误"}。要跑 owner 就配 secrets。
+          USER="${SECRETS_USER:-test}"
+          PASS="${SECRETS_PASS:-123456789}"
+          echo "登录账号: $USER"
+          LT_USER="$USER" LT_PASS="$PASS" node tools/loadtest/admin-probe.mjs
+
+      - name: 上传探针结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-probe
+          path: |
+            .tmp/loadtest/results/admin-probe.json
+            .tmp/loadtest/probe
+          if-no-files-found: ignore

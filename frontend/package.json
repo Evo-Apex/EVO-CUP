@@ -14,7 +14,8 @@
         "typecheck": "tsc -p tsconfig.json --noEmit",
         "test:api": "node scripts/api-e2e.mjs",
         "test:smoke": "node scripts/api-smoke.mjs",
-        "test:unit": "vitest run"
+        "test:unit": "vitest run",
+        "lint": "eslint src/"
     },
     "dependencies": {
         "@hookform/resolvers": "^3.9.1",
@@ -46,7 +47,10 @@
         "@types/node": "^26.6.11",
         "@types/react": "^19.0.2",
         "@types/react-dom": "^19.0.2",
+        "@typescript-eslint/parser": "^8.77.0",
         "@vitejs/plugin-react": "^4.3.4",
+        "eslint": "^10.17.0",
+        "eslint-plugin-react-hooks": "^7.1.1",
         "playwright-core": "^1.66.1",
         "tailwindcss": "^4.0.0",
         "typescript": "~5.7.2",

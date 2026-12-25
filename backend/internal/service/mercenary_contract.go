@@ -42,6 +42,10 @@ const (
 const (
 	mercenaryMessageMax      = 200
 	mercenaryCandidatesLimit = 50
+	// mercenaryMarketMaxLimit 波 P102：佣兵市场分页上限。原写死 50 条
+	// （elo DESC 截断），市场超过 50 人后低分段用户永远不显示、
+	// 宽泛搜索词也搜不到——用户反馈「开了雇佣兵搜不到」实锤。
+	mercenaryMarketMaxLimit = 200
 )
 
 // MercenaryContractView 是雇佣兵关系的一行（战队页、个人档案共用）。
@@ -241,16 +245,37 @@ func (s *Service) MyMercenaryContracts(user *model.User) ([]*MercenaryContractVi
 }
 
 // MercenaryCandidates 列出队长能邀请的雇佣兵：打开了「可接雇佣兵」、不在本队、还不是本队雇佣兵的人。
-func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string) ([]*MercenaryCandidateView, error) {
+//
+// 波 P102：limit/offset 分页 + total——和 MercenaryMarket 同款 50 条截断教训。
+func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string, limit, offset int) ([]*MercenaryCandidateView, int, error) {
 	if actor == nil {
-		return nil, Unauthorized("请先登录")
+		return nil, 0, Unauthorized("请先登录")
 	}
 	team, err := s.mercenaryTeam(s.DB, teamID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if team.CaptainID != actor.ID {
-		return nil, Forbidden("只有队长能邀请雇佣兵")
+		return nil, 0, Forbidden("只有队长能邀请雇佣兵")
+	}
+	if limit <= 0 || limit > mercenaryMarketMaxLimit {
+		limit = mercenaryCandidatesLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	scope := s.DB.Model(&model.User{}).
+		Where("mercenary_available = ? AND id <> ?", true, actor.ID).
+		Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).Select("user_id").Where("team_id = ?", team.ID)).
+		Where("id NOT IN (?)", s.DB.Model(&model.MercenaryContract{}).Select("user_id").
+			Where("team_id = ? AND status = ?", team.ID, MercenaryContractActive))
+	if keyword := strings.TrimSpace(q); keyword != "" {
+		like := "%" + keyword + "%"
+		scope = scope.Where("username ILIKE ? OR nickname ILIKE ? OR ea_id ILIKE ?", like, like, like)
+	}
+	var total int64
+	if err := scope.Count(&total).Error; err != nil {
+		return nil, 0, err
 	}
 	query := s.DB.Model(&model.User{}).
 		Where("mercenary_available = ? AND id <> ?", true, actor.ID).
@@ -262,8 +287,8 @@ func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string) ([]*M
 		query = query.Where("username ILIKE ? OR nickname ILIKE ? OR ea_id ILIKE ?", like, like, like)
 	}
 	var users []model.User
-	if err := query.Order("elo_rating DESC, created_at").Limit(mercenaryCandidatesLimit).Find(&users).Error; err != nil {
-		return nil, err
+	if err := query.Order("elo_rating DESC, created_at").Limit(limit).Offset(offset).Find(&users).Error; err != nil {
+		return nil, 0, err
 	}
 	ids := make([]string, 0, len(users))
 	for i := range users {
@@ -280,7 +305,7 @@ func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string) ([]*M
 			Select("user_id, COUNT(*) AS n").
 			Where("user_id IN ? AND status = ?", ids, MercenaryContractActive).
 			Group("user_id").Scan(&counts).Error; err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for _, row := range counts {
 			teams[row.UserID] = row.N
@@ -289,7 +314,7 @@ func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string) ([]*M
 		if err := s.DB.Model(&model.MercenaryContract{}).
 			Where("team_id = ? AND user_id IN ? AND status = ?", team.ID, ids, MercenaryContractPending).
 			Pluck("user_id", &pending).Error; err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for _, id := range pending {
 			invited[id] = true
@@ -309,7 +334,7 @@ func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string) ([]*M
 			Invited:   invited[user.ID],
 		})
 	}
-	return out, nil
+	return out, int(total), nil
 }
 
 // MercenaryMarketView 是佣兵市场的一行：打开了「可接雇佣兵」且当前没有所属战队的选手。
@@ -329,7 +354,28 @@ type MercenaryMarketView struct {
 //
 // 公开只读口径和转会大厅一致：谁都能看；「邀请」动作在前端按队长身份
 // 打到 POST /teams/:id/mercenaries，这里不做资格判定。
-func (s *Service) MercenaryMarket(q string) ([]*MercenaryMarketView, error) {
+//
+// 波 P102：limit/offset 分页 + total 总数。limit 缺省 mercenaryCandidatesLimit(50)、
+// 上限 mercenaryMarketMaxLimit(200)——生产市场 592 用户截断在 50 的教训。
+func (s *Service) MercenaryMarket(q string, limit, offset int) ([]*MercenaryMarketView, int, error) {
+	if limit <= 0 || limit > mercenaryMarketMaxLimit {
+		limit = mercenaryCandidatesLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	scope := s.DB.Model(&model.User{}).
+		Where("mercenary_available = ?", true).
+		Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).Select("user_id")).
+		Where("status = ?", "active")
+	if keyword := strings.TrimSpace(q); keyword != "" {
+		like := "%" + keyword + "%"
+		scope = scope.Where("username ILIKE ? OR nickname ILIKE ? OR ea_id ILIKE ?", like, like, like)
+	}
+	var total int64
+	if err := scope.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
 	query := s.DB.Model(&model.User{}).
 		Where("mercenary_available = ?", true).
 		Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).Select("user_id")).
@@ -339,8 +385,8 @@ func (s *Service) MercenaryMarket(q string) ([]*MercenaryMarketView, error) {
 		query = query.Where("username ILIKE ? OR nickname ILIKE ? OR ea_id ILIKE ?", like, like, like)
 	}
 	var users []model.User
-	if err := query.Order("elo_rating DESC, created_at").Limit(mercenaryCandidatesLimit).Find(&users).Error; err != nil {
-		return nil, err
+	if err := query.Order("elo_rating DESC, created_at").Limit(limit).Offset(offset).Find(&users).Error; err != nil {
+		return nil, 0, err
 	}
 	ids := make([]string, 0, len(users))
 	for i := range users {
@@ -356,7 +402,7 @@ func (s *Service) MercenaryMarket(q string) ([]*MercenaryMarketView, error) {
 			Select("user_id, COUNT(*) AS n").
 			Where("user_id IN ? AND status = ?", ids, MercenaryContractActive).
 			Group("user_id").Scan(&counts).Error; err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for _, row := range counts {
 			teams[row.UserID] = row.N
@@ -378,7 +424,7 @@ func (s *Service) MercenaryMarket(q string) ([]*MercenaryMarketView, error) {
 			Bio:           user.Bio,
 		})
 	}
-	return out, nil
+	return out, int(total), nil
 }
 
 // MercenaryOpenCount 是佣兵市场的开放人数：用户管理顶部数据栏用，

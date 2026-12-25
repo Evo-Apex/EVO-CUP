@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AdminStatsStrip } from "@/admin/components/AdminStats";
 import { useSearchParams } from "react-router-dom";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
@@ -1247,6 +1248,9 @@ function TeamDirectory({ initialSearch, canReview, review, switchTab }: {
           </>
         }
       />
+
+      {/* 波 P102：数据看板回归——战队/报名/佣兵市场开放等运营指标条 */}
+      <AdminStatsStrip variant="tournaments" className="mt-4" />
 
       {canReview && (
         <AdminTabs

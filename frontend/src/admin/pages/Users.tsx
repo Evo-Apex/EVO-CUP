@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { AdminStatsStrip } from "@/admin/components/AdminStats";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useSearchParams } from "react-router-dom";
@@ -1523,6 +1524,9 @@ export default function Users() {
           </>
         )}
       />
+
+      {/* 波 P102：数据看板回归——总用户/角色分布/待审核/佣兵市场开放指标条 */}
+      <AdminStatsStrip className="mt-4" />
 
       {canManageUsers && (
         <div className="flex flex-wrap items-center border-b border-line">

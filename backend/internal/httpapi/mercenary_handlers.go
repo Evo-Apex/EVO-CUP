@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -58,29 +59,36 @@ func (h *mercenaryHandler) teamContracts(c *gin.Context) {
 	respondOK(c, http.StatusOK, gin.H{"items": items})
 }
 
-// candidates 处理 GET /api/teams/:id/mercenary-candidates?q=：队长邀请雇佣兵时能挑的人。
+// candidates 处理 GET /api/teams/:id/mercenary-candidates?q=&limit=&offset=：队长邀请雇佣兵时能挑的人。
+// 波 P102：分页 + total（原写死 50 条截断）。
 func (h *mercenaryHandler) candidates(c *gin.Context) {
 	id, ok := pathID(c, "id")
 	if !ok {
 		return
 	}
-	items, err := h.svc.MercenaryCandidates(currentUser(c), id, c.Query("q"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	items, total, err := h.svc.MercenaryCandidates(currentUser(c), id, c.Query("q"), limit, offset)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items, "limit": service.MaxMercenaryTeams})
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total, "limit": limit, "offset": offset})
 }
 
-// market 处理 GET /api/mercenary-market?q=：佣兵市场，公开只读。
-// 可接雇佣兵且没有战队的选手全列在这里；邀请按钮由前端按队长身份打 invite 接口。
+// market 处理 GET /api/mercenary-market?q=&limit=&offset=：佣兵市场，公开只读。
+// 可接雇佣兵且没有战队的选手列在这里；邀请按钮由前端按队长身份打 invite 接口。
+// 波 P102：limit/offset 分页 + total——原来写死 50 条，生产市场超 50 人后
+// 低分段用户永远不显示（用户反馈「开了雇佣兵搜不到」）。
 func (h *mercenaryHandler) market(c *gin.Context) {
-	items, err := h.svc.MercenaryMarket(c.Query("q"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	items, total, err := h.svc.MercenaryMarket(c.Query("q"), limit, offset)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondOK(c, http.StatusOK, gin.H{"items": items, "limit": service.MaxMercenaryTeams})
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total, "limit": limit, "offset": offset})
 }
 
 // invite 处理 POST /api/teams/:id/mercenaries：队长邀请一名选手当本队雇佣兵。

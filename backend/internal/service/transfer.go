@@ -35,7 +35,9 @@ const (
 
 const (
 	transferPoolDefaultLimit = 20
-	transferPoolMaxLimit     = 50
+	// 波 P102：50→200。前端传 limit=60 被 clamp 回 50，自由选手市场
+	// 永远最多 50 人（用户反馈实锤）——和佣兵市场同款上限，统一 200。
+	transferPoolMaxLimit     = 200
 	transferHallDefaultLimit = 20
 	transferHallMaxLimit     = 100
 	// transferAdminMaxLimit 比大厅更宽：后台要能一次看够一段时间内的流水。
@@ -292,9 +294,9 @@ func (s *Service) recentTransferCount(userID string, now time.Time) (int64, erro
 // 需要登录：池子里带 EA ID 与段位，属于选手资料；公开列出等于给爬虫一份
 // 「全站可挖角名单」。队长和普通玩家看到的是同一份池子 —— 挖人是公开行为，
 // 谁都可以先看看市场，只有发报价时才校验队长身份。
-func (s *Service) TransferPool(actor *model.User, q string, limit int) ([]*TransferCandidateView, error) {
+func (s *Service) TransferPool(actor *model.User, q string, limit, offset int) ([]*TransferCandidateView, int, error) {
 	if actor == nil || strings.TrimSpace(actor.ID) == "" {
-		return nil, Unauthorized("请先登录")
+		return nil, 0, Unauthorized("请先登录")
 	}
 	if limit <= 0 {
 		limit = transferPoolDefaultLimit
@@ -302,31 +304,41 @@ func (s *Service) TransferPool(actor *model.User, q string, limit int) ([]*Trans
 	if limit > transferPoolMaxLimit {
 		limit = transferPoolMaxLimit
 	}
+	if offset < 0 {
+		offset = 0
+	}
 
-	// 波 O3：池子两类人——自由身（没队，全员可见，队长挑人的主面板）
-	// 加开了「接受转会」的在队选手（被挖角位）。自由身不再要求先翻开关。
-	query := s.DB.Model(&model.User{}).
-		Where("open_to_transfer = ? OR id NOT IN (?)", true,
-			s.DB.Model(&model.TeamMember{}).Select("user_id"))
 	// 排除已在我队的人：队长自己的阵容不该出现在「可挖名单」里。
 	myTeamIDs, err := s.userTeamIDs(actor.ID)
 	if err != nil {
-		return nil, err
-	}
-	if len(myTeamIDs) > 0 {
-		query = query.Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).
-			Select("user_id").Where("team_id IN ?", myTeamIDs))
-	}
-	if keyword := strings.TrimSpace(q); keyword != "" {
-		// 昵称 / 用户名 / EA ID 三路模糊匹配：队长多数只记得游戏里的名字，
-		// 未必知道对方注册时的站内用户名，只按其中一列搜会出现「明明有这人却搜不到」。
-		like := "%" + keyword + "%"
-		query = query.Where("username ILIKE ? OR nickname ILIKE ? OR ea_id ILIKE ?", like, like, like)
+		return nil, 0, err
 	}
 
+	// 波 P102：查询抽 buildScope——Count 与 Find 各用一条链（gorm 链被
+	// Count 的 statement 沾污后不可复用），limit/offset 分页 + total 总数。
+	buildScope := func() *gorm.DB {
+		query := s.DB.Model(&model.User{}).
+			Where("open_to_transfer = ? OR id NOT IN (?)", true,
+				s.DB.Model(&model.TeamMember{}).Select("user_id"))
+		if len(myTeamIDs) > 0 {
+			query = query.Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).
+				Select("user_id").Where("team_id IN ?", myTeamIDs))
+		}
+		if keyword := strings.TrimSpace(q); keyword != "" {
+			// 昵称 / 用户名 / EA ID 三路模糊匹配：队长多数只记得游戏里的名字，
+			// 未必知道对方注册时的站内用户名，只按其中一列搜会出现「明明有这人却搜不到」。
+			like := "%" + keyword + "%"
+			query = query.Where("username ILIKE ? OR nickname ILIKE ? OR ea_id ILIKE ?", like, like, like)
+		}
+		return query
+	}
+	var total int64
+	if err := buildScope().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
 	var users []model.User
-	if err := query.Order("updated_at DESC").Limit(limit).Find(&users).Error; err != nil {
-		return nil, err
+	if err := buildScope().Order("updated_at DESC").Limit(limit).Offset(offset).Find(&users).Error; err != nil {
+		return nil, 0, err
 	}
 	ids := make([]string, 0, len(users))
 	for i := range users {
@@ -334,11 +346,11 @@ func (s *Service) TransferPool(actor *model.User, q string, limit int) ([]*Trans
 	}
 	teams, err := s.teamByUserIDs(ids)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	played, err := s.tournamentsPlayedByUserIDs(ids)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	views := make([]*TransferCandidateView, 0, len(users))
@@ -362,7 +374,7 @@ func (s *Service) TransferPool(actor *model.User, q string, limit int) ([]*Trans
 		}
 		views = append(views, view)
 	}
-	return views, nil
+	return views, int(total), nil
 }
 
 // tournamentsPlayedByUserIDs 批量数「这些选手打过几场赛事」。
