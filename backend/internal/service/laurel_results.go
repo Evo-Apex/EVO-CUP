@@ -35,8 +35,8 @@ func (s *Service) laurelResults(tournamentID, userID string) ([]laurelResult, er
 	var events []model.Tournament
 	q := s.DB.Model(&model.Tournament{}).
 		Select("id, title, starts_at, champion_team_id, kills_cap_per_match, custom_points").
-		Where("brand = ? AND status = ? AND mode = ? AND format = ? AND total_matches = ?",
-			model.TBrandEvoCup, model.TStatusFinished, model.ModeBattleRoyale, model.FormatPoints, laurelRounds)
+		Where("kind = ? AND status = ? AND mode = ? AND format = ? AND total_matches = ?",
+			model.KindOfficial, model.TStatusFinished, model.ModeBattleRoyale, model.FormatPoints, laurelRounds)
 	if tournamentID != "" {
 		q = q.Where("id = ?", tournamentID)
 	}

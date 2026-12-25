@@ -242,8 +242,6 @@ export interface TournamentView {
   title: string;
   description: string;
   coverUrl: string;
-  /** 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。 */
-  brand: string;
   /** 当前观战 SSE 订阅者数（波 P80；旧缓存可能没有，用 ?? 0 兜底）。 */
   viewers: number;
   startsAt: string;

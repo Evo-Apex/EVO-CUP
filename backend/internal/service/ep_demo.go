@@ -31,7 +31,7 @@ func SeedEPDemoTournament(s *Service, playerID string) (string, error) {
 		start := now.Add(-4 * time.Hour)
 		event = model.Tournament{
 			ID: uuid.NewString(), Slug: slug, Title: "周六赛点制训练赛 · EP 演示", Description: "仅供本地体验 EP 结算，参赛队伍和赛果均为演示数据。",
-			Brand: model.TBrandEvoCup, CreatedBy: admin.ID, StartsAt: start, RosterPublishedAt: &start,
+			CreatedBy: admin.ID, StartsAt: start, RosterPublishedAt: &start,
 			Format: model.FormatMatchPoint, MatchPointThreshold: 75, TotalMatches: 8, RewardType: model.RewardTypeEvoPoints,
 			Mode: model.ModeBattleRoyale, Status: model.TStatusFinished,
 		}

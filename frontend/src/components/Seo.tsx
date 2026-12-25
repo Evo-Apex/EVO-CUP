@@ -32,7 +32,7 @@ export interface SeoProps {
   jsonLd?: JsonLdNode | JsonLdNode[] | null;
   /** 强制 noindex（后台、个人中心、登录注册会按路径自动判定，一般不用手动传）。 */
   noIndex?: boolean;
-  /** 品牌主题：专门品牌的赛事页传它的 id，标题后缀 / 分享图 / JSON-LD 站点节点自动切。 */
+  /** 页面所属品牌：赛事页和商城传 EVO CUP，标题后缀 / 分享图 / JSON-LD 站点节点跟着切。 */
   brand?: BrandId;
 }
 

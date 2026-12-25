@@ -17,7 +17,7 @@ import {
   Users,
 } from "lucide-react";
 
-import { brandById } from "@/lib/brand";
+import { BRAND_EVO_CUP } from "@/lib/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -374,8 +374,6 @@ export default function TournamentDetail() {
   const { tournament, registrations } = detailQuery.data;
   // 波 P39：收藏态（视图装配按 viewerID 填）。
   const fav = tournament.favorited === true;
-  // 赛事品牌：挂了专门品牌（evo-cup）的赛事，SEO 与主办方名用专门档案。
-  const brand = brandById(tournament.brand);
   const registrationList = registrations ?? [];
   // 波 P95：创建者看 organizer 全量名单，其他人（或查询没跑）退回公开名单。
   const scoringRegistrations = orgRegistrationsQuery.data?.items ?? registrationList;
@@ -425,11 +423,11 @@ export default function TournamentDetail() {
         title={tournament.title}
         description={
           tournament.description ||
-          `${tournament.title} · ${kindLabel} · ${modeSummary} · ${formatLabel(tournament.format)} · 共 ${tournament.totalMatches} 局，${brand.name} 实时积分榜。`
+          `${tournament.title} · ${kindLabel} · ${modeSummary} · ${formatLabel(tournament.format)} · 共 ${tournament.totalMatches} 局，${BRAND_EVO_CUP.name} 实时积分榜。`
         }
         canonicalPath={`/tournaments/${tournament.slug || tournament.id}`}
         type="article"
-        brand={brand.id}
+        brand={BRAND_EVO_CUP.id}
         jsonLd={{
           "@context": "https://schema.org",
           "@type": "SportsEvent",
@@ -440,7 +438,7 @@ export default function TournamentDetail() {
             tournament.status === "finished"
               ? "https://schema.org/EventScheduled"
               : "https://schema.org/EventScheduled",
-          organizer: { "@type": "Organization", name: brand.name },
+          organizer: { "@type": "Organization", name: BRAND_EVO_CUP.name },
           ...(tournament.champion ? { competitor: tournament.champion.name } : {}),
         }}
       />

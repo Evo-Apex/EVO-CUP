@@ -53,7 +53,7 @@ func TestLaurelsPostgres(t *testing.T) {
 	teamID := uuid.NewString()
 	team := model.Team{ID: teamID, Name: "桂冠-" + teamID, Tag: "TEST", CaptainID: star.ID, InviteCode: teamID[:8]}
 	create(&team)
-	event := model.Tournament{ID: uuid.NewString(), Slug: "laurel-" + teamID, Title: "桂冠测试", CreatedBy: admin.ID, StartsAt: time.Now().UTC().Add(-time.Hour), Brand: model.TBrandEvoCup, Format: model.FormatPoints, TotalMatches: 6, Mode: model.ModeBattleRoyale, Status: model.TStatusFinished}
+	event := model.Tournament{ID: uuid.NewString(), Slug: "laurel-" + teamID, Title: "桂冠测试", CreatedBy: admin.ID, StartsAt: time.Now().UTC().Add(-time.Hour), Format: model.FormatPoints, TotalMatches: 6, Mode: model.ModeBattleRoyale, Status: model.TStatusFinished}
 	create(&event)
 	create(&model.Registration{ID: uuid.NewString(), TeamID: teamID, TournamentID: event.ID, Status: model.RegConfirmed, Roster: []model.RosterEntry{{UserID: star.ID}, {UserID: bench.ID}}})
 	for i := 1; i <= 6; i++ {
@@ -118,6 +118,17 @@ func TestLaurelsPostgres(t *testing.T) {
 	assertAward(star, true)
 	assertAward(bench, false)
 	checkAdmin(map[string]string{star.ID: "auto"})
+	// 桂冠只发给官方赛事，社区赛同样打满六局也不算。
+	setKind := func(kind model.TournamentKind) {
+		t.Helper()
+		if err := tx.Model(&event).Update("kind", kind).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setKind(model.KindCommunity)
+	assertAward(star, false)
+	setKind(model.KindOfficial)
+	assertAward(star, true)
 	_, err = svc.AdminLaurels(bench)
 	status(err, 403)
 	input := LaurelAdjustment{TeamID: teamID, UserID: bench.ID, Action: "grant", MatchNumber: 2, Note: "核实材料"}

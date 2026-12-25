@@ -61,7 +61,7 @@ func TestCommunityReviewPostgres(t *testing.T) {
 	save(&model.Team{ID: teamID, Name: "review-" + teamID, Tag: "TEST", CaptainID: star.ID, InviteCode: teamID[:8]})
 	makeEvent := func() string {
 		id := uuid.NewString()
-		save(&model.Tournament{ID: id, Slug: id, Title: "EVO CUP 赛后复核", CreatedBy: admin.ID, StartsAt: time.Now().Add(-time.Hour), Brand: model.TBrandEvoCup, Kind: model.KindOfficial, Status: model.TStatusFinished})
+		save(&model.Tournament{ID: id, Slug: id, Title: "EVO CUP 赛后复核", CreatedBy: admin.ID, StartsAt: time.Now().Add(-time.Hour), Kind: model.KindOfficial, Status: model.TStatusFinished})
 		save(&model.Registration{ID: uuid.NewString(), TeamID: teamID, TournamentID: id, Status: model.RegConfirmed, Roster: []model.RosterEntry{{UserID: star.ID}, {UserID: flagged.ID}, {UserID: bench.ID}, {UserID: holder.ID}}})
 		return id
 	}

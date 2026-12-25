@@ -154,6 +154,13 @@ func Migrate(db *gorm.DB) error {
 	if err := db.Exec(`ALTER TABLE elo_histories ALTER COLUMN tournament_id DROP NOT NULL`).Error; err != nil {
 		return err
 	}
+	// 赛事不再分品牌主题，程序不读写 brand 列，新库也不会建。旧库留着它，更新失败退回旧版时
+	// 还能用；默认值改成 evo-cup，这样新版建的赛事在旧版里仍是 EVO CUP。
+	if db.Migrator().HasColumn(&model.Tournament{}, "brand") {
+		if err := db.Exec(`ALTER TABLE tournaments ALTER COLUMN brand SET DEFAULT 'evo-cup'`).Error; err != nil {
+			return err
+		}
+	}
 	// 第一次加上「计入 ELO」时，已有的官方大逃杀默认算；以后由管理员自己勾，不再动。
 	if !hadEloSwitch {
 		if err := db.Exec(`UPDATE tournaments SET elo_enabled = true WHERE kind = 'official' AND mode = 'battle_royale'`).Error; err != nil {

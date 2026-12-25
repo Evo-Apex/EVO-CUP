@@ -47,7 +47,7 @@ func (s *Service) mayReview(actor *model.User, event string) error {
 
 func loadReview(tx *gorm.DB, event string, lock bool) (*model.PostReview, *PostReviewView, error) {
 	var t model.Tournament
-	query := tx.Select("id,title,status,kind,brand")
+	query := tx.Select("id,title,status,kind")
 	// 同一场比赛的复核人串行写入，首次保存也锁住已存在的赛事行。
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
@@ -55,7 +55,7 @@ func loadReview(tx *gorm.DB, event string, lock bool) (*model.PostReview, *PostR
 	if err := query.First(&t, "id=?", event).Error; err != nil {
 		return nil, nil, err
 	}
-	if t.Status != model.TStatusFinished || t.Brand != model.TBrandEvoCup || kindOrDefault(t.Kind) != model.KindOfficial {
+	if t.Status != model.TStatusFinished || kindOrDefault(t.Kind) != model.KindOfficial {
 		return nil, nil, BadRequest("仅支持已完赛的 EVO CUP 官方赛事")
 	}
 	var record model.PostReview

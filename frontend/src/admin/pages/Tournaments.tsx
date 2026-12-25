@@ -264,8 +264,6 @@ const createSchema = z
   .object({
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
-    /** 品牌主题：站点默认 ApexNexus 或专门主题 EVO CUP。 */
-    brand: z.enum(["apexnexus", "evo-cup"]),
     startsAt: startsAtField,
     kind: z.enum(["official", "community"]),
     mode: z.enum(["battle_royale", "casual", "arena"]),
@@ -367,7 +365,6 @@ const editSchema = z
   .object({
     title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
     description: z.string().trim().max(400, "说明最多 400 字"),
-    brand: z.enum(["apexnexus", "evo-cup"]),
     format: z.enum(["points", "match_point"]),
     entryElo: entryEloField,
     eloEnabled: z.boolean(),
@@ -470,7 +467,6 @@ type EditValues = z.infer<typeof editSchema>;
  */
 const cloneSchema = z.object({
   title: z.string().trim().min(4, "标题至少 4 个字符").max(60, "标题最多 60 个字符"),
-  brand: z.enum(["apexnexus", "evo-cup"]),
   startsAt: startsAtField,
 });
 
@@ -486,7 +482,6 @@ function buildCloneDefaults(tournament: AdminTournament | null): CloneValues {
   const title = base ? `${base.slice(0, 60 - CLONE_SUFFIX.length)}${CLONE_SUFFIX}` : "";
   return {
     title,
-    brand: tournament?.brand === "evo-cup" ? "evo-cup" : "apexnexus",
     startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + CLONE_START_OFFSET_MS))),
   };
 }
@@ -496,7 +491,6 @@ interface EditSnapshot {
   title: string;
   description: string;
   captainQqGroup: string;
-  brand: string;
   format: string;
   kind: string;
   mode: string;
@@ -517,7 +511,6 @@ function snapshotOf(tournament: AdminTournament | null): EditSnapshot {
     title: tournament?.title ?? "",
     description: tournament?.description ?? "",
     captainQqGroup: tournament?.captainQqGroup?.trim() ?? "",
-    brand: tournament?.brand ?? "apexnexus",
     format: tournament?.format ?? "match_point",
     // 老赛事（改造前落库）没有 kind/mode 字段，按接口默认值兜底：
     // 社区 + 大逃杀，和创建接口的默认值一致。
@@ -542,7 +535,6 @@ function buildCreateDefaults(): CreateValues {
   return {
     title: "",
     description: "",
-    brand: "apexnexus",
     startsAt: toLocalInput(ceilToQuarter(new Date(Date.now() + 24 * 60 * 60 * 1000))),
     // 后台是官方控制台，默认建官方赛；社区赛走办赛申请流程，也能在这里手动改。
     kind: "official",
@@ -581,7 +573,6 @@ function buildEditDefaults(tournament: AdminTournament | null): EditValues {
   return {
     title: snapshot.title,
     description: snapshot.description,
-    brand: snapshot.brand === "evo-cup" ? "evo-cup" : "apexnexus",
     format: snapshot.format === "points" ? "points" : "match_point",
     entryElo: entryEloOf(tournament?.minAverageElo),
     eloEnabled: tournament?.eloEnabled ?? false,
@@ -635,17 +626,15 @@ function RegistrationReviewFields({
   reviewRequired,
   metalExemptionEnabled,
   greenExemptionEnabled,
-  evoCup,
   unrestricted,
   setValue,
 }: ReviewFields & {
   officialTeams: boolean;
-  evoCup: boolean;
   unrestricted: boolean;
   setValue: (name: keyof ReviewFields, value: boolean, options: SetValueConfig) => void;
 }) {
   const available = officialTeams && reviewRequired;
-  const greenAvailable = available && evoCup && unrestricted && !metalExemptionEnabled;
+  const greenAvailable = available && unrestricted && !metalExemptionEnabled;
   // 切回官方战队赛或重新开启审核后，需由赛管再次明确开启免审。
   useEffect(() => {
     if (!available && metalExemptionEnabled) {
@@ -694,7 +683,6 @@ function RegistrationReviewFields({
             </span>
             <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
               {!available ? "请先启用报名审核。"
-                : !evoCup ? "仅限 EVO CUP 常规系列赛，请先选择 EVO CUP 品牌。"
                 : !unrestricted ? "本场设有参赛门槛，不能启用绿玩免审。"
                 : metalExemptionEnabled ? "请先关闭金属杯免审。"
                 : "勾选即确认本场为无段位限制的 EVO 常规系列赛。报名阵容（含替补和雇佣兵）全员持有绿玩勋章才会自动过审，正选由赛管确定。"}
@@ -799,7 +787,6 @@ function NewTournamentDialog({
   const mutation = useMutation({
     mutationFn: (payload: {
       title: string;
-      brand: string;
       description?: string;
       startsAt: string;
       kind: TournamentKind;
@@ -860,7 +847,6 @@ function NewTournamentDialog({
     mutation.mutate({
       ...rewardsForm.payload(),
       title: values.title.trim(),
-      brand: values.brand,
       startsAt: new Date(values.startsAt).toISOString(),
       kind: values.kind,
       mode: values.mode,
@@ -932,18 +918,6 @@ function NewTournamentDialog({
           </Label>
           <Input id="nt-title" placeholder="例：EVO CUP 冬季邀请赛" maxLength={60} {...register("title")} />
           <FieldError>{errors.title?.message}</FieldError>
-        </Field>
-
-        <Field>
-          <Label htmlFor="nt-brand">品牌主题</Label>
-          <Select id="nt-brand" {...register("brand")}>
-            <option value="apexnexus">ApexNexus（站点默认）</option>
-            <option value="evo-cup">EVO CUP（专门主题）</option>
-          </Select>
-          <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
-            专门主题的赛事页与 SEO 用 EVO CUP 的名称 / logo / 文案
-          </p>
-          <FieldError>{errors.brand?.message}</FieldError>
         </Field>
 
         <Field>
@@ -1335,7 +1309,6 @@ function NewTournamentDialog({
           reviewRequired={watch("reviewRequired")}
           metalExemptionEnabled={watch("metalExemptionEnabled")}
           greenExemptionEnabled={watch("greenExemptionEnabled")}
-          evoCup={watch("brand") === "evo-cup"}
           unrestricted={!watch("entryElo").limited}
           setValue={setValue}
         />
@@ -1441,7 +1414,6 @@ function EditTournamentDialog({
     }
     const payload: Record<string, unknown> = {};
     if (values.title.trim() !== original.title) payload.title = values.title.trim();
-    if (values.brand !== original.brand) payload.brand = values.brand;
     if (values.description.trim() !== original.description) {
       payload.description = values.description.trim();
     }
@@ -1593,15 +1565,6 @@ function EditTournamentDialog({
           </Label>
           <Input id="et-title" maxLength={60} {...register("title")} />
           <FieldError>{errors.title?.message}</FieldError>
-        </Field>
-
-        <Field>
-          <Label htmlFor="et-brand">品牌主题</Label>
-          <Select id="et-brand" {...register("brand")}>
-            <option value="apexnexus">ApexNexus（站点默认）</option>
-            <option value="evo-cup">EVO CUP（专门主题）</option>
-          </Select>
-          <FieldError>{errors.brand?.message}</FieldError>
         </Field>
 
         <Field>
@@ -1999,7 +1962,6 @@ function EditTournamentDialog({
           reviewRequired={watch("reviewRequired")}
           metalExemptionEnabled={watch("metalExemptionEnabled")}
           greenExemptionEnabled={watch("greenExemptionEnabled")}
-          evoCup={watch("brand") === "evo-cup"}
           unrestricted={!watch("entryElo").limited}
           setValue={setValue}
         />
@@ -2067,7 +2029,7 @@ function CloneTournamentDialog({
   }, [open, tournament?.id, reset]);
 
   const mutation = useMutation({
-    mutationFn: (vars: { id: string; payload: { title: string; brand: string; startsAt: string } }) =>
+    mutationFn: (vars: { id: string; payload: { title: string; startsAt: string } }) =>
       api.post<TournamentView>(`/admin/tournaments/${vars.id}/clone`, vars.payload),
     onSuccess: (created) => {
       toast.success(`已复制为《${created.title}》，准备好后在列表里点「开放报名」`);
@@ -2088,7 +2050,6 @@ function CloneTournamentDialog({
       id: tournament.id,
       payload: {
         title: values.title.trim(),
-        brand: values.brand,
         startsAt: new Date(values.startsAt).toISOString(),
       },
     });

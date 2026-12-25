@@ -60,7 +60,7 @@ func TestTeamRosterPostgres(t *testing.T) {
 		id := uuid.NewString()
 		create(&model.Tournament{
 			ID: id, Slug: "roster-" + id, Title: "名单测试", CreatedBy: admin.ID, StartsAt: now.Add(24 * time.Hour),
-			Brand: model.TBrandEvoCup, Kind: model.KindOfficial, Format: model.FormatPoints, TotalMatches: 6,
+			Kind: model.KindOfficial, Format: model.FormatPoints, TotalMatches: 6,
 			Mode: model.ModeBattleRoyale, Status: model.TStatusRegistering, MaxTeams: 2, EntryMode: EntryTeams, ReviewRequired: true,
 		})
 		return id

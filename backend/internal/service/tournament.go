@@ -80,12 +80,10 @@ func normalizeRegistrationMode(raw *string) (string, error) {
 }
 
 type CreateTournamentInput struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	CoverURL    string `json:"coverUrl"`
-	// Brand 品牌主题：apexnexus（站点默认）/ evo-cup（专门主题）。缺省 apexnexus。
-	Brand    string    `json:"brand"`
-	StartsAt time.Time `json:"startsAt"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	CoverURL    string    `json:"coverUrl"`
+	StartsAt    time.Time `json:"startsAt"`
 	// Kind / Mode / TeamSize：赛事来源、比赛模式与每队人数。
 	// 三个字段都可缺省：official / battle_royale / 3 人，与模型默认值一致。
 	Kind     string `json:"kind"`
@@ -149,12 +147,10 @@ type CreateTournamentInput struct {
 
 // TournamentPatch 是后台 PATCH 赛事的入参：全部字段可选，只改传了的。
 type TournamentPatch struct {
-	Title       *string `json:"title"`
-	Description *string `json:"description"`
-	CoverURL    *string `json:"coverUrl"`
-	// Brand 品牌主题：传了才改，取值同 CreateTournamentInput.Brand。
-	Brand    *string    `json:"brand"`
-	StartsAt *time.Time `json:"startsAt"`
+	Title       *string    `json:"title"`
+	Description *string    `json:"description"`
+	CoverURL    *string    `json:"coverUrl"`
+	StartsAt    *time.Time `json:"startsAt"`
 	// Kind 只有 staff 能改：服务层拿不到 actor 角色，因此由 handler 按角色拦截。
 	Kind     *string `json:"kind"`
 	Mode     *string `json:"mode"`
@@ -257,7 +253,6 @@ type TournamentView struct {
 	Title             string    `json:"title"`
 	Description       string    `json:"description"`
 	CoverURL          string    `json:"coverUrl"`
-	Brand             string    `json:"brand"`
 	// Viewers 是当前正在观战该赛事的 SSE 订阅者数（波 P80；无人挂流为 0）。
 	Viewers           int       `json:"viewers"`
 	StartsAt          time.Time `json:"startsAt"`
@@ -341,21 +336,6 @@ type TournamentView struct {
 	// CreatedBy 建赛人（波 P11）：队长记分面板按它判定「我是创建者」。
 	CreatedBy string    `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
-}
-
-// normalizeTournamentBrand 品牌主题归一：空值落站点默认 apexnexus，
-// 其余只认注册过的两个值（前端 BRANDS 注册表的 id）。
-func normalizeTournamentBrand(raw string) (string, error) {
-	brand := strings.ToLower(strings.TrimSpace(raw))
-	if brand == "" {
-		brand = model.TBrandApexNexus
-	}
-	switch brand {
-	case model.TBrandApexNexus, model.TBrandEvoCup:
-		return brand, nil
-	default:
-		return "", BadRequest("未知赛事品牌")
-	}
 }
 
 // CreateTournament 管理员建赛。
@@ -443,11 +423,7 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 	if err != nil {
 		return nil, err
 	}
-	brand, err := normalizeTournamentBrand(in.Brand)
-	if err != nil {
-		return nil, err
-	}
-	if in.GreenExemptionEnabled && !greenEventAllowed(kind, entryMode, in.ReviewRequired, brand, in.MinAverageElo, in.MetalExemptionEnabled) {
+	if in.GreenExemptionEnabled && !greenEventAllowed(kind, entryMode, in.ReviewRequired, in.MinAverageElo, in.MetalExemptionEnabled) {
 		return nil, BadRequest(greenEventError)
 	}
 	format := model.Format(in.Format)
@@ -534,7 +510,6 @@ func (s *Service) CreateTournament(adminID string, in CreateTournamentInput) (*T
 		Title:           title,
 		Description:     strings.TrimSpace(in.Description),
 		CoverURL:        strings.TrimSpace(in.CoverURL),
-		Brand:           brand,
 		StartsAt:        startsAt,
 		CheckinOpensAt:  registrationCloseTime(startsAt), // 旧列名：现在存报名截止时间
 		CheckinClosesAt: startsAt.Add(-roomCodeLead),     // 旧列名：现在存房间码解锁时间
@@ -994,13 +969,6 @@ func (s *Service) UpdateTournament(adminID, tournamentID string, patch Tournamen
 	}
 	if patch.CoverURL != nil {
 		updates["cover_url"] = strings.TrimSpace(*patch.CoverURL)
-	}
-	if patch.Brand != nil {
-		brand, err := normalizeTournamentBrand(*patch.Brand)
-		if err != nil {
-			return nil, err
-		}
-		updates["brand"] = brand
 	}
 	if patch.StartsAt != nil {
 		startsAt := patch.StartsAt.UTC()
@@ -1555,7 +1523,6 @@ func (s *Service) listTournamentViews(tournaments []model.Tournament, withFavori
 			Title:                 t.Title,
 			Description:           t.Description,
 			CoverURL:              t.CoverURL,
-			Brand:                 t.Brand,
 			Viewers:               s.Hub.ChannelSubscribers(t.ID),
 			StartsAt:              t.StartsAt,
 			RegistrationClosesAt:  effectiveRegistrationClose(t),
@@ -1780,7 +1747,6 @@ func (s *Service) tournamentDetail(tournamentID, viewerID string) (*TournamentVi
 	view := &TournamentView{
 		ID:                    t.ID,
 		Slug:                  t.Slug,
-		Brand:                 t.Brand,
 		Viewers:               s.Hub.ChannelSubscribers(t.ID),
 		Title:                 t.Title,
 		Description:           t.Description,

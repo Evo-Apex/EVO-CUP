@@ -15,12 +15,12 @@ const metalEventError = "金属杯免审仅适用于已开启报名审核的官�
 const greenEventError = "绿玩免审仅适用于无门槛、开启报名审核的 EVO CUP 官方常规战队赛，不能与金属杯免审同时开启"
 
 // 只有赛管在后台明确指定的常规系列赛才认绿玩。零 ELO 门槛本身不代表常规赛。
-func greenEventAllowed(kind model.TournamentKind, mode string, review bool, brand string, minElo int, metal bool) bool {
-	return metalEventAllowed(kind, mode, review) && brand == model.TBrandEvoCup && minElo == 0 && !metal
+func greenEventAllowed(kind model.TournamentKind, mode string, review bool, minElo int, metal bool) bool {
+	return metalEventAllowed(kind, mode, review) && minElo == 0 && !metal
 }
 
 func greenReviewEnabled(t *model.Tournament) bool {
-	return t.GreenExemptionEnabled && greenEventAllowed(t.Kind, entryModeOf(t), t.ReviewRequired, t.Brand, t.MinAverageElo, t.MetalExemptionEnabled)
+	return t.GreenExemptionEnabled && greenEventAllowed(t.Kind, entryModeOf(t), t.ReviewRequired, t.MinAverageElo, t.MetalExemptionEnabled)
 }
 
 // 一场赛事只认一种免审资格，不能用两种勋章拼出全员免审。
@@ -149,17 +149,14 @@ func updateMedalEvent(t *model.Tournament, patch TournamentPatch, updates map[st
 	} else if !allowed && t.MetalExemptionEnabled {
 		updates["metal_exemption_enabled"] = false
 	}
-	brand, minElo, metal := t.Brand, t.MinAverageElo, t.MetalExemptionEnabled
-	if b, ok := updates["brand"].(string); ok {
-		brand = b
-	}
+	minElo, metal := t.MinAverageElo, t.MetalExemptionEnabled
 	if min, ok := updates["min_average_elo"].(int); ok {
 		minElo = min
 	}
 	if m, ok := updates["metal_exemption_enabled"].(bool); ok {
 		metal = m
 	}
-	greenAllowed := greenEventAllowed(kind, mode, review, brand, minElo, metal)
+	greenAllowed := greenEventAllowed(kind, mode, review, minElo, metal)
 	if patch.GreenExemptionEnabled != nil {
 		if *patch.GreenExemptionEnabled && !greenAllowed {
 			return BadRequest(greenEventError)
@@ -176,7 +173,7 @@ func updateMedalEvent(t *model.Tournament, patch TournamentPatch, updates map[st
 func (s *Service) saveTournamentChanges(t *model.Tournament, patch TournamentPatch, updates map[string]any) error {
 	// 模式 / 奖励变更也要走事务（EP guard + 乐观锁），不能落快路径。（PR#13 融合）
 	if patch.GreenExemptionEnabled == nil && patch.MetalExemptionEnabled == nil &&
-		patch.Brand == nil && patch.MinAverageElo == nil && patch.ReviewRequired == nil &&
+		patch.MinAverageElo == nil && patch.ReviewRequired == nil &&
 		patch.Kind == nil && patch.EntryMode == nil && patch.SoloEnabled == nil &&
 		patch.Mode == nil && updates["reward_type"] == nil {
 		if len(updates) == 0 {

@@ -11,8 +11,8 @@ import { BRANDS, DEFAULT_BRAND_ID, brandById, type BrandId } from "./brand";
 
 /**
  * 站点级常量。品牌可见值（名称 / 标语 / logo / 分享图）来自品牌注册表的
- * **站点默认品牌**（ApexNexus，我们自己的）；专门品牌（EVO CUP）只在挂了
- * 它的赛事页生效，见 lib/brand.ts。换正式域名只改 placeholderOrigin。
+ * **站点默认品牌**（ApexNexus，我们自己的）；赛事页和商城固定用 EVO CUP，
+ * 见 lib/brand.ts。换正式域名只改 placeholderOrigin。
  */
 export const SITE = {
   ...BRANDS[DEFAULT_BRAND_ID],

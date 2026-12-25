@@ -96,12 +96,11 @@ export function brandById(id?: string | null): BrandProfile {
   }
   return BRAND_APEXNEXUS;
 }
-/** 站点默认品牌 id（没挂专门品牌的页面与赛事都用它）。 */
+/** 站点默认品牌 id（没指定品牌的页面用它；赛事页和商城固定用 EVO CUP）。 */
 export const DEFAULT_BRAND_ID: BrandId = BRAND_APEXNEXUS.id;
 
 /**
- * 当前品牌上下文。默认站点品牌；赛事详情页按 tournament.brand 包一层
- * BrandContext.Provider，里面的 SEO 与品牌文案自动切到专门品牌。
+ * 当前品牌上下文：App 按当前皮肤注入。赛事不分品牌，赛事页固定用 EVO CUP。
  */
 export const BrandContext = createContext<BrandProfile>(BRAND_APEXNEXUS);
 

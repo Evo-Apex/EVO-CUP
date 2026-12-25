@@ -52,7 +52,7 @@ func testMedalExemption(t *testing.T, green bool) {
 	}
 	check(tx.Create(&model.MercenaryContract{ID: uuid.NewString(), TeamID: team.ID, UserID: c.ID, InvitedBy: captain.ID, Status: MercenaryContractActive}).Error)
 	event := func(enabled bool) string {
-		e := model.Tournament{ID: uuid.NewString(), Slug: uuid.NewString(), Title: "免审流程测试", StartsAt: time.Now().Add(24 * time.Hour), CreatedBy: admin.ID, Kind: model.KindOfficial, Mode: model.ModeBattleRoyale, Format: model.FormatPoints, Status: model.TStatusRegistering, MaxTeams: 20, EntryMode: EntryTeams, ReviewRequired: true, MercenaryEnabled: true, Brand: model.TBrandEvoCup, MetalExemptionEnabled: enabled && !green, GreenExemptionEnabled: enabled && green}
+		e := model.Tournament{ID: uuid.NewString(), Slug: uuid.NewString(), Title: "免审流程测试", StartsAt: time.Now().Add(24 * time.Hour), CreatedBy: admin.ID, Kind: model.KindOfficial, Mode: model.ModeBattleRoyale, Format: model.FormatPoints, Status: model.TStatusRegistering, MaxTeams: 20, EntryMode: EntryTeams, ReviewRequired: true, MercenaryEnabled: true, MetalExemptionEnabled: enabled && !green, GreenExemptionEnabled: enabled && green}
 		check(tx.Create(&e).Error)
 		return e.ID
 	}
@@ -212,12 +212,12 @@ func TestMetalExemptionLimits(t *testing.T) {
 }
 
 func TestGreenExemptionLimits(t *testing.T) {
-	tour := model.Tournament{Kind: model.KindOfficial, Brand: model.TBrandEvoCup, EntryMode: EntryTeams, ReviewRequired: true, GreenExemptionEnabled: true}
+	tour := model.Tournament{Kind: model.KindOfficial, EntryMode: EntryTeams, ReviewRequired: true, GreenExemptionEnabled: true}
 	if !greenReviewEnabled(&tour) {
 		t.Fatal("符合条件的常规赛应允许开启免审")
 	}
 	for _, changes := range []map[string]any{
-		{"brand": "apexnexus"}, {"kind": model.KindCommunity}, {"review_required": false},
+		{"kind": model.KindCommunity}, {"review_required": false},
 		{"entry_mode": EntryMixed}, {"entry_mode": EntrySolo}, {"min_average_elo": 1}, {"metal_exemption_enabled": true},
 	} {
 		on := true
