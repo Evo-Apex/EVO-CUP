@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.2 — vitest 第五扩（2026-12-25）
+
+- qk.test.ts：查询键工厂形状/默认值/前缀族/嵌套关系（7 断言）。
+- siteSettings.test.ts：信封+snake_case 解析 + 域名三态匹配（7 断言，单实例注入设计）。
+- 前端单测 75 → 89 断言，9 文件。
+
 ## v35.15.1 — match 事件广播补全（2026-12-25）
 
 - SubmitResults / ZeroTeamMatchResult / DeleteMatch 补发 match 事件。
