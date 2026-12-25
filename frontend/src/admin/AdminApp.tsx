@@ -146,7 +146,9 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/casual-votes", label: "娱乐赛投票", hint: "casual", icon: Vote, perms: ["casualvotes.manage"] },
       { to: "/admin/elo", label: "ELO 和赛果", hint: "elo", icon: Gauge, perm: "elo.manage" },
       { to: "/admin/ep", label: "EP 结算", hint: "ep", icon: Coins, perm: "ep.manage" },
-      { to: "/admin/shop", label: "商城管理", hint: "shop", icon: ShoppingBag, perm: "shop.manage" },
+      // end（波 P110）：子路径 /admin/shop/brands 归「合作品牌」条目，
+      // 不加 end 的话 NavLink 前缀匹配会让「商城管理」一直陪亮——同 P33 赛事。
+      { to: "/admin/shop", label: "商城管理", hint: "shop", icon: ShoppingBag, perm: "shop.manage", end: true },
       // 波 P108.1：合作品牌从商城管理 tab 拆成独立页后，侧边栏给一级入口。
       { to: "/admin/shop/brands", label: "合作品牌", hint: "brands", icon: Store, perm: "shop.manage" },
       { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read" },

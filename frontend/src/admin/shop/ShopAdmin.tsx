@@ -8,13 +8,14 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import type { Catalog, ShopMe } from "@/features/shop/types";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
-import { CampaignEditor, Campaigns, type CampaignAction } from "./Campaigns";
+import { CampaignEditor, type CampaignAction } from "./Campaigns";
 import { CatalogEditor, type CatalogAction } from "./CatalogEditor";
 import { Orders, Products } from "./Lists";
 import { OrderEditor, StockAction } from "./Operations";
 import { statuses, type OrderAction, type ProductAction } from "./shared";
 
-type Tab = "products" | "campaigns" | "orders";
+// 波 P110：宣传位拆去合作品牌页（/admin/shop/brands 内 tab），这里只剩商品/订单。
+type Tab = "products" | "orders";
 interface Dashboard extends Catalog {
   stats: { orders: number; spent: number; pending: number; queued: number };
 }
@@ -32,7 +33,7 @@ function Management({ userId }: { userId: string }) {
   const [action, edit] = useState<CatalogAction | ProductAction | OrderAction | CampaignAction | null>(null);
   const tab = params.get("tab");
   // 波 P108：品牌搬去独立页 /admin/shop/brands——旧链接 ?tab=brands 直接跳过去。
-  const active: Tab = tab === "orders" || tab === "campaigns" ? tab : "products";
+  const active: Tab = tab === "orders" ? tab : "products";
   const filter = params.get("status");
   const status = filter && Object.hasOwn(statuses, filter) ? filter : "all";
   function changeTab(tab: Tab, status = "all") {
@@ -100,12 +101,11 @@ function Management({ userId }: { userId: string }) {
       <AdminTabs<Tab> className="[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:flex-col max-sm:[&>button]:gap-0 max-sm:[&>button]:px-1"
         value={active} onChange={changeTab} tabs={[
           { key: "products", label: "商品", count: data.products?.length ?? 0 },
-          { key: "campaigns", label: "宣传位", count: data.campaigns?.length ?? 0 },
           { key: "orders", label: "订单", count: data.stats.orders },
         ]} />
-      {active === "products" ? <Products catalog={data} edit={edit} /> :
-        active === "campaigns" ? <Campaigns catalog={data} edit={edit} /> :
-        <Orders key={status} status={status} userId={userId} changeStatus={s => changeTab("orders", s)} edit={edit} />}
+      {active === "products"
+        ? <Products catalog={data} edit={edit} />
+        : <Orders key={status} status={status} userId={userId} changeStatus={s => changeTab("orders", s)} edit={edit} />}
       {action && (
         action.kind === "ship" || action.kind === "cancel" || action.kind === "returnClaim" || action.kind === "takeover"
           ? <OrderEditor action={action} {...controls} /> :
