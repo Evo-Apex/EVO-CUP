@@ -350,8 +350,13 @@ func (h *tournamentHandler) submitResults(c *gin.Context) {
 }
 
 // matchLegends：录分面板选传奇用的名单、各队可选的人和本局已记下的传奇。
+// 波 P89 起也挂公开路由（赛程卡展开面板）：公开路径参数是 matchId，
+// admin 是 id——matchId 优先探（公开路由两个参数都在，先读 id 会拿到赛事 ID）。
 func (h *tournamentHandler) matchLegends(c *gin.Context) {
-	id, ok := pathID(c, "id")
+	id, ok := pathID(c, "matchId")
+	if !ok {
+		id, ok = pathID(c, "id")
+	}
 	if !ok {
 		return
 	}

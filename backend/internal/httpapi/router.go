@@ -114,6 +114,8 @@ func NewRouter(svc *service.Service, cfg config.Config, uploadStore *upload.Stor
 	api.GET("/tournaments/:id/registrations", tournaments.registrations)
 	api.GET("/tournaments/:id/standings", tournaments.standings)
 	api.GET("/tournaments/:id/matches", tournaments.matches)
+	// 波 P89：公开单局传奇（赛程卡展开面板用）；handler 与 admin 录分面板共用，路径参数 matchId。
+	api.GET("/tournaments/:id/matches/:matchId/legends", tournaments.matchLegends)
 	api.GET("/tournaments/:id/schedule.ics", tournaments.scheduleICS)
 	api.GET("/tournaments/:id/stream", tournaments.stream)
 	api.GET("/calendar", authOptional(svc), calendar.list)

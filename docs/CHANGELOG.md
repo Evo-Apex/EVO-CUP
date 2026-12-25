@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.9 — 公开单局传奇（2026-12-25）
+
+- GET /tournaments/:id/matches/:matchId/legends 挂公开组（与 admin 同 handler）。
+- 赛程卡展开面板加传奇图例 chips（图标+中文名，按队分组）。
+- matchId 参数优先探（公开路由双参数陷阱）。
+
 ## v35.15.8 — 赛程卡展开细节（2026-12-25）
 
 - 卡头改 button：点击展开开赛/完赛时间线 + 用时，手风琴语义。
