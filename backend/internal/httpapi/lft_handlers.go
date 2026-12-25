@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -13,12 +14,20 @@ type lftHandler struct {
 }
 
 func (h *lftHandler) list(c *gin.Context) {
-	posts, err := h.svc.ListLFT(c.Query("role"), c.Query("tier"))
+	// 波 P103：招募大厅真分页——service 侧 Limit(60) 写死改成 limit/offset +
+	// total，前端 Pagination 组件按 offset=(page-1)*limit 翻页。不传参时
+	// limit 缺省 60、offset=0，行为与原来一致。
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	offset, _ := strconv.Atoi(c.Query("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	posts, total, err := h.svc.ListLFT(c.Query("role"), c.Query("tier"), limit, offset)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondPublicJSON(c, http.StatusOK, gin.H{"items": posts})
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": posts, "total": total})
 }
 
 func (h *lftHandler) me(c *gin.Context) {

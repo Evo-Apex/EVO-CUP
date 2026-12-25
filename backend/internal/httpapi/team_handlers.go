@@ -28,17 +28,24 @@ func (h *teamHandler) create(c *gin.Context) {
 }
 
 func (h *teamHandler) list(c *gin.Context) {
-	// 波 P100：吃 limit 查询参数（?limit=N，service 侧 clamp 1-50、缺省 12）。
+	// 波 P100：吃 limit 查询参数（?limit=N，service 侧 clamp 缺省 12、上限 5000）。
 	// 此前写死 ListTeams(0)——调用方传 ?limit=2 也回 12 条，P99 journey 踩过
 	// （teams 全量进 roster selectedIds → 「正选最多 4 队」400）。不传参行为不变。
+	//
+	// 波 P103：加 offset 与 total——战队列表页从「一长串」改成前端分页
+	// （Pagination 组件每页 50），调用方按 offset=(page-1)*limit 换算。
 	limit, _ := strconv.Atoi(c.Query("limit"))
-	teams, err := h.svc.ListTeams(limit)
+	offset, _ := strconv.Atoi(c.Query("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	teams, total, err := h.svc.ListTeams(limit, offset)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
 	// 公开名册不含邀请码（buildTeamView false），可以与登录态无关地做 ETag。
-	respondPublicJSON(c, http.StatusOK, gin.H{"items": teams})
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": teams, "total": total})
 }
 
 func (h *teamHandler) mine(c *gin.Context) {

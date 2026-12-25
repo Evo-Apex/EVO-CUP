@@ -37,7 +37,12 @@ const (
 	transferPoolDefaultLimit = 20
 	// 波 P102：50→200。前端传 limit=60 被 clamp 回 50，自由选手市场
 	// 永远最多 50 人（用户反馈实锤）——和佣兵市场同款上限，统一 200。
-	transferPoolMaxLimit     = 200
+	//
+	// 波 P103：200→5000 拆 cap。生产 total=414 被 200 截断（前端还叠了
+	// 一层「显示 60」）。与佣兵市场同一条理由：cap 落在可见数据量中间就
+	// 变成功能限制。前端接真分页（每页 50）后，这里只留「挡住 limit=999999
+	// 拖全表」的工程保险职责。
+	transferPoolMaxLimit     = 5000
 	transferHallDefaultLimit = 20
 	transferHallMaxLimit     = 100
 	// transferAdminMaxLimit 比大厅更宽：后台要能一次看够一段时间内的流水。

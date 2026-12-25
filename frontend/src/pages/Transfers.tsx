@@ -16,6 +16,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { EmptyState, PageHeader } from "@/components/hud";
+import { Pagination } from "@/components/Pagination";
 import { Seo } from "@/components/Seo";
 import { useBrand } from "@/lib/brand";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
@@ -63,6 +64,12 @@ interface TransferPoolItem {
   /** 打过至少一局的 ApexNexus 赛事数。 */
   tournamentsPlayed: number;
 }
+
+/**
+ * 波 P103：分页步长。佣兵市场与自由选手市场共用，固定每页 50——
+ * 只作分页粒度，不再是「写死上限」（P102 的 cap 200 随加载更多一起退役）。
+ */
+const PAGE_SIZE = 50;
 
 const OFFER_META: Record<TransferOfferView["status"], { label: string; tone: BadgeProps["tone"] }> = {
   pending: { label: "待处理", tone: "warning" },
@@ -171,7 +178,11 @@ export default function Transfers() {
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
   useEffect(() => {
-    const timer = window.setTimeout(() => setTerm(search.trim()), 320);
+    const timer = window.setTimeout(() => {
+      setTerm(search.trim());
+      // 波 P103：自由选手市场搜索词变了同样回第 1 页（与佣兵市场同款逻辑）。
+      setPoolPage(1);
+    }, 320);
     return () => window.clearTimeout(timer);
   }, [search]);
 
@@ -179,26 +190,29 @@ export default function Transfers() {
   const [offerMessage, setOfferMessage] = useState("");
 
   // 佣兵市场（波 J）：公开只读列表；邀请打队长那套 /teams/:id/mercenaries。
-  // 波 P102：limit 分页（50 起步、200 封顶）+ total 总数——原来后端写死 50 条，
-  // 生产市场超 50 人后低分段用户永远不显示。
+  // 波 P103：mercLimit/poolLimit（加载更多累加）→ mercPage/poolPage 真分页（1-based）。
+  // 后端已回 {items, total}，前端换算 offset=(page-1)*PAGE_SIZE；
+  // 搜索词变化时重置回第 1 页，否则新词会从旧列表的中间页开始找。
   const [mercSearch, setMercSearch] = useState("");
-  const [mercLimit, setMercLimit] = useState(50);
-  const [poolLimit, setPoolLimit] = useState(60);
+  const [mercPage, setMercPage] = useState(1);
+  const [poolPage, setPoolPage] = useState(1);
   const [mercTerm, setMercTerm] = useState("");
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setMercTerm(mercSearch.trim());
-      setMercLimit(50);
+      setMercPage(1);
     }, 320);
     return () => window.clearTimeout(timer);
   }, [mercSearch]);
 
   const mercQuery = useQuery({
-    queryKey: ["mercenary-market", mercTerm, mercLimit],
+    queryKey: ["mercenary-market", mercTerm, mercPage],
     queryFn: () => {
       const params = new URLSearchParams();
       if (mercTerm) params.set("q", mercTerm);
-      params.set("limit", String(mercLimit));
+      // 波 P103：固定 limit=PAGE_SIZE + offset 翻页，total 取后端真总数。
+      params.set("limit", String(PAGE_SIZE));
+      params.set("offset", String((mercPage - 1) * PAGE_SIZE));
       return api.get<{ items: MercenaryMarketRow[]; total: number }>(`/mercenary-market?${params.toString()}`);
     },
     staleTime: 30_000,
@@ -224,9 +238,13 @@ export default function Transfers() {
   });
 
   const poolQuery = useQuery({
-    queryKey: ["transfer-pool", term, poolLimit],
+    queryKey: ["transfer-pool", term, poolPage],
     queryFn: () => {
-      const params = new URLSearchParams({ limit: String(poolLimit) });
+      // 波 P103：limit/offset 真分页，生产 414 人不再被 60/200 截断。
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        offset: String((poolPage - 1) * PAGE_SIZE),
+      });
       if (term) params.set("q", term);
       return api.get<{ items: TransferPoolItem[]; total: number }>(`/transfers/pool?${params.toString()}`);
     },
@@ -452,7 +470,8 @@ export default function Transfers() {
                   />
                 </div>
                 <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                  {poolQuery.isLoading ? "检索中…" : `${poolTotal} 名可邀请选手${pool.length < poolTotal ? `（已显示 ${pool.length}）` : ""}`}
+                  {/* 波 P103：分页模式下「已显示 M」意义不大（分页条自带第 X/Y 页），只报真总数。 */}
+                  {poolQuery.isLoading ? "检索中…" : `共 ${poolTotal} 名可邀请选手`}
                 </span>
               </div>
 
@@ -490,7 +509,7 @@ export default function Transfers() {
                   icon={<Users className="h-6 w-6" />}
                 />
               ) : (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <div id="pool-list" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {pool.map((row) => {
                     const name = displayName(row.nickname, row.username);
                     const isSelf = user?.id === row.userId;
@@ -554,17 +573,20 @@ export default function Transfers() {
                   })}
                 </div>
               )}
-              {pool.length > 0 && pool.length < poolTotal ? (
-                <div className="flex justify-center pt-1">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={poolQuery.isFetching}
-                    onClick={() => setPoolLimit((n) => Math.min(n + 60, 200))}
-                  >
-                    加载更多（已显示 {pool.length} / {poolTotal}）
-                  </Button>
-                </div>
+              {/* 波 P103：P102 的「加载更多」（60 步进、200 封顶）退役，换真分页条。
+                  翻页后滚回列表顶部，否则用户翻到第 3 页还停在第 2 页的页尾。 */}
+              {pool.length > 0 ? (
+                <Pagination
+                  page={poolPage}
+                  total={poolTotal}
+                  pageSize={PAGE_SIZE}
+                  onChange={(next) => {
+                    setPoolPage(next);
+                    document.getElementById("pool-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                  totalLabel={`共 ${poolTotal} 名可邀请选手`}
+                  className="mt-1"
+                />
               ) : null}
             </div>
           )}
@@ -587,7 +609,8 @@ export default function Transfers() {
                 />
               </div>
               <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                {mercQuery.isLoading ? "检索中…" : `${mercTotal} 名可接雇佣的佣兵${mercs.length < mercTotal ? `（已显示 ${mercs.length}）` : ""}`}
+                {/* 波 P103：同上，分页条自带页码与总数，顶部只留计数。 */}
+                {mercQuery.isLoading ? "检索中…" : `共 ${mercTotal} 名可接雇佣的佣兵`}
               </span>
             </div>
 
@@ -627,7 +650,7 @@ export default function Transfers() {
                 icon={<Users className="h-6 w-6" />}
               />
             ) : (
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <div id="mercenary-list" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {mercs.map((row) => {
                   const name = displayName(row.nickname, row.username);
                   return (
@@ -678,17 +701,20 @@ export default function Transfers() {
                 })}
               </div>
             )}
-            {mercs.length > 0 && mercs.length < mercTotal ? (
-              <div className="flex justify-center pt-1">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={mercQuery.isFetching}
-                  onClick={() => setMercLimit((n) => Math.min(n + 50, 200))}
-                >
-                  加载更多（已显示 {mercs.length} / {mercTotal}）
-                </Button>
-              </div>
+            {/* 波 P103：P102 的「加载更多」（50 步进、200 封顶）退役，换真分页条。
+                生产 total=66 时正好两页，翻页后滚回列表顶部。 */}
+            {mercs.length > 0 ? (
+              <Pagination
+                page={mercPage}
+                total={mercTotal}
+                pageSize={PAGE_SIZE}
+                onChange={(next) => {
+                  setMercPage(next);
+                  document.getElementById("mercenary-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                totalLabel={`共 ${mercTotal} 名可接雇佣的佣兵`}
+                className="mt-1"
+              />
             ) : null}
           </div>
         </TabsContent>

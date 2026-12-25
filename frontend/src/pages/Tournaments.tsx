@@ -18,6 +18,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { Skeleton } from "@/components/ui/misc";
 import { TournamentCard } from "@/components/TournamentCard";
+import { Pagination } from "@/components/Pagination";
+
+/** 波 P103：赛事列表分页大小（与后端缺省对齐）。 */
+const TOURNAMENT_PAGE_SIZE = 50;
 import { EmptyState, SectionTitle } from "@/components/hud";
 import { Seo } from "@/components/Seo";
 import { Aurora } from "@/components/fx/Aurora";
@@ -69,6 +73,12 @@ export default function Tournaments() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState(() => searchParams.get("status") ?? "");
   const [kind, setKind] = useState<TournamentKind | "">(() => readKindParam(searchParams.get("kind")));
+  // 波 P103：赛事列表真分页——后端 ListTournamentsPage 拆 cap（50→5000）+ total 回包。
+  const [tPage, setTPage] = useState(1);
+  // 筛选变化（状态/来源）回第 1 页，避免停在空页。
+  useEffect(() => {
+    setTPage(1);
+  }, [status, kind]);
   const [keyword, setKeyword] = useState("");
   // 波 P28：已结束赛事默认收起，点「已结束 N」条才展开（挂在主列表末尾）。
   // 显式点筛选条的「已结束」时不隐藏——那个筛选本身就是「只看已结束」。
@@ -136,6 +146,8 @@ export default function Tournaments() {
   const listQuery = [
     status ? `status=${status}` : "",
     kind ? `kind=${kind}` : "",
+    `limit=${TOURNAMENT_PAGE_SIZE}`,
+    `offset=${(tPage - 1) * TOURNAMENT_PAGE_SIZE}`,
   ]
     .filter(Boolean)
     .join("&");
@@ -146,8 +158,9 @@ export default function Tournaments() {
     // 一次能刷掉状态 / 来源的全部组合，不会留下看旧的缓存。
     queryKey: qk.tournaments(listQuery || undefined),
     queryFn: () =>
-      api.get<{ items: TournamentView[] }>(`/tournaments${listQuery ? `?${listQuery}` : ""}`),
+      api.get<{ items: TournamentView[]; total: number }>(`/tournaments${listQuery ? `?${listQuery}` : ""}`),
   });
+  const tournamentsTotal = data?.total ?? data?.items.length ?? 0;
 
   // 筛选态下再取一份全量，只是为了让页头统计不随筛选归零（与首页共用缓存）。
   const overviewQuery = useQuery({
@@ -401,7 +414,7 @@ export default function Tournaments() {
           }
         />
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-4" id="tournament-list">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {visibleItems.map((tournament) => (
               <TiltCard key={tournament.id} className="h-full" max={4}>
@@ -409,6 +422,18 @@ export default function Tournaments() {
               </TiltCard>
             ))}
           </div>
+
+          {/* 波 P103：赛事列表分页条——真总数 + 页码，筛选变化重置回第 1 页。 */}
+          <Pagination
+            page={tPage}
+            total={tournamentsTotal}
+            pageSize={TOURNAMENT_PAGE_SIZE}
+            onChange={(p) => {
+              setTPage(p);
+              document.getElementById("tournament-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            totalLabel={`共 ${tournamentsTotal} 场赛事`}
+          />
 
           {/* 波 P28：已结束赛事折叠条——默认收起垫底，点开展开（状态记住）。 */}
           {collapseFinished ? (

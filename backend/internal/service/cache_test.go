@@ -76,7 +76,10 @@ func TestNormalizeTournamentPage(t *testing.T) {
 		{-3, -1, defaultTournamentLimit, 0},
 		{1, 0, 1, 0},
 		{50, 1000, 50, 1000},
-		{999, 5000, maxTournamentLimit, maxTournamentOffset},
+		// 波 P103：cap 从 50 拆到 5000，这行验证「超上限才收到上限」——
+		// limit=999 现在合法（原样透传），999999 才被收到 maxTournamentLimit。
+		{999, 5000, 999, maxTournamentOffset},
+		{999999, 5000, maxTournamentLimit, maxTournamentOffset},
 	}
 	for _, tc := range cases {
 		gotLimit, gotOffset := normalizeTournamentPage(tc.limit, tc.offset)

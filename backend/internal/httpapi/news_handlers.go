@@ -13,9 +13,12 @@ type newsHandler struct {
 	svc *service.Service
 }
 
-// list 是公开资讯列表：?limit=&tag=，只返回已发布。
+// list 是公开资讯列表：?limit=&offset=&tag=，只返回已发布。
 func (h *newsHandler) list(c *gin.Context) {
-	res, err := h.svc.ListNews(c.Query("tag"), queryInt(c, "limit", 10))
+	// 波 P103：加 offset。返回结构 NewsList 本来就带 total（同 tag scope 的
+	// 已发布总数，前端 NewsListResponse.total 已对齐），此前只能拿第 1 页。
+	res, err := h.svc.ListNews(c.Query("tag"),
+		queryInt(c, "limit", 10), queryInt(c, "offset", 0))
 	if err != nil {
 		respondError(c, err)
 		return

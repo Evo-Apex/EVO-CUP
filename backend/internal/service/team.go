@@ -894,42 +894,79 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 	return nil
 }
 
+// 战队列表分页常量（波 P103）。
+//
+// teamListDefaultLimit 保留 P100/P102 的缺省 12：不传 limit 的调用方（首页
+// 推荐位、老前端）行为不变。teamListMaxLimit 从 50 拆到 5000——50 是「cap
+// 落进可见数据量」的老毛病（战队一多，第 2 页起就取不到），分页组件接上后
+// cap 只留「挡住 limit=999999 拖全表」的工程保险职责。
+const (
+	teamListDefaultLimit = 12
+	teamListMaxLimit     = 5000
+)
+
+// teamListPage 是战队列表缓存条目：一页 views 连同**同一次快照**的总数。
+//
+// 波 P103：为什么 total 跟 views 一起缓存、而不是每次现查 Count——
+// total 与 items 必须来自同一时刻，否则「Count 说 4 页、第 4 页缓存里是空的」
+// 这种撕裂会直接变成前端分页条上的空白页；同快照一起写、一起 5s 过期，
+// 分页条页数与实际条目数永远自洽。缓存键带 limit+offset，每页各一条。
+type teamListPage struct {
+	Items []*TeamView `json:"items"`
+	Total int         `json:"total"`
+}
+
 // ListTeams 返回社区战队名册（公开信息，不含邀请码）。
-func (s *Service) ListTeams(limit int) ([]*TeamView, error) {
+//
+// 波 P103：加 offset + total——第二个返回值是**同 scope 总数**（战队全量，
+// 不受 limit/offset 影响），前端分页组件拿它算页数。
+func (s *Service) ListTeams(limit, offset int) ([]*TeamView, int, error) {
 	if limit <= 0 {
-		limit = 12
+		limit = teamListDefaultLimit
 	}
-	if limit > 50 {
-		limit = 50
+	if limit > teamListMaxLimit {
+		limit = teamListMaxLimit
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	// 波 P35：战队列表是首页与战队页共享的热读面——版本号缓存 5s，
 	// 写路径（建队/入队/退队/改资料）Bump 后新请求才见新阵容。
+	// 波 P103：键必须带 offset，否则第 2 页会命中第 1 页的缓存。
 	cacheKey := ""
 	if s.cacheOn() {
-		cacheKey = cacheNSTeams + ":" + s.Cache.Version(s.ctx(), cacheNSTeams) + ":" + strconv.Itoa(limit)
+		cacheKey = cacheNSTeams + ":" + s.Cache.Version(s.ctx(), cacheNSTeams) +
+			":" + strconv.Itoa(limit) + ":" + strconv.Itoa(offset)
 		// 波 P102：make 而不是 var——缓存命中反序列化出来的 nil slice
 		// 会原样当 {"items": null} 回给前端（P100 收藏榜同形态）。
-		cached := make([]*TeamView, 0)
+		cached := teamListPage{Items: make([]*TeamView, 0)}
 		if s.Cache.GetJSON(s.ctx(), cacheKey, &cached) {
-			return cached, nil
+			return cached.Items, cached.Total, nil
 		}
+	}
+	// 波 P103：total 是战队总数，不带 limit/offset——分页条要的是「一共几支队」。
+	// 表规模小（几百行）且跟着 5s 缓存走，不是热查询。
+	var total int64
+	if err := s.DB.Model(&model.Team{}).Count(&total).Error; err != nil {
+		return nil, 0, err
 	}
 	var teams []model.Team
 	if err := s.DB.Preload("Members.User").
-		Order("created_at ASC").Limit(limit).Find(&teams).Error; err != nil {
-		return nil, err
+		Order("created_at ASC").Limit(limit).Offset(offset).Find(&teams).Error; err != nil {
+		return nil, 0, err
 	}
 	views := make([]*TeamView, 0, len(teams))
 	for i := range teams {
 		views = append(views, buildTeamView(&teams[i], false))
 	}
 	if err := s.fillMercenaryCounts(views); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	page := teamListPage{Items: views, Total: int(total)}
 	if cacheKey != "" {
-		_ = s.Cache.SetJSON(s.ctx(), cacheKey, views, teamListTTL)
+		_ = s.Cache.SetJSON(s.ctx(), cacheKey, page, teamListTTL)
 	}
-	return views, nil
+	return views, page.Total, nil
 }
 
 // TeamMembersByIDs 批量读取团队用于赛事展示。

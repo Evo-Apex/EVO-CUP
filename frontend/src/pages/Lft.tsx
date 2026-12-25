@@ -11,7 +11,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -20,6 +20,7 @@ import { CountUp } from "@/components/fx/CountUp";
 import { GradientText } from "@/components/fx/GradientText";
 import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { EmptyState, SectionTitle, TeamLogo } from "@/components/hud";
+import { Pagination } from "@/components/Pagination";
 import { Badge } from "@/components/ui/badge";
 import { ShareMenu } from "@/components/share/ShareMenu";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,12 @@ import { fromNow, positionLabel } from "@/lib/format";
 import type { InviteView, LFTView, Position, TeamView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
+
+/**
+ * 波 P103：LFT 广场每页 50 条招募。
+ * 后端 /lft 支持 limit+offset 并回真总数 total，前端不再靠 cap 截断堆长串。
+ */
+const LFT_PAGE_SIZE = 50;
 
 function RoleFilterButton({
   active,
@@ -144,14 +151,25 @@ export default function Lft() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [selectedTeamId, setSelectedTeamId] = useState("");
   const [localSent, setLocalSent] = useState<string[]>([]);
+  // 波 P103：招募大厅分页态。page 是 1-based（Pagination 的契约），
+  // offset 换算给后端；换定位筛选时回第 1 页，免得停在空页上。
+  const [page, setPage] = useState(1);
+  const listRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setPage(1);
+  }, [role]);
 
   const listQuery = useQuery({
-    queryKey: qk.lft(role === "all" ? undefined : role),
+    // 波 P103：queryKey 带上 page，每页各自缓存；前缀仍是 ["lft", ...]，
+    // 现有 invalidateQueries(["lft"]) 照样能把所有页一起打掉。
+    queryKey: [...qk.lft(role === "all" ? undefined : role), page],
     queryFn: () => {
       const params = new URLSearchParams();
       if (role !== "all") params.set("role", role);
-      const query = params.toString();
-      return api.get<{ items: LFTView[] }>(query.length > 0 ? `/lft?${query}` : "/lft");
+      params.set("limit", String(LFT_PAGE_SIZE));
+      params.set("offset", String((page - 1) * LFT_PAGE_SIZE));
+      return api.get<{ items: LFTView[]; total?: number }>(`/lft?${params.toString()}`);
     },
   });
 
@@ -259,8 +277,18 @@ export default function Lft() {
 
   const myLft = myLftQuery.data ?? null;
   const list = listQuery.data?.items ?? [];
+  // 波 P103：total 是后端回的真总数（不是本页条数）；老后端没回时退回本页条数。
+  const listTotal = listQuery.data?.total ?? list.length;
   const inviteEnabled = Boolean(token) && captainTeams.length > 0 && activeTeamId.length > 0;
   const busy = acceptMutation.isPending || declineMutation.isPending;
+
+  // 波 P103：翻页后滚回列表顶部，否则人还停在上一页翻到的位置。
+  const changeListPage = (next: number) => {
+    setPage(next);
+    window.requestAnimationFrame(() => {
+      listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
 
   return (
     <div className="space-y-8">
@@ -587,11 +615,11 @@ export default function Lft() {
             </Card>
           )}
 
-          <section>
+          <section ref={listRef}>
             <SectionTitle
               index="01 / AGENTS"
               title="自由人列表"
-              hint={`当前筛选命中 ${list.length} 位玩家，按发布时间倒序展示。`}
+              hint={`当前筛选命中 ${listTotal} 位玩家，第 ${page} 页 · 按发布时间倒序展示。`}
               action={
                 <span className="font-mono text-[12px] uppercase tracking-[0.2em] text-muted">
                   {role === "all" ? "全部位置" : positionLabel(role)}
@@ -635,25 +663,37 @@ export default function Lft() {
                 }
               />
             ) : (
-              <div className="columns-1 gap-4 sm:columns-2 2xl:columns-3">
-                {list.map((item) => (
-                  <LftCard
-                    key={item.id}
-                    item={item}
-                    loggedIn={Boolean(token)}
-                    inviteEnabled={inviteEnabled}
-                    sent={sentUserIds.has(item.userId)}
-                    inviting={inviteMutation.isPending && inviteMutation.variables?.userId === item.userId}
-                    onInvite={() => {
-                      if (!activeTeamId) {
-                        toast.error("请先选择一支担任队长的战队");
-                        return;
-                      }
-                      inviteMutation.mutate({ teamId: activeTeamId, userId: item.userId });
-                    }}
-                  />
-                ))}
-              </div>
+              <>
+                <div className="columns-1 gap-4 sm:columns-2 2xl:columns-3">
+                  {list.map((item) => (
+                    <LftCard
+                      key={item.id}
+                      item={item}
+                      loggedIn={Boolean(token)}
+                      inviteEnabled={inviteEnabled}
+                      sent={sentUserIds.has(item.userId)}
+                      inviting={inviteMutation.isPending && inviteMutation.variables?.userId === item.userId}
+                      onInvite={() => {
+                        if (!activeTeamId) {
+                          toast.error("请先选择一支担任队长的战队");
+                          return;
+                        }
+                        inviteMutation.mutate({ teamId: activeTeamId, userId: item.userId });
+                      }}
+                    />
+                  ))}
+                </div>
+
+                {/* 波 P103：招募大厅分页条——414 条自由人不再堆成一长串 */}
+                <Pagination
+                  className="mt-4"
+                  page={page}
+                  total={listTotal}
+                  pageSize={LFT_PAGE_SIZE}
+                  onChange={changeListPage}
+                  totalLabel={`${listTotal} 条招募`}
+                />
+              </>
             )}
           </section>
         </div>

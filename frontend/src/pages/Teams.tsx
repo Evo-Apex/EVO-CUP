@@ -12,7 +12,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -23,6 +23,7 @@ import { SpotlightCard } from "@/components/fx/SpotlightCard";
 import { TiltCard } from "@/components/fx/TiltCard";
 import { EmptyState, SectionTitle, TeamLogo } from "@/components/hud";
 import { Seo } from "@/components/Seo";
+import { Pagination } from "@/components/Pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -166,6 +167,12 @@ function teamVerifyMeta(status?: string | null): { label: string; tone: "danger"
 
 /** 卡片上最多列几名队员：战队人数不限（2026-12-15 起），多出来的只写人数。 */
 const CARD_MEMBER_LIMIT = 4;
+
+/**
+ * 波 P103：社区名册每页 50 支战队。
+ * 后端 /teams 支持 limit+offset 并回真总数 total，前端不再靠「写死上限」截断。
+ */
+const COMMUNITY_PAGE_SIZE = 50;
 
 function TeamCard({ team }: { team: TeamView }) {
   // 雇佣兵算进报名人数，最多算 2 人（2026-12-15 维护者定的）。
@@ -375,6 +382,11 @@ export default function Teams() {
   const user = useAuthStore((state) => state.user);
   const [createOpen, setCreateOpen] = useState(false);
 
+  // 波 P103：社区名册分页态。page 是 1-based（Pagination 的契约），
+  // 只作用于「02 / REGISTRY」公开名册；上面「01 / ROSTER」是我的战队，不分页。
+  const [page, setPage] = useState(1);
+  const registryRef = useRef<HTMLElement | null>(null);
+
   // 会话途中被审核通过时，建队按钮要立刻解禁：这里刷新一次服务端 user。
   useFreshMe();
 
@@ -384,13 +396,27 @@ export default function Teams() {
     enabled: Boolean(token),
   });
 
+  // 波 P103：公开名册带 limit/offset 取真分页；queryKey 带 page，每页各自缓存。
   const communityQuery = useQuery({
-    queryKey: ["teams", "community"],
-    queryFn: () => api.get<{ items: TeamView[] }>("/teams"),
+    queryKey: ["teams", "community", COMMUNITY_PAGE_SIZE, page],
+    queryFn: () =>
+      api.get<{ items: TeamView[]; total?: number }>(
+        `/teams?limit=${COMMUNITY_PAGE_SIZE}&offset=${(page - 1) * COMMUNITY_PAGE_SIZE}`,
+      ),
   });
 
   const teams = teamsQuery.data?.items ?? [];
   const community = communityQuery.data?.items ?? [];
+  // total 是后端回的真总数（不是本页条数）；老后端没回时退回本页条数，分页条自然只有一页。
+  const communityTotal = communityQuery.data?.total ?? community.length;
+
+  // 波 P103：翻页后把视口滚回名册顶部，否则人还停在上一页翻到的位置。
+  const changeCommunityPage = (next: number) => {
+    setPage(next);
+    window.requestAnimationFrame(() => {
+      registryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
 
   // 建队要先过选手资料审核（后端 403），前端先把入口关掉并说明原因，
   // 别让人填完一整个弹窗才被拒。
@@ -474,11 +500,11 @@ export default function Teams() {
         </section>
       )}
 
-      <section id="squad-registry" className="cv-auto">
+      <section id="squad-registry" className="cv-auto" ref={registryRef}>
         <SectionTitle
           index="02 / REGISTRY"
           title="社区战队名册"
-          hint={`已登记 ${community.length} 支战队 · 点开查看阵容`}
+          hint={`已登记 ${communityTotal} 支战队 · 点开查看阵容`}
           action={
             <Link to="/transfers?tab=pool">
               <Button variant="secondary" size="sm">
@@ -512,37 +538,49 @@ export default function Teams() {
             action={<CreateTeamButton verified={verified} onOpen={openCreate} />}
           />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {community.map((team) => {
-              const verify = teamVerifyMeta(team.verifyStatus);
-              return (
-                <div
-                  key={team.id}
-                  className="clip-notch-sm flex flex-col gap-2.5 border border-line/70 bg-panel/50 p-3 transition-colors hover:border-ember/50 hover:bg-white/[0.04]"
-                >
-                  <Link to={`/teams/${team.id}`} className="group flex items-center gap-3">
-                    <TeamLogo src={team.logoUrl} name={team.name} size="md" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-display text-sm font-semibold text-ink transition-colors group-hover:text-ember">
-                        {team.name}
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {community.map((team) => {
+                const verify = teamVerifyMeta(team.verifyStatus);
+                return (
+                  <div
+                    key={team.id}
+                    className="clip-notch-sm flex flex-col gap-2.5 border border-line/70 bg-panel/50 p-3 transition-colors hover:border-ember/50 hover:bg-white/[0.04]"
+                  >
+                    <Link to={`/teams/${team.id}`} className="group flex items-center gap-3">
+                      <TeamLogo src={team.logoUrl} name={team.name} size="md" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-display text-sm font-semibold text-ink transition-colors group-hover:text-ember">
+                          {team.name}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+                          {team.tag} · {team.memberCount} 人
+                        </div>
                       </div>
-                      <div className="mt-0.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
-                        {team.tag} · {team.memberCount} 人
-                      </div>
-                    </div>
-                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted transition-colors group-hover:text-ember" />
-                  </Link>
+                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted transition-colors group-hover:text-ember" />
+                    </Link>
 
-                  {/* 2026-12-15 起不再标「我的战队」（维护者定的），这一行只在还没通过审核时挂红框 */}
-                  {verify ? (
-                    <div className="border-t border-line/60 pt-2">
-                      <Badge tone={verify.tone}>{verify.label}</Badge>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
+                    {/* 2026-12-15 起不再标「我的战队」（维护者定的），这一行只在还没通过审核时挂红框 */}
+                    {verify ? (
+                      <div className="border-t border-line/60 pt-2">
+                        <Badge tone={verify.tone}>{verify.label}</Badge>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* 波 P103：名册分页条——total 用后端真总数，不再把全队堆成一长串 */}
+            <Pagination
+              className="mt-3"
+              page={page}
+              total={communityTotal}
+              pageSize={COMMUNITY_PAGE_SIZE}
+              onChange={changeCommunityPage}
+              totalLabel={`${communityTotal} 支战队`}
+            />
+          </>
         )}
       </section>
 

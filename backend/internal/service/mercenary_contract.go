@@ -45,7 +45,11 @@ const (
 	// mercenaryMarketMaxLimit 波 P102：佣兵市场分页上限。原写死 50 条
 	// （elo DESC 截断），市场超过 50 人后低分段用户永远不显示、
 	// 宽泛搜索词也搜不到——用户反馈「开了雇佣兵搜不到」实锤。
-	mercenaryMarketMaxLimit = 200
+	// P102 抬到 200，但 200 仍是同一个错误：cap 一旦落在用户能看到的数据量
+	// 中间，它就是功能限制而不是限制。波 P103：市场随用户增长（生产 414 人
+	// 已被 200 截断），前端接了真分页（每页 50），cap 的唯一职责退化成
+	// 「挡住 limit=999999 拖全表」的工程保险 → 5000。
+	mercenaryMarketMaxLimit = 5000
 )
 
 // MercenaryContractView 是雇佣兵关系的一行（战队页、个人档案共用）。
@@ -247,6 +251,7 @@ func (s *Service) MyMercenaryContracts(user *model.User) ([]*MercenaryContractVi
 // MercenaryCandidates 列出队长能邀请的雇佣兵：打开了「可接雇佣兵」、不在本队、还不是本队雇佣兵的人。
 //
 // 波 P102：limit/offset 分页 + total——和 MercenaryMarket 同款 50 条截断教训。
+// 波 P103：clamp 拆两段（缺省 50 / 超上限收到 5000），理由见 MercenaryMarket。
 func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string, limit, offset int) ([]*MercenaryCandidateView, int, error) {
 	if actor == nil {
 		return nil, 0, Unauthorized("请先登录")
@@ -258,8 +263,14 @@ func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string, limit
 	if team.CaptainID != actor.ID {
 		return nil, 0, Forbidden("只有队长能邀请雇佣兵")
 	}
-	if limit <= 0 || limit > mercenaryMarketMaxLimit {
+	// 波 P103：clamp 拆成两段——旧写法「limit<=0 或 >上限 → 默认 50」在
+	// cap 拆宽后是错的语义（limit=6000 会被打回 50 而不是收到上限）。
+	// 现在：缺省 50，超上限收到上限。
+	if limit <= 0 {
 		limit = mercenaryCandidatesLimit
+	}
+	if limit > mercenaryMarketMaxLimit {
+		limit = mercenaryMarketMaxLimit
 	}
 	if offset < 0 {
 		offset = 0
@@ -357,9 +368,16 @@ type MercenaryMarketView struct {
 //
 // 波 P102：limit/offset 分页 + total 总数。limit 缺省 mercenaryCandidatesLimit(50)、
 // 上限 mercenaryMarketMaxLimit(200)——生产市场 592 用户截断在 50 的教训。
+//
+// 波 P103：上限拆到 5000（工程保险，非功能限制），clamp 拆两段——
+// limit<=0 → 50、limit>上限 → 上限。旧写法 limit>上限 会整段打回 50，
+// cap 拆宽后等于「前端要第 101 页就掉回 50 条」的隐形截断。
 func (s *Service) MercenaryMarket(q string, limit, offset int) ([]*MercenaryMarketView, int, error) {
-	if limit <= 0 || limit > mercenaryMarketMaxLimit {
+	if limit <= 0 {
 		limit = mercenaryCandidatesLimit
+	}
+	if limit > mercenaryMarketMaxLimit {
+		limit = mercenaryMarketMaxLimit
 	}
 	if offset < 0 {
 		offset = 0

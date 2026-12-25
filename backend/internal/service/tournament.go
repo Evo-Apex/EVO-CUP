@@ -1382,9 +1382,23 @@ func soloConfirmedOf(solos map[string]int, tournamentID string) int {
 // 赛事列表分页：默认 limit=50 / offset=0，与历史行为一致（旧前端不传参数）。
 const (
 	defaultTournamentLimit = 50
-	maxTournamentLimit     = 50
-	maxTournamentOffset    = 1000
+	// maxTournamentLimit 波 P103：50→5000 拆 cap。50 既是缺省也是上限，
+	// 于是「每页 50」和「最多 50」是同一个数字——第 2 页起只能靠 offset，
+	// 而 cap 一旦落进可见数据量中间就是功能限制。分页组件接上后这里只留
+	// 「挡住 limit=999999 拖全表」的工程保险职责；缺省仍是 50。
+	maxTournamentLimit = 5000
+	maxTournamentOffset = 1000
 )
+
+// tournamentListPage 是赛事列表缓存条目：一页 views 连同**同一次快照**的总数。
+//
+// 波 P103：同 teamListPage 的理由——total 与 items 必须来自同一时刻，否则
+// 「Count 说 3 页、第 3 页缓存里是空的」会直接变成前端分页条上的空白页。
+// 旧缓存条目存的是裸数组，反序列化进结构体失败 → 视为未命中重算，5s TTL 自愈。
+type tournamentListPage struct {
+	Items []*TournamentView `json:"items"`
+	Total int               `json:"total"`
+}
 
 // normalizeTournamentPage 归一化分页参数：limit 缺省/非法按 50，上限 50；offset 夹到 0-1000。
 func normalizeTournamentPage(limit, offset int) (int, int) {
@@ -1406,26 +1420,31 @@ func normalizeTournamentPage(limit, offset int) (int, int) {
 // ListTournaments 按状态 / 来源 / 模式列出赛事。
 //
 // 空状态 = 全部非草稿赛事；kind、mode 传空或 all 表示该维度不筛选。
-// 等价于分页的第一页，保留给不需要分页的调用方。
+// 等价于分页的第一页，保留给不需要分页的调用方（total 用不上，丢掉）。
 func (s *Service) ListTournaments(status, kind, mode string) ([]*TournamentView, error) {
-	return s.ListTournamentsPage(status, kind, mode, 0, 0)
+	views, _, err := s.ListTournamentsPage(status, kind, mode, 0, 0)
+	return views, err
 }
 
 // ListTournamentsPage 是带可选分页与筛选的赛事列表。
 // 结果按「状态 + 来源 + 模式 + limit + offset」缓存 5s；
 // 写操作通过 InvalidateTournaments 让版本号 +1。
-func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset int) ([]*TournamentView, error) {
+//
+// 波 P103：第二个返回值是**同 scope 总数**（status/kind/mode 过滤口径与
+// 列表一致，不受 limit/offset 影响），前端分页组件拿它算页数。total 与
+// views 同快照进缓存，见 tournamentListPage。
+func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset int) ([]*TournamentView, int, error) {
 	limit, offset = normalizeTournamentPage(limit, offset)
 	// 先 trim 再拼 key：key 与 SQL 必须用同一个值，否则 " registering " 和 "registering"
 	// 会落到同一个 key 上（一个查不到数据、一个有数据），等于缓存投毒。
 	status = strings.TrimSpace(status)
 	kindValue, hasKind, err := kindFilter(kind)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	modeValue, hasMode, err := modeFilter(mode)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	// kind / mode 也是筛选维度，必须进缓存 key，不同组合才不会共用同一份缓存。
@@ -1439,48 +1458,61 @@ func (s *Service) ListTournamentsPage(status, kind, mode string, limit, offset i
 	}
 	cacheScope := kindKey + "|" + modeKey
 
+	// 波 P103：buildScope——Count 与 Find 各用一条链（gorm 的链式 statement
+	// 被 Count 沾污后不可复用，同 transfer.go 的 buildScope 教训）。
+	buildScope := func() *gorm.DB {
+		query := s.DB.Model(&model.Tournament{})
+		if status == "" {
+			query = query.Where("status NOT IN ?",
+				[]model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled})
+		} else {
+			query = query.Where("status = ?", status)
+		}
+		if hasKind {
+			query = query.Where("kind = ?", kindValue)
+		}
+		if hasMode {
+			query = query.Where("mode = ?", modeValue)
+		}
+		return query
+	}
+
 	cacheKey := ""
 	if s.cacheOn() {
 		cacheKey = s.listCacheKey(status, cacheScope, limit, offset)
-		// 波 P102：make 而不是 var——缓存命中反序列化出来的 nil slice
+		// 波 P102：结构体字面量给初值——缓存命中反序列化出来的 nil slice
 		// 会原样当 {"items": null} 回给前端（P100 收藏榜同形态）。
-		cached := make([]*TournamentView, 0)
+		cached := tournamentListPage{Items: make([]*TournamentView, 0)}
 		if s.Cache.GetJSON(s.ctx(), cacheKey, &cached) {
-			return cached, nil
+			return cached.Items, cached.Total, nil
 		}
 	}
 
+	var total int64
+	if err := buildScope().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
 	var tournaments []model.Tournament
-	query := s.DB.Model(&model.Tournament{})
-	if status == "" {
-		query = query.Where("status NOT IN ?", []model.TournamentStatus{model.TStatusDraft, model.TStatusCancelled})
-	} else {
-		query = query.Where("status = ?", status)
-	}
-	if hasKind {
-		query = query.Where("kind = ?", kindValue)
-	}
-	if hasMode {
-		query = query.Where("mode = ?", modeValue)
-	}
 	// 波 P12：官方赛事排前面、社区赛排后面（各自仍按开赛时间升序）。
-	if err := query.
+	if err := buildScope().
 		Order("CASE WHEN kind = 'official' THEN 0 ELSE 1 END").
 		Order("starts_at ASC").
 		Limit(limit).Offset(offset).Find(&tournaments).Error; err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	// 波 P43：视图构建抽给 listTournamentViews（组织者列表共享，不再逐场详情）。
 	views, err := s.listTournamentViews(tournaments, true)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	page := tournamentListPage{Items: views, Total: int(total)}
 	if cacheKey != "" {
 		// 失败静默：缓存写不进去不影响本次响应。
 		// 收藏数已在 listTournamentViews(withFavorites) 里一次 GROUP BY 带上。
-		_ = s.Cache.SetJSON(s.ctx(), cacheKey, views, tournamentListTTL)
+		_ = s.Cache.SetJSON(s.ctx(), cacheKey, page, tournamentListTTL)
 	}
-	return views, nil
+	return views, page.Total, nil
 }
 
 // listTournamentViews 批量构建列表视图——公开列表（withFavorites=true，

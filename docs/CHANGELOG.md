@@ -2,6 +2,15 @@
 
 > 手写 changelog，**每波收尾在最上面加一条**（格式：`## vX.Y.Z — 标题（日期）` + `- ` 要点）。
 
+## v35.17.3 — 列表页真分页：拆 cap + 招募大厅分页（2026-12-25）
+
+- 生产验真：mercenary-market total=66、transfers/pool total=414 前端只显示 60——「不应该限制，使用真实数据」。
+- 拆 cap：mercenary/pool/candidates/tournaments 上限 200(50)→5000 工程保险；分页由 offset/total 承担。
+- Pagination 组件 + 五页接线：招募大厅双 tab（推翻 P102 加载更多）、战队页、LFT 广场、新闻、赛事页。
+- 后端扩面：ListTeams offset/total（缓存 views + total 现查）、lft/news/tournaments 分页 + total 回包。
+- 扫荡定性：notifications 100/hall 60/announcement 20 等设计量级报单不动。
+- 团队三路：E backend / F Transfers / G 三页，root 收口 + Pagination 组件 + Tournaments 接线。
+
 ## v35.17.2 — 雇佣兵市场/自由选手市场 50 上限 + 数据看板回归（2026-12-25）
 
 - 用户反馈「开了雇佣兵搜不到」——生产市场正好 50 条截断实锤（592 用户，elo DESC 低分段永不显示）。

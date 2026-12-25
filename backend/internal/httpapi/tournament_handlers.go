@@ -24,14 +24,17 @@ type tournamentHandler struct {
 func (h *tournamentHandler) list(c *gin.Context) {
 	// limit/offset 可选：不传时等价于旧行为（第一页 50 条），旧前端无需改动。
 	// kind / mode 同理：不传等价于不筛，非法值由 service 返回 400。
-	items, err := h.svc.ListTournamentsPage(
+	//
+	// 波 P103：多回一个 total——同 scope（status/kind/mode）的赛事总数，
+	// 前端 Tournaments.tsx 据此接 Pagination 组件（offset=(page-1)*limit）。
+	items, total, err := h.svc.ListTournamentsPage(
 		c.Query("status"), c.Query("kind"), c.Query("mode"),
 		queryInt(c, "limit", 0), queryInt(c, "offset", 0))
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	respondPublicJSON(c, http.StatusOK, gin.H{"items": items})
+	respondPublicJSON(c, http.StatusOK, gin.H{"items": items, "total": total})
 }
 
 func (h *tournamentHandler) detail(c *gin.Context) {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/YtMour/ApexNexus/backend/internal/model"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type LFTInput struct {
@@ -141,34 +142,99 @@ func (s *Service) CloseLFT(userID string) error {
 		Update("status", "closed").Error
 }
 
+// LFT 列表分页常量（波 P103）。
+//
+// lftDefaultLimit 沿用原写死的 60：不传 limit 的调用方行为不变。
+// lftMaxLimit 5000 是「挡住 limit=999999 拖全表」的工程保险——原来那个
+// Limit(60) 是写死的 cap，招募大厅一长串就该分页而不是继续堆。
+const (
+	lftDefaultLimit = 60
+	lftMaxLimit     = 5000
+)
+
 // ListLFT 列出求组队卡片；可按定位与段位过滤。
 //
 // 段位现在是枚举列，过滤器分两种走法：
 //   - 输入能归一成枚举（含中文别名）→ 精确匹配，避免 "master" 命中不到；
 //   - 输入仍是半截文本（前端筛选框是自由输入、防抖 400ms）→ 退回枚举字符串的
 //     模糊匹配，让 "pl" 这类边打字边筛的过程仍有结果，不至于整页闪空。
-func (s *Service) ListLFT(role, tier string) ([]*LFTView, error) {
-	query := s.DB.Preload("User").Where("status = ?", "open")
-	if raw := strings.TrimSpace(tier); raw != "" {
-		if normalized, err := normalizeRankTier(raw); err == nil && normalized != "" {
-			query = query.Where("rank_tier = ?", normalized)
-		} else {
-			query = query.Where("rank_tier ILIKE ?", "%"+raw+"%")
+//
+// 波 P103：limit/offset 分页 + total（第二个返回值）。
+//
+// 为什么定位过滤要分两条路走：role 过滤在 SQL **之后**用 containsRole 做
+// （preferred_roles 是 jsonb 数组，命中判定是「数组含某元素」，Go 侧比
+// jsonb @> 更省事），所以一条 SQL Count 数出来的总数会包含定位不匹配的卡片——
+// 分页条页数与「筛完实际能翻出来多少」对不上，末页会是空的。于是：
+//   - 无 role 过滤：SQL 侧 Count + Limit/Offset（常规路径，最省）；
+//   - 有 role 过滤：取全量（status+tier 已筛）→ Go 过滤 → 长度即 total →
+//     在 Go 里切页。open 状态的求组队卡片是百量级，全取可接受。
+func (s *Service) ListLFT(role, tier string, limit, offset int) ([]*LFTView, int, error) {
+	if limit <= 0 {
+		limit = lftDefaultLimit
+	}
+	if limit > lftMaxLimit {
+		limit = lftMaxLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	role = strings.TrimSpace(role)
+
+	// buildScope：Count 与 Find 各用一条链——gorm 的链式 statement 被 Count
+	// 沾污后不可复用（同 transfer.go 的 buildScope 教训）。
+	// Preload 挂在 Find 那条链上而不是这里：Count 不认 Preload，
+	// 混在一起只是白搭一个 clause。
+	buildScope := func() *gorm.DB {
+		query := s.DB.Model(&model.LFTPost{}).Where("status = ?", "open")
+		if raw := strings.TrimSpace(tier); raw != "" {
+			if normalized, err := normalizeRankTier(raw); err == nil && normalized != "" {
+				query = query.Where("rank_tier = ?", normalized)
+			} else {
+				query = query.Where("rank_tier ILIKE ?", "%"+raw+"%")
+			}
 		}
+		return query
 	}
+
+	if role == "" {
+		var total int64
+		if err := buildScope().Count(&total).Error; err != nil {
+			return nil, 0, err
+		}
+		var posts []model.LFTPost
+		if err := buildScope().Preload("User").Order("updated_at DESC").
+			Limit(limit).Offset(offset).Find(&posts).Error; err != nil {
+			return nil, 0, err
+		}
+		views := make([]*LFTView, 0, len(posts))
+		for i := range posts {
+			views = append(views, buildLFTView(&posts[i]))
+		}
+		return views, int(total), nil
+	}
+
+	// 定位过滤路：全量取 → Go 过滤 → total=len → 切页。
 	var posts []model.LFTPost
-	if err := query.Order("updated_at DESC").Limit(60).Find(&posts).Error; err != nil {
-		return nil, err
+	if err := buildScope().Preload("User").Order("updated_at DESC").Find(&posts).Error; err != nil {
+		return nil, 0, err
 	}
-	views := make([]*LFTView, 0, len(posts))
+	matched := make([]*LFTView, 0, len(posts))
 	for i := range posts {
 		view := buildLFTView(&posts[i])
-		if strings.TrimSpace(role) != "" && !containsRole(view.PreferredRoles, strings.TrimSpace(role)) {
+		if !containsRole(view.PreferredRoles, role) {
 			continue
 		}
-		views = append(views, view)
+		matched = append(matched, view)
 	}
-	return views, nil
+	total := len(matched)
+	if offset >= total {
+		return make([]*LFTView, 0), total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return matched[offset:end], total, nil
 }
 
 func containsRole(roles []string, role string) bool {

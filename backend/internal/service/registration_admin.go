@@ -1213,7 +1213,8 @@ func (s *Service) MyRegistrations(userID string) ([]MyRegistrationRow, error) {
 	}
 
 	// 赛事快照：先拿公开列表建索引，缺的（draft / cancelled）再单查。
-	list, err := s.ListTournamentsPage("", "", "", 0, 0)
+	// 波 P103：ListTournamentsPage 多回一个 total，这里只要 views，丢掉。
+	list, _, err := s.ListTournamentsPage("", "", "", 0, 0)
 	if err != nil {
 		return nil, err
 	}

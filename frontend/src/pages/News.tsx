@@ -23,8 +23,12 @@ import {
 import { api, qk } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { NewsPost } from "@/lib/types";
+import { Pagination } from "@/components/Pagination";
 
-/** 后端 limit 上限 50，资讯列表一次取满，关键词在本地过滤（接口不支持 q）。 */
+/**
+ * 波 P103：每页 50 篇（分页条的 pageSize），offset 由 1-based 页码换算。
+ * 关键词仍在本地过滤（接口不支持 q），只过滤当前页。
+ */
 const LIST_LIMIT = 50;
 
 function publishedAtOf(post: NewsPost): number {
@@ -139,6 +143,14 @@ export default function News() {
   const [activeTag, setActiveTag] = useState(() => searchParams.get("tag") ?? "");
   const [keyword, setKeyword] = useState(() => searchParams.get("q") ?? "");
   const syncedFilterRef = useRef(`${activeTag}|${keyword}`);
+  // 波 P103：列表分页态。page 是 1-based（Pagination 的契约）；
+  // 标签或关键词一变就回第 1 页，免得筛出来的结果落在上一页的区间里。
+  const [page, setPage] = useState(1);
+  const listRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeTag, keyword]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -162,26 +174,33 @@ export default function News() {
     return () => window.clearTimeout(timer);
   }, [activeTag, keyword, setSearchParams]);
 
+  // 波 P103：列表带 limit/offset 取真分页；queryKey 带 page，每页各自缓存。
   const listQuery = useQuery({
-    queryKey: qk.news(activeTag || undefined),
+    queryKey: [...qk.news(activeTag || undefined), page],
     queryFn: () =>
       api.get<NewsListResponse>(
-        `/news?limit=${LIST_LIMIT}${activeTag ? `&tag=${encodeURIComponent(activeTag)}` : ""}`,
+        `/news?limit=${LIST_LIMIT}&offset=${(page - 1) * LIST_LIMIT}${
+          activeTag ? `&tag=${encodeURIComponent(activeTag)}` : ""
+        }`,
       ),
   });
 
-  // 筛选态下再取一份全量：标签频道与页头统计不随筛选归零（与未筛选时共用缓存）。
+  // 波 P103：未筛选快照——标签雷达、最新发布、页头统计都不跟着当前页归零。
+  // 未筛选的第 1 页列表本身就是这份数据，所以那一种情况由 enabled 挡掉，不白发请求。
+  const overviewActive = activeTag !== "" || page > 1;
   const overviewQuery = useQuery({
     queryKey: qk.news(),
     queryFn: () => api.get<NewsListResponse>(`/news?limit=${LIST_LIMIT}`),
-    enabled: activeTag !== "",
+    enabled: overviewActive,
   });
 
   const items = listQuery.data?.items ?? [];
-  const overviewItems = activeTag ? (overviewQuery.data?.items ?? []) : items;
-  const statsReady = activeTag === "" ? listQuery.isSuccess : overviewQuery.isSuccess;
+  // 后端回的真总数（分页条用它算页数，不是本页条数）。
+  const pageTotal = listQuery.data?.total ?? 0;
+  const overviewItems = overviewActive ? (overviewQuery.data?.items ?? []) : items;
+  const statsReady = overviewActive ? overviewQuery.isSuccess : listQuery.isSuccess;
 
-  const publishedCount = activeTag ? (overviewQuery.data?.total ?? 0) : (listQuery.data?.total ?? 0);
+  const publishedCount = overviewActive ? (overviewQuery.data?.total ?? 0) : pageTotal;
   const pinnedCount = overviewItems.filter((post) => post.pinned).length;
 
   const tagMap = new Map<string, number>();
@@ -205,9 +224,17 @@ export default function News() {
       )
     : items;
 
-  const featured = filtered.find((post) => post.pinned) ?? null;
+  // 波 P103：置顶大卡只在第 1 页出现（后端置顶优先，第 1 页才带得到它）。
+  const featured = page === 1 ? (filtered.find((post) => post.pinned) ?? null) : null;
   const rest = featured ? filtered.filter((post) => post.id !== featured.id) : filtered;
-  const truncated = Boolean(listQuery.data && listQuery.data.total > items.length);
+
+  // 波 P103：翻页后滚回归档区顶部。
+  const changePage = (next: number) => {
+    setPage(next);
+    window.requestAnimationFrame(() => {
+      listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
 
   const jsonLd = useMemo(
     () => ({
@@ -262,7 +289,7 @@ export default function News() {
                 aria-label={t("news.refresh", "刷新资讯")}
                 onClick={() => {
                   void listQuery.refetch();
-                  if (activeTag) void overviewQuery.refetch();
+                  if (overviewActive) void overviewQuery.refetch();
                 }}
                 disabled={listQuery.isFetching}
               >
@@ -278,7 +305,7 @@ export default function News() {
           onTagChange={setActiveTag}
           keyword={keyword}
           onKeywordChange={setKeyword}
-          resultCount={filtered.length}
+          resultCount={normalizedKeyword ? filtered.length : pageTotal || filtered.length}
           loading={listQuery.isLoading || listQuery.isFetching}
         />
 
@@ -358,15 +385,15 @@ export default function News() {
               </div>
             ) : null}
 
-            <section className="space-y-3">
+            <section className="space-y-3" ref={listRef}>
               <SectionTitle
                 index="// ARCHIVE"
                 title={t("news.archive", "情报归档")}
                 hint={
                   normalizedKeyword
                     ? `关键词「${keyword.trim()}」命中 ${rest.length} 条`
-                    : truncated
-                      ? `展示最近 ${items.length} 条 · 共 ${listQuery.data?.total ?? 0} 条`
+                    : pageTotal > LIST_LIMIT
+                      ? `第 ${page} 页 · 本页 ${items.length} 条 · 共 ${pageTotal} 条`
                       : `共 ${rest.length} 条 · 置顶优先，其余按发布时间倒序`
                 }
                 action={
@@ -396,11 +423,22 @@ export default function News() {
                   </Button>
                 </div>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {rest.map((post) => (
-                    <NewsCard key={post.id} post={post} />
-                  ))}
-                </div>
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {rest.map((post) => (
+                      <NewsCard key={post.id} post={post} />
+                    ))}
+                  </div>
+
+                  {/* 波 P103：资讯分页条——total 用后端真总数，不再堆成一长串 */}
+                  <Pagination
+                    page={page}
+                    total={pageTotal}
+                    pageSize={LIST_LIMIT}
+                    onChange={changePage}
+                    totalLabel={`${pageTotal} 篇`}
+                  />
+                </>
               )}
             </section>
 

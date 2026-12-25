@@ -21,7 +21,13 @@ const (
 	newsSummaryMax = 280
 	newsTagsMax    = 8
 	newsTagLenMax  = 24
-	newsListMax    = 200
+	// newsListMax 波 P103：200→5000 拆 cap。原来是后台列表的写死上限，
+	// 公开列表另有一道 50 的 cap——两道都是「cap 落进可见数据量」的形态：
+	// 资讯一多，翻不到底也搜不全。前端接真分页后 cap 只剩
+	// 「挡住 limit=999999 拖全表」的工程保险职责。
+	newsListMax = 5000
+	// newsListDefaultLimit 是公开列表的缺省页大小（原写死的 10 不变）。
+	newsListDefaultLimit = 10
 )
 
 // NewsView 是资讯的对外结构（公开列表与后台共用）。
@@ -77,12 +83,18 @@ type NewsPatch struct {
 }
 
 // ListNews 返回已发布资讯，按置顶 + 发布时间倒序；tag 命中 jsonb 数组即算匹配。
-func (s *Service) ListNews(tag string, limit int) (*NewsList, error) {
+//
+// 波 P103：加 offset。total 本来就在（NewsList.Total，同 tag scope 的已发布
+// 总数），缺的只是 Offset——之前无论前端翻到哪一页都只能拿到第 1 页。
+func (s *Service) ListNews(tag string, limit, offset int) (*NewsList, error) {
 	if limit <= 0 {
-		limit = 10
+		limit = newsListDefaultLimit
 	}
-	if limit > 50 {
-		limit = 50
+	if limit > newsListMax {
+		limit = newsListMax
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	tag = strings.TrimSpace(tag)
 
@@ -102,7 +114,7 @@ func (s *Service) ListNews(tag string, limit int) (*NewsList, error) {
 
 	var posts []model.NewsPost
 	if err := base.Order("pinned DESC, published_at DESC NULLS LAST, created_at DESC").
-		Limit(limit).Find(&posts).Error; err != nil {
+		Limit(limit).Offset(offset).Find(&posts).Error; err != nil {
 		return nil, err
 	}
 	items, err := s.buildNewsViews(posts)
