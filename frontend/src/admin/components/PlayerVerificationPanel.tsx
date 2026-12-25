@@ -878,24 +878,25 @@ export function PlayerVerificationPanel({
   const [requesting, setRequesting] = useState<PlayerVerificationRow | null>(null);
   const [preview, setPreview] = useState<ShotPreview | null>(null);
 
-  // 关键词只在本页过滤：队列接口没有 q 参数，硬塞关键词会被忽略 —— 那比不筛更糟。
+  // 波 P103.1：关键词进服务端 q 参数（此前只在本页过滤——队列接口没有 q，
+  // 队长在别的页就「找不到」）。debounce 300ms 不变，keyword 变化回第一页。
   useEffect(() => {
-    const timer = window.setTimeout(() => setKeyword(search.trim().toLowerCase()), 300);
+    const timer = window.setTimeout(() => setKeyword(search.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  // 换状态必须回到第一页：offset 留着的话会拿到「新状态下的第 N 页」，
-  // 而那个状态可能根本不到 N 页，运营看到的是空表。
+  // 换状态或换关键词必须回到第一页：offset 留着的话会拿到「新过滤下的第 N 页」，
+  // 而那个结果集可能根本不到 N 页，运营看到的是空表。
   useEffect(() => {
     setOffset(0);
     setSelected([]);
-  }, [statusFilter]);
+  }, [statusFilter, keyword]);
 
   const listQuery = useQuery({
-    queryKey: qk.admin("player-verifications", `${statusFilter}|${offset}`),
+    queryKey: qk.admin("player-verifications", `${statusFilter}|${keyword}|${offset}`),
     queryFn: () =>
       api.get<{ items: PlayerVerificationRow[]; total: number }>(
-        `/admin/player-verifications?status=${encodeURIComponent(statusFilter)}&limit=${VERIFY_PAGE_SIZE}&offset=${offset}`,
+        `/admin/player-verifications?status=${encodeURIComponent(statusFilter)}&limit=${VERIFY_PAGE_SIZE}&offset=${offset}${keyword ? `&q=${encodeURIComponent(keyword)}` : ""}`,
       ),
     placeholderData: keepPreviousData,
   });
@@ -905,12 +906,15 @@ export function PlayerVerificationPanel({
 
   const filtered = useMemo(() => {
     if (!keyword) return rows;
+    // 波 P103.1：keyword 不再预先 toLowerCase（服务端大小写不敏感），
+    // 本地二次收窄时自己压小写。
+    const kw = keyword.toLowerCase();
     return rows.filter((row) =>
       [displayNameOf(row), row.username, row.eaId, row.qq]
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
-        .includes(keyword),
+        .includes(kw),
     );
   }, [rows, keyword]);
 
@@ -978,7 +982,7 @@ export function PlayerVerificationPanel({
             </Select>
           </ToolbarField>
 
-          <ToolbarField label="搜索本页" htmlFor="pv-search" className="min-w-[12rem] flex-1 sm:max-w-sm">
+          <ToolbarField label="搜索" htmlFor="pv-search" className="min-w-[12rem] flex-1 sm:max-w-sm">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
               <Input
@@ -1003,9 +1007,9 @@ export function PlayerVerificationPanel({
           </Button>
 
           <Meta className="ml-auto">
-            待审 <span className="text-ink">{pendingCount}</span> · 本页{" "}
-            <span className="text-ink">{filtered.length}</span>
-            {keyword ? ` · q=${keyword}` : ""}
+            待审 <span className="text-ink">{pendingCount}</span> ·{" "}
+            {keyword ? "命中" : "本页"} <span className="text-ink">{filtered.length}</span>
+            {keyword ? ` / 共 ${total}` : ""}
           </Meta>
         </Toolbar>
 
@@ -1045,14 +1049,14 @@ export function PlayerVerificationPanel({
               icon={ClipboardCheck}
               title={
                 keyword
-                  ? "本页没有匹配的选手"
+                  ? "没有匹配的选手"
                   : statusFilter === "pending"
                     ? "待审核队列是空的"
                     : "这个状态下没有记录"
               }
               hint={
                 keyword
-                  ? "关键词只在当前页里找；换页或清掉关键词再试。"
+                  ? "服务端搜了用户名/邮箱/EA ID/昵称/QQ 五个字段；换个关键词或审核状态再试。"
                   : statusFilter === "pending"
                     ? "玩家在「个人资料」里提交审核后，条目会出现在这里。"
                     : "换个审核状态看看，或切到「全部」。"

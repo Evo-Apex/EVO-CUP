@@ -1,4 +1,12 @@
 # ApexNexus 更新记录
+## v35.17.4 — 波 P103.1：选手审核服务端搜索 hotfix（2026-12-25）
+
+爸爸报 bug：战队队长在「选手列表」找得到、「选手审核」找不到。根因：审核队列的搜索框是「搜索本页」——keyword 有 state 有 debounce 但没塞进 API（注释自认「队列接口没有 q 参数」），本地过滤只筛当前 50 条，队长在别的页就失踪；而生产 pending=0 条，缺省队列本来就是空的（none=168/approved=414/rejected=10/all=592）。
+
+- **后端**：AdminPlayerVerifications 加 keyword 参数，五字段 LIKE（username/email/ea_id/nickname/qq，口径同 AdminUsers + 昵称/QQ），handler 传 q。
+- **前端**：PlayerVerificationPanel keyword 进 listQuery + queryKey 加维 + keyword 变化回第一页 + label「搜索本页」→「搜索」+ 计数「命中 N / 共 M」+ 空态服务端语义 + filtered 保留页内二次收窄。
+- **运维记账**：dev compose 必须双文件叠（`-f docker-compose.yml -f docker-compose.dev.yml`）——单用 dev.yml 薄壳丢 environment，api 容器 localhost 拒连 Exited(1)；单文件 build 的 tag 跟主文件镜像名解析对不上，up -d 用旧镜像——必须双文件 --build。
+
 
 > 手写 changelog，**每波收尾在最上面加一条**（格式：`## vX.Y.Z — 标题（日期）` + `- ` 要点）。
 

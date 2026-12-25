@@ -380,7 +380,7 @@ func (s *Service) SubmitPlayerVerification(userID, note string) (*model.User, er
 //
 // 默认顺序是「待审优先，其次最近更新」：审核员打开队列第一眼要处理的是
 // pending；刚处理完的条目排在上面便于复核是否点错。
-func (s *Service) AdminPlayerVerifications(status, userID string, limit, offset int) ([]*PlayerVerificationView, int64, error) {
+func (s *Service) AdminPlayerVerifications(status, userID, keyword string, limit, offset int) ([]*PlayerVerificationView, int64, error) {
 	filter, hasFilter, err := playerVerifyStatusFilter(status)
 	if err != nil {
 		return nil, 0, err
@@ -398,6 +398,16 @@ func (s *Service) AdminPlayerVerifications(status, userID string, limit, offset 
 		// dossier 弹窗按用户点名单查：userId 命中就只回这一条。
 		if uid := strings.TrimSpace(userID); uid != "" {
 			db = db.Where("id = ?", uid)
+		}
+		// 波 P103.1：服务端关键词搜索。此前审核队列只有「搜索本页」——本地过滤
+		// 只能筛当前 50 条，队长在别的页就「找不到」；口径同 AdminUsers 三字段
+		// （username/email/ea_id）+ 审核面板自己的昵称/QQ 两字段。
+		if kw := strings.TrimSpace(keyword); kw != "" {
+			like := "%" + strings.ToLower(kw) + "%"
+			db = db.Where(
+				"LOWER(username) LIKE ? OR LOWER(email) LIKE ? OR LOWER(ea_id) LIKE ? OR LOWER(nickname) LIKE ? OR LOWER(qq) LIKE ?",
+				like, like, like, like, like,
+			)
 		}
 		return db
 	}

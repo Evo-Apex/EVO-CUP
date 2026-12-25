@@ -51,6 +51,7 @@ func (h *adminVerifyHandler) submit(c *gin.Context) {
 
 // list 返回审核队列：items 为当前页（待审优先），total 为同一过滤条件下的总数。
 // status 省略或 all 表示全部；limit 默认 50、上限 200；offset 负数按 0 处理。
+// q 是波 P103.1 的服务端关键词搜索（用户名/邮箱/EA ID/昵称/QQ 五字段 LIKE）。
 func (h *adminVerifyHandler) list(c *gin.Context) {
 	if err := h.svc.RequirePermissionForUser(currentUser(c), service.PermUsersManage); err != nil {
 		respondError(c, err)
@@ -59,6 +60,7 @@ func (h *adminVerifyHandler) list(c *gin.Context) {
 	items, total, err := h.svc.AdminPlayerVerifications(
 		c.Query("status"),
 		c.Query("userId"),
+		c.Query("q"),
 		queryInt(c, "limit", 50),
 		queryInt(c, "offset", 0),
 	)
