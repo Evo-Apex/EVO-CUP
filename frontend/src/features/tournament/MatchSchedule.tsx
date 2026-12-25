@@ -6,17 +6,17 @@
 // 两种看法：战绩是「读每局细节」的流水账，赛程是「一眼看完整个赛事
 // 推进到哪了」的总览——录了几局、哪局在打、哪局还没开。
 import { CalendarClock, CalendarDays, ChevronDown, Swords } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState, TeamLogo } from "@/components/hud";
-import { api, qk } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { tournamentMapLabel } from "@/lib/maps";
 import { cn } from "@/lib/utils";
-import type { MatchLegendsView, MatchView } from "@/lib/types";
+import type { MatchView } from "@/lib/types";
+
+import MatchLegendPicks from "./MatchLegendPicks";
 
 const STATUS_META: Record<MatchView["status"], { label: string; tone: BadgeProps["tone"]; dot: string }> = {
   scheduled: { label: "待开赛", tone: "default", dot: "bg-muted/60" },
@@ -29,66 +29,6 @@ function placementAccent(placement: number): string {
   if (placement === 2) return "text-ion";
   if (placement === 3) return "text-flare";
   return "text-muted";
-}
-
-/**
- * 波 P89：展开面板里的传奇选择——展开才挂载（条件渲染即天然 enabled 门），
- * 按队分组出图标+中文名的 chips。没录传奇的局整行不显示，不占地方。
- */
-function MatchLegendPicks({
-  match,
-  teamNames,
-}: {
-  match: MatchView;
-  teamNames: Record<string, string>;
-}) {
-  const { data, isError } = useQuery({
-    queryKey: qk.matchLegends(match.id),
-    queryFn: () =>
-      api.get<MatchLegendsView>(`/tournaments/${match.tournamentId}/matches/${match.id}/legends`),
-    staleTime: 60_000,
-  });
-  if (isError || !data || data.picks.length === 0) return null;
-
-  const byKey = new Map(data.legends.map((l) => [l.key, l]));
-  const groups: { teamId: string; picks: MatchLegendsView["picks"] }[] = [];
-  for (const pick of data.picks) {
-    const g = groups.find((x) => x.teamId === pick.teamId);
-    if (g) g.picks.push(pick);
-    else groups.push({ teamId: pick.teamId, picks: [pick] });
-  }
-
-  return (
-    <div className="space-y-1.5 border-b border-line/50 bg-black/20 px-3.5 py-2">
-      {groups.map((g) => (
-        <div key={g.teamId} className="flex flex-wrap items-center gap-1.5">
-          <span className="max-w-24 truncate font-mono text-[10px] tracking-[0.1em] text-muted">
-            {teamNames[g.teamId] ?? "队伍"}
-          </span>
-          {g.picks.map((p) => {
-            const legend = byKey.get(p.legend);
-            return (
-              <span
-                key={p.userId}
-                className="flex items-center gap-1 border border-line/60 bg-white/[0.03] px-1.5 py-0.5"
-                title={legend?.name ?? p.legend}
-              >
-                {legend?.icon ? (
-                  <img
-                    src={`/assets/legends/${legend.icon}`}
-                    alt=""
-                    className="h-3.5 w-3.5 shrink-0"
-                    loading="lazy"
-                  />
-                ) : null}
-                <span className="font-mono text-[11px] text-ink">{legend?.name ?? p.legend}</span>
-              </span>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
 }
 
 export function MatchSchedule({ matches, className }: { matches: MatchView[]; className?: string }) {

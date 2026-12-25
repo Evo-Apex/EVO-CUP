@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.0 — MatchFeed 也吃传奇（2026-12-25）
+
+- MatchLegendPicks 提取为共享组件，赛程卡与对局战绩流水共用。
+- 战绩 tab 每张有成绩的卡带传奇图例。
+- 版本进位：patch 满 9 进 minor（15.9 → 16.0）。
+
 ## v35.15.9 — 公开单局传奇（2026-12-25）
 
 - GET /tournaments/:id/matches/:matchId/legends 挂公开组（与 admin 同 handler）。

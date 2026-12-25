@@ -9,6 +9,8 @@ import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { MatchResultView, MatchView } from "@/lib/types";
 
+import MatchLegendPicks from "./MatchLegendPicks";
+
 const MATCH_STATUS: Record<MatchView["status"], { label: string; tone: BadgeProps["tone"] }> = {
   scheduled: { label: "待开赛", tone: "default" },
   live: { label: "进行中", tone: "ion" },
@@ -92,6 +94,9 @@ export function MatchFeed({ matches, className }: { matches: MatchView[]; classN
             const orderedResults = [...results].sort((a, b) => a.placement - b.placement);
             const totalKills = orderedResults.reduce((sum, item) => sum + item.kills, 0);
             const status = MATCH_STATUS[match.status] ?? MATCH_STATUS.scheduled;
+            // 波 P90：teamId → 队名（传奇图例用）。
+            const teamNameById: Record<string, string> = {};
+            for (const r of results) teamNameById[r.teamId] = r.teamName;
 
             return (
               <Card key={match.id} className="overflow-hidden p-0">
@@ -129,6 +134,8 @@ export function MatchFeed({ matches, className }: { matches: MatchView[]; classN
                         <ResultRow key={result.teamId} result={result} />
                       ))}
                     </ul>
+                    {/* 波 P90：录过传奇的局在成绩下面带图例（没录不渲染）。 */}
+                    <MatchLegendPicks match={match} teamNames={teamNameById} />
                   </>
                 )}
               </Card>
