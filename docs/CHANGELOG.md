@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.7 — 录分映射纯函数化（2026-12-25）
+
+- scoring-rows.ts：rowAt / withRow / toSubmitResults 三纯函数。
+- P96 回归单测 10 断言（placement 0 坑钉死），vitest 114→124。
+
 ## v35.16.6 — 录分提交端到端（2026-12-25）
 
 - 真 bug：只填击杀没填名次时提交 placement 0 被后端 400（setRow 兜底 0 + ?? 接不住）。

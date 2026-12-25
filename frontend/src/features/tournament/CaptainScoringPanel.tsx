@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/form";
+import { rowAt, toSubmitResults, withRow } from "./scoring-rows";
 import { TeamLogo } from "@/components/hud";
 import { api } from "@/lib/api";
 import { statusLabel } from "@/lib/format";
@@ -62,16 +63,11 @@ export function CaptainScoringPanel({
   const submitResults = useMutation({
     mutationFn: (matchID: string) =>
       api.post(`/organizer/matches/${encodeURIComponent(matchID)}/results`, {
-        results: confirmed.map((item, index) => {
-          const row = rows[item.team!.id];
-          return {
-            teamId: item.team!.id,
-            // 波 P96：setRow 的 placement 兜底是 0，`??` 接不住 0——
-            // 只填击杀没填名次时会提交 placement 0 被后端 400。用 `||`。
-            placement: row?.placement || index + 1,
-            kills: row?.kills ?? 0,
-          };
-        }),
+        // 波 P97：映射进纯函数（P96 回归门钉着 placement 0 的坑）。
+        results: toSubmitResults(
+          rows,
+          confirmed.map((item) => ({ teamId: item.team!.id })),
+        ),
       }),
     onSuccess: () => {
       toast.success("本局成绩已录入");
@@ -92,13 +88,7 @@ export function CaptainScoringPanel({
   });
 
   const setRow = (teamID: string, patch: Partial<{ placement: number; kills: number }>) =>
-    setRows((prev) => ({
-      ...prev,
-      [teamID]: {
-        placement: patch.placement ?? prev[teamID]?.placement ?? 0,
-        kills: patch.kills ?? prev[teamID]?.kills ?? 0,
-      },
-    }));
+    setRows((prev) => withRow(prev, teamID, patch));
 
   return (
     <Card className="border-ember/40 p-4">
@@ -142,7 +132,7 @@ export function CaptainScoringPanel({
               </div>
               <div className="space-y-1.5">
                 {confirmed.map((item, index) => {
-                  const row = rows[item.team!.id];
+                  const row = rowAt(rows, item.team!.id, index);
                   return (
                     <div
                       key={item.id}
@@ -167,7 +157,7 @@ export function CaptainScoringPanel({
                           type="number"
                           min={1}
                           max={Math.max(confirmed.length, 1)}
-                          value={row?.placement || index + 1}
+                          value={row.placement}
                           onChange={(event) =>
                             setRow(item.team!.id, {
                               placement: Number(event.target.value) || index + 1,
@@ -183,7 +173,7 @@ export function CaptainScoringPanel({
                           type="number"
                           min={0}
                           max={99}
-                          value={row?.kills ?? 0}
+                          value={row.kills}
                           onChange={(event) =>
                             setRow(item.team!.id, { kills: Number(event.target.value) || 0 })
                           }
