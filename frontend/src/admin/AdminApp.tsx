@@ -45,6 +45,7 @@ const Analytics = lazyPage(() => import("./pages/Analytics"));
 const Audit = lazyPage(() => import("./pages/Audit"));
 const EloPage = lazyPage(() => import("./pages/Elo"));
 const ShopAdmin = lazyPage(() => import("./shop/ShopAdmin"));
+const BrandHall = lazyPage(() => import("./shop/BrandHall"));
 const EpAdmin = lazyPage(() => import("./pages/EpAdmin"));
 const FeedbackQueue = lazyPage(() => import("./pages/Feedback"));
 const Appeals = lazyPage(() => import("./pages/Appeals"));
@@ -622,6 +623,8 @@ export function AdminApp() {
             <Route path="elo" element={gate("/admin/elo", <EloPage />)} />
             <Route path="ep" element={gate("/admin/ep", permissions && <EpAdmin />)} />
             <Route path="shop" element={gate("/admin/shop", permissions && <ShopAdmin />)} />
+            {/* 波 P108：合作品牌从商城管理拆成独立页 */}
+            <Route path="shop/brands" element={gate("/admin/shop/brands", permissions && <BrandHall />)} />
             <Route path="teams" element={gate("/admin/teams", <Teams canReview={permissions?.has("teams.manage") === true} />)} />
             {/* 维护员能看用户表，但页面内角色列 / 删除按钮按权限只读 */}
             <Route path="users" element={gate("/admin/users", <UsersPage />)} />

@@ -21,7 +21,7 @@ import { useAuthStore } from "@/store/auth";
 import type { AuthResult } from "@/lib/types";
 import { demoShop, missed, useStorefront, type Storefront } from "./data";
 import { Price, Empty } from "./elements";
-import { CatalogView, Partners, BrandPage } from "./Catalog";
+import { CatalogView, BrandPage } from "./Catalog";
 import { Showcase } from "./Showcase";
 import { Details } from "./Details";
 import { Exchange, type ExchangeTarget } from "./Exchange";
@@ -195,7 +195,6 @@ function StoreView() {
         <>
           <Showcase s={s} selected={featured} setSelected={setFeatured} />
           {s.products.length > 0 && <CatalogView s={s} />}
-          <Partners s={s} />
         </>
       ) : (
         <>
@@ -204,7 +203,6 @@ function StoreView() {
               查看赛事
             </Link>
           </Empty>
-          <Partners s={s} />
         </>
       );
     if (brand) return <BrandPage key={brand.id} brand={brand} s={s} />;

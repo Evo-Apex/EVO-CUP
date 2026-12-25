@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, RefreshCw } from "lucide-react";
 
 import { AdminTabs, EmptyBlock, ErrorBlock, PageHeader, SkeletonRows, SkeletonTiles } from "@/admin/components/AdminKit";
@@ -10,11 +10,11 @@ import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { CampaignEditor, Campaigns, type CampaignAction } from "./Campaigns";
 import { CatalogEditor, type CatalogAction } from "./CatalogEditor";
-import { Brands, Orders, Products } from "./Lists";
+import { Orders, Products } from "./Lists";
 import { OrderEditor, StockAction } from "./Operations";
 import { statuses, type OrderAction, type ProductAction } from "./shared";
 
-type Tab = "products" | "brands" | "campaigns" | "orders";
+type Tab = "products" | "campaigns" | "orders";
 interface Dashboard extends Catalog {
   stats: { orders: number; spent: number; pending: number; queued: number };
 }
@@ -27,15 +27,20 @@ export default function ShopAdmin() {
 
 function Management({ userId }: { userId: string }) {
   const queries = useQueryClient();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [action, edit] = useState<CatalogAction | ProductAction | OrderAction | CampaignAction | null>(null);
   const tab = params.get("tab");
-  const active: Tab = tab === "orders" || tab === "brands" || tab === "campaigns" ? tab : "products";
+  // 波 P108：品牌搬去独立页 /admin/shop/brands——旧链接 ?tab=brands 直接跳过去。
+  const active: Tab = tab === "orders" || tab === "campaigns" ? tab : "products";
   const filter = params.get("status");
   const status = filter && Object.hasOwn(statuses, filter) ? filter : "all";
   function changeTab(tab: Tab, status = "all") {
     setParams(status === "all" ? { tab } : { tab, status });
   }
+  useEffect(() => {
+    if (tab === "brands") navigate("/admin/shop/brands", { replace: true });
+  }, [tab, navigate]);
 
   const me = useQuery({
     queryKey: ["shop", "me", userId], queryFn: () => api.get<ShopMe>("/shop/me"), retry: false,
@@ -71,6 +76,9 @@ function Management({ userId }: { userId: string }) {
   return (
     <div className="space-y-5">
       <PageHeader eyebrow="EVO CUP / EP STORE" title="商城管理" actions={<>
+        <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/admin/shop/brands">
+          合作品牌 <ArrowUpRight size={15} />
+        </Link>
         <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/store">
           查看商城 <ArrowUpRight size={15} />
         </Link>
@@ -92,12 +100,10 @@ function Management({ userId }: { userId: string }) {
       <AdminTabs<Tab> className="[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:flex-col max-sm:[&>button]:gap-0 max-sm:[&>button]:px-1"
         value={active} onChange={changeTab} tabs={[
           { key: "products", label: "商品", count: data.products?.length ?? 0 },
-          { key: "brands", label: "品牌", count: data.brands?.length ?? 0 },
           { key: "campaigns", label: "宣传位", count: data.campaigns?.length ?? 0 },
           { key: "orders", label: "订单", count: data.stats.orders },
         ]} />
       {active === "products" ? <Products catalog={data} edit={edit} /> :
-        active === "brands" ? <Brands catalog={data} edit={edit} refresh={refresh} /> :
         active === "campaigns" ? <Campaigns catalog={data} edit={edit} /> :
         <Orders key={status} status={status} userId={userId} changeStatus={s => changeTab("orders", s)} edit={edit} />}
       {action && (

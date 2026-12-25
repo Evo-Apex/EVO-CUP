@@ -221,22 +221,8 @@ export function CatalogView({ s, brand }: { s: Storefront; brand?: ShopBrand }) 
   );
 }
 
-export function Partners({ s }: { s: Storefront }) {
-  if (!s.brands.length) return null;
-  return (
-    <section className="store-partners">
-      <h2>{s.brands.length > 1 ? "合作品牌" : "品牌专区"}</h2>
-      <div className="partners-row">
-        {s.brands.map((b) => (
-          <Link key={b.id} to={"/store/brands/" + b.id}>
-            <BrandMark brand={b} />
-            <ArrowUpRight size={16} />
-          </Link>
-        ))}
-      </div>
-    </section>
-  );
-}
+// 波 P108：Partners 品牌墙从商城首页移除（首页只展示全部商品），
+// 品牌入口走轮播与商品卡；组件本体随首页专区一并删除。
 
 export function BrandPage({ s, brand }: { s: Storefront; brand: ShopBrand }) {
   return (

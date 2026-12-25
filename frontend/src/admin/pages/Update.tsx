@@ -67,6 +67,9 @@ const POLL_INTERVAL_MS = 2_000;
 /** 轮询止损闸门：进入轮询后 180s 仍一次都没读到状态，判卡住（见文件头注释）。 */
 const POLL_GIVEUP_MS = 180_000;
 
+/** 波 P108：更新到终态后的自动刷新倒计时——5s 读完 toast 再走，可取消可立即。 */
+const RELOAD_COUNTDOWN_MS = 5_000;
+
 /** 状态机的主链（契约 §5.4）：rolling_back / failed 是分支与终态，不在这条线上。 */
 const STATE_ORDER = [
   "queued",
@@ -682,10 +685,41 @@ export default function Update() {
     });
   }, [job, healthy, queryClient]);
 
+  /*
+   * 波 P108：更新到终态（healthy / rolledBack）后 5s 倒计时自动刷新页面——
+   * 容器已经换到新镜像，浏览器手里还攥着旧 index.html 与 assets 缓存。
+   * 5s 留给爸爸读完 toast；「取消」= 留在页面对日志，「立即刷新」= 马上走。
+   * 只在 poll 非空（用户真的点过更新）时触发：进页面接到历史 healthy job 不算。
+   */
+  const [reloadAt, setReloadAt] = useState<number | null>(null);
+  const [reloadOff, setReloadOff] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (healthy && poll !== null && !reloadOff && reloadAt === null) {
+      setReloadAt(Date.now() + RELOAD_COUNTDOWN_MS);
+    }
+  }, [healthy, poll, reloadOff, reloadAt]);
+  useEffect(() => {
+    if (reloadAt === null) return;
+    const remain = reloadAt - Date.now();
+    if (remain <= 0) {
+      window.location.reload();
+      return;
+    }
+    const tick = window.setInterval(() => setNowTick(Date.now()), 250);
+    const timer = window.setTimeout(() => window.location.reload(), remain);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(timer);
+    };
+  }, [reloadAt]);
+
   /** 清掉 job 之后重开一轮轮询：重新查询最近一个 job（不带 job_id）。 */
   const restartPolling = () => {
     setStalled(false);
     setLogOpen(null);
+    setReloadOff(false);
+    setReloadAt(null);
     setPoll({ job_id: "", started_at: Date.now() });
   };
 
@@ -693,6 +727,8 @@ export default function Update() {
   const clearJob = () => {
     setStalled(false);
     setLogOpen(null);
+    setReloadOff(false);
+    setReloadAt(null);
     setPoll(null);
     toastKeyRef.current = "";
   };
@@ -936,10 +972,23 @@ export default function Update() {
           icon={Undo2}
           title={`已回滚到 ${job?.previous.version || "上一版本"}`}
           actions={
-            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              刷新页面
-            </Button>
+            reloadAt !== null ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs tabular-nums text-muted">{Math.max(1, Math.ceil((reloadAt - nowTick) / 1000))}s 后自动刷新</span>
+                <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  立即刷新
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => { setReloadOff(true); setReloadAt(null); }}>
+                  取消
+                </Button>
+              </div>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                <RefreshCw className="h-3.5 w-3.5" />
+                刷新页面
+              </Button>
+            )
           }
         >
           这次更新中途出错，Updater 按 last_good.env 把 api / web 重建回了{" "}
@@ -958,17 +1007,27 @@ export default function Update() {
           icon={CheckCircle2}
           title={`更新完成 · ${job?.target.version || check?.latest_version || "?"}`}
           actions={
-            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              刷新页面
-            </Button>
+            reloadAt !== null ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs tabular-nums text-muted">{Math.max(1, Math.ceil((reloadAt - nowTick) / 1000))}s 后自动刷新</span>
+                <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  立即刷新
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => { setReloadOff(true); setReloadAt(null); }}>
+                  取消
+                </Button>
+              </div>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                <RefreshCw className="h-3.5 w-3.5" />
+                刷新页面
+              </Button>
+            )
           }
         >
-          digest 校验与健康检查都通过，api / web 已经跑在新镜像上。
-          <span className="mt-1 block">
-            点「刷新页面」让浏览器丢掉旧的 index.html 与 assets 缓存——不刷新的话页面还是旧前端，
-            看着像没更新成功。
-          </span>
+          digest 校验与健康检查都通过，api / web 已经跑在新镜像上，
+          {reloadAt !== null ? "马上自动刷新加载新版前端资源。" : "点「刷新页面」加载新版前端资源。"}
         </Banner>
       ) : bridging ? (
         <Banner

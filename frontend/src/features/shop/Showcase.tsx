@@ -64,7 +64,9 @@ export function Showcase({
   const slides = slidesFor(s);
 
   const [direction, setDirection] = useState(1);
-  const [playing, setPlaying] = useState(false);
+  // 波 P108：轮播默认自动播放（原来初始 false 要点播放键才动）；
+  // 进度条 stage-meter 删除，hover 暂停沿用 pointerEnter/Leave。
+  const [playing, setPlaying] = useState(true);
   const [hover, setHover] = useState(false);
   const reduce = useReducedMotion();
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -81,9 +83,8 @@ export function Showcase({
   const slide = slides[index];
   const count = slides.length;
   const play = playing && onScreen && !hover && !reduce && count > 1;
-  function next(delta: number, automatic = false) {
+  function next(delta: number) {
     if (count < 2) return;
-    if (!automatic) setPlaying(false);
     const id = slides[(index + delta + count) % count].id;
     setDirection(Math.sign(delta));
     setSelected(id);
@@ -91,7 +92,7 @@ export function Showcase({
   useEffect(() => {
     if (!play) return;
     const timeout = window.setInterval(() => {
-      if (!document.hidden) next(1, true);
+      if (!document.hidden) next(1);
     }, 7600);
     return () => window.clearInterval(timeout);
   }, [play, index, count, slides[(index + 1) % count]?.id]);
@@ -238,15 +239,6 @@ export function Showcase({
             <ChevronRight size={20} />
           </button>
         </div>
-      )}
-      {play && (
-        <motion.div
-          key={slide.id}
-          className="stage-meter"
-          initial={{ scaleX: 0 }}
-          animate={{ scaleX: 1 }}
-          transition={{ duration: 7.6, ease: "linear" }}
-        />
       )}
     </section>
   );
