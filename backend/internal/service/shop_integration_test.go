@@ -82,7 +82,10 @@ func shopTestDatabase(t *testing.T, fromSQL bool) *gorm.DB {
 				t.Fatal(err)
 			}
 		}
-	} else if err := db.AutoMigrate(model.ShopModels()...); err != nil {
+	}
+	// 波 P107 补：0040 是商城初始 SQL，后续新列（如 ShopBrand StartsAt/EndsAt）
+	// 靠 AutoMigrate 补——与生产「0040 迁移 + api 启动 AutoMigrate」同构。
+	if err := db.AutoMigrate(model.ShopModels()...); err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range model.ShopModels() {
