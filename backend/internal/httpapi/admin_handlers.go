@@ -104,9 +104,11 @@ func (h *adminHandler) users(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	// 佣兵市场开放人数：顶部数据栏的一格，和角色分布同一次请求带回去。
+	// 数据看板一格一查（波 P103.2 五格）：佣兵市场开放 + 已通过审核 + 自由人。
 	mercCount, _ := h.svc.MercenaryOpenCount()
-	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total, "roleCounts": roleCounts, "mercenaryCount": mercCount})
+	approvedCount, _ := h.svc.ApprovedPlayerCount()
+	freelanceCount, _ := h.svc.FreelanceCount()
+	respondOK(c, http.StatusOK, gin.H{"items": items, "total": total, "roleCounts": roleCounts, "mercenaryCount": mercCount, "approvedCount": approvedCount, "freelanceCount": freelanceCount})
 }
 
 // suspendUser 停用账号：POST /api/admin/users/:id/suspend（v33 · C9）。

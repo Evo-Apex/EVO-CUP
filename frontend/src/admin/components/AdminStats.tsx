@@ -39,14 +39,23 @@ export function StatCard({
 }
 
 const STRIP_GRID = "grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6";
+// 用户域五格专用（波 P103.2）：赛事域变体是六格，五格塞六列栅格会留空位。
+const STRIP_GRID_USERS = "grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5";
 
 interface AdminUsersStats {
   total: number;
   roleCounts?: Record<string, number>;
   mercenaryCount?: number;
+  /** 已通过资料审核的玩家数（波 P103.2）。 */
+  approvedCount?: number;
+  /** 自由人玩家数：不属于任何战队（波 P103.2）。 */
+  freelanceCount?: number;
 }
 
-/** 用户域：总用户 / 超级管理员 / 维护者 / 玩家 / 待审核 / 佣兵市场开放。 */
+/**
+ * 用户域五格（波 P103.2 爸爸定调）：总用户 / 已通过审核玩家 / 待审核玩家 /
+ * 佣兵市场开放玩家 / 自由人玩家。超管与维护者是治理域计数，不进看板。
+ */
 function UsersStatsStrip({ className }: { className?: string }) {
   const usersQuery = useQuery({
     queryKey: qk.admin("users", "stats-strip"),
@@ -62,16 +71,13 @@ function UsersStatsStrip({ className }: { className?: string }) {
     retry: false,
   });
 
-  const roleCounts = usersQuery.data?.roleCounts ?? {};
-
   return (
-    <div className={cn(STRIP_GRID, className)}>
+    <div className={cn(STRIP_GRID_USERS, className)}>
       <StatCard label="总用户" value={usersQuery.data?.total ?? 0} />
-      <StatCard label="超级管理员" value={roleCounts.admin ?? 0} />
-      <StatCard label="维护者" value={roleCounts.maintainer ?? 0} />
-      <StatCard label="玩家" value={roleCounts.player ?? 0} />
-      <StatCard label="待审核" value={pendingQuery.data?.total ?? 0} tone="warning" />
-      <StatCard label="佣兵市场开放" value={usersQuery.data?.mercenaryCount ?? 0} tone="ember" />
+      <StatCard label="已通过审核玩家" value={usersQuery.data?.approvedCount ?? 0} />
+      <StatCard label="待审核玩家" value={pendingQuery.data?.total ?? 0} tone="warning" />
+      <StatCard label="佣兵市场开放玩家" value={usersQuery.data?.mercenaryCount ?? 0} tone="ember" />
+      <StatCard label="自由人玩家" value={usersQuery.data?.freelanceCount ?? 0} />
     </div>
   );
 }

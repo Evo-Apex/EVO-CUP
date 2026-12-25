@@ -1,4 +1,13 @@
 # ApexNexus 更新记录
+## v35.17.5 — 波 P103.2：选手管理看板五格重设计（2026-12-25）
+
+爸爸定调：看板不该显示超级管理员和维护者（治理域计数混进选手域），只留选手域五格。
+
+- **新五格**：总用户 / 已通过审核玩家（verify_status=approved）/ 待审核玩家 / 佣兵市场开放玩家 / 自由人玩家（team_members 无行）。
+- **后端**：/admin/users 回包加 approvedCount + freelanceCount——ApprovedPlayerCount() + FreelanceCount()（NOT EXISTS 子查询，team_members 纯 join 表无软删）。
+- **口径**：自由人 ≠ 佣兵市场开放——开放是主动挂牌可被雇，自由人是没队可被邀，正交。
+- **前端**：UsersStatsStrip 五格 + STRIP_GRID_USERS 专用五列栅格（六列栅格五格会留空位）。
+
 ## v35.17.4 — 波 P103.1：选手审核服务端搜索 hotfix（2026-12-25）
 
 爸爸报 bug：战队队长在「选手列表」找得到、「选手审核」找不到。根因：审核队列的搜索框是「搜索本页」——keyword 有 state 有 debounce 但没塞进 API（注释自认「队列接口没有 q 参数」），本地过滤只筛当前 50 条，队长在别的页就失踪；而生产 pending=0 条，缺省队列本来就是空的（none=168/approved=414/rejected=10/all=592）。

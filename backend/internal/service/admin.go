@@ -304,6 +304,27 @@ func (s *Service) AdminUsers(q string, limit, offset int, role string) ([]*Admin
 	return out, int(total), roleCounts, nil
 }
 
+// ApprovedPlayerCount 已通过资料审核的玩家数（verify_status=approved）——
+// 选手管理数据看板的一格（波 P103.2）：爸爸定调看板只留「总用户 / 已通过
+// 审核玩家 / 待审核玩家 / 佣兵市场开放玩家 / 自由人玩家」五格，超管与维护者
+// 是治理域计数不进看板。
+func (s *Service) ApprovedPlayerCount() (int64, error) {
+	var n int64
+	err := s.DB.Model(&model.User{}).Where("verify_status = ?", model.VerifyApproved).Count(&n).Error
+	return n, err
+}
+
+// FreelanceCount 自由人玩家数：不属于任何战队（team_members 无行）的用户。
+// team_members 是纯 join 表没有软删，NOT EXISTS 子查询即终态口径；
+// 与「佣兵市场开放」不同——开放是本人主动挂牌可被雇，自由人是没队可被邀。
+func (s *Service) FreelanceCount() (int64, error) {
+	var n int64
+	err := s.DB.Model(&model.User{}).
+		Where("NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.user_id = users.id)").
+		Count(&n).Error
+	return n, err
+}
+
 // AdminUserPatch 是后台用户编辑的入参：全部字段可选，只改传了的。
 //
 // 全部用指针而不是空值判断，是为了区分「没传这个字段」和「传了但内容为空」：
