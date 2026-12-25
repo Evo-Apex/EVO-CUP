@@ -684,7 +684,9 @@ export default function TournamentDetail() {
             <LandingBoard tournamentId={tournament.id} />
           ) : null}
           <Tabs value={tab} onValueChange={setTab} defaultValue="standings">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* 波 P98：tab 条吸在 navbar 下（65px = 1px tel-line + h-16 + border），
+                滚动时切 tab 不用回顶；负 margin 让背景满 bleed，z-30 压 navbar z-40 之下。 */}
+            <div className="sticky top-[65px] z-30 -mx-4 flex flex-wrap items-center justify-between gap-2 border-b border-line/50 bg-void/90 px-4 py-2 backdrop-blur-lg sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
               <TabsList>
                 <TabsTrigger value="standings">积分榜</TabsTrigger>
                 {/* ELO 已经归选手个人（档案 / 选手卡片 / 选手数据榜），赛事不再出 ELO 榜 */}

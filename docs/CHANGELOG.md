@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.8 — tab 条 sticky 吸顶（2026-12-25）
+
+- 赛事详情 tab 条 + StreamHint 吸在 navbar 下（top-65px），滚动切 tab 不用回顶。
+- 四档滚动态量验证 sticky 释放曲线 + 截图铁证。
+
 ## v35.16.7 — 录分映射纯函数化（2026-12-25）
 
 - scoring-rows.ts：rowAt / withRow / toSubmitResults 三纯函数。
