@@ -23,7 +23,7 @@ type transferHandler struct {
 // 公开列出等于给爬虫一份「全站可挖角名单」。
 // 波 P102：分页 + total（max limit 50→200，原 50 条截断实锤）。
 func (h *transferHandler) pool(c *gin.Context) {
-	items, total, err := h.svc.TransferPool(currentUser(c), c.Query("q"), queryInt(c, "limit", 0), queryInt(c, "offset", 0))
+	items, total, err := h.svc.TransferPool(currentUser(c), c.Query("q"), c.Query("mode"), queryInt(c, "limit", 0), queryInt(c, "offset", 0))
 	if err != nil {
 		respondError(c, err)
 		return

@@ -299,7 +299,7 @@ func (s *Service) recentTransferCount(userID string, now time.Time) (int64, erro
 // 需要登录：池子里带 EA ID 与段位，属于选手资料；公开列出等于给爬虫一份
 // 「全站可挖角名单」。队长和普通玩家看到的是同一份池子 —— 挖人是公开行为，
 // 谁都可以先看看市场，只有发报价时才校验队长身份。
-func (s *Service) TransferPool(actor *model.User, q string, limit, offset int) ([]*TransferCandidateView, int, error) {
+func (s *Service) TransferPool(actor *model.User, q, mode string, limit, offset int) ([]*TransferCandidateView, int, error) {
 	if actor == nil || strings.TrimSpace(actor.ID) == "" {
 		return nil, 0, Unauthorized("请先登录")
 	}
@@ -312,6 +312,10 @@ func (s *Service) TransferPool(actor *model.User, q string, limit, offset int) (
 	if offset < 0 {
 		offset = 0
 	}
+	// 波 P104：市场分离。free（缺省）= 自由人市场——纯无队选手；
+	// invite = 转会邀请——有战队且开了「接受转会」的选手。旧口径是
+	// `open_to_transfer OR 无队` 一锅烩，有队的人混在自由人市场里。
+	inviteMode := strings.EqualFold(strings.TrimSpace(mode), "invite")
 
 	// 排除已在我队的人：队长自己的阵容不该出现在「可挖名单」里。
 	myTeamIDs, err := s.userTeamIDs(actor.ID)
@@ -322,9 +326,15 @@ func (s *Service) TransferPool(actor *model.User, q string, limit, offset int) (
 	// 波 P102：查询抽 buildScope——Count 与 Find 各用一条链（gorm 链被
 	// Count 的 statement 沾污后不可复用），limit/offset 分页 + total 总数。
 	buildScope := func() *gorm.DB {
-		query := s.DB.Model(&model.User{}).
-			Where("open_to_transfer = ? OR id NOT IN (?)", true,
+		query := s.DB.Model(&model.User{})
+		if inviteMode {
+			// 转会邀请：有队 + 开放转会。
+			query = query.Where("open_to_transfer = ? AND id IN (?)", true,
 				s.DB.Model(&model.TeamMember{}).Select("user_id"))
+		} else {
+			// 自由人市场：纯无队（不再混入开了转会的在队选手）。
+			query = query.Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).Select("user_id"))
+		}
 		if len(myTeamIDs) > 0 {
 			query = query.Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).
 				Select("user_id").Where("team_id IN ?", myTeamIDs))

@@ -90,12 +90,12 @@ function displayName(name?: string | null, fallback?: string | null): string {
 /* Tab                                                                         */
 /* -------------------------------------------------------------------------- */
 
-const TAB_KEYS = ["hall", "pool", "mercenary", "inbox"] as const;
+const TAB_KEYS = ["hall", "pool", "invite", "mercenary", "inbox"] as const;
 type TabKey = (typeof TAB_KEYS)[number];
 
 /** 非法 / 缺省的 tab 一律回落到大厅：分享出去的坏链接不该白屏。 */
 function parseTab(raw: string | null): TabKey {
-  return raw === "pool" || raw === "mercenary" || raw === "inbox" ? raw : "hall";
+  return raw === "pool" || raw === "invite" || raw === "mercenary" || raw === "inbox" ? raw : "hall";
 }
 
 /* -------------------------------------------------------------------------- */
@@ -237,19 +237,23 @@ export default function Transfers() {
     staleTime: 30_000,
   });
 
+  // 波 P104：市场分离——pool tab 查自由人（纯无队），invite tab 查转会邀请
+  // （有队且开了「接受转会」）。同一份列表 JSX 两个 tab 共用，只有 mode 维不同。
+  const poolMode = tab === "invite" ? "invite" : "free";
   const poolQuery = useQuery({
-    queryKey: ["transfer-pool", term, poolPage],
+    queryKey: ["transfer-pool", poolMode, term, poolPage],
     queryFn: () => {
       // 波 P103：limit/offset 真分页，生产 414 人不再被 60/200 截断。
       const params = new URLSearchParams({
         limit: String(PAGE_SIZE),
         offset: String((poolPage - 1) * PAGE_SIZE),
+        mode: poolMode,
       });
       if (term) params.set("q", term);
       return api.get<{ items: TransferPoolItem[]; total: number }>(`/transfers/pool?${params.toString()}`);
     },
     // 池子有 EA ID，接口本身就要登录；未登录时不必白跑一趟。
-    enabled: Boolean(token) && tab === "pool",
+    enabled: Boolean(token) && (tab === "pool" || tab === "invite"),
   });
 
   const inboxQuery = useQuery({
@@ -326,6 +330,164 @@ export default function Transfers() {
   const brand = useBrand();
   const busy = offerMutation.isPending || acceptMutation.isPending || declineMutation.isPending;
 
+  // 波 P104：pool 与 invite 两个 tab 共用这份列表——mode 维由 poolQuery 带，
+  // 文案按 poolMode 分叉（自由人市场 vs 转会邀请）。
+  const renderPoolContent = () => {
+    const isInvite = poolMode === "invite";
+    if (!token) {
+      return (
+        <LoginGuide
+          title={isInvite ? "登录后可查看转会邀请" : "登录后可查看自由选手市场"}
+          description={
+            isInvite
+              ? "转会邀请里是有战队且开了「接受转会」的选手，带 EA ID，需要登录才能浏览。"
+              : "自由选手市场里带 EA ID，属于选手资料，需要登录才能浏览。"
+          }
+        />
+      );
+    }
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative w-full sm:max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="搜索昵称 / 用户名 / EA ID"
+              aria-label="搜索转会选手"
+              className="pl-9"
+            />
+          </div>
+          <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
+            {/* 波 P103：分页模式下「已显示 M」意义不大（分页条自带第 X/Y 页），只报真总数。 */}
+            {poolQuery.isLoading
+              ? "检索中…"
+              : isInvite
+                ? `共 ${poolTotal} 名可转会选手`
+                : `共 ${poolTotal} 名可邀请选手`}
+          </span>
+        </div>
+
+        {offerBlockedReason ? (
+          <p className="border border-line/80 bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-muted">
+            {offerBlockedReason}。发起邀请需要你是队长；挖在队里的人需要对方已开启「接受转会」，自由身不需要。
+          </p>
+        ) : null}
+
+        {poolQuery.isLoading ? (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <CardSkeleton />
+            <CardSkeleton />
+            <CardSkeleton />
+          </div>
+        ) : poolQuery.isError ? (
+          <EmptyState
+            title={isInvite ? "转会邀请读取失败" : "自由选手市场读取失败"}
+            description={(poolQuery.error as Error).message}
+            icon={<Users className="h-6 w-6" />}
+            action={
+              <Button variant="secondary" size="sm" onClick={() => void poolQuery.refetch()}>
+                重新加载
+              </Button>
+            }
+          />
+        ) : pool.length === 0 ? (
+          <EmptyState
+            title={term ? "没有匹配的选手" : isInvite ? "还没有可转会的选手" : "自由选手市场还是空的"}
+            description={
+              term
+                ? "换个昵称、用户名或 EA ID 再试一次。"
+                : isInvite
+                  ? "在队选手打开个人档案里的「接受转会」后，会出现在这里供队长挖角。"
+                  : "没有战队的选手默认就在市场里；有战队的选手去「转会邀请」tab 看。"
+            }
+            icon={<Users className="h-6 w-6" />}
+          />
+        ) : (
+          <div id="pool-list" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {pool.map((row) => {
+              const name = displayName(row.nickname, row.username);
+              const isSelf = user?.id === row.userId;
+              return (
+                <Card key={row.userId} className="flex flex-col gap-3 p-4">
+                  <div className="flex items-center gap-3">
+                    <MemberAvatar name={name} avatarUrl={row.avatarUrl} className="h-11 w-11 text-sm" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink">
+                        {name}
+                      </div>
+                      {/* 2026-12-15 起不显示审核状态和 EA ID，改成 ELO 和参赛场数（维护者定的） */}
+                      <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono text-[12px] text-muted">
+                        <span>
+                          ELO <span className="tabular-nums text-ink">{formatElo(row.eloRating)}</span>
+                        </span>
+                        <span>
+                          参赛 <span className="tabular-nums text-ink">{row.tournamentsPlayed ?? 0}</span> 场
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 border-t border-line/60 pt-2.5">
+                    <div className="font-mono text-[12px] text-muted">
+                      当前战队：
+                      {row.teamId ? (
+                        <Link to={`/teams/${row.teamId}`} className="text-ink hover:text-ember">
+                          {row.teamName || "查看战队"}
+                        </Link>
+                      ) : (
+                        <span>自由身</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-auto flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
+                      @{row.username}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={Boolean(offerBlockedReason) || isSelf || busy}
+                      title={
+                        isSelf
+                          ? "不能邀请自己"
+                          : offerBlockedReason || "发出转会邀请"
+                      }
+                      onClick={() => {
+                        setOfferTarget(row);
+                        setOfferMessage("");
+                      }}
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                      邀请转会
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+        {/* 波 P103：P102 的「加载更多」（60 步进、200 封顶）退役，换真分页条。
+            翻页后滚回列表顶部，否则用户翻到第 3 页还停在第 2 页的页尾。 */}
+        {pool.length > 0 ? (
+          <Pagination
+            page={poolPage}
+            total={poolTotal}
+            pageSize={PAGE_SIZE}
+            onChange={(next) => {
+              setPoolPage(next);
+              document.getElementById("pool-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            totalLabel={isInvite ? `共 ${poolTotal} 名可转会选手` : `共 ${poolTotal} 名可邀请选手`}
+            className="mt-1"
+          />
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
       <Seo
@@ -361,6 +523,7 @@ export default function Transfers() {
         <TabsList className="w-full justify-start sm:w-auto">
           <TabsTrigger value="hall">招募大厅</TabsTrigger>
           <TabsTrigger value="pool">自由选手市场</TabsTrigger>
+          <TabsTrigger value="invite">转会邀请</TabsTrigger>
           <TabsTrigger value="mercenary">佣兵市场</TabsTrigger>
           <TabsTrigger value="inbox">
             我的收件箱
@@ -448,148 +611,14 @@ export default function Transfers() {
         </TabsContent>
 
         {/* ---------------------------------------------------------------- */}
-        {/* 自由选手市场（需登录）                                                   */}
+        {/* 自由选手市场（需登录）——波 P104 分离：pool=纯无队，invite=有队开转会 */}
         {/* ---------------------------------------------------------------- */}
         <TabsContent value="pool" className="mt-4">
-          {!token ? (
-            <LoginGuide
-              title="登录后可查看自由选手市场"
-              description="自由选手市场里带 EA ID，属于选手资料，需要登录才能浏览。"
-            />
-          ) : (
-            <div className="space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="relative w-full sm:max-w-sm">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-                  <Input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="搜索昵称 / 用户名 / EA ID"
-                    aria-label="搜索转会选手"
-                    className="pl-9"
-                  />
-                </div>
-                <span className="font-mono text-[12px] uppercase tracking-[0.18em] text-muted">
-                  {/* 波 P103：分页模式下「已显示 M」意义不大（分页条自带第 X/Y 页），只报真总数。 */}
-                  {poolQuery.isLoading ? "检索中…" : `共 ${poolTotal} 名可邀请选手`}
-                </span>
-              </div>
+          {renderPoolContent()}
+        </TabsContent>
 
-              {offerBlockedReason ? (
-                <p className="border border-line/80 bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-muted">
-                  {offerBlockedReason}。发起邀请需要你是队长；挖在队里的人需要对方已开启「接受转会」，自由身不需要。
-                </p>
-              ) : null}
-
-              {poolQuery.isLoading ? (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  <CardSkeleton />
-                  <CardSkeleton />
-                  <CardSkeleton />
-                </div>
-              ) : poolQuery.isError ? (
-                <EmptyState
-                  title="自由选手市场读取失败"
-                  description={(poolQuery.error as Error).message}
-                  icon={<Users className="h-6 w-6" />}
-                  action={
-                    <Button variant="secondary" size="sm" onClick={() => void poolQuery.refetch()}>
-                      重新加载
-                    </Button>
-                  }
-                />
-              ) : pool.length === 0 ? (
-                <EmptyState
-                  title={term ? "没有匹配的选手" : "自由选手市场还是空的"}
-                  description={
-                    term
-                      ? "换个昵称、用户名或 EA ID 再试一次。"
-                      : "自由身选手默认就在市场里；在队的人要打开个人档案里的「接受转会」才会出现在这里。"
-                  }
-                  icon={<Users className="h-6 w-6" />}
-                />
-              ) : (
-                <div id="pool-list" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {pool.map((row) => {
-                    const name = displayName(row.nickname, row.username);
-                    const isSelf = user?.id === row.userId;
-                    return (
-                      <Card key={row.userId} className="flex flex-col gap-3 p-4">
-                        <div className="flex items-center gap-3">
-                          <MemberAvatar name={name} avatarUrl={row.avatarUrl} className="h-11 w-11 text-sm" />
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate font-display text-base font-semibold tracking-[0.06em] text-ink">
-                              {name}
-                            </div>
-                            {/* 2026-12-15 起不显示审核状态和 EA ID，改成 ELO 和参赛场数（维护者定的） */}
-                            <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono text-[12px] text-muted">
-                              <span>
-                                ELO <span className="tabular-nums text-ink">{formatElo(row.eloRating)}</span>
-                              </span>
-                              <span>
-                                参赛 <span className="tabular-nums text-ink">{row.tournamentsPlayed ?? 0}</span> 场
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1 border-t border-line/60 pt-2.5">
-                          <div className="font-mono text-[12px] text-muted">
-                            当前战队：
-                            {row.teamId ? (
-                              <Link to={`/teams/${row.teamId}`} className="text-ink hover:text-ember">
-                                {row.teamName || "查看战队"}
-                              </Link>
-                            ) : (
-                              <span>自由身</span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="mt-auto flex items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted/70">
-                            @{row.username}
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={Boolean(offerBlockedReason) || isSelf || busy}
-                            title={
-                              isSelf
-                                ? "不能邀请自己"
-                                : offerBlockedReason || "发出转会邀请"
-                            }
-                            onClick={() => {
-                              setOfferTarget(row);
-                              setOfferMessage("");
-                            }}
-                          >
-                            <ArrowLeftRight className="h-3.5 w-3.5" />
-                            邀请转会
-                          </Button>
-                        </div>
-                      </Card>
-                    );
-                  })}
-                </div>
-              )}
-              {/* 波 P103：P102 的「加载更多」（60 步进、200 封顶）退役，换真分页条。
-                  翻页后滚回列表顶部，否则用户翻到第 3 页还停在第 2 页的页尾。 */}
-              {pool.length > 0 ? (
-                <Pagination
-                  page={poolPage}
-                  total={poolTotal}
-                  pageSize={PAGE_SIZE}
-                  onChange={(next) => {
-                    setPoolPage(next);
-                    document.getElementById("pool-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }}
-                  totalLabel={`共 ${poolTotal} 名可邀请选手`}
-                  className="mt-1"
-                />
-              ) : null}
-            </div>
-          )}
+        <TabsContent value="invite" className="mt-4">
+          {renderPoolContent()}
         </TabsContent>
 
         {/* ---------------------------------------------------------------- */}

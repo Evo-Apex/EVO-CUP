@@ -1,4 +1,12 @@
 # ApexNexus 更新记录
+## v35.17.6 — 波 P104：招募大厅市场分离——自由人纯无队 + 转会邀请新 tab（2026-12-25）
+
+爸爸定调：自由人市场混进了有战队的人（buildScope 是 `open_to_transfer OR 无队` 一锅烩）。拆两路：自由人市场只看无队的，有队且开了「接受转会」的挪进新 tab「转会邀请」供队长挖角。
+
+- **后端**：TransferPool 加 mode 参数——free（缺省）纯无队 / invite 有队+开放转会；myTeamIDs 排除两路保留；handler 传 mode。
+- **前端**：五 tab（hall/pool/invite/mercenary/inbox）；poolQuery mode 维；pool TabsContent 140 行抽 renderPoolContent() 双 tab 共用，文案按 poolMode 分叉。
+- **看板**：P103.2 FreelanceCount 已是 NOT EXISTS 口径，核账无二次混入。
+
 ## v35.17.5 — 波 P103.2：选手管理看板五格重设计（2026-12-25）
 
 爸爸定调：看板不该显示超级管理员和维护者（治理域计数混进选手域），只留选手域五格。
