@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.8 — 赛程卡展开细节（2026-12-25）
+
+- 卡头改 button：点击展开开赛/完赛时间线 + 用时，手风琴语义。
+- 队伍行加 teamTag 后缀。
+- EVO 同步纪律升级：全量 src 同步 + build 后特征串验证。
+
 ## v35.15.7 — vitest 第六扩（2026-12-25）
 
 - image-compress.test.ts：exceedsLimit 闸口 + compressForUpload 回落链（5 断言）。

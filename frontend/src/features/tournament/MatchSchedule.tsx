@@ -5,7 +5,7 @@
 // 和对局战绩（MatchFeed）同一个数据源（GET /tournaments/:id/matches），
 // 两种看法：战绩是「读每局细节」的流水账，赛程是「一眼看完整个赛事
 // 推进到哪了」的总览——录了几局、哪局在打、哪局还没开。
-import { CalendarClock, CalendarDays, Swords } from "lucide-react";
+import { CalendarClock, CalendarDays, ChevronDown, Swords } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
@@ -35,6 +35,8 @@ export function MatchSchedule({ matches, className }: { matches: MatchView[]; cl
   const live = matches.filter((m) => m.status === "live").length;
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
   const ordered = [...matches].sort((a, b) => a.matchNumber - b.matchNumber);
+  // 波 P88：点卡头展开细节（开赛→完赛时间线 + 用时）。手风琴语义——一次只开一张。
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   // 波 P84：进度卡滚出视口（向上滚过）才出迷你条——回滚到顶时大卡回来，迷你条让位。
   const progressRef = useRef<HTMLDivElement>(null);
@@ -129,11 +131,22 @@ export function MatchSchedule({ matches, className }: { matches: MatchView[]; cl
             const results = match.results ?? [];
             const orderedResults = [...results].sort((a, b) => a.placement - b.placement);
             const mapName = tournamentMapLabel(match.mapName);
+            const isOpen = expanded === match.id;
+            // 波 P88：开赛→完赛用时（分钟）。
+            const durationMin =
+              match.startedAt && match.finishedAt
+                ? Math.max(0, Math.round((Date.parse(match.finishedAt) - Date.parse(match.startedAt)) / 60000))
+                : null;
 
             return (
               <Card key={match.id} className="overflow-hidden p-0">
-                <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3.5 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExpanded(isOpen ? null : match.id)}
+                  aria-expanded={isOpen}
+                  className="flex w-full items-center justify-between gap-2 border-b border-line/70 px-3.5 py-2.5 text-left"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
                     <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", meta.dot)} />
                     <span className="font-display text-base font-bold leading-none tracking-[0.06em] text-white">
                       M{match.matchNumber}
@@ -141,9 +154,27 @@ export function MatchSchedule({ matches, className }: { matches: MatchView[]; cl
                     <span className="truncate font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
                       {mapName || "地图待定"}
                     </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <Badge tone={meta.tone}>{meta.label}</Badge>
+                    <ChevronDown
+                      className={cn("h-3.5 w-3.5 text-muted transition-transform duration-200", isOpen && "rotate-180")}
+                    />
+                  </span>
+                </button>
+
+                {/* 波 P88：展开面板——开赛/完赛时间线 + 用时。 */}
+                {isOpen && (match.startedAt || match.finishedAt) ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/50 bg-black/20 px-3.5 py-2 font-mono text-[11px] tracking-[0.1em] text-muted">
+                    {match.startedAt ? <span>开赛 {formatTime(match.startedAt)}</span> : null}
+                    {match.finishedAt ? <span>完赛 {formatTime(match.finishedAt)}</span> : null}
+                    {durationMin != null ? (
+                      <span className="ml-auto tabular-nums text-ink">
+                        用时 {durationMin >= 60 ? `${Math.floor(durationMin / 60)} 时 ${durationMin % 60} 分` : `${durationMin} 分`}
+                      </span>
+                    ) : null}
                   </div>
-                  <Badge tone={meta.tone}>{meta.label}</Badge>
-                </div>
+                ) : null}
 
                 {orderedResults.length === 0 ? (
                   <p className="px-3.5 py-6 text-center text-xs leading-relaxed text-muted">
@@ -164,6 +195,11 @@ export function MatchSchedule({ matches, className }: { matches: MatchView[]; cl
                         <TeamLogo src={result.logoUrl} name={result.teamName} size="xs" />
                         <span className="min-w-0 flex-1 truncate font-display text-[13px] font-semibold tracking-wide text-ink">
                           {result.teamName}
+                          {result.teamTag && result.teamTag !== result.teamName ? (
+                            <span className="ml-1.5 font-mono text-[10px] font-normal tracking-[0.12em] text-muted">
+                              [{result.teamTag}]
+                            </span>
+                          ) : null}
                         </span>
                         <span className="shrink-0 font-mono text-[11px] tabular-nums text-flare">
                           {result.kills}杀
