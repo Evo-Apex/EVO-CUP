@@ -8,17 +8,27 @@ import { lazy, type ComponentType } from "react";
  * 拿到新 index.html 就自愈；有标记还失败说明真坏了，不再死循环。
  *
  * App.tsx 的 AdminApp 壳与各后台子页共用这一份。
+ *
+ * 波 P93：catch 逻辑提取成 chunkLoader（可单测——node 环境 stub window），
+ * lazyPage 只是它的 lazy() 包装。
  */
-const CHUNK_RELOAD_KEY = "apexnexus-chunk-reloaded";
+export const CHUNK_RELOAD_KEY = "apexnexus-chunk-reloaded";
 
-export function lazyPage(loader: () => Promise<{ default: ComponentType<any> }>) {
-  return lazy(() =>
+/**
+ * 包一层「失败自愈」：chunk 404 时打一次 sessionStorage 标记再整页 reload，
+ * 有标记还失败说明真坏了，直接抛给 Suspense 边界。
+ */
+export function chunkLoader(loader: () => Promise<{ default: ComponentType<any> }>) {
+  return () =>
     loader().catch((err: unknown) => {
       if (typeof window !== "undefined" && !window.sessionStorage.getItem(CHUNK_RELOAD_KEY)) {
         window.sessionStorage.setItem(CHUNK_RELOAD_KEY, "1");
         window.location.reload();
       }
       throw err;
-    }),
-  );
+    });
+}
+
+export function lazyPage(loader: () => Promise<{ default: ComponentType<any> }>) {
+  return lazy(chunkLoader(loader));
 }

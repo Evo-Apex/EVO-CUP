@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.3 — lazy-page 可测化（2026-12-25）
+
+- chunkLoader 提取导出，lazyPage 变一行包装。
+- 5 断言：直通/首次失败打标记+reload/死循环门/无 window 不炸/键名。
+- 前端单测 109 → 114 断言，13 文件。
+
 ## v35.16.2 — queryClient 单测（2026-12-25）
 
 - retry 决策函数五连 + retryDelay 指数退避 + 默认值契约 + 单例。
