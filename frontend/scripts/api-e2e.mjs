@@ -807,8 +807,10 @@ async function main() {
   await call("PATCH", `/admin/teams/${teamDId}`, { verifyStatus: "approved" }, adminToken);
 
   await call("PATCH", "/me", { openToTransfer: true }, tokenB);
-  const pool = await call("GET", "/transfers/pool?q=" + encodeURIComponent(playerB), undefined, tokenD);
-  check("自由选手市场可搜到", (pool.data?.data?.items ?? []).some((item) => item.userId === userBId), true);
+  // 波 P104 市场分离：B 有队且开了转会开关，落在「转会邀请」市场（mode=invite），
+  // 不再混在自由选手市场（free=纯无队）里。
+  const pool = await call("GET", "/transfers/pool?mode=invite&q=" + encodeURIComponent(playerB), undefined, tokenD);
+  check("转会邀请市场可搜到（有队+开放转会）", (pool.data?.data?.items ?? []).some((item) => item.userId === userBId), true);
   const offer = await call("POST", "/transfers/offers", { userId: userBId, message: "来我们队" }, tokenD);
   check("发起转会邀请", offer.status, 201);
   const inbox = await call("GET", "/me/transfers", undefined, tokenB);
