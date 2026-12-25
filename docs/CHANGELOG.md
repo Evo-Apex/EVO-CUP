@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.17.1 — 更新页排程保存 404（2026-12-25）
+
+- Update.tsx scheduleMutation POST→PUT：后端 P50 注册的是 PUT /admin/update/schedule，POST 无路由 404。
+- 同页六路由方法全量对表核对。
+
 ## v35.17.0 — 生产后台无限崩溃 hotfix + teams limit（2026-12-25）
 
 - 🔥 后台崩溃 hotfix：favorites-top 空表 nil slice → JSON null → `data?.items.length` 炸穿 AdminApp 壳（生产 /admin 多页无限 RENDER/ERROR）。后端 make([]) + 前端 5 处 `?? []`/`?.` guard（Dashboard/Lists/ShopAdmin/EpAdmin/Backup）。

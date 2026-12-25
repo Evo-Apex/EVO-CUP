@@ -617,7 +617,9 @@ export default function Update() {
   });
   const scheduleMutation = useMutation({
     mutationFn: (body: { enabled: boolean; time: string; confirmMigration: boolean }) =>
-      api.post<{ data?: unknown }>("/admin/update/schedule", body),
+      // 波 P101：后端注册的是 PUT /admin/update/schedule（router.go P50），
+      // 这里原来写 POST——gin 无此路由直接 404「保存排程请求失败」。
+      api.put<{ data?: unknown }>("/admin/update/schedule", body),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: qk.admin("update-schedule") });
       toast.success("自动更新排程已保存");
