@@ -57,7 +57,16 @@ function ResultRow({ result }: { result: MatchResultView }) {
   );
 }
 
-export function MatchFeed({ matches, className }: { matches: MatchView[]; className?: string }) {
+export function MatchFeed({
+  matches,
+  className,
+  onPlayerClick,
+}: {
+  matches: MatchView[];
+  className?: string;
+  /** 波 P91：传奇 chip 点开选手卡片。 */
+  onPlayerClick?: (userId: string) => void;
+}) {
   const [descending, setDescending] = useState(true);
 
   const ordered = [...matches].sort((a, b) =>
@@ -135,7 +144,7 @@ export function MatchFeed({ matches, className }: { matches: MatchView[]; classN
                       ))}
                     </ul>
                     {/* 波 P90：录过传奇的局在成绩下面带图例（没录不渲染）。 */}
-                    <MatchLegendPicks match={match} teamNames={teamNameById} />
+                    <MatchLegendPicks match={match} teamNames={teamNameById} onPlayerClick={onPlayerClick} />
                   </>
                 )}
               </Card>

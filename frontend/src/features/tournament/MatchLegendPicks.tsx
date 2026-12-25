@@ -10,10 +10,13 @@ export function MatchLegendPicks({
   match,
   teamNames,
   className,
+  onPlayerClick,
 }: {
   match: MatchView;
   teamNames: Record<string, string>;
   className?: string;
+  /** 波 P91：chip 点开展示选手卡片（调用方挂 usePlayerCardDialog）。 */
+  onPlayerClick?: (userId: string) => void;
 }) {
   const { data, isError } = useQuery({
     queryKey: qk.matchLegends(match.id),
@@ -40,12 +43,8 @@ export function MatchLegendPicks({
           </span>
           {g.picks.map((p) => {
             const legend = byKey.get(p.legend);
-            return (
-              <span
-                key={p.userId}
-                className="flex items-center gap-1 border border-line/60 bg-white/[0.03] px-1.5 py-0.5"
-                title={legend?.name ?? p.legend}
-              >
+            const chipInner = (
+              <>
                 {legend?.icon ? (
                   <img
                     src={`/assets/legends/${legend.icon}`}
@@ -55,6 +54,25 @@ export function MatchLegendPicks({
                   />
                 ) : null}
                 <span className="font-mono text-[11px] text-ink">{legend?.name ?? p.legend}</span>
+              </>
+            );
+            const chipClass = cn(
+              "flex items-center gap-1 border border-line/60 bg-white/[0.03] px-1.5 py-0.5",
+              onPlayerClick && "transition-colors hover:border-ion/50",
+            );
+            return onPlayerClick ? (
+              <button
+                key={p.userId}
+                type="button"
+                onClick={() => onPlayerClick(p.userId)}
+                className={chipClass}
+                title={`${legend?.name ?? p.legend} · 查看选手卡片`}
+              >
+                {chipInner}
+              </button>
+            ) : (
+              <span key={p.userId} className={chipClass} title={legend?.name ?? p.legend}>
+                {chipInner}
               </span>
             );
           })}

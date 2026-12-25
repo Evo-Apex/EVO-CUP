@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.1 — 传奇 chip 点开选手卡片（2026-12-25）
+
+- MatchLegendPicks chip 变 button，点开 PlayerCardDialog。
+- TournamentDetail 挂 usePlayerCardDialog，赛程卡/战绩流水共用。
+
 ## v35.16.0 — MatchFeed 也吃传奇（2026-12-25）
 
 - MatchLegendPicks 提取为共享组件，赛程卡与对局战绩流水共用。

@@ -47,6 +47,8 @@ import SpectatorPanel from "@/features/spectator/SpectatorPanel";
 import CaptainScoringPanel from "@/features/tournament/CaptainScoringPanel";
 import MatchFeed from "@/features/tournament/MatchFeed";
 import MatchSchedule from "@/features/tournament/MatchSchedule";
+import { PlayerCardDialog } from "@/features/player/PlayerCardDialog";
+import { usePlayerCardDialog } from "@/features/player/usePlayerCard";
 import RegistrationList from "@/features/tournament/RegistrationList";
 import RegistrationPanel from "@/features/tournament/RegistrationPanel";
 import { CaptainQqGroup } from "@/features/tournament/CaptainQqGroup";
@@ -239,6 +241,9 @@ export default function TournamentDetail() {
    */
   const queryClient = useQueryClient();
   const me = useAuthStore((state) => state.user);
+
+  // 波 P91：赛程卡 / 战绩流水的传奇 chip 点开选手卡片。
+  const playerCard = usePlayerCardDialog();
 
   // 波 P39 收藏：乐观更新详情缓存，失败回滚 + toast；settled 再失效一次
   // 拿后端权威计数（favoriteCount 是后端算的，本地只推 ±1 的即时反馈）。
@@ -725,7 +730,7 @@ export default function TournamentDetail() {
                   }
                 />
               ) : (
-                <MatchFeed matches={matches} />
+                <MatchFeed matches={matches} onPlayerClick={playerCard.openPlayer} />
               )}
             </TabsContent>
 
@@ -743,7 +748,7 @@ export default function TournamentDetail() {
                   }
                 />
               ) : (
-                <MatchSchedule matches={matches} />
+                <MatchSchedule matches={matches} onPlayerClick={playerCard.openPlayer} />
               )}
             </TabsContent>
 
@@ -1008,6 +1013,9 @@ export default function TournamentDetail() {
           </Card>
         </aside>
       </div>
+
+      {/* 波 P91：选手卡片弹窗（传奇 chip 入口）。 */}
+      <PlayerCardDialog {...playerCard.dialogProps} />
     </div>
   );
 }

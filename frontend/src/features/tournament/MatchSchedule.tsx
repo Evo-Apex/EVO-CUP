@@ -31,7 +31,16 @@ function placementAccent(placement: number): string {
   return "text-muted";
 }
 
-export function MatchSchedule({ matches, className }: { matches: MatchView[]; className?: string }) {
+export function MatchSchedule({
+  matches,
+  className,
+  onPlayerClick,
+}: {
+  matches: MatchView[];
+  className?: string;
+  /** 波 P91：传奇 chip 点开选手卡片。 */
+  onPlayerClick?: (userId: string) => void;
+}) {
   const total = matches.length;
   const completed = matches.filter((m) => m.status === "completed").length;
   const live = matches.filter((m) => m.status === "live").length;
@@ -182,7 +191,9 @@ export function MatchSchedule({ matches, className }: { matches: MatchView[]; cl
                 ) : null}
 
                 {/* 波 P89：展开面板里的传奇选择（没录就不渲染）。 */}
-                {isOpen ? <MatchLegendPicks match={match} teamNames={teamNameById} /> : null}
+                {isOpen ? (
+                  <MatchLegendPicks match={match} teamNames={teamNameById} onPlayerClick={onPlayerClick} />
+                ) : null}
 
                 {orderedResults.length === 0 ? (
                   <p className="px-3.5 py-6 text-center text-xs leading-relaxed text-muted">
