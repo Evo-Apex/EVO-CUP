@@ -1011,6 +1011,9 @@ export interface MercenaryMarketRow {
   teams: number;
   avatarUrl?: string;
   bio?: string;
+  /** 波 P105：市场不再排除有队的人，带上当前所属战队（自由身为空）。 */
+  teamId?: string;
+  teamName?: string;
 }
 
 /** 后台批量删除可操作资源（v24 扩到报名/资讯/反馈）。 */

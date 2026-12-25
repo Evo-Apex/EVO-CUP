@@ -348,7 +348,11 @@ func (s *Service) MercenaryCandidates(actor *model.User, teamID, q string, limit
 	return out, int(total), nil
 }
 
-// MercenaryMarketView 是佣兵市场的一行：打开了「可接雇佣兵」且当前没有所属战队的选手。
+// MercenaryMarketView 是佣兵市场的一行：打开了「可接雇佣兵」的活跃账号。
+//
+// 波 P105：不再排除有队的人——有战队的选手也能被雇（队长候选列表
+// MercenaryCandidates 一直允许邀别队的人，只是市场橱窗窄）。TeamID/TeamName
+// 带上当前所属战队，队长一眼看出挖的是谁队里的人。
 type MercenaryMarketView struct {
 	UserID        string  `json:"userId"`
 	Username      string  `json:"username"`
@@ -359,6 +363,8 @@ type MercenaryMarketView struct {
 	Teams         int     `json:"teams"`
 	AvatarURL     string  `json:"avatarUrl"`
 	Bio           string  `json:"bio"`
+	TeamID        string  `json:"teamId,omitempty"`
+	TeamName      string  `json:"teamName,omitempty"`
 }
 
 // MercenaryMarket 列佣兵市场：mercenary_available 打开、不在任何战队队员表里的活跃账号。
@@ -384,7 +390,6 @@ func (s *Service) MercenaryMarket(q string, limit, offset int) ([]*MercenaryMark
 	}
 	scope := s.DB.Model(&model.User{}).
 		Where("mercenary_available = ?", true).
-		Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).Select("user_id")).
 		Where("status = ?", "active")
 	if keyword := strings.TrimSpace(q); keyword != "" {
 		like := "%" + keyword + "%"
@@ -396,7 +401,6 @@ func (s *Service) MercenaryMarket(q string, limit, offset int) ([]*MercenaryMark
 	}
 	query := s.DB.Model(&model.User{}).
 		Where("mercenary_available = ?", true).
-		Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).Select("user_id")).
 		Where("status = ?", "active")
 	if keyword := strings.TrimSpace(q); keyword != "" {
 		like := "%" + keyword + "%"
@@ -411,6 +415,7 @@ func (s *Service) MercenaryMarket(q string, limit, offset int) ([]*MercenaryMark
 		ids = append(ids, users[i].ID)
 	}
 	teams := map[string]int{}
+	memberTeams := map[string]*model.Team{}
 	if len(ids) > 0 {
 		var counts []struct {
 			UserID string
@@ -425,12 +430,18 @@ func (s *Service) MercenaryMarket(q string, limit, offset int) ([]*MercenaryMark
 		for _, row := range counts {
 			teams[row.UserID] = row.N
 		}
+		// 波 P105：市场不再排除有队的人，批量带出当前所属战队给前端展示。
+		mts, mErr := s.teamByUserIDs(ids)
+		if mErr != nil {
+			return nil, 0, mErr
+		}
+		memberTeams = mts
 	}
 	out := make([]*MercenaryMarketView, 0, len(users))
 	for i := range users {
 		user := &users[i]
 		elo, _ := playerEloSnapshot(user)
-		out = append(out, &MercenaryMarketView{
+		view := &MercenaryMarketView{
 			UserID:        user.ID,
 			Username:      user.Username,
 			Nickname:      user.Nickname,
@@ -440,18 +451,23 @@ func (s *Service) MercenaryMarket(q string, limit, offset int) ([]*MercenaryMark
 			Teams:         teams[user.ID],
 			AvatarURL:     user.AvatarURL,
 			Bio:           user.Bio,
-		})
+		}
+		if team := memberTeams[user.ID]; team != nil {
+			view.TeamID = team.ID
+			view.TeamName = team.Name
+		}
+		out = append(out, view)
 	}
 	return out, int(total), nil
 }
 
 // MercenaryOpenCount 是佣兵市场的开放人数：用户管理顶部数据栏用，
-// 口径和 MercenaryMarket 完全一致（可接佣兵 + 无战队 + 活跃）。
+// 口径和 MercenaryMarket 完全一致（可接佣兵 + 活跃；波 P105 起含有队的人，
+// 与市场总数对得上）。
 func (s *Service) MercenaryOpenCount() (int64, error) {
 	var n int64
 	err := s.DB.Model(&model.User{}).
 		Where("mercenary_available = ?", true).
-		Where("id NOT IN (?)", s.DB.Model(&model.TeamMember{}).Select("user_id")).
 		Where("status = ?", "active").
 		Count(&n).Error
 	return n, err

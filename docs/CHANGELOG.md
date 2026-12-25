@@ -1,4 +1,12 @@
 # ApexNexus 更新记录
+## v35.17.7 — 波 P105：佣兵市场接纳有队选手——橱窗与候选口径对齐（2026-12-25）
+
+用户反馈有队伍的人在佣兵市场不显示。审计：邀请流程本来就通（候选列表只排自己队），是市场橱窗 `NOT IN (team_members)` 太窄。拆掉，卡片标明当前战队。
+
+- **后端**：MercenaryMarket 拆两处 NOT IN + View 加 TeamID/TeamName + teamByUserIDs 补队；MercenaryOpenCount 同步（看板计数对齐）。
+- **前端**：MercenaryMarketRow 加 teamId?/teamName?；merc 卡片加「当前战队」列；三分支文案更新。
+- **冲突面**：checkRosterNotTaken 三处调用已双向拦（同场比赛两队 roster 同人 → Conflict）；佣兵每队最多 2 名、一人最多 3 队——审计确认无需修。
+
 ## v35.17.6 — 波 P104：招募大厅市场分离——自由人纯无队 + 转会邀请新 tab（2026-12-25）
 
 爸爸定调：自由人市场混进了有战队的人（buildScope 是 `open_to_transfer OR 无队` 一锅烩）。拆两路：自由人市场只看无队的，有队且开了「接受转会」的挪进新 tab「转会邀请」供队长挖角。

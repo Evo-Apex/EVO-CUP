@@ -645,10 +645,10 @@ export default function Transfers() {
 
             <p className="border border-line/80 bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-muted">
               {captainTeam
-                ? `以队长 ${captainTeam.name} 的身份邀请：对方同意后成为本队佣兵，报名最多算 2 人进人数，一人最多 3 支战队。`
+                ? `以队长 ${captainTeam.name} 的身份邀请：对方同意后成为本队佣兵，报名最多算 2 人进人数，一人最多 3 支战队。有战队的选手也能被雇——同一场比赛两队都报名了同一个人时，报名查重会拦下后报的那边。`
                 : token
-                  ? "佣兵市场列打开「可接雇佣兵」且没有战队的选手；队长点卡片上的邀请，对方同意后成为本队佣兵（报名最多算 2 人，一人最多 3 支战队）。"
-                  : "佣兵市场列出打开「可接雇佣兵」且没有战队的选手；登录后浏览，队长可直接在卡片上邀请。"}
+                  ? "佣兵市场列出打开「可接雇佣兵」的选手——有战队的也能被雇；队长点卡片上的邀请，对方同意后成为本队佣兵（报名最多算 2 人，一人最多 3 支战队）。"
+                  : "佣兵市场列出打开「可接雇佣兵」的选手（有战队的也在，卡片标明当前战队）；登录后浏览，队长可直接在卡片上邀请。"}
             </p>
 
             {mercQuery.isLoading ? (
@@ -700,6 +700,18 @@ export default function Transfers() {
                             </span>
                           </div>
                         </div>
+                      </div>
+
+                      {/* 波 P105：有队的人也在市场里，标明当前战队让队长知道挖的是谁队里的人。 */}
+                      <div className="font-mono text-[12px] text-muted">
+                        当前战队：
+                        {row.teamId ? (
+                          <Link to={`/teams/${row.teamId}`} className="text-ink hover:text-ember">
+                            {row.teamName || "查看战队"}
+                          </Link>
+                        ) : (
+                          <span>自由身</span>
+                        )}
                       </div>
 
                       {row.bio && row.bio.trim() ? (
