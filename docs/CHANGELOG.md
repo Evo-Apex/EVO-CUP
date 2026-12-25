@@ -5,6 +5,11 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.2 — queryClient 单测（2026-12-25）
+
+- retry 决策函数五连 + retryDelay 指数退避 + 默认值契约 + 单例。
+- 前端单测 97 → 109 断言，12 文件。
+
 ## v35.16.1 — 传奇 chip 点开选手卡片（2026-12-25）
 
 - MatchLegendPicks chip 变 button，点开 PlayerCardDialog。
