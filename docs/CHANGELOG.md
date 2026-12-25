@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.5 — 录分面板移动端体检（2026-12-25）
+
+- 真 bug：公开 detail 的 registrations 被 published 闸藏掉，创建者记分台「待录 0 队」。
+- 创建者走 /organizer/registrations 补全量名单。
+- 390px 体检：录入行 32px 触摸目标 + 双态零溢出。
+
 ## v35.16.4 — 赛程移动端体检（2026-12-25）
 
 - 390px 四态探针零横向溢出。

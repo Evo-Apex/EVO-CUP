@@ -64,6 +64,7 @@ import { useAuthStore } from "@/store/auth";
 import { toast } from "sonner";
 import type {
   MatchView,
+  RegistrationView,
   StandingsView,
   TournamentDetailResponse,
   TournamentView,
@@ -242,6 +243,26 @@ export default function TournamentDetail() {
   const queryClient = useQueryClient();
   const me = useAuthStore((state) => state.user);
 
+  /**
+   * 波 P95：创建者记分台的报名名单。
+   * 公开 detail 内嵌的 registrations 被 published 闸藏掉（items:null、count 照给），
+   * 记分台会拿空列表显示「待录 0 队」；organizer 端点回完整 admin 视图（带 team）。
+   * enabled 内联算创建者条件——hook 必须落在 isLoading 早退之前，不能依赖 isCaptainHost。
+   */
+  const orgRegistrationsQuery = useQuery({
+    queryKey: ["tournament", tournamentId, "registrations", "organizer"] as const,
+    queryFn: () =>
+      api.get<{ items: RegistrationView[] }>(
+        `/organizer/registrations?tournamentId=${encodeURIComponent(tournamentId)}`,
+      ),
+    enabled:
+      tournamentId.length > 0 &&
+      !!me &&
+      !!detailQuery.data?.tournament &&
+      detailQuery.data.tournament.createdBy === me.id &&
+      (detailQuery.data.tournament.mode === "casual" || detailQuery.data.tournament.mode === "arena"),
+  });
+
   // 波 P91：赛程卡 / 战绩流水的传奇 chip 点开选手卡片。
   const playerCard = usePlayerCardDialog();
 
@@ -356,6 +377,8 @@ export default function TournamentDetail() {
   // 赛事品牌：挂了专门品牌（evo-cup）的赛事，SEO 与主办方名用专门档案。
   const brand = brandById(tournament.brand);
   const registrationList = registrations ?? [];
+  // 波 P95：创建者看 organizer 全量名单，其他人（或查询没跑）退回公开名单。
+  const scoringRegistrations = orgRegistrationsQuery.data?.items ?? registrationList;
   const standings = standingsQuery.data ?? null;
   const matches = matchesQuery.data?.items ?? [];
   const mercenaryRows = mercenaryQuery.data?.items ?? [];
@@ -651,7 +674,7 @@ export default function TournamentDetail() {
           {isCaptainHost ? (
             <CaptainScoringPanel
               tournament={tournament}
-              registrations={registrationList}
+              registrations={scoringRegistrations}
               matches={matches}
               onChanged={refreshCaptainViews}
             />
