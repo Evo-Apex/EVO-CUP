@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.5 — battery 基线落盘（2026-12-25）
+
+- baseline.json 住 tools/loadtest/（随代码提交），.tmp 旧位置只读回落。
+- loadtest.yml gate 步判定前剥基线——CI 打生产，本地基线必噪声。
+- 本地全链路基线落盘：10 场景零错双门 PASS（health 13.8k rps、SSE 50/50、bcrypt 452 rps）。
+
 ## v35.15.4 — 赛程粘性进度条（2026-12-25）
 
 - 进度卡滚出视口后顶部 sticky 迷你条接管（已录 N/M + 进度线 + 百分比）。

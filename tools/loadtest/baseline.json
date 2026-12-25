@@ -1,0 +1,242 @@
+[
+  {
+    "name": "api-health",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1798158988,
+    "t1": 1798159018,
+    "rps": 13797.1,
+    "total": 413853,
+    "latencyMean": 21.97,
+    "p50": 24,
+    "p90": 30,
+    "p97_5": null,
+    "p99": 44,
+    "max": 102,
+    "throughputKBs": 9682.7,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 413853
+      }
+    }
+  },
+  {
+    "name": "api-tournaments-list",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1798159023,
+    "t1": 1798159053,
+    "rps": 2976.9,
+    "total": 89291,
+    "latencyMean": 66.67,
+    "p50": 70,
+    "p90": 84,
+    "p97_5": null,
+    "p99": 111,
+    "max": 248,
+    "throughputKBs": 183411.2,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 89291
+      }
+    }
+  },
+  {
+    "name": "api-login-bcrypt",
+    "conns": 50,
+    "method": "POST",
+    "t0": 1798159220,
+    "t1": 1798159251,
+    "rps": 452.7,
+    "total": 13581,
+    "latencyMean": 109.76,
+    "p50": 84,
+    "p90": 210,
+    "p97_5": null,
+    "p99": 391,
+    "max": 882,
+    "throughputKBs": 675.4,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 13581
+      }
+    }
+  },
+  {
+    "name": "api-sse-stream",
+    "conns": 50,
+    "method": "SSE",
+    "t0": 1798159140,
+    "t1": 1798159180,
+    "rps": 50,
+    "total": 50,
+    "latencyMean": 47.65,
+    "p50": 56.2655,
+    "p90": 64.972,
+    "p97_5": 65.9577,
+    "p99": 66.2399,
+    "max": 66.2399,
+    "throughputKBs": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 50
+      }
+    }
+  },
+  {
+    "name": "api-tournament-detail",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1798159059,
+    "t1": 1798159089,
+    "rps": 12576,
+    "total": 377261,
+    "latencyMean": 22.93,
+    "p50": 18,
+    "p90": 32,
+    "p97_5": null,
+    "p99": 63,
+    "max": 166,
+    "throughputKBs": 23713.1,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 377261
+      }
+    }
+  },
+  {
+    "name": "api-points-standings",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1798159094,
+    "t1": 1798159125,
+    "rps": 10130.4,
+    "total": 303883,
+    "latencyMean": 26.22,
+    "p50": 15,
+    "p90": 30,
+    "p97_5": null,
+    "p99": 67,
+    "max": 882,
+    "throughputKBs": 9140.6,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 303883
+      }
+    }
+  },
+  {
+    "name": "api-auth-me",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1798159185,
+    "t1": 1798159215,
+    "rps": 12339.7,
+    "total": 370178,
+    "latencyMean": 23.24,
+    "p50": 20,
+    "p90": 41,
+    "p97_5": null,
+    "p99": 71,
+    "max": 163,
+    "throughputKBs": 14857.6,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 370178
+      }
+    }
+  },
+  {
+    "name": "api-feedback-write",
+    "conns": 50,
+    "method": "POST",
+    "t0": 1798159256,
+    "t1": 1798159286,
+    "rps": 3213.1,
+    "total": 96377,
+    "latencyMean": 23.76,
+    "p50": 18,
+    "p90": 49,
+    "p97_5": null,
+    "p99": 86,
+    "max": 295,
+    "throughputKBs": 3142.8,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "201": {
+        "count": 96377
+      }
+    }
+  },
+  {
+    "name": "web-index-html",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1798159291,
+    "t1": 1798159322,
+    "rps": 13096.8,
+    "total": 392900,
+    "latencyMean": 22.38,
+    "p50": 19,
+    "p90": 32,
+    "p97_5": null,
+    "p99": 37,
+    "max": 104,
+    "throughputKBs": 109862.4,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 392900
+      }
+    }
+  },
+  {
+    "name": "web-static-js",
+    "conns": 200,
+    "method": "GET",
+    "t0": 1798159327,
+    "t1": 1798159357,
+    "rps": 532.6,
+    "total": 15977,
+    "latencyMean": 372.96,
+    "p50": 384,
+    "p90": 439,
+    "p97_5": null,
+    "p99": 480,
+    "max": 555,
+    "throughputKBs": 262400,
+    "errors": 0,
+    "timeouts": 0,
+    "non2xx": 0,
+    "statusDist": {
+      "200": {
+        "count": 15977
+      }
+    }
+  }
+]

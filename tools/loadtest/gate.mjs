@@ -6,6 +6,10 @@
 //   （默认 30%）或 rps 跌超 GATE_REGRESS_RPS_PCT（默认 25%）判回归。
 //   没有 baseline 时门二跳过（首次跑用 --set-baseline 落基线）。
 //
+// 波 P85：基线落盘进 repo——baseline.json 住 tools/loadtest/（随代码提交，
+//   .tmp 清理不再丢基线）；旧位置 .tmp/loadtest/results/baseline.json 保留
+//   只读回落（老工作流不炸）。--set-baseline 写 repo 位置。
+//
 // 用法:
 //   node gate.mjs                 # 全量判定
 //   node gate.mjs login web       # 按名筛选场景
@@ -21,7 +25,9 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.LT_ROOT || path.resolve(DIR, '../..'); // 波 P60：CI 可移植
 const OUTDIR = ROOT + '/.tmp/loadtest/results';
 const BATTERY = OUTDIR + '/battery.json';
-const BASELINE = OUTDIR + '/baseline.json';
+// 波 P85：repo 基线优先，.tmp 旧位置只读回落。
+const BASELINE = ROOT + '/tools/loadtest/baseline.json';
+const LEGACY_BASELINE = OUTDIR + '/baseline.json';
 
 const GATE_P99_MS = Number(process.env.GATE_P99_MS || 800);
 const GATE_P99_BCRYPT = Number(process.env.GATE_P99_BCRYPT || 2500); // bcrypt 登录天生慢
@@ -41,7 +47,9 @@ if (setBaseline) {
     console.error('没有 battery.json——先跑 battery.mjs 或去掉 --set-baseline');
     process.exit(2);
   }
+  // 波 P85：落 repo 位置（随代码提交）；.tmp 旧位置同步一份兼容老习惯。
   copyFileSync(BATTERY, BASELINE);
+  if (existsSync(OUTDIR)) copyFileSync(BATTERY, LEGACY_BASELINE);
   console.log(`基线已落: ${BASELINE}`);
 }
 
@@ -51,8 +59,10 @@ if (!existsSync(BATTERY)) {
 }
 
 const rows = JSON.parse(readFileSync(BATTERY, 'utf8'));
-const baseline = existsSync(BASELINE)
-  ? new Map(JSON.parse(readFileSync(BASELINE, 'utf8')).map((r) => [r.name, r]))
+// 波 P85：repo 基线优先，旧 .tmp 位置回落。
+const baselinePath = existsSync(BASELINE) ? BASELINE : (existsSync(LEGACY_BASELINE) ? LEGACY_BASELINE : null);
+const baseline = baselinePath
+  ? new Map(JSON.parse(readFileSync(baselinePath, 'utf8')).map((r) => [r.name, r]))
   : null;
 
 const picked = filter.length ? rows.filter((r) => filter.some((f) => r.name.includes(f))) : rows;

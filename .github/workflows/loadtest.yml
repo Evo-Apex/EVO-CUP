@@ -78,10 +78,14 @@ jobs:
           LT_CONN_SCALE: ${{ inputs.conn_scale }}
         run: node tools/loadtest/battery.mjs ${{ inputs.scenarios }}
 
-      - name: 双门判定（无 baseline → 回归门自动跳过，只跑绝对门）
+      - name: 双门判定（波 P85：剥掉 repo 基线——CI 打目标栈，本地基线对比必噪声）
         env:
           GATE_TOLERATE_STATUS: ${{ inputs.tolerate_status }}
-        run: node tools/loadtest/gate.mjs ${{ inputs.scenarios }}
+        run: |
+          # 波 P85：baseline.json 落盘进 repo 后 CI checkout 也带着它——
+          # 本地栈基线 vs 生产数字必然「回归」，判定前剥掉，回归门只在同栈同机有意义（P55 纪律）。
+          rm -f tools/loadtest/baseline.json .tmp/loadtest/results/baseline.json
+          node tools/loadtest/gate.mjs ${{ inputs.scenarios }}
 
       - name: 503 取证（capture503=true 时：持续洪水 + curl 抓 503 尸体）
         if: inputs.capture503 == 'true'
