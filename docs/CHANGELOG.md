@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.7 — vitest 第六扩（2026-12-25）
+
+- image-compress.test.ts：exceedsLimit 闸口 + compressForUpload 回落链（5 断言）。
+- skinIcon.test.ts：页签图标资产契约——路径指向真实文件（3 断言）。
+- 前端单测 89 → 97 断言，11 文件。
+
 ## v35.15.6 — CI actions 全升 v5（2026-12-25）
 
 - checkout@v4→v5 ×3 + setup-node@v4→v5 ×3（dco/loadtest/release）。
