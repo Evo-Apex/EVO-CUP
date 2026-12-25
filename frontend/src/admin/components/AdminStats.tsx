@@ -20,7 +20,7 @@ export function StatCard({
   tone,
 }: {
   label: string;
-  value: number;
+  value: number | string;
   tone?: "warning" | "ember";
 }) {
   return (
@@ -145,7 +145,7 @@ function StatsStrip({ tournamentId, className }: { tournamentId?: string; classN
       <StatCard label="对局" value={s?.matches ?? 0} tone="ember" />
       <StatCard label="总击杀" value={s?.kills ?? 0} />
       <StatCard label="总积分" value={s?.points ?? 0} />
-      <StatCard label="ELO 均分" value={Math.round(s?.avgElo ?? 0)} tone="warning" />
+      <StatCard label="ELO 均分" value={(s?.avgElo ?? 0) > 0 ? Math.round(s?.avgElo ?? 0) : "——"} tone="warning" />
       <StatCard label="佣兵市场开放" value={adminStatsQuery.data?.mercenaryOpen ?? 0} tone="ember" />
     </div>
   );

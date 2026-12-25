@@ -437,7 +437,7 @@ function TeamsView({ selected }: { selected: string }) {
                   {row.bestPlacement > 0 ? `#${row.bestPlacement}` : "——"}
                 </TD>
                 <TD className="text-right font-mono text-[12px] tabular-nums text-ink">
-                  {Math.round(row.avgElo)}
+                  {row.avgElo > 0 ? Math.round(row.avgElo) : "——"}
                 </TD>
                 <TD className="text-right whitespace-nowrap font-mono text-[12px] tabular-nums text-muted">
                   {row.lastPlayedAt ? formatDateTime(row.lastPlayedAt) : "从未"}

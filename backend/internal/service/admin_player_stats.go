@@ -112,6 +112,9 @@ func (s *Service) AdminPlayerStats(tournamentID, q string, page, limit int, sort
 	rows := make([]AdminPlayerStatRow, 0, len(members))
 	eloSum := 0.0
 	eloN := 0
+	// 波 P112：ELO 均分只算打过 ELO 的人（eloGames>0）——默认 2400 把均分稀释成常量。
+	playedSum := 0.0
+	playedN := 0
 	for _, m := range members {
 		if m.User == nil {
 			continue
@@ -144,6 +147,10 @@ func (s *Service) AdminPlayerStats(tournamentID, q string, page, limit int, sort
 		rows = append(rows, row)
 		eloSum += u.EloRating
 		eloN++
+		if u.EloGames > 0 {
+			playedSum += u.EloRating
+			playedN++
+		}
 	}
 
 	// 3b. 无队用户（自由人）：TeamMember 没覆盖到的也列出来，场次 0 仍可见——
@@ -168,6 +175,10 @@ func (s *Service) AdminPlayerStats(tournamentID, q string, page, limit int, sort
 		})
 		eloSum += u.EloRating
 		eloN++
+		if u.EloGames > 0 {
+			playedSum += u.EloRating
+			playedN++
+		}
 	}
 
 	// 4. 排序：sortKey 参数（points/kills/elo/matches/best，默认 points↓击杀↓ELO↓）。
@@ -220,7 +231,10 @@ func (s *Service) AdminPlayerStats(tournamentID, q string, page, limit int, sort
 		summary.Kills += agg.kills
 		summary.Points += agg.points
 	}
-	if eloN > 0 {
+	if playedN > 0 {
+		// 波 P112：只均打过 ELO 的人——没人打过才回落全员均分。
+		summary.AvgElo = playedSum / float64(playedN)
+	} else if eloN > 0 {
 		summary.AvgElo = eloSum / float64(eloN)
 	}
 
@@ -412,6 +426,9 @@ func (s *Service) AdminTeamStats(tournamentID string) ([]AdminTeamStatRow, error
 	type memberAgg struct {
 		count  int
 		eloSum float64
+		// 波 P112：只均打过 ELO 的成员——默认 2400 把队均分稀释成常量。
+		playedCount int
+		playedSum   float64
 	}
 	memberAggs := make(map[string]*memberAgg, len(teams))
 	var members []model.TeamMember
@@ -427,6 +444,10 @@ func (s *Service) AdminTeamStats(tournamentID string) ([]AdminTeamStatRow, error
 		agg.count++
 		if m.User != nil {
 			agg.eloSum += m.User.EloRating
+			if m.User.EloGames > 0 {
+				agg.playedCount++
+				agg.playedSum += m.User.EloRating
+			}
 		}
 	}
 
@@ -476,7 +497,10 @@ func (s *Service) AdminTeamStats(tournamentID string) ([]AdminTeamStatRow, error
 		}
 		if member != nil {
 			row.Members = member.count
-			if member.count > 0 {
+			// 波 P112：队均 ELO 只均打过 ELO 的成员；全队没人打过才回落全员均分。
+			if member.playedCount > 0 {
+				row.AvgElo = member.playedSum / float64(member.playedCount)
+			} else if member.count > 0 {
 				row.AvgElo = member.eloSum / float64(member.count)
 			}
 		}

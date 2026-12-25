@@ -1,4 +1,13 @@
 # ApexNexus 更新记录
+## v35.17.17 — 波 P112：ELO 均分口径修正——只均打过 ELO 的人（2026-12-26）
+
+爸爸报：选手成绩页 ELO 均分一直 2400。根因：ELO 只有 Overstat 导入才写回，615 人大多停在初始 2400，均分被稀释成常量。
+
+- **summary 口径**：AdminPlayerStats 新增 playedSum/playedN，`eloGames>0` 才计入；没人打过回落全员均分。
+- **队均分口径**：AdminTeamStats memberAgg 加 playedCount/playedSum，队均分同样只均打过的成员。
+- **前端**：StatCard value 扩 string，无人打过分显示「——」；战队 tab avgElo≤0 显示「——」。
+- **验收**：本地 seed 3 人打过 → summary 2400→2456.67 · P89R 2420 / P89B 2530 · 0 成员队「——」。
+
 ## v35.17.16 — 波 P110.5c：队徽导出定稿——后台管理页落点 + 无队徽队跳过（2026-12-26）
 
 爸爸纠正：导出做在**后台管理页** /admin/teams（公开页会泄露名册信息）+ 没设队徽的队跳过防逻辑噪音。

@@ -3,7 +3,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v35.17.16 / 随代码同步（波 P110.5c：队徽导出定稿——后台管理页落点 + 无队徽队跳过） |
+| 文档版本 | v35.17.17 / 随代码同步（波 P112：ELO 均分口径修正——只均打过 ELO 的人，修 2400 常量稀释） |
 | 状态 | 生产运行（evo.apexcup.xyz，v35.5.0）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
@@ -519,6 +519,7 @@ docker compose up -d --build
  129. 队徽一键导出定稿（波 P110.5/P110.5b/P110.5c · v35.17.13–.16）：爸爸原话「在战队页面添加一键导出」——**战队页 = 管理页 /admin/teams**（P110.5b 曾把导出做到公开 /teams 页，回滚：公开页导出会把名册/TAG/人数暴露给任意访客，管理页才是落点）。**实现**（lib/team-logos.ts + admin/pages/Teams.tsx）：①exportTeamLogos——TeamView.logoUrl（同源 /assets/teams/*.svg）→ Image → canvas 512×512 透明 PNG（SVG 等比铺满）→ TAG 大写文件名（非法字符换 _、重名加 -2/-3）→ jszip → team-logos-YYYYMMDD.zip；②**没设队徽的队跳过**（P110.5c 爸爸定：占位卡是噪音）——logoUrl 空或加载失败 → skipped 清单不进 zip，toast 报跳过前 4 支；③入口——PageHeader「导出全部队徽」（/admin/teams?limit=5000 跨页全量）+ BulkSelectionBar「导出队徽」（选中）+ onProgress「导出中 N/M」；④jszip 进 package-lock.json（npm ci 铁律）。**验收**：tsc 0 · vitest 全过 · journey 13/13 · 截图 15 · zip 全量 **14/14**（= DB 14 支有徽队，41 支无徽跳过）· 全 TAG 大写（BH/OC/TR/E9/CF/RL/WL/SB/IL/MU/HG/BL/NO/SF）。
 
 
+ 130. ELO 均分口径修正（波 P112 · v35.17.17）：爸爸在正式服后台报「选手成绩页 ELO 均分一直 2400」。**根因**（prod 实测 615 人 avgElo=2400.35）：ELO 只有 Overstat CSV 导入才会经 elo_replay 写回 user.elo_rating，绝大多数注册玩家停在初始 2400；数据栏「ELO 均分」和战队 tab「ELO 均分」都是 **eloSum/全部人数**——被默认分稀释成常量。个人行的 ELO 本来就有逻辑（2415/2505…），只有均分口径错。**修正**（admin_player_stats.go 两处）：①AdminPlayerStats summary——新增 playedSum/playedN，`eloGames>0` 才进分子分母；没人打过回落全员均分；②AdminTeamStats——memberAgg 加 playedCount/playedSum，队均分同样只均打过的成员，全队没人打过回落全员均分；③前端 AdminStats.tsx StatCard value 扩 `number | string`、无人打过分显示「——」；PlayerStats.tsx 战队 tab avgElo≤0 显示「——」。**验收**：go build/vet/test + tsc 0 + vitest 全过；本地 seed 3 人打过（2530/2310/2530）→ summary 2400→**2456.67**、P89R 2420 / P89B 2530 / 红岸队 0 成员→「——」/ SUB 无分回落 2400；截图 16/16b；prod 部署后 test 账号复验。
 # web  → http://localhost:48773
 # api  → http://localhost:48880/api/health
 ```
