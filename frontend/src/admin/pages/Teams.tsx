@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import {
+  Download,
   ExternalLink,
   ListChecks,
   Loader2,
@@ -31,6 +32,7 @@ import { Field, FieldError, Input, Label, Select, Textarea } from "@/components/
 import { ImageUpload } from "@/components/ui/image-upload";
 import { api, qk } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { exportTeamLogos } from "@/lib/team-logos";
 import { cn } from "@/lib/utils";
 import { Pager } from "@/admin/components/Pager";
 import type { BulkDeleteResult, TeamView, VerifyStatus } from "@/lib/types";
@@ -876,11 +878,15 @@ function BulkSelectionBar({
   count,
   onDelete,
   onReview,
+  onExport,
+  exporting,
   onCancel,
 }: {
   count: number;
   onDelete: () => void;
   onReview?: () => void;
+  onExport: () => void;
+  exporting: boolean;
   onCancel: () => void;
 }) {
   return (
@@ -890,6 +896,10 @@ function BulkSelectionBar({
         已选 <span className="text-ink tabular-nums">{count}</span> 项
       </Meta>
       <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <Button variant="outline" size="sm" onClick={onExport} disabled={exporting}>
+          {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+          导出队徽
+        </Button>
         {onReview ? (
           <Button size="sm" onClick={onReview}>
             <ListChecks className="h-3.5 w-3.5" />
@@ -1215,6 +1225,38 @@ function TeamDirectory({ initialSearch, canReview, review, switchTab }: {
 
   const clearSelection = () => setSelectedIds(new Set());
 
+  // 波 P110.5：队徽一键导出——选中项走批量条，全量走页头按钮；zip 内文件名 = TAG 大写。
+  const [exporting, setExporting] = useState(false);
+  const runExport = async (list: TeamView[]) => {
+    if (list.length === 0) return;
+    setExporting(true);
+    try {
+      const result = await exportTeamLogos(list);
+      if (result.placeholder.length > 0) {
+        toast.success(`已导出 ${result.count} 枚队徽（${result.zip}）`, {
+          description: result.placeholder.length + " 支无队徽/加载失败，已用 TAG 占位卡：" + result.placeholder.slice(0, 4).join("、") + (result.placeholder.length > 4 ? " 等" : ""),
+        });
+      } else {
+        toast.success(`已导出 ${result.count} 枚队徽（${result.zip}）`);
+      }
+    } catch (error) {
+      toast.error("队徽导出失败", { description: (error as Error).message });
+    } finally {
+      setExporting(false);
+    }
+  };
+  // 「导出全部」要跨页全量——后端 limit 上限 5000（P100 clamp），一次拉满。
+  const runExportAll = async () => {
+    setExporting(true);
+    try {
+      const fresh = await api.get<{ items: TeamView[] }>("/admin/teams?limit=5000");
+      await runExport(fresh.items);
+    } catch (error) {
+      toast.error("全量队徽导出失败", { description: (error as Error).message });
+      setExporting(false);
+    }
+  };
+
   const resetFilters = () => {
     setSearch("");
     setKeyword("");
@@ -1238,6 +1280,10 @@ function TeamDirectory({ initialSearch, canReview, review, switchTab }: {
             }} disabled={teamsQuery.isFetching}>
               <RefreshCw className={cn("h-3.5 w-3.5", teamsQuery.isFetching && "animate-spin")} />
               刷新
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void runExportAll()} disabled={exporting || teams.length === 0}>
+              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              导出全部队徽
             </Button>
             {!review && (
               <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
@@ -1548,6 +1594,8 @@ function TeamDirectory({ initialSearch, canReview, review, switchTab }: {
           count={selectedTeams.length}
           onDelete={() => setBulkOpen(true)}
           onReview={review ? () => setReviewTarget(selectedTeams) : undefined}
+          onExport={() => void runExport(selectedTeams)}
+          exporting={exporting}
           onCancel={clearSelection}
         />
       ) : null}
