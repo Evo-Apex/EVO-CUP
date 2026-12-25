@@ -795,7 +795,8 @@ async function stepScoringLoop(page, state) {
   } catch (err) {
     problems.push(String(err.message || err).split("\n")[0]);
   }
-  // 清理：admin 删除靶赛事。
+  // 清理：先取消再删（DELETE 只收 draft/registering；ongoing/cancelled 的靶
+  // PATCH status=cancelled 后 DELETE 仍 409——cancelled 即终态，取消就算清完）。
   if (tid) {
     try {
       const token = await page.evaluate(() => {
@@ -806,6 +807,11 @@ async function stepScoringLoop(page, state) {
         }
       });
       if (token) {
+        await fetch(`${API}/api/admin/tournaments/${tid}`, {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "cancelled" }),
+        });
         await fetch(`${API}/api/admin/tournaments/${tid}`, {
           method: "DELETE",
           headers: { Authorization: `Bearer ${token}` },
