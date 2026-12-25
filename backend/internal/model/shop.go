@@ -75,6 +75,26 @@ type ShopCampaign struct {
 	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
+// ShopAd 站点小广告（波 P111）：散布全站各位置的轻量品牌曝光位——与宣传位
+// （商城首页 hero）不同，小广告是站点级品牌露出。关联品牌做曝光归属与
+// 合约期传播（品牌到期/未开始同步从前台消失，与 ShopCampaign 同构）。
+// Position 开放枚举（sidebar/footer/product_detail/store_top），后端只校验
+// 非空 + 长度，前端 AdSlot 按已知位置取数渲染，新增位置不改表。
+type ShopAd struct {
+	ID        string     `gorm:"size:64;primaryKey" json:"id"`
+	BrandID   string     `gorm:"size:64;index;not null" json:"brandId"`
+	Title     string     `gorm:"size:100;not null" json:"title"`
+	ImageURL  string     `gorm:"size:512;not null" json:"imageUrl"`
+	LinkURL   string     `gorm:"size:512;not null" json:"linkUrl"`
+	Position  string     `gorm:"size:32;not null;index" json:"position"`
+	Sort      int        `gorm:"not null;default:0" json:"sort"`
+	Active    bool       `gorm:"not null" json:"active"`
+	StartsAt  *time.Time `json:"startsAt"`
+	EndsAt    *time.Time `gorm:"check:shop_ad_period,ends_at IS NULL OR starts_at IS NULL OR ends_at > starts_at" json:"endsAt"`
+	CreatedAt time.Time  `json:"-"`
+	UpdatedAt time.Time  `json:"updatedAt"`
+}
+
 const (
 	ShopPhysical = "physical"
 	ShopCodeItem = "code"
@@ -192,5 +212,5 @@ type ShopFrame struct {
 }
 
 func ShopModels() []any {
-	return []any{&ShopBrand{}, &ShopProduct{}, &ShopCampaign{}, &ShopWish{}, &ShopOrder{}, &ShopShipping{}, &ShopCode{}, &ShopRelease{}, &ShopFrame{}, &ShopBrandStatDaily{}}
+	return []any{&ShopBrand{}, &ShopProduct{}, &ShopCampaign{}, &ShopAd{}, &ShopWish{}, &ShopOrder{}, &ShopShipping{}, &ShopCode{}, &ShopRelease{}, &ShopFrame{}, &ShopBrandStatDaily{}}
 }

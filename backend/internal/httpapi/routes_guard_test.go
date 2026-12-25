@@ -28,6 +28,7 @@ var publicWriteRoutes = map[string]bool{
 	"POST /api/feedback":             true,
 	"POST /api/analytics/track":      true,
 	"POST /api/shop/brands/:id/view": true, // 波 P109：曝光 beacon，服务层防脏 id + 日聚合天然限频
+	"POST /api/shop/ads/:id/view": true,    // 波 P111：广告 beacon，计入关联品牌日聚合
 }
 
 func TestAllAdminRoutesRequireLogin(t *testing.T) {

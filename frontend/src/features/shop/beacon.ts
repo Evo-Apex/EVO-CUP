@@ -13,3 +13,17 @@ export function brandBeacon(brandId: string | undefined, kind: "view" | "click")
     keepalive: true,
   }).catch(() => {});
 }
+
+/**
+ * 波 P111：广告曝光 beacon——POST /api/shop/ads/:id/view，服务层查广告
+ * 归属品牌后计入同一张 shop_brand_stat_dailies（品牌方看品牌总量）。
+ */
+export function adBeacon(adId: string | undefined, kind: "view" | "click") {
+  if (!adId) return;
+  void fetch("/api/shop/ads/" + encodeURIComponent(adId) + "/view", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind }),
+    keepalive: true,
+  }).catch(() => {});
+}

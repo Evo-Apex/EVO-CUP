@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { AdSlot } from "@/features/shop/AdSlot";
 import {
   ArrowLeft,
   BarChart3,
@@ -332,6 +333,10 @@ function SidebarNav({
           </div>
         </div>
       ))}
+      {/* 波 P111：管理侧边栏小广告——导航组之后、权限提示之前。 */}
+      <div className="px-3 py-2">
+        <AdSlot position="sidebar" compact />
+      </div>
       {/* 权限窗口提示：SidebarNav 只在 AdminApp 的登录分支里渲染（token+user 已过闸），
           所以 perms === null 就是「/api/me/permissions 还在路上」——侧栏此时默认收起
           权限条目，底部留一行极轻的读数提示，回包即消失，免得像坏掉一样一片空白。 */}

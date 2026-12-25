@@ -20,8 +20,9 @@ func TestShopRoutesPrivate(t *testing.T) {
 	checked := 0
 	for _, route := range engine.Routes() {
 		// 波 P109：/shop/brands/:id/view 是公开 beacon（fire-and-forget 曝光计数），
-		// 和 /shop、/shop/frame 一样不要求登录态。
-		if route.Path == "/api/shop" || route.Path == "/api/shop/frame/:userId" || route.Path == "/api/shop/brands/:id/view" || (!strings.HasPrefix(route.Path, "/api/shop/") && !strings.HasPrefix(route.Path, "/api/admin/shop")) {
+		// 和 /shop、/shop/frame 一样不要求登录态。波 P111：/shop/ads 公开读位 +
+		// /shop/ads/:id/view 公开 beacon，同样免登录。
+		if route.Path == "/api/shop" || route.Path == "/api/shop/frame/:userId" || route.Path == "/api/shop/brands/:id/view" || route.Path == "/api/shop/ads" || route.Path == "/api/shop/ads/:id/view" || (!strings.HasPrefix(route.Path, "/api/shop/") && !strings.HasPrefix(route.Path, "/api/admin/shop")) {
 			continue
 		}
 		rec := httptest.NewRecorder()

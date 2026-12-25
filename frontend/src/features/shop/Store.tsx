@@ -23,6 +23,7 @@ import { demoShop, missed, useStorefront, type Storefront } from "./data";
 import { Price, Empty } from "./elements";
 import { CatalogView, BrandPage } from "./Catalog";
 import { Showcase } from "./Showcase";
+import { AdSlot } from "./AdSlot";
 import { Details } from "./Details";
 import { Exchange, type ExchangeTarget } from "./Exchange";
 import { Orders, Wallet, Wishlist } from "./Personal";
@@ -194,6 +195,8 @@ function StoreView() {
       return s.products.length || s.campaigns.length ? (
         <>
           <Showcase s={s} selected={featured} setSelected={setFeatured} />
+          {/* 波 P111：商城顶部小广告——轮播与商品网格之间。 */}
+          <AdSlot position="store_top" />
           {s.products.length > 0 && <CatalogView s={s} />}
         </>
       ) : (
@@ -242,6 +245,10 @@ function StoreView() {
           </button>
         )}
         {content()}
+        {/* 波 P111：站点页脚小广告——内容区之后。 */}
+        <div className="px-1 pb-6">
+          <AdSlot position="footer" />
+        </div>
         {target && <Exchange s={s} target={target} close={() => act(undefined)} />}
       </div>
     </MotionConfig>

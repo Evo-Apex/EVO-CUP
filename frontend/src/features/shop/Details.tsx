@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, ArrowUpRight, Bell, Clock3, PackageCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Gallery } from "./Gallery";
+import { AdSlot } from "./AdSlot";
 import { awaiting, canQueue, dateOf, ep, missed, useDeadline, type Storefront } from "./data";
 import { BrandMark, Price, ProductProgress, stockText, WishButton } from "./elements";
 import type { ExchangeTarget } from "./Exchange";
@@ -175,6 +176,8 @@ export function Details({ s, item, act }: { s: Storefront; item: ShopProduct; ac
             )}
           </div>
         </div>
+        {/* 波 P111：商品详情侧栏小广告——规格区之后。 */}
+        <AdSlot position="product_detail" compact />
       </div>
       {item.detailUrl && (
         <img

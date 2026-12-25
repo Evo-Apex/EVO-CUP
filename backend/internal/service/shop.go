@@ -23,6 +23,8 @@ type ShopCatalog struct {
 	Brands    []model.ShopBrand    `json:"brands"`
 	Products  []ShopProductView    `json:"products"`
 	Campaigns []model.ShopCampaign `json:"campaigns"`
+	// Ads 站点小广告（波 P111）：按 position 平铺，前端 AdSlot 按位置取数。
+	Ads []model.ShopAd `json:"ads"`
 }
 
 type ShopOrderView struct {
@@ -110,6 +112,12 @@ func readShopCatalog(db *gorm.DB, includeHidden bool, out *ShopCatalog) error {
 	}
 	campaigns, err := shopCampaigns(db, includeHidden, shopNow())
 	out.Campaigns = campaigns
+	if err != nil {
+		return err
+	}
+	// 波 P111：小广告注入——公开侧带品牌合约期传播，admin 侧全量。
+	ads, err := shopAds(db, includeHidden, shopNow(), "")
+	out.Ads = ads
 	return err
 }
 

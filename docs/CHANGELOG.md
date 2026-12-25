@@ -1,4 +1,14 @@
 # ApexNexus 更新记录
+## v35.17.14 — 波 P111：站点小广告（2026-12-26）
+
+设计文档落地：品牌方买的小广告位，散布商城顶部/商品详情/站脚/管理侧栏，曝光计入品牌日聚合。
+
+- **ShopAd**：position 开放枚举（后端只校验长度，前端按位置渲染，新增位置不改表）+ 品牌合约期传播（与宣传位同构）。
+- **API**：公开 GET /shop/ads?position= + POST /shop/ads/:id/view beacon；admin PUT/DELETE /ads/:id；守卫双清单同步。
+- **AdSlot**：四处 placement，60s staleTime，无数据不渲染，曝光/点击 beacon 复用品牌日聚合。
+- **BrandHall**：第 3 tab「小广告」——列表 + 编辑器 + 启停/删除。
+- **验收**：go test 全过 · tsc 0 · vitest 124/124 · curl ads/beacon/catalog 全通。
+
 ## v35.17.13 — 波 P110.5：战队队徽一键导出（2026-12-26）
 
 战队管理页加队徽导出：多选走批量条，全量走页头按钮，zip 内文件名全是 TAG 大写。

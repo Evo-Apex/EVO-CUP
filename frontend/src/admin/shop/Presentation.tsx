@@ -6,24 +6,24 @@ import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
 import { ImageUpload } from "@/components/ui/image-upload";
-import type { ShopBrand, ShopCampaign, ShopProduct } from "@/features/shop/types";
+import type { ShopAd, ShopBrand, ShopCampaign, ShopProduct } from "@/features/shop/types";
 import { api } from "@/lib/api";
 import type { TournamentView } from "@/lib/types";
 import { field, FormField } from "./shared";
 
-type Listing = ShopBrand | ShopProduct | ShopCampaign;
+type Listing = ShopBrand | ShopProduct | ShopCampaign | ShopAd;
 
-export function Identity({ item, kind }: { item?: Listing; kind: "product" | "brand" | "campaign" }) {
-  const label = { product: "商品名称", brand: "品牌名称", campaign: "宣传位标题" }[kind];
+export function Identity({ item, kind }: { item?: Listing; kind: "product" | "brand" | "campaign" | "ad" }) {
+  const label = { product: "商品名称", brand: "品牌名称", campaign: "宣传位标题", ad: "广告标题" }[kind];
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <FormField label={label}>
-        <Input name={kind === "campaign" ? "title" : "name"} required maxLength={kind === "brand" ? 80 : 100}
+        <Input name={kind === "campaign" || kind === "ad" ? "title" : "name"} required maxLength={kind === "brand" ? 80 : 100}
           defaultValue={item && ("title" in item ? item.title : item.name)} />
       </FormField>
       <FormField label="链接代号" hint={item ? "创建后不可更改" : "小写字母、数字和连字符，创建后不可更改"}>
         <Input name="id" required maxLength={64} pattern="[a-z0-9][a-z0-9\-]{0,63}" defaultValue={item?.id}
-          placeholder={{ product: "series-one", brand: "evo", campaign: "winter-cup" }[kind]}
+          placeholder={{ product: "series-one", brand: "evo", campaign: "winter-cup", ad: "alpha-banner" }[kind]}
           readOnly={!!item} autoCapitalize="off" spellCheck={false} />
       </FormField>
     </div>
@@ -53,12 +53,12 @@ export function WebLink({ name, label, value }: { name: string; label: string; v
   );
 }
 
-export function Publish({ item, kind }: { item?: Listing; kind: "product" | "brand" | "campaign" }) {
+export function Publish({ item, kind }: { item?: Listing; kind: "product" | "brand" | "campaign" | "ad" }) {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3 text-sm">
       <label className="flex min-h-10 items-center gap-2">
         <input className="size-4" type="checkbox" name="active" defaultChecked={item?.active} />
-        {{ product: "上架商品", brand: "展示品牌", campaign: "启用宣传位" }[kind]}
+        {{ product: "上架商品", brand: "展示品牌", campaign: "启用宣传位", ad: "启用小广告" }[kind]}
       </label>
       {kind === "product" && <label className="flex min-h-10 items-center gap-2">
         <input className="size-4" type="checkbox" name="featured" defaultChecked={item && "featured" in item && item.featured} />

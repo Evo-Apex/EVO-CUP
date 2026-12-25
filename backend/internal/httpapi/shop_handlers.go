@@ -16,6 +16,9 @@ func registerShopRoutes(api *gin.RouterGroup, svc *service.Service) {
 	api.GET("/shop/frame/:userId", h.frame)
 	// 波 P109：曝光 beacon——公开无鉴权，fire-and-forget，防脏 id 靠服务层 400。
 	api.POST("/shop/brands/:id/view", h.brandStat)
+	// 波 P111：小广告——公开读位 + 曝光 beacon（计入关联品牌日聚合）。
+	api.GET("/shop/ads", h.ads)
+	api.POST("/shop/ads/:id/view", h.adStat)
 
 	// 私人订单含运单号或兑换码，不得进入浏览器共享缓存。
 	private := func(c *gin.Context) { c.Header("Cache-Control", "private, no-store"); c.Next() }
@@ -42,6 +45,8 @@ func registerShopRoutes(api *gin.RouterGroup, svc *service.Service) {
 	admin.PUT("/brands/sort", h.brandSort)
 	admin.DELETE("/brands/:id", h.brandDelete)
 	admin.PUT("/campaigns/:id", h.campaign)
+	admin.PUT("/ads/:id", h.ad)
+	admin.DELETE("/ads/:id", h.adDelete)
 	admin.PUT("/products/:id", h.product)
 	admin.POST("/products/:id/codes", h.codes)
 	admin.POST("/products/:id/release", h.release)
@@ -205,6 +210,37 @@ func (h *shopHandler) campaign(c *gin.Context) {
 	in.ID = c.Param("id")
 	data, err := h.svc.SaveShopCampaign(currentUser(c), in)
 	shopResponse(c, data, err)
+}
+
+func (h *shopHandler) ads(c *gin.Context) {
+	data, err := h.svc.ShopAds(c.Query("position"))
+	shopResponse(c, data, err)
+}
+
+func (h *shopHandler) ad(c *gin.Context) {
+	var in model.ShopAd
+	if !bindJSON(c, &in) {
+		return
+	}
+	in.ID = c.Param("id")
+	data, err := h.svc.SaveShopAd(currentUser(c), in)
+	shopResponse(c, data, err)
+}
+
+func (h *shopHandler) adDelete(c *gin.Context) {
+	err := h.svc.DeleteShopAd(currentUser(c), c.Param("id"))
+	shopResponse(c, gin.H{"deleted": true}, err)
+}
+
+func (h *shopHandler) adStat(c *gin.Context) {
+	var in struct {
+		Kind string `json:"kind"`
+	}
+	if !bindJSON(c, &in) {
+		return
+	}
+	err := h.svc.RecordAdStat(c.Param("id"), in.Kind)
+	shopResponse(c, gin.H{"ok": true}, err)
 }
 
 func (h *shopHandler) product(c *gin.Context) {

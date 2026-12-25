@@ -91,10 +91,25 @@ export interface ShopCampaign {
   sort: number;
   updatedAt?: string;
 }
+/** 波 P111：站点小广告——位置开放枚举，前端 AdSlot 按已知位置渲染。 */
+export interface ShopAd {
+  id: string;
+  brandId: string;
+  title: string;
+  imageUrl: string;
+  linkUrl: string;
+  position: string;
+  sort: number;
+  active: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  updatedAt?: string;
+}
 export interface Catalog {
   brands: ShopBrand[];
   products: ShopProduct[];
   campaigns: ShopCampaign[];
+  ads: ShopAd[];
 }
 export interface ShopMe {
   wishlist: string[];

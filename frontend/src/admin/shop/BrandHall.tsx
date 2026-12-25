@@ -9,11 +9,12 @@ import type { Catalog, ShopMe } from "@/features/shop/types";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { CampaignEditor, Campaigns, type CampaignAction } from "./Campaigns";
+import { AdEditor, Ads, type AdAction } from "./Ads";
 import { CatalogEditor, type CatalogAction } from "./CatalogEditor";
 import { Brands } from "./Lists";
 import type { OrderAction, ProductAction } from "./shared";
 
-type Tab = "brands" | "campaigns";
+type Tab = "brands" | "campaigns" | "ads";
 
 /**
  * 波 P108：合作品牌独立页（/admin/shop/brands）。
@@ -36,7 +37,7 @@ export default function BrandHall() {
 function BrandHallInner({ userId }: { userId: string }) {
   const queries = useQueryClient();
   const [tab, setTab] = useState<Tab>("brands");
-  const [action, setAction] = useState<CatalogAction | ProductAction | OrderAction | CampaignAction | null>(null);
+  const [action, setAction] = useState<CatalogAction | ProductAction | OrderAction | CampaignAction | AdAction | null>(null);
 
   const me = useQuery({
     queryKey: ["shop", "me", userId], queryFn: () => api.get<ShopMe>("/shop/me"), retry: false,
@@ -76,16 +77,21 @@ function BrandHallInner({ userId }: { userId: string }) {
       <AdminTabs<Tab> value={tab} onChange={setTab} tabs={[
         { key: "brands", label: "合作品牌", count: data.brands.length },
         { key: "campaigns", label: "宣传位", count: data.campaigns.length },
+        { key: "ads", label: "小广告", count: data.ads?.length ?? 0 },
       ]} />
       {tab === "brands"
         ? <Brands catalog={data} edit={setAction} refresh={refresh} />
-        : <Campaigns catalog={data} edit={setAction} />}
+        : tab === "campaigns"
+          ? <Campaigns catalog={data} edit={setAction} />
+          : <Ads catalog={data} edit={setAction} />}
       {action && (
         action.kind === "campaign" || action.kind === "publish"
           ? <CampaignEditor action={action} catalog={data} {...controls} />
-          : (action.kind === "brand" || action.kind === "brandDelete" || action.kind === "toggle")
-            ? <CatalogEditor action={action} catalog={data} {...controls} />
-            : null
+          : action.kind === "ad" || action.kind === "adDelete" || action.kind === "adPublish"
+            ? <AdEditor action={action} catalog={data} {...controls} />
+            : (action.kind === "brand" || action.kind === "brandDelete" || action.kind === "toggle")
+              ? <CatalogEditor action={action} catalog={data} {...controls} />
+              : null
       )}
     </div>
   );
