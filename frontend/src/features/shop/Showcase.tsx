@@ -14,6 +14,7 @@ import { TiltCard } from "@/components/fx/TiltCard";
 import { BrandMark, Price, ProductImage, stockText, WishButton } from "./elements";
 import { shortName, type Storefront } from "./data";
 import type { ShopBrand, ShopCampaign, ShopProduct } from "./types";
+import { brandBeacon } from "./beacon";
 
 const slideNumber = (i: number) => String(i + 1).padStart(2, "0");
 type Slide = { id: string; product?: ShopProduct; brand: ShopBrand; banner?: ShopCampaign };
@@ -96,6 +97,12 @@ export function Showcase({
     }, 7600);
     return () => window.clearInterval(timeout);
   }, [play, index, count, slides[(index + 1) % count]?.id]);
+
+  // 波 P109：品牌 slide（无商品的宣传位）每次亮相计一次曝光点击。
+  const slideBrand = slide && !slide.product ? slide.brand.id : undefined;
+  useEffect(() => {
+    if (slideBrand) brandBeacon(slideBrand, "click");
+  }, [slideBrand]);
 
   if (!slide) return null;
   const { brand, product, banner } = slide;

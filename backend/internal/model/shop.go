@@ -25,10 +25,37 @@ type ShopBrand struct {
 	Events      []ShopEvent `gorm:"-" json:"events"`
 	StartsAt    *time.Time  `json:"startsAt"`
 	EndsAt      *time.Time  `gorm:"check:shop_brand_period,ends_at IS NULL OR starts_at IS NULL OR ends_at > starts_at" json:"endsAt"`
-	Active      bool        `gorm:"not null" json:"active"`
-	Sort        int         `gorm:"not null" json:"sort"`
-	CreatedAt   time.Time   `json:"createdAt"`
-	UpdatedAt   time.Time   `json:"updatedAt"`
+	// Stats 曝光统计（波 P109）：catalog 读取时按 30 天窗口注入，不落品牌表。
+	Stats     *ShopBrandStats `gorm:"-" json:"stats,omitempty"`
+	Active    bool            `gorm:"not null" json:"active"`
+	Sort      int             `gorm:"not null" json:"sort"`
+	CreatedAt time.Time       `json:"createdAt"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
+// ShopBrandStats 品牌曝光 30 天窗口视图（波 P109）：views 是品牌详情页浏览，
+// clicks 是轮播/商品卡品牌入口点击；Daily 给 BrandHall 的 sparkline。
+type ShopBrandStats struct {
+	Views  int64              `json:"views"`
+	Clicks int64              `json:"clicks"`
+	Daily  []ShopBrandStatDay `json:"daily"`
+}
+
+// ShopBrandStatDay 单日曝光。
+type ShopBrandStatDay struct {
+	Day    string `json:"day"`
+	Views  int64  `json:"views"`
+	Clicks int64  `json:"clicks"`
+}
+
+// ShopBrandStatDaily 品牌曝光日聚合（波 P109）：每品牌每天一行，beacon
+// POST /shop/brands/:id/view upsert +1；catalog 按 30 天窗口装载。
+// brand_id 与 ShopBrand.ID 同构——varchar 短名主键，不是 uuid。
+type ShopBrandStatDaily struct {
+	BrandID string `gorm:"primaryKey;size:64" json:"brandId"`
+	Day     string `gorm:"primaryKey;type:date" json:"day"`
+	Views   int64  `gorm:"not null;default:0" json:"views"`
+	Clicks  int64  `gorm:"not null;default:0" json:"clicks"`
 }
 
 // ShopCampaign 的商品关联和展示时间均可选。未指定商品时使用宣传图或品牌封面。
@@ -165,5 +192,5 @@ type ShopFrame struct {
 }
 
 func ShopModels() []any {
-	return []any{&ShopBrand{}, &ShopProduct{}, &ShopCampaign{}, &ShopWish{}, &ShopOrder{}, &ShopShipping{}, &ShopCode{}, &ShopRelease{}, &ShopFrame{}}
+	return []any{&ShopBrand{}, &ShopProduct{}, &ShopCampaign{}, &ShopWish{}, &ShopOrder{}, &ShopShipping{}, &ShopCode{}, &ShopRelease{}, &ShopFrame{}, &ShopBrandStatDaily{}}
 }

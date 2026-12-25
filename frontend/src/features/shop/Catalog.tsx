@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
@@ -6,6 +6,7 @@ import { TiltCard } from "@/components/fx/TiltCard";
 import { BrandMark, Empty, Price, ProductImage, ProductProgress, stockText, WishButton } from "./elements";
 import { dateOf, shortName, type Storefront } from "./data";
 import type { ShopBrand, ShopProduct } from "./types";
+import { brandBeacon } from "./beacon";
 
 const details = (p: ShopProduct) => "/store/products/" + p.id;
 
@@ -58,7 +59,8 @@ export function Cards({
                 </TiltCard>
               </div>
               <div className="store-meta">
-                <span className="store-make">{brand?.name}</span>
+                {/* 波 P109：品牌徽章点击计一次品牌入口曝光（卡片本身照常跳商品详情）。 */}
+                <span className="store-make" onClick={() => brandBeacon(brand?.id, "click")}>{brand?.name}</span>
                 <h3>
                   {item.name} <span>{item.subtitle}</span>
                 </h3>
@@ -225,6 +227,10 @@ export function CatalogView({ s, brand }: { s: Storefront; brand?: ShopBrand }) 
 // 品牌入口走轮播与商品卡；组件本体随首页专区一并删除。
 
 export function BrandPage({ s, brand }: { s: Storefront; brand: ShopBrand }) {
+  // 波 P109：品牌详情页挂载即计一次浏览（key 随品牌切换重挂）。
+  useEffect(() => {
+    brandBeacon(brand.id, "view");
+  }, [brand.id]);
   return (
     <>
       <section className="brand-panel">

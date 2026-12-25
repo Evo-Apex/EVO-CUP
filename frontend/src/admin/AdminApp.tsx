@@ -26,6 +26,7 @@ import {
   Trophy,
   UserCog,
   UserCheck,
+  Store,
   Users,
   UsersRound,
   UserRound,
@@ -146,6 +147,8 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/elo", label: "ELO 和赛果", hint: "elo", icon: Gauge, perm: "elo.manage" },
       { to: "/admin/ep", label: "EP 结算", hint: "ep", icon: Coins, perm: "ep.manage" },
       { to: "/admin/shop", label: "商城管理", hint: "shop", icon: ShoppingBag, perm: "shop.manage" },
+      // 波 P108.1：合作品牌从商城管理 tab 拆成独立页后，侧边栏给一级入口。
+      { to: "/admin/shop/brands", label: "合作品牌", hint: "brands", icon: Store, perm: "shop.manage" },
       { to: "/admin/analytics", label: "站点分析", hint: "flow", icon: BarChart3, perm: "analytics.read" },
     ],
   },

@@ -10,6 +10,8 @@ export interface ShopBrand {
   events: { id: string; title: string; startsAt: string; slug: string }[];
   startsAt?: string | null;
   endsAt?: string | null;
+  /** 曝光统计（波 P109）：30 天窗口；daily 给 BrandHall 的 sparkline。 */
+  stats?: { views: number; clicks: number; daily: { day: string; views: number; clicks: number }[] };
   active: boolean;
   sort: number;
   updatedAt?: string;

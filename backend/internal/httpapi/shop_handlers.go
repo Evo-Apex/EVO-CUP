@@ -14,6 +14,8 @@ func registerShopRoutes(api *gin.RouterGroup, svc *service.Service) {
 	h := &shopHandler{svc: svc}
 	api.GET("/shop", h.catalog)
 	api.GET("/shop/frame/:userId", h.frame)
+	// 波 P109：曝光 beacon——公开无鉴权，fire-and-forget，防脏 id 靠服务层 400。
+	api.POST("/shop/brands/:id/view", h.brandStat)
 
 	// 私人订单含运单号或兑换码，不得进入浏览器共享缓存。
 	private := func(c *gin.Context) { c.Header("Cache-Control", "private, no-store"); c.Next() }
@@ -57,6 +59,16 @@ func shopResponse(c *gin.Context, data any, err error) {
 		return
 	}
 	respondOK(c, http.StatusOK, data)
+}
+
+// brandStat 曝光 beacon（波 P109）：kind 为 view（品牌详情页浏览）或 click
+// （轮播/商品卡品牌入口点击）。前端不等响应，日聚合 upsert +1。
+func (h *shopHandler) brandStat(c *gin.Context) {
+	var body struct {
+		Kind string `json:"kind"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	shopResponse(c, gin.H{"ok": true}, h.svc.RecordBrandStat(c.Param("id"), body.Kind))
 }
 
 func (h *shopHandler) catalog(c *gin.Context) {

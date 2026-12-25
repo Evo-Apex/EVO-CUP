@@ -23,10 +23,11 @@ import (
 // publicWriteRoutes 是「设计上允许匿名」的写接口。
 // 它们靠限流（feedback 10/min、analytics 60/min）与登录可选的 authOptional 兜住。
 var publicWriteRoutes = map[string]bool{
-	"POST /api/auth/register":   true,
-	"POST /api/auth/login":      true,
-	"POST /api/feedback":        true,
-	"POST /api/analytics/track": true,
+	"POST /api/auth/register":        true,
+	"POST /api/auth/login":           true,
+	"POST /api/feedback":             true,
+	"POST /api/analytics/track":      true,
+	"POST /api/shop/brands/:id/view": true, // 波 P109：曝光 beacon，服务层防脏 id + 日聚合天然限频
 }
 
 func TestAllAdminRoutesRequireLogin(t *testing.T) {

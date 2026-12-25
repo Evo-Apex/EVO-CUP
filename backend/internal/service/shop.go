@@ -101,6 +101,10 @@ func readShopCatalog(db *gorm.DB, includeHidden bool, out *ShopCatalog) error {
 	if err := loadShopEvents(db, out.Brands, false); err != nil {
 		return err
 	}
+	// 波 P109：曝光统计注入（30 天窗口，公开目录与 admin 共用）。
+	if err := loadShopBrandStats(db, out.Brands); err != nil {
+		return err
+	}
 	if err := products.Scan(&out.Products).Error; err != nil {
 		return err
 	}

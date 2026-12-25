@@ -1,4 +1,14 @@
 # ApexNexus 更新记录
+## v35.17.11 — 波 P109：品牌曝光统计 + 侧边栏入口（2026-12-25）
+
+侧边栏「合作品牌」一级入口；品牌曝光 beacon + 30 天日聚合 + BrandHall 曝光列 sparkline。
+
+- **侧边栏**：商城管理下面新增「合作品牌」nav 项（Store icon · shop.manage）。
+- **后端**：ShopBrandStatDaily 日聚合表 + `POST /api/shop/brands/:id/view` 公开 beacon（view/click）+ catalog 30 天窗口 stats 注入 + RecordBrandStat 防脏 id。
+- **前端**：beacon.ts（fetch keepalive）+ BrandPage 浏览 / 商品卡品牌徽章点击 / 轮播品牌 slide 亮相三源上报 + BrandHall「曝光(30d)」列 + Sparkline。
+- **测试**：路由守卫测试白名单 + 私有路由清单同步。
+- **验收**：go 三门全绿 · tsc 0 · vitest 124/124 · journey · beacon curl 验证 · 截图。
+
 ## v35.17.10 — 波 P108：合作品牌独立页 + 轮播自动播放 + 更新自动刷新（2026-12-25）
 
 品牌管理从商城管理拆成独立页「合作品牌」；商城首页只展示全部商品；轮播删进度条改自动播放（悬停暂停）；更新页到终态后 5s 倒计时自动刷新。

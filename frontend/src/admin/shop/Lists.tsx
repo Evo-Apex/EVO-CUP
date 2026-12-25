@@ -157,7 +157,7 @@ export function Brands({ catalog, edit, refresh }: { catalog: Catalog; edit: Edi
         <Button onClick={() => edit({ kind: "brand" })}><Plus size={16} />新增品牌</Button>
       </Toolbar>
       {!catalog.brands.length ? <EmptyBlock title="暂无合作品牌" /> :
-        <ListTable columns={["合作品牌", "展示状态", "商品数量", "宣传位", "累计兑换", "操作"]}>
+        <ListTable columns={["合作品牌", "展示状态", "商品数量", "宣传位", "累计兑换", "曝光(30d)", "操作"]}>
           {catalog.brands.map(item => {
             const products = catalog.products.filter(p => p.brandId === item.id);
             const linkedCampaigns = campaigns.filter(c => c.brandId === item.id).length;
@@ -191,6 +191,17 @@ export function Brands({ catalog, edit, refresh }: { catalog: Catalog; edit: Edi
                 <Cell label="商品数量">{products.length} 件</Cell>
                 <Cell label="宣传位">{linkedCampaigns} 个</Cell>
                 <Cell label="累计兑换">{products.reduce((sum, p) => sum + p.redeemed, 0)} 件</Cell>
+                <Cell label="曝光(30d)">
+                  {item.stats ? (
+                    <div className="space-y-1">
+                      <p className="tabular-nums">{(item.stats.views + item.stats.clicks).toLocaleString()} 次</p>
+                      <p className="text-xs text-muted">浏览 {item.stats.views} · 点击 {item.stats.clicks}</p>
+                      <Sparkline daily={item.stats.daily} />
+                    </div>
+                  ) : (
+                    <span className="text-muted">-</span>
+                  )}
+                </Cell>
                 <Cell wide>
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" size="sm" onClick={() => edit({ kind: "brand", item })}>编辑</Button>
@@ -206,6 +217,19 @@ export function Brands({ catalog, edit, refresh }: { catalog: Catalog; edit: Edi
         </ListTable>
       }
     </Panel>
+  );
+}
+
+/** 波 P109：30 天曝光 sparkline——每天一条，高度按当日浏览+点击合计占比。 */
+function Sparkline({ daily }: { daily: { day: string; views: number; clicks: number }[] }) {
+  const max = Math.max(1, ...daily.map(d => d.views + d.clicks));
+  return (
+    <svg viewBox={"0 0 " + Math.max(daily.length, 1) * 4 + " 16"} className="h-4 w-24" role="img" aria-label="30 天曝光趋势">
+      {daily.map((d, i) => {
+        const h = Math.max(1, Math.round(((d.views + d.clicks) / max) * 14));
+        return <rect key={d.day} x={i * 4} y={16 - h} width={3} height={h} className="fill-flare/70" />;
+      })}
+    </svg>
   );
 }
 
