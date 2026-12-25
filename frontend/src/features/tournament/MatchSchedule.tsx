@@ -1,9 +1,12 @@
 // 波 P77：赛程视图——进度总览 + 每局紧凑网格卡。
+// 波 P84：进度卡滚出视口后出粘性迷你进度条（IntersectionObserver 驱动，
+// 移动端长列表滚动时进度不丢）。
 //
 // 和对局战绩（MatchFeed）同一个数据源（GET /tournaments/:id/matches），
 // 两种看法：战绩是「读每局细节」的流水账，赛程是「一眼看完整个赛事
 // 推进到哪了」的总览——录了几局、哪局在打、哪局还没开。
 import { CalendarClock, CalendarDays, Swords } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -33,10 +36,47 @@ export function MatchSchedule({ matches, className }: { matches: MatchView[]; cl
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
   const ordered = [...matches].sort((a, b) => a.matchNumber - b.matchNumber);
 
+  // 波 P84：进度卡滚出视口（向上滚过）才出迷你条——回滚到顶时大卡回来，迷你条让位。
+  const progressRef = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const el = progressRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      ([entry]) => setStuck(!entry.isIntersecting && entry.boundingClientRect.top < 0),
+      { threshold: 0 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   return (
     <div className={cn("space-y-3", className)}>
+      {/* 波 P84：粘性迷你进度条（进度卡滚出后接管） */}
+      <div
+        aria-hidden={!stuck}
+        className={cn(
+          "sticky top-0 z-20 transition-opacity duration-200",
+          stuck ? "opacity-100" : "pointer-events-none opacity-0",
+        )}
+      >
+        <div className="flex items-center gap-3 border border-line/70 bg-black/85 px-3 py-1.5 backdrop-blur">
+          <CalendarClock className="h-3.5 w-3.5 shrink-0 text-ion" />
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
+            已录 <span className="text-ink">{completed}</span> / {total} 局
+          </span>
+          <div className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-white/5">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-ion to-ember transition-[width] duration-500"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-ember">{pct}%</span>
+        </div>
+      </div>
+
       {/* 进度总览 */}
-      <Card className="p-4">
+      <Card className="p-4" ref={progressRef}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-2 font-display text-sm font-semibold uppercase tracking-[0.18em] text-ink">
             <CalendarClock className="h-4 w-4 text-ion" />

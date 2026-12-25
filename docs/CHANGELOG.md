@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.15.4 — 赛程粘性进度条（2026-12-25）
+
+- 进度卡滚出视口后顶部 sticky 迷你条接管（已录 N/M + 进度线 + 百分比）。
+- IntersectionObserver 驱动，回滚到顶自动让位；jsdom 无 IO 环境安全跳过。
+- 移动端 390×844 探针验证 opacity 0→1。
+
 ## v35.15.3 — P79-P81 测试补强（2026-12-25）
 
 - calendar_ics_test.go：buildICS 纯拼装 / TournamentScheduleICS draft 导出 / TournamentDetail viewers 三测。
