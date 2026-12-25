@@ -56,6 +56,10 @@ type AdminStats struct {
 	MercenaryOpen       int64                     `json:"mercenaryOpen"`
 	RecentRegistrations []AdminRecentRegistration `json:"recentRegistrations"`
 	StatusBreakdown     []AdminStatusCount        `json:"statusBreakdown"`
+	// TeamPending 波 P113：verify_status=pending 的战队数——战队管理页数据栏
+	// 「待审核」专用口径，与「战队审核」tab（/admin/teams?verify=pending）同源。
+	// 老口径是报名状态分布里 status=pending 的计数，跟战队审核两码事，误导。
+	TeamPending int64 `json:"teamPending"`
 }
 
 // AdminRegistrationView 在 RegistrationView 之上补上赛事归属，方便后台跨赛事查看。
@@ -153,6 +157,11 @@ func (s *Service) AdminStats() (*AdminStats, error) {
 	}
 	if breakdown != nil {
 		stats.StatusBreakdown = breakdown
+	}
+	// 波 P113：战队待审口径——verify_status=pending 的战队数。战队管理页数据栏
+	// 的「待审核」原本读报名状态分布（跟战队审核 tab 两码事），改用这个同源字段。
+	if err := s.DB.Model(&model.Team{}).Where("verify_status = ?", model.VerifyPending).Count(&stats.TeamPending).Error; err != nil {
+		return nil, err
 	}
 	// 波 P19：佣兵市场开放人数进同一份回包，赛事/战队域数据栏不用再多打一次用户接口。
 	if mercOpen, err := s.MercenaryOpenCount(); err == nil {

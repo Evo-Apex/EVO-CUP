@@ -149,6 +149,7 @@ export function CampaignEditor({ action, catalog, ...controls }: DialogControls 
     const body: ShopCampaign = {
       id, brandId, productId, title: field(data, "title"), subtitle: field(data, "subtitle"),
       imageUrl, linkUrl: field(data, "linkUrl"), startsAt, endsAt, sort: Number(data.get("sort")),
+      ctaText: field(data, "ctaText"), ctaUrl: field(data, "ctaUrl"), ctaEnabled: data.has("ctaEnabled"),
       active: data.has("active"), updatedAt: item?.updatedAt,
     };
     await api.put(`/admin/shop/campaigns/${id}`, body);
@@ -180,6 +181,19 @@ export function CampaignEditor({ action, catalog, ...controls }: DialogControls 
       <p className="text-xs leading-relaxed text-muted">
         填写链接后，主按钮会打开外部网站。留空时前往{productId ? "商品详情" : "品牌主页"}。
       </p>
+      {/* 波 P113：附加按钮——自定义名称 + 链接 + 开关，与「前往官网」并排。 */}
+      <div className="grid gap-3 border-t border-line pt-3 sm:grid-cols-2">
+        <FormField label="附加按钮名称" hint="如「专属下载」· 最多 40 字">
+          <Input name="ctaText" maxLength={40} defaultValue={item?.ctaText} placeholder="专属下载" />
+        </FormField>
+        <FormField label="附加按钮链接" hint="留空跳商品/品牌">
+          <Input type="url" name="ctaUrl" maxLength={512} defaultValue={item?.ctaUrl} placeholder="https://…" />
+        </FormField>
+      </div>
+      <label className="flex min-h-10 items-center gap-2 text-sm">
+        <input className="size-4" type="checkbox" name="ctaEnabled" defaultChecked={item?.ctaEnabled} />
+        显示附加按钮
+      </label>
       <div className="grid gap-3 sm:grid-cols-2">
         <FormField label="开始时间（本地）" hint="留空则启用即开始">
           <Input type="datetime-local" name="startsAt" defaultValue={localTime(item?.startsAt)} />

@@ -85,6 +85,10 @@ export interface ShopCampaign {
   subtitle: string;
   imageUrl: string;
   linkUrl: string;
+  /** 波 P113：附加按钮——自定义名称 + 链接 + 是否显示（如「专属下载」）。 */
+  ctaText: string;
+  ctaUrl: string;
+  ctaEnabled: boolean;
   active: boolean;
   startsAt: string | null;
   endsAt: string | null;

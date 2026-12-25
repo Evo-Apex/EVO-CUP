@@ -390,32 +390,11 @@ func (s *Service) DeleteTeamByAdmin(actor *model.User, teamID string) error {
 		if err := guardEPTeamDeletion(tx, team.ID); err != nil {
 			return err
 		}
-		cleanups := []struct {
-			label string
-			model any
-			where string
-			args  []any
-		}{
-			// 成员与申请：只以 team_id 关联，直接删。
-			{"战队成员", &model.TeamMember{}, "team_id = ?", []any{team.ID}},
-			{"入队申请", &model.TeamApplication{}, "team_id = ?", []any{team.ID}},
-			// 转会报价同时挂了「从哪来」和「到哪去」两列，两个方向都要清。
-			{"转会报价", &model.TransferOffer{}, "from_team_id = ? OR to_team_id = ?", []any{team.ID, team.ID}},
-			{"转会记录", &model.Transfer{}, "from_team_id = ? OR to_team_id = ?", []any{team.ID, team.ID}},
-			{"赛事报名", &model.Registration{}, "team_id = ?", []any{team.ID}},
-			{"落点", &model.LandingPick{}, "team_id = ?", []any{team.ID}},
-			{"单局成绩", &model.MatchResult{}, "team_id = ?", []any{team.ID}},
-			{"雇佣兵关系", &model.MercenaryContract{}, "team_id = ?", []any{team.ID}},
-		}
-		for _, item := range cleanups {
-			if err := tx.Where(item.where, item.args...).Delete(item.model).Error; err != nil {
-				return E(500, "internal", "清理%s失败：%v", item.label, err)
-			}
-		}
-		if err := tx.Where("id = ?", team.ID).Delete(&model.Team{}).Error; err != nil {
+		// 波 P113：清理表与退队自动注销 / 队长注销共用 purgeTeamRows。
+		if err := purgeTeamRows(tx, team.ID, false); err != nil {
 			return err
 		}
-		// 后台删队同样对齐队长的角色列（与 DeleteTeamByAdmin 的用户侧版本一致）。
+		// 后台删队同样对齐队长的角色列（与用户侧版本一致）。
 		return s.syncCaptainRole(tx, team.CaptainID)
 	})
 	if err != nil {

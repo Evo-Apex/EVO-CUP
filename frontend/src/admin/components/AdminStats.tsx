@@ -89,14 +89,18 @@ interface AdminStatsPayload {
   registrations: number;
   mercenaryOpen: number;
   statusBreakdown?: { status: string; count: number }[];
+  /** 波 P113：verify_status=pending 战队数——teams 域数据栏「战队待审」专用。 */
+  teamPending?: number;
 }
 
 /**
  * 赛事 / 战队域：赛事 / 进行中 / 战队 / 报名 / 待审核 / 佣兵市场开放。
  * 一份 /admin/stats 回包全有（mercenaryOpen 是波 P19.1 后端补的）；
  * 待审核 = 报名状态分布里 status=pending 的计数。
+ * 波 P113：teams 域（战队管理页）把「待审核」换成 teamPending——与「战队审核」
+ * tab 同源的 verify_status=pending 计数，不再拿报名口径误导运营。
  */
-function TournamentStatsStrip({ className }: { className?: string }) {
+function TournamentStatsStrip({ className, variant }: { className?: string; variant?: "tournaments" | "teams" }) {
   const statsQuery = useQuery({
     queryKey: qk.admin("stats", "strip"),
     queryFn: () => api.get<AdminStatsPayload>("/admin/stats"),
@@ -104,6 +108,7 @@ function TournamentStatsStrip({ className }: { className?: string }) {
   });
   const data = statsQuery.data;
   const pending = data?.statusBreakdown?.find((row) => row.status === "pending")?.count ?? 0;
+  const isTeams = variant === "teams";
 
   return (
     <div className={cn(STRIP_GRID, className)}>
@@ -111,7 +116,11 @@ function TournamentStatsStrip({ className }: { className?: string }) {
       <StatCard label="进行中" value={data?.ongoing ?? 0} tone="ember" />
       <StatCard label="战队" value={data?.teams ?? 0} />
       <StatCard label="报名" value={data?.registrations ?? 0} />
-      <StatCard label="待审核" value={pending} tone="warning" />
+      <StatCard
+        label={isTeams ? "战队待审" : "待审核"}
+        value={isTeams ? (data?.teamPending ?? 0) : pending}
+        tone="warning"
+      />
       <StatCard label="佣兵市场开放" value={data?.mercenaryOpen ?? 0} tone="ember" />
     </div>
   );
@@ -157,12 +166,12 @@ export function AdminStatsStrip({
   tournamentId,
   className,
 }: {
-  variant?: "users" | "tournaments" | "stats";
+  variant?: "users" | "tournaments" | "teams" | "stats";
   tournamentId?: string;
   className?: string;
 }) {
-  if (variant === "tournaments") {
-    return <TournamentStatsStrip className={className} />;
+  if (variant === "tournaments" || variant === "teams") {
+    return <TournamentStatsStrip className={className} variant={variant} />;
   }
   if (variant === "stats") {
     return <StatsStrip tournamentId={tournamentId} className={className} />;

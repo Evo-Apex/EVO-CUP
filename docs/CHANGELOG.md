@@ -1,4 +1,14 @@
 # ApexNexus 更新记录
+## v35.17.18 — 波 P113：四连修——截止模式验证 + 商城附加按钮 + 战队待审口径 + 0 人队自动注销（2026-12-26）
+
+爸爸四问：①截止模式报满会不会自动关 ②轮播加自定义按钮 ③数据栏待审 64 vs 审核 tab 0 ④0 人队未指派哪来的。
+
+- **① 截止模式**：P16 已修（maybeCloseRegistrationFull deadline 短路 + jobs 时间闸）——prod 活证 20/20 报满仍 registering，零改动纯验证。
+- **② 附加按钮**：ShopCampaign 加 CtaText/CtaURL/CtaEnabled；Showcase 渲染第二按钮（如「专属下载」）；编辑器三字段。
+- **③ 战队待审**：数据栏「待审核」原是报名口径；AdminStats 加 teamPending（verify_status=pending 战队数），战队页数据栏改「战队待审」与审核 tab 同源。
+- **④ 0 人队**：LeaveTeam 最后一人退出→无未结束报名→purgeTeamRows 自动注销+通知；三处删队共用清理表。
+- **验收**：go/tsc/vitest/journey 全过；本地 seed leave→204→队没→通知；截图 17/17b/17c。
+
 ## v35.17.17 — 波 P112：ELO 均分口径修正——只均打过 ELO 的人（2026-12-26）
 
 爸爸报：选手成绩页 ELO 均分一直 2400。根因：ELO 只有 Overstat 导入才写回，615 人大多停在初始 2400，均分被稀释成常量。

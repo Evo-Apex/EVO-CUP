@@ -83,6 +83,8 @@ func validateShopCampaign(c *model.ShopCampaign) error {
 	c.Subtitle = strings.TrimSpace(c.Subtitle)
 	c.ImageURL = strings.TrimSpace(c.ImageURL)
 	c.LinkURL = strings.TrimSpace(c.LinkURL)
+	c.CtaText = strings.TrimSpace(c.CtaText)
+	c.CtaURL = strings.TrimSpace(c.CtaURL)
 	if !shopSlug.MatchString(c.ID) || !shopSlug.MatchString(c.BrandID) || c.ProductID != "" && !shopSlug.MatchString(c.ProductID) {
 		return BadRequest("请检查宣传位、品牌和关联商品代号")
 	}
@@ -91,6 +93,18 @@ func validateShopCampaign(c *model.ShopCampaign) error {
 	}
 	if !shopURL(c.ImageURL, true) || !shopURL(c.LinkURL, false) {
 		return BadRequest("请检查宣传图和 HTTPS 跳转链接")
+	}
+	// 波 P113：附加按钮——开了显示就要有名称（最多 40 字）；链接留空 = 跳关联
+	// 商品/品牌，填了就要是 HTTPS。没开显示时名称链接都允许留空（清了不报错）。
+	if c.CtaEnabled {
+		if !shopText(c.CtaText, 40) {
+			return BadRequest("附加按钮已开启，请填写按钮名称（最多 40 字）")
+		}
+		if !shopURL(c.CtaURL, false) {
+			return BadRequest("附加按钮链接需为 HTTPS（留空则跳关联商品/品牌）")
+		}
+	} else {
+		c.CtaURL = ""
 	}
 	if c.StartsAt != nil && c.EndsAt != nil && !c.EndsAt.Truncate(time.Microsecond).After(c.StartsAt.Truncate(time.Microsecond)) {
 		return BadRequest("宣传结束时间必须晚于开始时间")

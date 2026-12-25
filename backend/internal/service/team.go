@@ -266,6 +266,57 @@ func (s *Service) CreateTeam(user *model.User, in CreateTeamInput) (*TeamView, e
 	return s.TeamDetail(team.ID, user.ID)
 }
 
+// purgeTeamRows 删除一支战队及其全部关系行（波 P113 抽公共）。
+//
+// LeaveTeam（最后一人退出自动注销）、DissolveTeam（队长注销）、
+// DeleteTeamByAdmin（后台删队）三处共用同一张清理表：这些外键在 model 里
+// 都没挂级联删除（models.go 不归本文件所有），漏删任何一张都会让
+// DELETE teams 被数据库以外键冲突顶回来。调用方须已锁住 teams 行。
+// keepResults=true 时保留单局成绩——DissolveTeam 的老行为（队长解散留档，
+// 查得到「这支队当年打成什么样」）；退队自动注销与后台删队传 false。
+// 判罚与审计三处都留着——它们是「对这支队的处置记录」。
+func purgeTeamRows(tx *gorm.DB, teamID string, keepResults bool) error {
+	cleanups := []struct {
+		label string
+		model any
+		where string
+		args  []any
+	}{
+		// 成员 / 申请 / 邀请 / 跳点 / 租借都只以 team_id 关联。
+		{"战队成员", &model.TeamMember{}, "team_id = ?", []any{teamID}},
+		{"入队申请", &model.TeamApplication{}, "team_id = ?", []any{teamID}},
+		{"战队邀请", &model.TeamInvite{}, "team_id = ?", []any{teamID}},
+		{"落点", &model.LandingPick{}, "team_id = ?", []any{teamID}},
+		{"雇佣兵租借", &model.MercenaryLoan{}, "team_id = ?", []any{teamID}},
+		{"雇佣兵关系", &model.MercenaryContract{}, "team_id = ?", []any{teamID}},
+		// 赛事战队邀请（波 P10）：队级邀请也挂 team_id 外键，波 P26 修 bug ②
+		// 时发现它没进清理表——注销闸门放行后删队就撞这张表的 FK。
+		{"赛事战队邀请", &model.TournamentTeamInvite{}, "team_id = ?", []any{teamID}},
+		// 转会报价与转会记录同时挂「从哪来」和「到哪去」两列，两个方向都要清。
+		{"转会报价", &model.TransferOffer{}, "from_team_id = ? OR to_team_id = ?", []any{teamID, teamID}},
+		{"转会记录", &model.Transfer{}, "from_team_id = ? OR to_team_id = ?", []any{teamID, teamID}},
+		// 单局成绩：match_results.team_id 也是外键（DeleteTeamByAdmin 一直在清）。
+		// keepResults=true 的注销路径跳过——队长解散留档老行为。
+		{"单局成绩", &model.MatchResult{}, "team_id = ?", []any{teamID}},
+		// 报名必须删：registrations.team_id 是 NOT NULL 外键，留着这张表就删不掉队伍。
+		// 未结束的报名由调用方的闸门挡住（注销 409 / 退队自动注销只在没人报名的
+		// 空队上触发），走到这里的每一行都是「已经出局」的历史记录。
+		{"赛事报名", &model.Registration{}, "team_id = ?", []any{teamID}},
+	}
+	for _, item := range cleanups {
+		if item.label == "单局成绩" && keepResults {
+			continue
+		}
+		if err := tx.Where(item.where, item.args...).Delete(item.model).Error; err != nil {
+			return E(500, "internal", "清理%s失败：%v", item.label, err)
+		}
+	}
+	if err := tx.Where("id = ?", teamID).Delete(&model.Team{}).Error; err != nil {
+		return err
+	}
+	return nil
+}
+
 func ErrFromDB(err error, fallback string) error {
 	if err == nil {
 		return nil
@@ -740,6 +791,9 @@ func (s *Service) LeaveTeam(actor *model.User, teamID string) error {
 		return err
 	}
 
+	// dissolved 由事务内回传：最后一人退出 = 战队自动注销（波 P113）。
+	dissolved := false
+	teamName := team.Name
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		var locked model.Team
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -758,6 +812,30 @@ func (s *Service) LeaveTeam(actor *model.User, teamID string) error {
 			Delete(&model.TeamMember{}).Error; err != nil {
 			return err
 		}
+		// 波 P113：最后一人退出 → 战队自动注销。老行为只删成员行，队壳留在
+		// 列表里（0 人 · 未指派）越积越多——真人建队、全员退完、队还在。
+		// 注销前最后一道闸：还有未结束的报名就不拆，留壳给人看，后台能删。
+		var remaining int64
+		if err := tx.Model(&model.TeamMember{}).Where("team_id = ?", locked.ID).Count(&remaining).Error; err != nil {
+			return err
+		}
+		if remaining == 0 {
+			open, err := openRegistrationCount(tx, locked.ID)
+			if err != nil {
+				return err
+			}
+			if open > 0 {
+				// 还有未结束的报名：留壳（registrations.team_id 外键还挂着），
+				// 报名结束后的下一次退出或后台删队再收走。
+				return s.syncCaptainRole(tx, actor.ID)
+			}
+			if err := purgeTeamRows(tx, locked.ID, false); err != nil {
+				return err
+			}
+			dissolved = true
+			teamName = locked.Name
+			return s.syncCaptainRole(tx, actor.ID)
+		}
 		// 退队的多半是队员（队长得先转让）；万一 captain_id 还指着他就维持队长，
 		// 对齐函数按真身份算，不会误降。
 		return s.syncCaptainRole(tx, actor.ID)
@@ -769,6 +847,11 @@ func (s *Service) LeaveTeam(actor *model.User, teamID string) error {
 		return ErrFromDB(err, "退出战队失败")
 	}
 	s.InvalidateTeams(teamID)
+	if dissolved {
+		// 最后一人给自己一句准信：队是他退掉的，不给通知只会看到「我的战队」变空。
+		s.notify(actor.ID, NotifyTeamVerify, "战队已注销",
+			"你是「"+teamName+"」的最后一名成员，退出后战队已自动注销。", "/teams")
+	}
 	return nil
 }
 
@@ -841,38 +924,11 @@ func (s *Service) DissolveTeam(actor *model.User, teamID, confirmName string) er
 			memberIDs = append(memberIDs, members[i].UserID)
 		}
 
-		cleanups := []struct {
-			label string
-			model any
-			where string
-			args  []any
-		}{
-			// 成员 / 申请 / 邀请 / 跳点 / 租借都只以 team_id 关联。
-			{"战队成员", &model.TeamMember{}, "team_id = ?", []any{locked.ID}},
-			{"入队申请", &model.TeamApplication{}, "team_id = ?", []any{locked.ID}},
-			{"战队邀请", &model.TeamInvite{}, "team_id = ?", []any{locked.ID}},
-			{"落点", &model.LandingPick{}, "team_id = ?", []any{locked.ID}},
-			{"雇佣兵租借", &model.MercenaryLoan{}, "team_id = ?", []any{locked.ID}},
-			{"雇佣兵关系", &model.MercenaryContract{}, "team_id = ?", []any{locked.ID}},
-			// 赛事战队邀请（波 P10）：队级邀请也挂 team_id 外键，波 P26 修 bug ②
-			// 时发现它没进清理表——注销闸门放行后删队就撞这张表的 FK。
-			{"赛事战队邀请", &model.TournamentTeamInvite{}, "team_id = ?", []any{locked.ID}},
-			// 转会报价与转会记录同时挂「从哪来」和「到哪去」两列，两个方向都要清。
-			{"转会报价", &model.TransferOffer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
-			{"转会记录", &model.Transfer{}, "from_team_id = ? OR to_team_id = ?", []any{locked.ID, locked.ID}},
-			// 已结束的报名（退赛 / 判负）也必须删：registrations.team_id 是
-			// NOT NULL 外键，留着这张表就删不掉队伍。未结束的报名已经在上面
-			// 409 挡住，所以走到这里的每一行都是「已经出局」的历史记录。
-			{"赛事报名", &model.Registration{}, "team_id = ?", []any{locked.ID}},
-		}
-		for _, item := range cleanups {
-			if err := tx.Where(item.where, item.args...).Delete(item.model).Error; err != nil {
-				return E(500, "internal", "清理%s失败：%v", item.label, err)
-			}
-		}
+		// 波 P113：清理表与退队自动注销 / 后台删队共用 purgeTeamRows；
+		// keepResults=true 保留单局成绩（队长解散留档老行为）。
 		// 判罚与审计留着：它们是「对这支队的处置记录」，队伍没了也要能查
 		// 「当时为什么罚它、谁批的」。
-		if err := tx.Where("id = ?", locked.ID).Delete(&model.Team{}).Error; err != nil {
+		if err := purgeTeamRows(tx, locked.ID, true); err != nil {
 			return err
 		}
 		// 队没了：队长的角色列降回 player（他还带着别的队的话对齐函数会留住）。

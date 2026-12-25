@@ -1297,7 +1297,7 @@ function TeamDirectory({ initialSearch, canReview, review, switchTab }: {
       />
 
       {/* 波 P102：数据看板回归——战队/报名/佣兵市场开放等运营指标条 */}
-      <AdminStatsStrip variant="tournaments" className="mt-4" />
+      <AdminStatsStrip variant="teams" className="mt-4" />
 
       {canReview && (
         <AdminTabs

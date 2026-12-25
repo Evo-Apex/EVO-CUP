@@ -67,7 +67,14 @@ type ShopCampaign struct {
 	Subtitle  string     `gorm:"size:180;not null" json:"subtitle"`
 	ImageURL  string     `gorm:"size:512;not null" json:"imageUrl"`
 	LinkURL   string     `gorm:"size:512;not null" json:"linkUrl"`
-	Active    bool       `gorm:"not null" json:"active"`
+	// 波 P113：宣传位附加按钮——后台自定义名称 + 链接 + 是否显示，
+	// 与「前往官网」主按钮并排（比如「专属下载」）。CtaURL 空 = 跳关联商品/品牌。
+	// default 是给 AutoMigrate 存量行的：NOT NULL 列不带 default 会在
+	// 非空表上加列失败（cta_url contains null values）。
+	CtaText    string `gorm:"size:40" json:"ctaText"`
+	CtaURL     string `gorm:"size:512;not null;default:''" json:"ctaUrl"`
+	CtaEnabled bool   `gorm:"not null;default:false" json:"ctaEnabled"`
+	Active     bool   `gorm:"not null" json:"active"`
 	StartsAt  *time.Time `json:"startsAt"`
 	EndsAt    *time.Time `gorm:"check:shop_campaign_period,ends_at IS NULL OR starts_at IS NULL OR ends_at > starts_at" json:"endsAt"`
 	Sort      int        `gorm:"not null" json:"sort"`
