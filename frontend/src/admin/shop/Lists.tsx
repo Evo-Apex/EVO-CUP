@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Boxes, Plus } from "lucide-react";
+import { Boxes, GripVertical, Plus } from "lucide-react";
 
 import { EmptyBlock, ErrorBlock, Panel, SkeletonRows, Toolbar } from "@/admin/components/AdminKit";
 import { Pager } from "@/admin/components/Pager";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
-import type { Catalog } from "@/features/shop/types";
+import type { Catalog, ShopBrand } from "@/features/shop/types";
 import { useShopMutation } from "@/features/shop/write";
 import { api } from "@/lib/api";
 import { formatDateTime, formatFullDateTime } from "@/lib/format";
@@ -109,13 +109,50 @@ export function Products({ catalog, edit }: { catalog: Catalog; edit: Edit }) {
   );
 }
 
-export function Brands({ catalog, edit }: { catalog: Catalog; edit: Edit }) {
+function brandVisibility(now: number, item: ShopBrand): { label: string; tone: "success" | "muted" | "warning" } {
+  if (!item.active) return { label: "已隐藏", tone: "muted" };
+  if (item.endsAt && Date.parse(item.endsAt) <= now) return { label: "合约已结束", tone: "warning" };
+  if (item.startsAt && Date.parse(item.startsAt) > now) return { label: "待开始", tone: "muted" };
+  return { label: "展示中", tone: "success" };
+}
+
+export function Brands({ catalog, edit, refresh }: { catalog: Catalog; edit: Edit; refresh: () => void }) {
   const campaigns = catalog.campaigns ?? [];
+  // 合约期边界定时器（与 Campaigns 同构）+ 拖拽重排（波 P107）。
+  const [now, setNow] = useState(Date.now);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let next = Infinity;
+    for (const item of catalog.brands) {
+      for (const date of [item.startsAt, item.endsAt]) {
+        const time = date && Date.parse(date);
+        if (time && time > now) next = Math.min(next, time);
+      }
+    }
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setNow(Date.now), Math.min(2_147_483_647, Math.max(0, next - Date.now() + 1)));
+    return () => clearTimeout(timer);
+  }, [catalog.brands, now]);
+
+  function drop(targetId: string) {
+    if (!dragId || dragId === targetId || saving) return;
+    const ids = catalog.brands.map(b => b.id);
+    const from = ids.indexOf(dragId), to = ids.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    setSaving(true);
+    void api.put("/admin/shop/brands/sort", { ids })
+      .then(() => { toast.success("品牌顺序已更新"); refresh(); })
+      .catch(err => toast.error(err instanceof Error ? err.message : "保存失败，请重试"))
+      .finally(() => { setSaving(false); setDragId(null); });
+  }
+
   return (
     <Panel>
       <Toolbar className="items-center justify-between">
         <p className="text-sm text-muted">
-          共 {catalog.brands.length} 个合作品牌 · {catalog.products.length} 件商品 · {campaigns.length} 个宣传位。隐藏品牌会同时隐藏旗下商品和宣传位。
+          共 {catalog.brands.length} 个合作品牌 · {catalog.products.length} 件商品 · {campaigns.length} 个宣传位。拖动行调整顺序，隐藏品牌会同时隐藏旗下商品和宣传位。
         </p>
         <Button onClick={() => edit({ kind: "brand" })}><Plus size={16} />新增品牌</Button>
       </Toolbar>
@@ -124,19 +161,32 @@ export function Brands({ catalog, edit }: { catalog: Catalog; edit: Edit }) {
           {catalog.brands.map(item => {
             const products = catalog.products.filter(p => p.brandId === item.id);
             const linkedCampaigns = campaigns.filter(c => c.brandId === item.id).length;
+            const vis = brandVisibility(now, item);
             return (
-              <ListRow key={item.id}>
+              <ListRow key={item.id}
+                draggable
+                onDragStart={() => setDragId(item.id)}
+                onDragOver={e => e.preventDefault()}
+                onDrop={() => drop(item.id)}
+                onDragEnd={() => setDragId(null)}
+                className={dragId === item.id || saving ? "cursor-grabbing opacity-50" : "cursor-grab"}
+              >
                 <Cell wide>
                   <div className="flex items-center gap-3">
+                    <GripVertical size={16} className="shrink-0 text-muted" aria-hidden />
                     <Thumbnail url={item.logoUrl} />
                     <div className="min-w-0 [overflow-wrap:anywhere] xl:max-w-[21rem]">
                       <p className="font-medium">{item.name}</p>
-                      <p className="mt-1 text-xs text-muted">{item.id} · 关联 {item.eventIds?.length ?? 0} 场赛事</p>
+                      <p className="mt-1 text-xs text-muted">
+                        {item.id} · 关联 {item.eventIds?.length ?? 0} 场赛事
+                        {item.startsAt ? " · " + formatFullDateTime(item.startsAt) + " 起" : ""}
+                        {item.endsAt ? " · " + formatFullDateTime(item.endsAt) + " 到期" : ""}
+                      </p>
                     </div>
                   </div>
                 </Cell>
                 <Cell label="展示状态">
-                  <Badge tone={item.active ? "success" : "muted"}>{item.active ? "展示中" : "已隐藏"}</Badge>
+                  <Badge tone={vis.tone}>{vis.label}</Badge>
                 </Cell>
                 <Cell label="商品数量">{products.length} 件</Cell>
                 <Cell label="宣传位">{linkedCampaigns} 个</Cell>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { Package, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -173,9 +173,9 @@ export function ListTable({ columns, children }: { columns: string[]; children: 
   );
 }
 
-export function ListRow({ children }: { children: ReactNode }) {
+export function ListRow({ children, className, ...props }: ComponentProps<"tr"> & { children: ReactNode }) {
   return (
-    <tr className="grid grid-cols-2 gap-3 p-4 transition-colors hover:bg-panel-2/30 max-xl:[&_button]:min-h-11 xl:table-row xl:p-0">{children}</tr>
+    <tr {...props} className={cn("grid grid-cols-2 gap-3 p-4 transition-colors hover:bg-panel-2/30 max-xl:[&_button]:min-h-11 xl:table-row xl:p-0", className)}>{children}</tr>
   );
 }
 

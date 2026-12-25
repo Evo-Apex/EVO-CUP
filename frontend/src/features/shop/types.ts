@@ -8,6 +8,8 @@ export interface ShopBrand {
   storeUrl: string;
   eventIds: string[];
   events: { id: string; title: string; startsAt: string; slug: string }[];
+  startsAt?: string | null;
+  endsAt?: string | null;
   active: boolean;
   sort: number;
   updatedAt?: string;

@@ -127,6 +127,8 @@ export function CatalogEditor({ action, catalog, ...controls }: DialogControls &
             id, name: field(data, "name"), logoUrl: field(data, "art"), website: field(data, "website"),
             coverUrl, storeUrl: field(data, "storeUrl"), eventIds: data.getAll("eventIds").map(String),
             description: field(data, "description"), sort: Number(data.get("sort")), active: data.has("active"),
+            startsAt: readTime(data, "startsAt", brand?.startsAt),
+            endsAt: readTime(data, "endsAt", brand?.endsAt),
             updatedAt: brand?.updatedAt,
           };
           await api.put(`/admin/shop/brands/${id}`, body);
@@ -143,6 +145,14 @@ export function CatalogEditor({ action, catalog, ...controls }: DialogControls &
           <WebLink name="storeUrl" label="旗舰店链接" value={brand?.storeUrl} />
         </Options>
         <BrandEvents item={brand} />
+        <Options title="合约期（可选）">
+          <FormField label="开始时间" hint="留空则保存即生效">
+            <Input type="datetime-local" name="startsAt" defaultValue={localTime(brand?.startsAt)} />
+          </FormField>
+          <FormField label="结束时间" hint="留空则长期展示；到期自动从商城下架，admin 仍可见">
+            <Input type="datetime-local" name="endsAt" defaultValue={localTime(brand?.endsAt)} />
+          </FormField>
+        </Options>
         <Publish kind="brand" item={brand} />
       </ShopDialog>
     );

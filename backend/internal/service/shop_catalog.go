@@ -61,6 +61,10 @@ func (s *Service) SaveShopBrand(actor *model.User, in model.ShopBrand) (*model.S
 	if !shopURL(in.LogoURL, true) || !shopURL(in.CoverURL, true) || !shopURL(in.Website, false) || !shopURL(in.StoreURL, false) {
 		return nil, BadRequest("请检查品牌图片、官网和旗舰店 HTTPS 链接")
 	}
+	// 波 P107：品牌合约期——结束需晚于开始（check 约束之外的友好提示）。
+	if in.StartsAt != nil && in.EndsAt != nil && !in.EndsAt.After(*in.StartsAt) {
+		return nil, BadRequest("品牌合约的结束时间需晚于开始时间")
+	}
 	if err := normalizeShopEvents(&in); err != nil {
 		return nil, err
 	}
@@ -145,6 +149,43 @@ func (s *Service) DeleteShopBrand(actor *model.User, id string) error {
 			return err
 		}
 		return shopAudit(tx, actor, "brand.delete", "brand", id, locked.Name)
+	})
+}
+
+// ReorderShopBrands 拖拽重排（波 P107）：ids 按新顺序，sort 从 0 顺次写回。
+// 全量校验代号 + 存在性，一个事务里逐条 update——品牌量级（百内）足够快。
+func (s *Service) ReorderShopBrands(actor *model.User, ids []string) error {
+	if err := s.shopManager(actor); err != nil {
+		return err
+	}
+	if len(ids) == 0 || len(ids) > 500 {
+		return BadRequest("一次请提交 1 至 500 个品牌代号")
+	}
+	seen := map[string]bool{}
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if !shopSlug.MatchString(id) {
+			return BadRequest("品牌代号无效")
+		}
+		if seen[id] {
+			return BadRequest("品牌代号重复")
+		}
+		seen[id] = true
+	}
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		var found int64
+		if err := tx.Model(&model.ShopBrand{}).Where("id IN ?", ids).Count(&found).Error; err != nil {
+			return err
+		}
+		if found != int64(len(ids)) {
+			return NotFound("有品牌不存在，请刷新后重试")
+		}
+		for i, raw := range ids {
+			if err := tx.Model(&model.ShopBrand{}).Where("id=?", strings.TrimSpace(raw)).Update("sort", i).Error; err != nil {
+				return err
+			}
+		}
+		return shopAudit(tx, actor, "brand.reorder", "brand", "", fmt.Sprintf("重排 %d 个品牌", len(ids)))
 	})
 }
 

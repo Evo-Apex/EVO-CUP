@@ -97,7 +97,7 @@ function Management({ userId }: { userId: string }) {
           { key: "orders", label: "订单", count: data.stats.orders },
         ]} />
       {active === "products" ? <Products catalog={data} edit={edit} /> :
-        active === "brands" ? <Brands catalog={data} edit={edit} /> :
+        active === "brands" ? <Brands catalog={data} edit={edit} refresh={refresh} /> :
         active === "campaigns" ? <Campaigns catalog={data} edit={edit} /> :
         <Orders key={status} status={status} userId={userId} changeStatus={s => changeTab("orders", s)} edit={edit} />}
       {action && (

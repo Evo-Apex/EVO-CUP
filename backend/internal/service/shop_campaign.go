@@ -171,7 +171,8 @@ func shopCampaigns(db *gorm.DB, includeHidden bool, now time.Time) ([]model.Shop
 	rows := []model.ShopCampaign{}
 	q := db.Table("shop_campaigns c").Select("c.*").Order("c.sort, c.id")
 	if !includeHidden {
-		q = q.Joins("JOIN shop_brands b ON b.id=c.brand_id AND b.active").
+		// 波 P107：品牌合约期传播——品牌到期/未开始，宣传位同步从前台消失。
+		q = q.Joins("JOIN shop_brands b ON b.id=c.brand_id AND b.active AND (b.starts_at IS NULL OR b.starts_at<=?) AND (b.ends_at IS NULL OR b.ends_at>?)", now, now).
 			Joins("LEFT JOIN shop_products p ON p.id=c.product_id AND p.brand_id=b.id AND p.active").
 			Where("c.active AND (c.starts_at IS NULL OR c.starts_at<=?) AND (c.ends_at IS NULL OR c.ends_at>?)", now, now).
 			Where("(p.id IS NOT NULL OR (c.product_id='' AND (c.image_url<>'' OR b.cover_url<>'')))")

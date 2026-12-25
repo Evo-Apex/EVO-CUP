@@ -18,6 +18,9 @@ function visibility(now: number, item: ShopCampaign, brand?: ShopBrand, product?
   if (!item.active) return "未启用";
   if (item.endsAt && Date.parse(item.endsAt) <= now) return "已结束";
   if (!brand?.active) return "品牌已隐藏";
+  // 波 P107：品牌合约期——到期或未到期的品牌，宣传位同步不可见。
+  if (brand.endsAt && Date.parse(brand.endsAt) <= now) return "品牌合约已结束";
+  if (brand.startsAt && Date.parse(brand.startsAt) > now) return "品牌待开始";
   if (item.productId && !product?.active) return "商品已下架";
   if (item.startsAt && Date.parse(item.startsAt) > now) return "待开始";
   return "展示中";

@@ -90,8 +90,10 @@ func readShopCatalog(db *gorm.DB, includeHidden bool, out *ShopCatalog) error {
 		Joins(`LEFT JOIN (SELECT product_id, COUNT(*) AS wish_count FROM shop_wishes GROUP BY product_id) w
             ON w.product_id = p.id`).Order("p.sort, p.id")
 	if !includeHidden {
-		brands = brands.Where("active")
-		products = products.Joins("JOIN shop_brands b ON b.id=p.brand_id AND b.active").Where("p.active")
+		// 波 P107：合约期到期自动下架——与宣传位展示期同构，admin 侧 includeHidden 全量返回。
+		now := shopNow()
+		brands = brands.Where("active AND (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?)", now, now)
+		products = products.Joins("JOIN shop_brands b ON b.id=p.brand_id AND b.active AND (b.starts_at IS NULL OR b.starts_at <= ?) AND (b.ends_at IS NULL OR b.ends_at > ?)", now, now).Where("p.active")
 	}
 	if err := brands.Find(&out.Brands).Error; err != nil {
 		return err

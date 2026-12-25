@@ -11,6 +11,8 @@ type ShopEvent struct {
 }
 
 // 商品和品牌使用可分享的短名称作主键，按 sort 从小到大陈列。
+// 品牌合约期（波 P107）：StartsAt/EndsAt 可选，到期自动从商城前台下架——
+// 与 ShopCampaign 的展示期同构，check 约束防倒挂。
 type ShopBrand struct {
 	ID          string      `gorm:"size:64;primaryKey" json:"id"`
 	Name        string      `gorm:"size:80;not null" json:"name"`
@@ -21,6 +23,8 @@ type ShopBrand struct {
 	StoreURL    string      `gorm:"size:512;not null;default:''" json:"storeUrl"`
 	EventIDs    StringList  `gorm:"type:jsonb;not null;default:'[]'" json:"eventIds"`
 	Events      []ShopEvent `gorm:"-" json:"events"`
+	StartsAt    *time.Time  `json:"startsAt"`
+	EndsAt      *time.Time  `gorm:"check:shop_brand_period,ends_at IS NULL OR starts_at IS NULL OR ends_at > starts_at" json:"endsAt"`
 	Active      bool        `gorm:"not null" json:"active"`
 	Sort        int         `gorm:"not null" json:"sort"`
 	CreatedAt   time.Time   `json:"createdAt"`
