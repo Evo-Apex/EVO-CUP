@@ -8,6 +8,7 @@ import { Artwork, BrandEvents, Gallery, Identity, localTime, Options, Publish, r
 
 export type CatalogAction =
   | { kind: "brand"; item?: ShopBrand }
+  | { kind: "brandDelete"; item: ShopBrand }
   | { kind: "product"; item?: ShopProduct }
   | { kind: "toggle"; item: ShopBrand | ShopProduct };
 
@@ -91,6 +92,26 @@ export function CatalogEditor({ action, catalog, ...controls }: DialogControls &
       </ShopDialog>
     );
   }
+  if (action.kind === "brandDelete") {
+    const brand = action.item;
+    const products = catalog.products.filter(p => p.brandId === brand.id).length;
+    const campaignCount = (catalog.campaigns ?? []).filter(c => c.brandId === brand.id).length;
+    return (
+      <ShopDialog {...controls} title="删除品牌" action="确认删除" danger
+        submit={async () => {
+          await api.del(`/admin/shop/brands/${brand.id}`);
+          return "品牌已删除";
+        }}>
+        <p className="text-sm leading-relaxed text-muted">
+          确认删除合作品牌「{brand.name}」？
+          {products > 0 || campaignCount > 0
+            ? ` 名下还有 ${products} 件商品、${campaignCount} 个宣传位——后端会拒绝，先清理挂钩，或者改用「隐藏」。`
+            : " 名下没有商品和宣传位，删除后不可恢复。"}
+        </p>
+      </ShopDialog>
+    );
+  }
+
   if (action.kind === "brand") {
     const brand = action.item;
     return (

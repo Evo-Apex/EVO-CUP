@@ -110,16 +110,20 @@ export function Products({ catalog, edit }: { catalog: Catalog; edit: Edit }) {
 }
 
 export function Brands({ catalog, edit }: { catalog: Catalog; edit: Edit }) {
+  const campaigns = catalog.campaigns ?? [];
   return (
     <Panel>
       <Toolbar className="items-center justify-between">
-        <p className="text-sm text-muted">隐藏品牌会同时隐藏旗下商品和宣传位。</p>
+        <p className="text-sm text-muted">
+          共 {catalog.brands.length} 个合作品牌 · {catalog.products.length} 件商品 · {campaigns.length} 个宣传位。隐藏品牌会同时隐藏旗下商品和宣传位。
+        </p>
         <Button onClick={() => edit({ kind: "brand" })}><Plus size={16} />新增品牌</Button>
       </Toolbar>
       {!catalog.brands.length ? <EmptyBlock title="暂无合作品牌" /> :
-        <ListTable columns={["合作品牌", "展示状态", "商品数量", "累计兑换", "操作"]}>
+        <ListTable columns={["合作品牌", "展示状态", "商品数量", "宣传位", "累计兑换", "操作"]}>
           {catalog.brands.map(item => {
             const products = catalog.products.filter(p => p.brandId === item.id);
+            const linkedCampaigns = campaigns.filter(c => c.brandId === item.id).length;
             return (
               <ListRow key={item.id}>
                 <Cell wide>
@@ -135,6 +139,7 @@ export function Brands({ catalog, edit }: { catalog: Catalog; edit: Edit }) {
                   <Badge tone={item.active ? "success" : "muted"}>{item.active ? "展示中" : "已隐藏"}</Badge>
                 </Cell>
                 <Cell label="商品数量">{products.length} 件</Cell>
+                <Cell label="宣传位">{linkedCampaigns} 个</Cell>
                 <Cell label="累计兑换">{products.reduce((sum, p) => sum + p.redeemed, 0)} 件</Cell>
                 <Cell wide>
                   <div className="flex flex-wrap gap-2">
@@ -142,6 +147,7 @@ export function Brands({ catalog, edit }: { catalog: Catalog; edit: Edit }) {
                     <Button variant="outline" size="sm" onClick={() => edit({ kind: "toggle", item })}>
                       {item.active ? "隐藏" : "展示"}
                     </Button>
+                    <Button variant="outline" size="sm" onClick={() => edit({ kind: "brandDelete", item })}>删除</Button>
                   </div>
                 </Cell>
               </ListRow>

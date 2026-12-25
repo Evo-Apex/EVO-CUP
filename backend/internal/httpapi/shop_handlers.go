@@ -37,6 +37,7 @@ func registerShopRoutes(api *gin.RouterGroup, svc *service.Service) {
 	admin.GET("", h.dashboard)
 	admin.GET("/orders", h.orders)
 	admin.PUT("/brands/:id", h.brand)
+	admin.DELETE("/brands/:id", h.brandDelete)
 	admin.PUT("/campaigns/:id", h.campaign)
 	admin.PUT("/products/:id", h.product)
 	admin.POST("/products/:id/codes", h.codes)
@@ -165,6 +166,11 @@ func (h *shopHandler) brand(c *gin.Context) {
 	in.ID = c.Param("id")
 	data, err := h.svc.SaveShopBrand(currentUser(c), in)
 	shopResponse(c, data, err)
+}
+
+func (h *shopHandler) brandDelete(c *gin.Context) {
+	err := h.svc.DeleteShopBrand(currentUser(c), c.Param("id"))
+	shopResponse(c, gin.H{"deleted": true}, err)
 }
 
 func (h *shopHandler) campaign(c *gin.Context) {

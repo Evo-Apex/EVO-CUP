@@ -107,6 +107,47 @@ func (s *Service) SaveShopBrand(actor *model.User, in model.ShopBrand) (*model.S
 	return &in, err
 }
 
+// DeleteShopBrand 删除一个合作品牌（波 P106）：品牌名下没有商品也没有宣传位
+// 才删得掉——有挂钩的先删商品/宣传位，或者隐藏品牌（隐藏会连带隐藏商品和
+// 宣传位，但品牌行还在）。锁行 + 计数前置校验 + 审计。
+func (s *Service) DeleteShopBrand(actor *model.User, id string) error {
+	if err := s.shopManager(actor); err != nil {
+		return err
+	}
+	id = strings.TrimSpace(id)
+	if !shopSlug.MatchString(id) {
+		return BadRequest("品牌代号无效")
+	}
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		var locked model.ShopBrand
+		q := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", id).Limit(1).Find(&locked)
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected == 0 {
+			return NotFound("品牌不存在")
+		}
+		var products int64
+		if err := tx.Model(&model.ShopProduct{}).Where("brand_id=?", id).Count(&products).Error; err != nil {
+			return err
+		}
+		if products > 0 {
+			return Conflict("%s 名下还有 %d 件商品，先删商品再删品牌", locked.Name, products)
+		}
+		var campaigns int64
+		if err := tx.Model(&model.ShopCampaign{}).Where("brand_id=?", id).Count(&campaigns).Error; err != nil {
+			return err
+		}
+		if campaigns > 0 {
+			return Conflict("%s 名下还有 %d 个宣传位，先删宣传位再删品牌", locked.Name, campaigns)
+		}
+		if err := tx.Delete(&model.ShopBrand{}, "id=?", id).Error; err != nil {
+			return err
+		}
+		return shopAudit(tx, actor, "brand.delete", "brand", id, locked.Name)
+	})
+}
+
 func validateShopProduct(p *model.ShopProduct) error {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Category = strings.TrimSpace(p.Category)

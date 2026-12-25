@@ -26,6 +26,8 @@ function visibility(now: number, item: ShopCampaign, brand?: ShopBrand, product?
 export function Campaigns({ catalog, edit }: { catalog: Catalog; edit: (action: CampaignAction) => void }) {
   // 保持列表打开时，跨越展示期边界即可更新状态，无需轮询后台。
   const [now, setNow] = useState(Date.now);
+  // 品牌筛选（波 P106）：宣传位多了按品牌收窄列表。
+  const [brandFilter, setBrandFilter] = useState("");
   useEffect(() => {
     let next = Infinity;
     for (const item of catalog.campaigns ?? []) {
@@ -41,15 +43,24 @@ export function Campaigns({ catalog, edit }: { catalog: Catalog; edit: (action: 
   }, [catalog.campaigns, now]);
   const brands = new Map(catalog.brands.map(b => [b.id, b]));
   const products = new Map(catalog.products.map(p => [p.id, p]));
+  const visible = (catalog.campaigns ?? []).filter(item => !brandFilter || item.brandId === brandFilter);
   return (
     <Panel>
       <Toolbar className="items-center justify-between">
         <p className="text-sm text-muted">品牌隐藏或关联商品下架时，宣传位会同步隐藏。</p>
-        {brands.size > 0 && <Button onClick={() => edit({ kind: "campaign" })}><Plus size={16} />新增宣传位</Button>}
+        <div className="flex items-center gap-2">
+          {brands.size > 1 && (
+            <Select aria-label="按品牌筛选" value={brandFilter} onChange={e => setBrandFilter(e.target.value)} className="w-44">
+              <option value="">全部品牌</option>
+              {catalog.brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </Select>
+          )}
+          {brands.size > 0 && <Button onClick={() => edit({ kind: "campaign" })}><Plus size={16} />新增宣传位</Button>}
+        </div>
       </Toolbar>
-      {!catalog.campaigns?.length ? <EmptyBlock title={brands.size ? "暂无宣传位" : "请先在品牌页创建合作品牌"} /> :
+      {!visible.length ? <EmptyBlock title={brandFilter ? "该品牌暂无宣传位" : brands.size ? "暂无宣传位" : "请先在品牌页创建合作品牌"} /> :
         <ListTable columns={["宣传位", "关联内容", "展示时间（本地）", "状态", "操作"]}>
-          {catalog.campaigns.map(item => {
+          {visible.map(item => {
             const brand = brands.get(item.brandId);
             const product = products.get(item.productId);
             const state = visibility(now, item, brand, product);
