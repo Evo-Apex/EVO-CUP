@@ -148,7 +148,10 @@ func (s *Service) TopFavoriteTournaments(limit int) ([]FavoriteRankRow, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 10
 	}
-	var rows []FavoriteRankRow
+	// 波 P100：make 而不是 var——收藏榜空表时 nil slice 序列化成 JSON null，
+	// 前端 `data?.items.length` 直接 null.length 炸掉整个后台壳
+	// （生产 evo.apexcup.xyz /admin 无限 RENDER/ERROR 实锤）。
+	rows := make([]FavoriteRankRow, 0)
 	err := s.DB.Table("tournament_favorites AS f").
 		Select(`t.id AS tournament_id, t.slug, t.title, t.status, count(*) AS count,
 			max(f.created_at) AS last_fav`).

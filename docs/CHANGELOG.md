@@ -5,6 +5,13 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.17.0 — 生产后台无限崩溃 hotfix + teams limit（2026-12-25）
+
+- 🔥 后台崩溃 hotfix：favorites-top 空表 nil slice → JSON null → `data?.items.length` 炸穿 AdminApp 壳（生产 /admin 多页无限 RENDER/ERROR）。后端 make([]) + 前端 5 处 `?? []`/`?.` guard（Dashboard/Lists/ShopAdmin/EpAdmin/Backup）。
+- /api/teams 吃 ?limit= 查询参数（clamp 1-50，缺省 12）。
+- battery.mjs 新增 match-legends 场景（LT_MID）+ skip filter。
+- journey 清理段先取消再删除（DELETE 只收 draft/registering）。
+
 ## v35.16.9 — journey 第 12 步·录分全回路（2026-12-25）
 
 - e2e-journey 新增 stepScoringLoop：API 搭靶（建赛→开放报名→报两队→roster 圈定公布→翻 ongoing→开局）→ 浏览器录分提交 → toast 断言 → 清靶。

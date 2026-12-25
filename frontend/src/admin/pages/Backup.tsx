@@ -931,7 +931,7 @@ export default function Backup() {
                       </span>
                       <span className="font-mono text-[11px] tabular-nums text-muted">
                         {estimateQuery.data
-                          ? `${estimateQuery.data.totalRows.toLocaleString("en-US")} 行 · ${estimateQuery.data.items.length} 张表`
+                          ? `${estimateQuery.data.totalRows.toLocaleString("en-US")} 行 · ${(estimateQuery.data.items ?? []).length} 张表`
                           : "统计中"}
                         {estimateStale ? " · 更新中" : ""}
                       </span>
@@ -947,7 +947,7 @@ export default function Backup() {
                       </p>
                     ) : estimateQuery.isLoading ? (
                       <SkeletonRows rows={3} className="p-2" />
-                    ) : estimateQuery.data && estimateQuery.data.items.length > 0 ? (
+                    ) : estimateQuery.data && (estimateQuery.data.items ?? []).length > 0 ? (
                       <TableWrap minWidth="min-w-[300px]">
                         <THead>
                           <TH>表</TH>

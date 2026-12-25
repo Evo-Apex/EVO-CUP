@@ -918,7 +918,7 @@ export default function Dashboard({ canPostReview }: { canPostReview: boolean })
               <div key={i} className="h-14 animate-pulse bg-line/25" />
             ))}
           </div>
-        ) : favTopQuery.data?.items.length ? (
+        ) : favTopQuery.data?.items?.length ? (
           <div className="grid gap-2 px-4 py-3 sm:grid-cols-2 xl:grid-cols-5">
             {favTopQuery.data.items.slice(0, 5).map((row, i) => (
               <Link

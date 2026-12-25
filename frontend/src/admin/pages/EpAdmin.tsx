@@ -334,11 +334,11 @@ function Adjustments() {
       {users.error && <p>{users.error.message}</p>}
       {!target && users.data && (
         <div className="grid gap-2 sm:grid-cols-2">
-          {!users.data.items.length && <p>没有匹配的选手</p>}
-          {users.data.items.length === 20 && (
+          {!(users.data.items ?? []).length && <p>没有匹配的选手</p>}
+          {(users.data.items ?? []).length === 20 && (
             <p className="col-span-full text-sm text-muted">仅显示前 20 人，请输入完整账号或用户 ID 精确查找。</p>
           )}
-          {users.data.items.map((u) => (
+          {(users.data.items ?? []).map((u) => (
             <button
               className={btn + " break-all text-left"}
               key={u.id}

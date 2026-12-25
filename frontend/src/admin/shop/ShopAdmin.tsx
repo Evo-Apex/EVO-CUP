@@ -91,8 +91,8 @@ function Management({ userId }: { userId: string }) {
       </div>
       <AdminTabs<Tab> className="[&>button]:min-h-11 max-sm:[&>button]:flex-1 max-sm:[&>button]:flex-col max-sm:[&>button]:gap-0 max-sm:[&>button]:px-1"
         value={active} onChange={changeTab} tabs={[
-          { key: "products", label: "商品", count: data.products.length },
-          { key: "brands", label: "品牌", count: data.brands.length },
+          { key: "products", label: "商品", count: data.products?.length ?? 0 },
+          { key: "brands", label: "品牌", count: data.brands?.length ?? 0 },
           { key: "campaigns", label: "宣传位", count: data.campaigns?.length ?? 0 },
           { key: "orders", label: "订单", count: data.stats.orders },
         ]} />

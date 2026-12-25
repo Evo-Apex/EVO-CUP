@@ -190,10 +190,10 @@ export function Orders({ userId, status, changeStatus, edit }: {
         <span className="text-xs text-muted">办理发货会领取该单。只有领取人可查看地址，关窗后仍由本人处理。</span>
       </Toolbar>
       {list.isError ? <ErrorBlock message={list.error.message} title="订单加载失败" onRetry={() => void list.refetch()} />
-        : !list.data ? <SkeletonRows /> : !list.data.orders.length ? <EmptyBlock title="当前状态下没有订单" /> : (
+        : !list.data ? <SkeletonRows /> : !(list.data.orders ?? []).length ? <EmptyBlock title="当前状态下没有订单" /> : (
           <>
             <ListTable columns={["订单", "选手编号", "价格", "状态", "处理"]}>
-              {list.data.orders.map(item => (
+              {(list.data.orders ?? []).map(item => (
                 <ListRow key={item.id}>
                   <Cell wide>
                     <p className="font-medium [overflow-wrap:anywhere] xl:max-w-72">{item.name}</p>

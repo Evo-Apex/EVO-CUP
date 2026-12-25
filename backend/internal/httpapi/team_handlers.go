@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -27,7 +28,11 @@ func (h *teamHandler) create(c *gin.Context) {
 }
 
 func (h *teamHandler) list(c *gin.Context) {
-	teams, err := h.svc.ListTeams(0)
+	// 波 P100：吃 limit 查询参数（?limit=N，service 侧 clamp 1-50、缺省 12）。
+	// 此前写死 ListTeams(0)——调用方传 ?limit=2 也回 12 条，P99 journey 踩过
+	// （teams 全量进 roster selectedIds → 「正选最多 4 队」400）。不传参行为不变。
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	teams, err := h.svc.ListTeams(limit)
 	if err != nil {
 		respondError(c, err)
 		return

@@ -36,6 +36,8 @@ const loginRaw = JSON.parse(readFileSync(ROOT + '/.tmp/loadtest/login.json', 'ut
 const TOKEN = loginRaw.data?.token || '';
 const tRaw = execFileSync('curl', ['-s', `${API}/api/tournaments?limit=5`], { encoding: 'utf8' });
 const TID = JSON.parse(tRaw).data.items[0]?.id ?? ''; // 空库守卫：detail 场景会 404，但 health/list/login 不受影响
+// 波 P100：match-legends 场景要 match id——LT_MID 显式给，或从 TID 赛事的第一局捞。
+const MID = process.env.LT_MID || '';
 const assetsDir = ROOT + '/frontend/dist/static';
 const biggestJs = process.env.WEB_JS || readdirSync(assetsDir).filter(f => f.endsWith('.js'))
   .map(f => ({ f, s: readFileSync(path.join(assetsDir, f)).length }))
@@ -46,6 +48,9 @@ const scenarios = [
   { name: 'api-tournaments-list',  url: `${API}/api/tournaments`,                  c: 200, d: 30 },
   { name: 'api-tournament-detail', url: `${API}/api/tournaments/${TID}`,           c: 200, d: 30 },
   { name: 'api-points-standings',  url: `${API}/api/points/standings`,             c: 200, d: 30 },
+  // 波 P100：对局传奇 BP 读面（P81 matchLegends）——TID/MID 任一为空则跳过。
+  { name: 'api-match-legends',     url: `${API}/api/tournaments/${TID}/matches/${MID}/legends`, c: 200, d: 30,
+    skip: !TID || !MID },
   // 波 P70：SSE 长连接跑道——/api/tournaments/:id/stream 每赛事 200 条上限，
   // 50 连接在额度内；XFF 打散绕每 IP 配额（sse.mjs 同款手法）。TID 为空时跳过。
   { name: 'api-sse-stream',        url: `${API}/api/tournaments/${TID}/stream`,    sse: true, c: 50, d: 30 },
@@ -63,6 +68,7 @@ const scenarios = [
 ];
 const picked = scenarios.filter(s => {
   if (s.sse && !TID) return false; // 空库守卫：没有赛事 id 就没有 stream 端点
+  if (s.skip) return false;        // 波 P100：场景级前置守卫（如 match-legends 缺 MID）
   return FILTER.length ? FILTER.some(f => s.name.includes(f)) : true;
 });
 
