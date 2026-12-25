@@ -3,7 +3,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 项目名称 | ApexNexus（EVO CUP · Apex 枢纽） |
-| 文档版本 | v35.17.18 / 随代码同步（波 P113：四连修——报名截止模式验证 + 商城附加按钮 + 战队待审口径 + 0 人队自动注销） |
+| 文档版本 | v35.17.19 / 随代码同步（波 P113.1：附加按钮改并排附加——主按钮永远保留，CTA 不再顶掉前往官网/了解品牌） |
 | 状态 | 生产运行（evo.apexcup.xyz，v35.5.0）；247 路由 · 53 张迁移表 · 33 权限键 |
 | 技术栈 | React 19 + TypeScript + Vite 6 + Tailwind CSS 4 / Go 1.25 + Gin + GORM / PostgreSQL 16 + Redis 7 |
 | 部署形态 | Docker Compose（web + api + postgres + redis）+ Updater 自更新守护进程，冷门高位端口 |
@@ -521,6 +521,7 @@ docker compose up -d --build
 
  130. ELO 均分口径修正（波 P112 · v35.17.17）：爸爸在正式服后台报「选手成绩页 ELO 均分一直 2400」。**根因**（prod 实测 615 人 avgElo=2400.35）：ELO 只有 Overstat CSV 导入才会经 elo_replay 写回 user.elo_rating，绝大多数注册玩家停在初始 2400；数据栏「ELO 均分」和战队 tab「ELO 均分」都是 **eloSum/全部人数**——被默认分稀释成常量。个人行的 ELO 本来就有逻辑（2415/2505…），只有均分口径错。**修正**（admin_player_stats.go 两处）：①AdminPlayerStats summary——新增 playedSum/playedN，`eloGames>0` 才进分子分母；没人打过回落全员均分；②AdminTeamStats——memberAgg 加 playedCount/playedSum，队均分同样只均打过的成员，全队没人打过回落全员均分；③前端 AdminStats.tsx StatCard value 扩 `number | string`、无人打过分显示「——」；PlayerStats.tsx 战队 tab avgElo≤0 显示「——」。**验收**：go build/vet/test + tsc 0 + vitest 全过；本地 seed 3 人打过（2530/2310/2530）→ summary 2400→**2456.67**、P89R 2420 / P89B 2530 / 红岸队 0 成员→「——」/ SUB 无分回落 2400；截图 16/16b；prod 部署后 test 账号复验。
  131. 四连修（波 P113 · v35.17.18）：爸爸四问。**① 报名截止模式验证**——问「选截止时间模式后报满还会不会自动变报名截止」。审计结论：**P16 已修**——maybeCloseRegistrationFull（tournament_captain.go:113）有 `RegistrationMode == RegModeDeadline` 短路，jobs 定时闸只拦 effectiveRegistrationClose 时间；prod 活证「EVO 赛点制训练赛 #1」mode=deadline、20/20 报满、status 仍 registering。**零代码改动，纯验证项**。**② 商城轮播附加按钮**——ShopCampaign 加 CtaText(40)/CtaURL(512,default'')/CtaEnabled(bool,default false) 三列（AutoMigrate 存量行 NOT NULL 撞 null 的坑用 default 补）；validateShopCampaign 开启时校验名称+HTTPS 链接、关闭时清链接；Showcase StoryAction 渲染第二按钮（链接空跳商品/品牌）；Campaigns 编辑器加名称/链接/开关三字段；types.ts 同步。**③ 战队待审口径**——数据栏「待审核」原本是报名 status=pending 计数（AdminStats.tsx:106 注释自供），跟「战队审核」tab（verify_status=pending）两码事——prod 146 队全 approved、审核 tab 0 是对的，数据栏 64 是报名口径在误导；AdminStats 加 TeamPending 字段（verify_status=pending 战队数），TournamentStatsStrip 加 variant="teams"（标签改「战队待审」读 teamPending），Teams.tsx 切 variant。**④ 0 人队自动注销**——LeaveTeam 只删成员行，最后一人走了队壳还在（prod 12+ 支 0 人队全是真人建队后全退）；抽 purgeTeamRows 公共清理表（LeaveTeam/DissolveTeam/DeleteTeamByAdmin 三处共用，keepResults 标志区分注销留档），LeaveTeam 最后一人退出→无未结束报名→自动注销+通知「战队已注销」；RemoveTeamMember 队长分支原本就拆（只拆 teams 行）。**验收**：go build/vet/test + tsc 0 + vitest 124 + journey 12/13（失败步每轮不同=负载抖动）；本地 seed 验证 leave→204→队没了→通知；teamPending=1；CTA 写路径+公开目录；截图 17/17b/17c。
+ 132. 附加按钮改并排附加（波 P113.1 · v35.17.19）：爸爸纠偏——「附加按钮，附加，而不是替换掉原先的前往官网」。P113 的 StoryAction 在 `linkUrl || ctaHref` 时并排渲染两枚，但 **linkUrl 为空 + CTA 开启**的宣传位（如本地 p107camp）走 `if` 分支只渲染 CTA，把「了解品牌/查看详情」主按钮**顶掉**了——截图 17c 正好踩中。**修正**：主按钮永远渲染（有 linkUrl=前往官网，没有=了解品牌/查看详情），CTA 开启时在右边**并排附加**；ctaUrl 空跳商品/品牌、填了跳外部。**验收**：tsc 0 + vitest 124；p107camp 补 linkUrl 后截图 17c 重拍——「前往官网 + 专属下载」并排。
 # web  → http://localhost:48773
 # api  → http://localhost:48880/api/health
 ```

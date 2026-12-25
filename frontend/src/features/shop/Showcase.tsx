@@ -37,35 +37,33 @@ function slidesFor(s: Storefront): Slide[] {
 }
 
 function StoryAction({ banner, target }: { banner?: ShopCampaign; target: LinkProps }) {
-  // 波 P113：附加按钮（如「专属下载」）——后台开启后与主按钮并排；
-  // 链接留空跳关联商品/品牌，填了跳外部。
+  // 波 P113.1：附加按钮（如「专属下载」）是**附加**在原有主按钮旁边的——
+  // 主按钮永远在（有 linkUrl 是「前往官网」，没有是「了解品牌/查看详情」），
+  // 开了 CTA 就在右边多一个；链接留空跳关联商品/品牌，填了跳外部。
   const cta = banner?.ctaEnabled && banner.ctaText ? banner.ctaText : "";
-  const ctaHref = banner && cta ? (banner.ctaUrl || null) : null;
-  if (banner?.linkUrl || ctaHref)
-    return (
-      <>
-        {banner?.linkUrl ? (
-          <a className="store-btn white" href={banner.linkUrl} target="_blank" rel="noopener noreferrer">
-            前往官网 <ArrowUpRight size={19} />
-          </a>
-        ) : null}
-        {cta ? (
-          ctaHref ? (
-            <a className="store-btn white" href={ctaHref} target="_blank" rel="noopener noreferrer">
-              {cta} <ArrowUpRight size={19} />
-            </a>
-          ) : (
-            <Link className="store-btn white" {...target}>
-              {cta} <ArrowUpRight size={19} />
-            </Link>
-          )
-        ) : null}
-      </>
-    );
   return (
-    <Link className="store-btn white" {...target}>
-      {banner && !banner.productId ? "了解品牌" : "查看详情"} <ArrowUpRight size={19} />
-    </Link>
+    <>
+      {banner?.linkUrl ? (
+        <a className="store-btn white" href={banner.linkUrl} target="_blank" rel="noopener noreferrer">
+          前往官网 <ArrowUpRight size={19} />
+        </a>
+      ) : (
+        <Link className="store-btn white" {...target}>
+          {banner && !banner.productId ? "了解品牌" : "查看详情"} <ArrowUpRight size={19} />
+        </Link>
+      )}
+      {cta ? (
+        banner?.ctaUrl ? (
+          <a className="store-btn white" href={banner.ctaUrl} target="_blank" rel="noopener noreferrer">
+            {cta} <ArrowUpRight size={19} />
+          </a>
+        ) : (
+          <Link className="store-btn white" {...target}>
+            {cta} <ArrowUpRight size={19} />
+          </Link>
+        )
+      ) : null}
+    </>
   );
 }
 
