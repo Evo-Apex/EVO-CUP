@@ -66,7 +66,9 @@ export function CaptainScoringPanel({
           const row = rows[item.team!.id];
           return {
             teamId: item.team!.id,
-            placement: row?.placement ?? index + 1,
+            // 波 P96：setRow 的 placement 兜底是 0，`??` 接不住 0——
+            // 只填击杀没填名次时会提交 placement 0 被后端 400。用 `||`。
+            placement: row?.placement || index + 1,
             kills: row?.kills ?? 0,
           };
         }),

@@ -5,6 +5,12 @@
 > 经 `GET /api/admin/updates/history` 拉取渲染——不用翻 git 就能看每版更新了啥。
 > 更早的历史（v35.0.1 之前）见 git tag 与 docs/PROJECT_SPEC.md §2.1。
 
+## v35.16.6 — 录分提交端到端（2026-12-25）
+
+- 真 bug：只填击杀没填名次时提交 placement 0 被后端 400（setRow 兜底 0 + ?? 接不住）。
+- submit 映射改 || index+1。
+- UI 全回路探针：toast + 录分区收起 + 积分榜刷新。
+
 ## v35.16.5 — 录分面板移动端体检（2026-12-25）
 
 - 真 bug：公开 detail 的 registrations 被 published 闸藏掉，创建者记分台「待录 0 队」。
