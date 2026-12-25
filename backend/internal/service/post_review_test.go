@@ -16,14 +16,16 @@ func TestCommunityGuards(t *testing.T) {
 	s := &Service{}
 	player := &model.User{ID: uuid.NewString(), Role: model.RolePlayer}
 	admin := &model.User{ID: uuid.NewString(), Role: model.RoleAdmin}
-	_, err := s.GetPostReview(player, player.ID)
+	_, err := s.GetPostReview(player, player.ID, "")
 	assertAppErrorStatus(t, err, http.StatusForbidden)
-	_, err = s.SettlePostReview(player, player.ID, "")
+	_, err = s.SettlePostReview(player, player.ID, "", "")
 	assertAppErrorStatus(t, err, http.StatusForbidden)
 	assertAppErrorStatus(t, s.TagPostReview(player, player.ID, ReviewChange{}), http.StatusForbidden)
 	assertAppErrorStatus(t, s.AdjustCommunityMedal(player, mvpMedal, player.ID, MetalMedalAdjustment{Action: "grant"}), http.StatusForbidden)
 	assertAppErrorStatus(t, s.AdjustCommunityMedal(admin, "other", player.ID, MetalMedalAdjustment{Action: "grant"}), http.StatusBadRequest)
-	_, err = s.GetPostReview(admin, "invalid")
+	_, err = s.GetPostReview(admin, "invalid", "")
+	assertAppErrorStatus(t, err, http.StatusBadRequest)
+	_, err = s.GetPostReview(admin, admin.ID, mvpMedal)
 	assertAppErrorStatus(t, err, http.StatusBadRequest)
 }
 
@@ -76,9 +78,14 @@ func TestCommunityReviewPostgres(t *testing.T) {
 		t.Fatal("MVP 未授予")
 	}
 	event := makeEvent()
-	view := func(id string) *PostReviewView { t.Helper(); v, e := s.GetPostReview(&admin, id); check(e); return v }
+	view := func(id string) *PostReviewView {
+		t.Helper()
+		v, e := s.GetPostReview(&admin, id, "")
+		check(e)
+		return v
+	}
 	empty := view(event)
-	_, err = s.SettlePostReview(&admin, event, empty.Version)
+	_, err = s.SettlePostReview(&admin, event, "", empty.Version)
 	assertAppErrorStatus(t, err, http.StatusBadRequest)
 	game := uuid.NewString()
 	save(&model.Match{ID: game, TournamentID: event, MatchNumber: 1, Status: model.MatchCompleted})
@@ -98,14 +105,14 @@ func TestCommunityReviewPostgres(t *testing.T) {
 	}
 	tag.UserIDs = []string{star.ID, flagged.ID, holder.ID}
 	check(s.TagPostReview(&admin, event, tag))
-	_, err = s.SettlePostReview(&admin, event, old.Version)
+	_, err = s.SettlePostReview(&admin, event, "", old.Version)
 	assertAppErrorStatus(t, err, http.StatusConflict)
 	check(s.TagPostReview(&admin, event, ReviewChange{Version: view(event).Version, UserIDs: []string{star.ID}, Action: "clear"}))
 	if awards(star.ID) != 1 || awards(flagged.ID) != 0 || awards(holder.ID) != 1 {
 		t.Fatal("标记阶段不应改变持章状态")
 	}
 	draft := view(event)
-	n, err := s.SettlePostReview(&admin, event, draft.Version)
+	n, err := s.SettlePostReview(&admin, event, "", draft.Version)
 	check(err)
 	if n != 1 || awards(star.ID) != 2 || awards(bench.ID) != 0 || awards(flagged.ID) != 0 || awards(holder.ID) != 1 {
 		t.Fatalf("发放结果错误 %d", n)
@@ -113,13 +120,59 @@ func TestCommunityReviewPostgres(t *testing.T) {
 	if v := view(event); v.SettledAt == nil || len(v.Rows) != 4 {
 		t.Fatal("结算快照缺失")
 	}
-	_, err = s.SettlePostReview(&admin, event, draft.Version)
+	_, err = s.SettlePostReview(&admin, event, "", draft.Version)
 	assertAppErrorStatus(t, err, http.StatusConflict)
 	assertAppErrorStatus(t, s.TagPostReview(&admin, event, tag), http.StatusConflict)
 	check(adjust("green", star.ID, "revoke"))
 	if awards(star.ID) != 1 {
 		t.Fatal("撤销绿玩影响了 MVP")
 	}
+	// 同一场接着发金属杯：标记共用，持有状态和结算各算各的，人工撤销过的不自动恢复。
+	metal := func() *PostReviewView {
+		t.Helper()
+		v, e := s.GetPostReview(&admin, event, metalMedal)
+		check(e)
+		return v
+	}
+	outcome := func(v *PostReviewView, id string) string {
+		for _, r := range v.Rows {
+			if r.UserID == id {
+				return r.Outcome
+			}
+		}
+		return ""
+	}
+	hasMetal := func(id string) bool { t.Helper(); a, e := s.PlayerMetalMedal(id); check(e); return a != nil }
+	save(&model.MetalMedal{UserID: holder.ID, Exempt: false, AwardedAt: time.Now(), ReviewerID: admin.ID})
+	m := metal()
+	if m.SettledAt != nil || len(m.SettledMedals) != 1 || m.SettledMedals[0] != greenMedal {
+		t.Fatalf("绿玩结算不应影响金属杯 %+v", m)
+	}
+	if outcome(m, star.ID) != "eligible" || outcome(m, flagged.ID) != "excluded" || outcome(m, holder.ID) != "excluded" || outcome(m, bench.ID) != "absent" {
+		t.Fatalf("金属杯名单判定错误 %+v", m.Rows)
+	}
+	// 绿玩结算后仍可为金属杯改标记，已冻结的绿玩名单不跟着变。
+	check(s.TagPostReview(&admin, event, ReviewChange{Medal: metalMedal, Version: m.Version, UserIDs: []string{holder.ID}, Action: "clear"}))
+	if outcome(metal(), holder.ID) != "revoked" || outcome(view(event), holder.ID) != "excluded" {
+		t.Fatal("撤销过金属杯的选手应单独标出，且不改动绿玩结果")
+	}
+	check(s.TagPostReview(&admin, event, ReviewChange{Medal: metalMedal, Version: metal().Version, UserIDs: []string{star.ID}, Action: "mark", Reason: "消极比赛"}))
+	if outcome(metal(), star.ID) != "excluded" || outcome(view(event), star.ID) != "awarded" {
+		t.Fatal("金属杯阶段的标记未生效或改动了绿玩结果")
+	}
+	check(s.TagPostReview(&admin, event, ReviewChange{Medal: metalMedal, Version: metal().Version, UserIDs: []string{star.ID}, Action: "clear"}))
+	_, err = s.SettlePostReview(&admin, event, metalMedal, m.Version)
+	assertAppErrorStatus(t, err, http.StatusConflict)
+	n, err = s.SettlePostReview(&admin, event, metalMedal, metal().Version)
+	check(err)
+	if n != 1 || !hasMetal(star.ID) || hasMetal(flagged.ID) || hasMetal(holder.ID) || hasMetal(bench.ID) {
+		t.Fatalf("金属杯发放结果错误 %d", n)
+	}
+	if v := metal(); v.SettledAt == nil || len(v.SettledMedals) != 2 || outcome(v, star.ID) != "awarded" {
+		t.Fatalf("金属杯结算快照错误 %+v", v)
+	}
+	_, err = s.SettlePostReview(&admin, event, metalMedal, metal().Version)
+	assertAppErrorStatus(t, err, http.StatusConflict)
 	// Overstat 按最终导入与绑定账号逐局认人，不能因重赛自动恢复已撤销资格。
 	other := makeEvent()
 	a, b := uuid.NewString()[:16], uuid.NewString()[:16]
@@ -127,14 +180,14 @@ func TestCommunityReviewPostgres(t *testing.T) {
 	save(&model.OverstatPlayer{OverstatID: b, UserID: flagged.ID})
 	imp := model.OverstatImport{ID: uuid.NewString(), TournamentID: other, Final: false, PlayedAt: time.Now(), Teams: map[string]string{"team": teamID}, Data: &overstat.Match{Played: 1, Games: []overstat.Game{{Number: 1, Players: []overstat.GamePlayer{{ID: a, Team: "team"}, {ID: b, Team: "team"}, {ID: "missing", Team: "team"}}}}}}
 	save(&imp)
-	_, err = s.GetPostReview(&admin, other)
+	_, err = s.GetPostReview(&admin, other, "")
 	assertAppErrorStatus(t, err, http.StatusConflict)
 	check(tx.Model(&imp).Update("final", true).Error)
 	imported := view(other)
 	if imported.Missing != 1 {
 		t.Fatalf("未绑定提醒 %+v", imported)
 	}
-	n, err = s.SettlePostReview(&admin, other, imported.Version)
+	n, err = s.SettlePostReview(&admin, other, "", imported.Version)
 	check(err)
 	if n != 1 || awards(star.ID) != 1 || awards(flagged.ID) != 1 {
 		t.Fatal("绑定判定或人工撤销错误")
@@ -157,7 +210,7 @@ func TestCommunityReviewPostgres(t *testing.T) {
 	}
 	var audits int64
 	check(tx.Model(&model.AuditLog{}).Where("actor_id=? AND action='post_review.settle'", admin.ID).Count(&audits).Error)
-	if audits != 2 {
+	if audits != 3 {
 		t.Fatalf("结算审计次数 %d", audits)
 	}
 }

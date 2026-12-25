@@ -93,7 +93,31 @@ func readPostAttendance(tx *gorm.DB, event string, rows attendance) (int, error)
 	return len(missing), nil
 }
 
-func reviewRoster(tx *gorm.DB, event string) ([]model.ReviewRow, int, error) {
+// medalStates 返回选手对这枚勋章的状态：active 持有，revoked 被人工撤销过，没有记录的不在表里。
+func medalStates(tx *gorm.DB, medal string, ids []string) (map[string]string, error) {
+	q := tx.Model(&model.CommunityMedal{}).Select("user_id, active").Where("kind = ?", greenMedal)
+	if medal == metalMedal {
+		q = tx.Model(&model.MetalMedal{}).Select("user_id, exempt AS active")
+	}
+	var awards []struct {
+		UserID string
+		Active bool
+	}
+	if err := q.Where("user_id IN ?", ids).Scan(&awards).Error; err != nil {
+		return nil, err
+	}
+	states := map[string]string{}
+	for _, a := range awards {
+		if a.Active {
+			states[a.UserID] = "active"
+		} else {
+			states[a.UserID] = "revoked"
+		}
+	}
+	return states, nil
+}
+
+func reviewRoster(tx *gorm.DB, event, medal string) ([]model.ReviewRow, int, error) {
 	var regs []model.Registration
 	if err := tx.Select("team_id,roster,status").Where("tournament_id=? AND status IN ?", event, []model.RegistrationStatus{model.RegConfirmed, model.RegDisqualified}).Find(&regs).Error; err != nil {
 		return nil, 0, err
@@ -134,17 +158,9 @@ func reviewRoster(tx *gorm.DB, event string) ([]model.ReviewRow, int, error) {
 	for _, u := range users {
 		people[u.ID] = u
 	}
-	var awards []model.CommunityMedal
-	if err := tx.Where("user_id IN ? AND kind=?", ids, greenMedal).Find(&awards).Error; err != nil {
+	states, err := medalStates(tx, medal, ids)
+	if err != nil {
 		return nil, 0, err
-	}
-	states := map[string]string{}
-	for _, a := range awards {
-		if a.Active {
-			states[a.UserID] = "active"
-		} else {
-			states[a.UserID] = "revoked"
-		}
 	}
 	result := []model.ReviewRow{}
 	for k, games := range rows {
@@ -159,7 +175,7 @@ func reviewRoster(tx *gorm.DB, event string) ([]model.ReviewRow, int, error) {
 		if status == "" {
 			status = "none"
 		}
-		entry := model.ReviewRow{UserID: k.user, Username: u.Username, EAID: u.EAID, TeamID: k.team, TeamName: labels[k.team], Games: games, Green: status}
+		entry := model.ReviewRow{UserID: k.user, Username: u.Username, EAID: u.EAID, TeamID: k.team, TeamName: labels[k.team], Games: games, Held: status}
 		if !teams[k.team] {
 			entry.Outcome = "disqualified"
 		}

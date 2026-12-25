@@ -523,8 +523,9 @@ EP 根据最终赛果和个人出场比例计算，由授权管理员确认发�
 | PATCH | `/api/admin/metal-medals/:id` | staff | 手动调整金属杯 |
 | GET | `/api/admin/community-medals/:kind` | staff | 社区勋章列表 |
 | PATCH | `/api/admin/community-medals/:kind/:id` | staff | 调整社区勋章 |
-| GET | `/api/admin/post-review/:id` | staff | 赛后复核详情（结算前草稿，结算后冻结出场名单与发放结果） |
-| PATCH | `/api/admin/post-review/:id` | staff | 复核更新（出场名单、发放） |
+| GET | `/api/admin/post-review/:id?medal=` | staff | 赛后复核详情（结算前草稿，结算后冻结出场名单与发放结果）。`medal` 为 `green`（绿玩，默认）或 `metal`（金属杯），两种各结算一次 |
+| PATCH | `/api/admin/post-review/:id` | staff | 标记或撤销本场违规，两种勋章共用。已结算的勋章不受影响 |
+| POST | `/api/admin/post-review/:id/settle` | staff | 结算并一次发放 `medal` 指定的勋章，返回新增人数 |
 
 变更清单：
 

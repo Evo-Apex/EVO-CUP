@@ -15,16 +15,22 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const metalMedal = "metal"
+
 type PostReviewView struct {
-	TournamentID string            `json:"tournamentId"`
-	Title        string            `json:"title"`
-	Rows         []model.ReviewRow `json:"rows"`
-	SettledAt    *time.Time        `json:"settledAt"`
-	SettledBy    string            `json:"settledBy"`
-	Missing      int               `json:"missing"`
-	Version      string            `json:"version"`
+	TournamentID string `json:"tournamentId"`
+	Title        string `json:"title"`
+	// Medal 是当前查看的勋章，SettledMedals 是本场已经结算过的勋章。
+	Medal         string            `json:"medal"`
+	SettledMedals []string          `json:"settledMedals"`
+	Rows          []model.ReviewRow `json:"rows"`
+	SettledAt     *time.Time        `json:"settledAt"`
+	SettledBy     string            `json:"settledBy"`
+	Missing       int               `json:"missing"`
+	Version       string            `json:"version"`
 }
 type ReviewChange struct {
+	Medal   string   `json:"medal"`
 	Version string   `json:"version"`
 	UserIDs []string `json:"userIds"`
 	Action  string   `json:"action"`
@@ -45,7 +51,25 @@ func (s *Service) mayReview(actor *model.User, event string) error {
 	return nil
 }
 
-func loadReview(tx *gorm.DB, event string, lock bool) (*model.PostReview, *PostReviewView, error) {
+// 不传勋章时按绿玩处理，兼容更新前打开的后台页面。
+func reviewMedal(medal string) (string, error) {
+	switch medal {
+	case "", greenMedal:
+		return greenMedal, nil
+	case metalMedal:
+		return metalMedal, nil
+	}
+	return "", BadRequest("赛后复核只发放绿玩和金属杯勋章")
+}
+
+func reviewSettlement(record *model.PostReview, medal string) *model.ReviewSettlement {
+	if medal == metalMedal {
+		return &record.Metal
+	}
+	return &record.Green
+}
+
+func loadReview(tx *gorm.DB, event, medal string, lock bool) (*model.PostReview, *PostReviewView, error) {
 	var t model.Tournament
 	query := tx.Select("id,title,status,kind,brand")
 	// 同一场比赛的复核人串行写入，首次保存也锁住已存在的赛事行。
@@ -63,15 +87,21 @@ func loadReview(tx *gorm.DB, event string, lock bool) (*model.PostReview, *PostR
 		return nil, nil, err
 	}
 	record.TournamentID = t.ID
-	out := &PostReviewView{TournamentID: t.ID, Title: t.Title, SettledAt: record.SettledAt, SettledBy: record.SettledBy, Missing: record.Missing}
-	if record.SettledAt != nil {
-		out.Rows = record.Results
+	settled := reviewSettlement(&record, medal)
+	out := &PostReviewView{TournamentID: t.ID, Title: t.Title, Medal: medal, SettledMedals: []string{}, SettledAt: settled.SettledAt, SettledBy: settled.SettledBy, Missing: settled.Missing}
+	for _, kind := range []string{greenMedal, metalMedal} {
+		if reviewSettlement(&record, kind).SettledAt != nil {
+			out.SettledMedals = append(out.SettledMedals, kind)
+		}
+	}
+	if settled.SettledAt != nil {
+		out.Rows = settled.Results
 		return &record, out, nil
 	}
 	if record.Tags == nil {
 		record.Tags = map[string]model.ReviewTag{}
 	}
-	rows, missing, err := reviewRoster(tx, t.ID)
+	rows, missing, err := reviewRoster(tx, t.ID, medal)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -96,9 +126,9 @@ func loadReview(tx *gorm.DB, event string, lock bool) (*model.PostReview, *PostR
 			row.Outcome = "absent"
 		case row.Tag != nil:
 			row.Outcome = "excluded"
-		case row.Green == "active":
+		case row.Held == "active":
 			row.Outcome = "retained"
-		case row.Green == "revoked":
+		case row.Held == "revoked":
 			row.Outcome = "revoked"
 		default:
 			row.Outcome = "eligible"
@@ -113,24 +143,32 @@ func loadReview(tx *gorm.DB, event string, lock bool) (*model.PostReview, *PostR
 	return &record, out, nil
 }
 
-func (s *Service) GetPostReview(actor *model.User, event string) (*PostReviewView, error) {
+func (s *Service) GetPostReview(actor *model.User, event, medal string) (*PostReviewView, error) {
 	if err := s.mayReview(actor, event); err != nil {
 		return nil, err
 	}
-	_, view, err := loadReview(s.DB, event, false)
+	medal, err := reviewMedal(medal)
+	if err != nil {
+		return nil, err
+	}
+	_, view, err := loadReview(s.DB, event, medal, false)
 	return view, err
 }
 
-func (s *Service) changePostReview(actor *model.User, event, version string, change func(*gorm.DB, *model.PostReview, *PostReviewView) error) error {
+func (s *Service) changePostReview(actor *model.User, event, medal, version string, change func(*gorm.DB, *model.PostReview, *PostReviewView) error) error {
 	if err := s.mayReview(actor, event); err != nil {
 		return err
 	}
+	medal, err := reviewMedal(medal)
+	if err != nil {
+		return err
+	}
 	return s.DB.Transaction(func(tx *gorm.DB) error {
-		rec, view, err := loadReview(tx, event, true)
+		rec, view, err := loadReview(tx, event, medal, true)
 		if err != nil {
 			return err
 		}
-		if rec.SettledAt != nil {
+		if view.SettledAt != nil {
 			return Conflict("本场已经结算，请在勋章管理中调整现有资格")
 		}
 		if version == "" || version != view.Version {
@@ -145,7 +183,7 @@ func (s *Service) changePostReview(actor *model.User, event, version string, cha
 }
 
 func (s *Service) TagPostReview(actor *model.User, event string, in ReviewChange) error {
-	return s.changePostReview(actor, event, in.Version, func(tx *gorm.DB, rec *model.PostReview, v *PostReviewView) error {
+	return s.changePostReview(actor, event, in.Medal, in.Version, func(tx *gorm.DB, rec *model.PostReview, v *PostReviewView) error {
 		in.Note = strings.TrimSpace(in.Note)
 		if len(in.UserIDs) == 0 || len(in.UserIDs) > len(v.Rows) || utf8.RuneCountInString(in.Note) > 120 {
 			return BadRequest("请核对选手名单，说明最多 120 字")
@@ -197,9 +235,19 @@ func (s *Service) TagPostReview(actor *model.User, event string, in ReviewChange
 	})
 }
 
-func (s *Service) SettlePostReview(actor *model.User, event, version string) (int, error) {
+// grantReviewMedal 首次授予勋章。已有记录（含人工撤销过的）一律不覆盖，返回是否写入。
+func grantReviewMedal(tx *gorm.DB, actor *model.User, medal, userID string, now time.Time) (bool, error) {
+	var award any = &model.CommunityMedal{Kind: greenMedal, UserID: userID, Active: true, AwardedAt: now, ReviewerID: actor.ID}
+	if medal == metalMedal {
+		award = &model.MetalMedal{UserID: userID, Exempt: true, AwardedAt: now, ReviewerID: actor.ID}
+	}
+	result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(award)
+	return result.RowsAffected == 1, result.Error
+}
+
+func (s *Service) SettlePostReview(actor *model.User, event, medal, version string) (int, error) {
 	count := 0
-	err := s.changePostReview(actor, event, version, func(tx *gorm.DB, rec *model.PostReview, v *PostReviewView) error {
+	err := s.changePostReview(actor, event, medal, version, func(tx *gorm.DB, rec *model.PostReview, v *PostReviewView) error {
 		now := time.Now().UTC()
 		eligible := map[string]string{}
 		played := false
@@ -220,31 +268,31 @@ func (s *Service) SettlePostReview(actor *model.User, event, version string) (in
 			ids = append(ids, id)
 		}
 		sort.Strings(ids)
+		name, action, detail := "绿玩", "community_medal.green.award", "赛后授予绿玩"
+		if v.Medal == metalMedal {
+			name, action, detail = "金属杯勋章", "metal_medal.grant", "赛后颁发金属杯勋章并开启免审"
+		}
 		for _, id := range ids {
-			award := model.CommunityMedal{Kind: greenMedal, UserID: id, Active: true, AwardedAt: now, ReviewerID: actor.ID}
-			result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&award)
-			if result.Error != nil {
-				return result.Error
+			granted, err := grantReviewMedal(tx, actor, v.Medal, id, now)
+			if err != nil {
+				return err
 			}
-			if result.RowsAffected != 1 {
+			if !granted {
 				return Conflict("选手持章状态已更新，请重新确认结算")
 			}
-			if err := medalAudit(tx, actor, "community_medal.green.award", "user", id, "赛后授予绿玩 · "+eligible[id]+" · "+v.Title+" · "+v.TournamentID); err != nil {
+			if err := medalAudit(tx, actor, action, "user", id, detail+" · "+eligible[id]+" · "+v.Title+" · "+v.TournamentID); err != nil {
 				return err
 			}
 		}
 		for i := range v.Rows {
 			if v.Rows[i].Outcome == "eligible" {
 				v.Rows[i].Outcome = "awarded"
-				v.Rows[i].Green = "active"
+				v.Rows[i].Held = "active"
 			}
 		}
-		rec.Results = v.Rows
-		rec.SettledAt = &now
-		rec.SettledBy = actor.Username
-		rec.Missing = v.Missing
+		*reviewSettlement(rec, v.Medal) = model.ReviewSettlement{Missing: v.Missing, Results: v.Rows, SettledAt: &now, SettledBy: actor.Username}
 		count = len(ids)
-		return medalAudit(tx, actor, "post_review.settle", "tournament", v.TournamentID, fmt.Sprintf("确认结算 · %s · 新增绿玩 %d 人", v.Title, count))
+		return medalAudit(tx, actor, "post_review.settle", "tournament", v.TournamentID, fmt.Sprintf("确认结算 · %s · 新增%s %d 人", v.Title, name, count))
 	})
 	if err != nil {
 		return 0, err

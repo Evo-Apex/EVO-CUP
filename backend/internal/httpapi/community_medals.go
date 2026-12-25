@@ -47,7 +47,7 @@ func (h *playerHandler) postReview(c *gin.Context) {
 	if !ok {
 		return
 	}
-	review, err := h.svc.GetPostReview(currentUser(c), id)
+	review, err := h.svc.GetPostReview(currentUser(c), id, c.Query("medal"))
 	if err != nil {
 		respondError(c, err)
 		return
@@ -75,12 +75,13 @@ func (h *playerHandler) settlePostReview(c *gin.Context) {
 		return
 	}
 	var in struct {
+		Medal   string `json:"medal"`
 		Version string `json:"version"`
 	}
 	if !bindJSON(c, &in) {
 		return
 	}
-	count, err := h.svc.SettlePostReview(currentUser(c), id, in.Version)
+	count, err := h.svc.SettlePostReview(currentUser(c), id, in.Medal, in.Version)
 	if err != nil {
 		respondError(c, err)
 		return

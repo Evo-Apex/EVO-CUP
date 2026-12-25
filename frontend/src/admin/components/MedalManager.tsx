@@ -8,7 +8,7 @@ import astra from "@/features/medals/astra.webp";
 import green from "@/features/medals/A3.webp";
 import mvp from "@/features/medals/B1.webp";
 import { Panel } from "./AdminKit";
-import { CommunityMedalPanel, GreenRule } from "./CommunityMedalPanel";
+import { CommunityMedalPanel, ReviewRule } from "./CommunityMedalPanel";
 import { LaurelPanel } from "./LaurelPanel";
 import { MetalMedalPanel } from "./MetalMedalPanel";
 
@@ -20,12 +20,12 @@ const medals = [
   },
   {
     id: "astra", name: "铸星 · 碎晶", category: "金属杯", image: astra,
-    rule: "审核员手动颁发勋章，持章选手享有金属杯报名免审资格。撤销勋章时同步取消免审。",
+    rule: <ReviewRule>赛后复核时可一次发给本场出场选手，也可在下方单独颁发。持章选手报名金属杯免审，撤销勋章时同步取消。</ReviewRule>,
     component: MetalMedalPanel,
   },
   {
     id: "green", name: "绿玩", category: "EVO 常规系列赛免审", image: green,
-    rule: <GreenRule />,
+    rule: <ReviewRule>赛后复核确认结算后，系统向本场实际出场且无违规标记的选手发放。免审仅适用于开启绿玩免审的 EVO 常规系列赛。</ReviewRule>,
     component: () => <CommunityMedalPanel kind="green" />,
   },
   {
