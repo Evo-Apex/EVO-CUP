@@ -1226,15 +1226,16 @@ function TeamDirectory({ initialSearch, canReview, review, switchTab }: {
   const clearSelection = () => setSelectedIds(new Set());
 
   // 波 P110.5：队徽一键导出——选中项走批量条，全量走页头按钮；zip 内文件名 = TAG 大写。
+  // 波 P110.5c：没设队徽的队跳过不进 zip，toast 报跳过清单。
   const [exporting, setExporting] = useState(false);
   const runExport = async (list: TeamView[]) => {
     if (list.length === 0) return;
     setExporting(true);
     try {
       const result = await exportTeamLogos(list);
-      if (result.placeholder.length > 0) {
+      if (result.skipped.length > 0) {
         toast.success(`已导出 ${result.count} 枚队徽（${result.zip}）`, {
-          description: result.placeholder.length + " 支无队徽/加载失败，已用 TAG 占位卡：" + result.placeholder.slice(0, 4).join("、") + (result.placeholder.length > 4 ? " 等" : ""),
+          description: result.skipped.length + " 支没设队徽已跳过：" + result.skipped.slice(0, 4).join("、") + (result.skipped.length > 4 ? " 等" : ""),
         });
       } else {
         toast.success(`已导出 ${result.count} 枚队徽（${result.zip}）`);

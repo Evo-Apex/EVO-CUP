@@ -2,13 +2,13 @@ import JSZip from "jszip";
 import type { TeamView } from "@/lib/types";
 
 /**
- * 波 P110.5：战队队徽一键导出。
+ * 波 P110.5：战队队徽一键导出（后台管理页 /admin/teams）。
  *
  * Papa 要求：战队页多选 + 一键导出所有，格式直接为战队 Tag 缩写大写。
  * logoUrl（同源 /assets/teams/*.svg）→ Image → canvas 512×512 方形画布
  * （透明底、SVG 等比缩放铺满）→ toBlob PNG → zip 内文件名 = TAG 大写
  * （非法字符换 _、重名加序号）→ 单个 team-logos-YYYYMMDD.zip 下载。
- * 无徽标的队用 TAG 字母占位卡（深底白字），导出所有不漏队。
+ * 波 P110.5c：没设队徽的队直接跳过（占位卡是噪音），toast 报跳过清单。
  */
 
 const SIZE = 512;
@@ -34,20 +34,6 @@ function loadLogo(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** 无徽标占位卡：深底渐变 + TAG 前三字母白字——导出所有时没有空文件。 */
-function drawPlaceholder(ctx: CanvasRenderingContext2D, team: TeamView) {
-  const grad = ctx.createLinearGradient(0, 0, SIZE, SIZE);
-  grad.addColorStop(0, "#17171f");
-  grad.addColorStop(1, "#2a1620");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, SIZE, SIZE);
-  ctx.fillStyle = "#e8e6f0";
-  ctx.font = "700 190px ui-monospace, SFMono-Regular, monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText((team.tag || team.name || "?").toUpperCase().slice(0, 3), SIZE / 2, SIZE / 2 + 8);
-}
-
 /** 等比缩放铺满（contain 变体取 min）——SVG 矢量队徽不变形。 */
 function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement) {
   const w0 = img.naturalWidth || SIZE;
@@ -63,13 +49,14 @@ export interface LogoExportResult {
   zip: string;
   /** 成功导出的队徽数。 */
   count: number;
-  /** 加载失败退占位卡的队（tag 列表，toast 提示用）。 */
-  placeholder: string[];
+  /** 没设队徽 / 加载失败被跳过的队（tag 列表，toast 提示用）。 */
+  skipped: string[];
 }
 
 /**
  * 导出入口：逐队画 canvas → zip → a[download]。
  * onProgress 给批量条/按钮做「导出中 N/M」进度。
+ * 没设队徽的队跳过不进 zip（波 P110.5c），加载失败同样跳过。
  */
 export async function exportTeamLogos(
   teams: TeamView[],
@@ -77,34 +64,38 @@ export async function exportTeamLogos(
 ): Promise<LogoExportResult> {
   const zip = new JSZip();
   const taken = new Set<string>();
-  const placeholder: string[] = [];
+  const skipped: string[] = [];
+  let added = 0;
   let done = 0;
   for (const team of teams) {
-    const name = logoFileName(team, taken);
+    done += 1;
+    onProgress?.(done, teams.length);
+    // 没设队徽 → 直接跳过，不画占位卡。
+    if (!team.logoUrl) {
+      skipped.push(team.tag || team.name);
+      continue;
+    }
     const canvas = document.createElement("canvas");
     canvas.width = SIZE;
     canvas.height = SIZE;
     const ctx = canvas.getContext("2d");
-    if (ctx) {
-      let usedPlaceholder = false;
-      if (team.logoUrl) {
-        try {
-          const img = await loadLogo(team.logoUrl);
-          drawCover(ctx, img);
-        } catch {
-          drawPlaceholder(ctx, team);
-          usedPlaceholder = true;
-        }
-      } else {
-        drawPlaceholder(ctx, team);
-        usedPlaceholder = true;
-      }
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (blob) zip.file(name, blob);
-      if (usedPlaceholder) placeholder.push(team.tag || team.name);
+    if (!ctx) {
+      skipped.push(team.tag || team.name);
+      continue;
     }
-    done += 1;
-    onProgress?.(done, teams.length);
+    try {
+      const img = await loadLogo(team.logoUrl);
+      drawCover(ctx, img);
+    } catch {
+      skipped.push(team.tag || team.name);
+      continue;
+    }
+    const name = logoFileName(team, taken);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (blob) {
+      zip.file(name, blob);
+      added += 1;
+    }
   }
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const zipBlob = await zip.generateAsync({ type: "blob" });
@@ -114,5 +105,5 @@ export async function exportTeamLogos(
   a.download = "team-logos-" + stamp + ".zip";
   a.click();
   URL.revokeObjectURL(url);
-  return { zip: a.download, count: done, placeholder };
+  return { zip: a.download, count: added, skipped };
 }
