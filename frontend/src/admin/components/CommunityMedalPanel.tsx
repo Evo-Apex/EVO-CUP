@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -9,7 +10,7 @@ import { api } from "@/lib/api";
 import { MedalPlayerList } from "./MetalMedalPanel";
 import { postReviewUrl } from "./tournamentSelection";
 
-export function GreenRule() {
+export function ReviewRule({ children }: { children: ReactNode }) {
   const { data } = useQuery({
     queryKey: ["me", "permissions"],
     queryFn: () => api.get<{ permissions?: string[] }>("/me/permissions"),
@@ -19,7 +20,7 @@ export function GreenRule() {
   const canReview = data?.permissions?.includes("registrations.manage");
   return (
     <>
-      赛后复核确认结算后，系统向本场实际出场且无违规标记的选手发放。免审仅适用于开启绿玩免审的 EVO 常规系列赛。
+      {children}
       {canReview && (
         <Link to={postReviewUrl()}
           className="inline-flex items-center gap-1 align-middle font-semibold text-ion hover:underline focus-visible:outline-2 focus-visible:outline-ember">
