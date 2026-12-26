@@ -35,6 +35,16 @@ func lockEPEvent(tx *gorm.DB, id string) (*model.Tournament, bool, error) {
 	return &t, settled, err
 }
 
+// guardEPEventUpdate 要核对的字段。改到任何一个都必须走事务，不能直接写库。
+func touchesEPGuard(updates map[string]any) bool {
+	for _, column := range []string{"status", "mode", "reward_type", "format", "total_matches"} {
+		if _, ok := updates[column]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 func guardEPEventUpdate(tx *gorm.DB, id string, updates map[string]any) error {
 	status, changeStatus := updates["status"].(model.TournamentStatus)
 	mode, changeMode := updates["mode"].(model.TournamentMode)

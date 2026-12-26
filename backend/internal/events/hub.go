@@ -59,8 +59,12 @@ func (h *Hub) Stats() HubStats {
 }
 
 // ChannelSubscribers 返回单频道订阅者数（波 P80 观战人数：赛事频道名即
-// 赛事 ID；不存在的频道返回 0）。
+// 赛事 ID；不存在的频道返回 0）。Service 允许不挂 Hub（见 Service.publish），
+// 没有总线就是没人观战，同样返回 0。
 func (h *Hub) ChannelSubscribers(name string) int {
+	if h == nil {
+		return 0
+	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return len(h.subs[name])

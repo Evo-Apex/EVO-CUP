@@ -56,6 +56,9 @@ func TestHubPublishFanout(t *testing.T) {
 }
 // TestHubChannelSubscribers 波 P80：单频道订阅者计数（观战人数）。
 func TestHubChannelSubscribers(t *testing.T) {
+	if got := (*Hub)(nil).ChannelSubscribers("t-1"); got != 0 {
+		t.Fatalf("nil hub: got %d want 0", got)
+	}
 	h := NewHub()
 	if got := h.ChannelSubscribers("t-1"); got != 0 {
 		t.Fatalf("empty channel: got %d want 0", got)
